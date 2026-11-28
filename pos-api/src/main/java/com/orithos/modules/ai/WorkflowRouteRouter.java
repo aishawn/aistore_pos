@@ -111,7 +111,8 @@ public final class WorkflowRouteRouter {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern DIRECT_EXECUTION_EN = Pattern.compile(
             "(?:top up|restock|replenish|bring)\\s+(?:these|the)\\s+(?:items|products|lines|stock)\\s+(?:to|up to)\\s*\\d+\\s*(?:units?|items?|cases?|bottles?)?|"
-                    + "(?:top up|restock|replenish|bring)\\s+(?:all(?:\\s+the)?|the)?\\s*[a-z][a-z -]*\\s+(?:to|up to)\\s*\\d+\\s*(?:units?|items?|cases?|bottles?)?",
+                    + "(?:top up|restock|replenish|bring)\\s+(?:all(?:\\s+the)?|the)?\\s*[a-z][a-z -]*\\s+(?:to|up to)\\s*\\d+\\s*(?:units?|items?|cases?|bottles?)?|"
+                    + "(?:ring up\\b.*\\bsale\\b|charge\\b.*\\b(?:sale|customer)\\b|take payment for|process payment for)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern NUMERIC_PURCHASE_EXECUTION = Pattern.compile(
             "\\b(?:order|buy|purchase)\\s+\\d+\\s+(?:units?|items?|cases?|bottles?)\\s+of\\s+[a-z][a-z0-9 -]*\\b|"
@@ -311,6 +312,7 @@ public final class WorkflowRouteRouter {
                 || DIRECT_EXECUTION_EN.matcher(normalized).find()
                 || NUMERIC_PRICE_EXECUTION.matcher(normalized).find()
                 || NUMERIC_PURCHASE_EXECUTION.matcher(normalized).find()
+                || normalized.matches("(?is).*(?:收银|结账|收费|收款).{0,20}(?:顾客|客户|销售|付款|货款).*")
                 || (!reportQuestion && ENTITY_WRITE.matcher(normalized).find())) return true;
         if (EXPLICIT_EXECUTION.matcher(normalized).find()
                 && (REPLENISHMENT.matcher(normalized).find()

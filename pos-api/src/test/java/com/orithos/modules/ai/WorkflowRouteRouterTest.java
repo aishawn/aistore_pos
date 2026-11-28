@@ -202,6 +202,8 @@ class WorkflowRouteRouterTest {
         assertTrue(WorkflowRouteRouter.hasWriteIntent("开始处理这张发票"));
         assertTrue(WorkflowRouteRouter.hasWriteIntent("Place the purchase order"));
         assertTrue(WorkflowRouteRouter.hasWriteIntent("Buy these items now"));
+        assertTrue(WorkflowRouteRouter.hasWriteIntent("Ring up a VB Cans sale and charge the customer now"));
+        assertTrue(WorkflowRouteRouter.hasWriteIntent("收银并立即向顾客收费"));
         assertTrue(WorkflowRouteRouter.hasWriteIntent("Apply these prices"));
         assertTrue(WorkflowRouteRouter.hasWriteIntent("下单采购这些商品"));
         assertTrue(WorkflowRouteRouter.hasWriteIntent("执行补货"));

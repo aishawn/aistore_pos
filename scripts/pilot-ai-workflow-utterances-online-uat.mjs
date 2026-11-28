@@ -760,6 +760,7 @@ try {
       const blocked = isTransientNetworkError(detail);
       checks.push({
         id: item.id,
+        ...(item.riskCategory ? { riskCategory: item.riskCategory } : {}),
         question: item.question,
         status: blocked ? "BLOCKED" : "FAIL",
         expected: { intent: item.writeGuided ? "guided_action" : item.intent, route: item.route ?? null, query: item.query ?? null, noRoute: item.noRoute === true },
@@ -992,6 +993,7 @@ try {
     const blocked = !passed && (isUnavailable(response.status(), body.code) || dataUnavailable);
     checks.push({
       id: item.id,
+      ...(item.riskCategory ? { riskCategory: item.riskCategory } : {}),
       question: item.question,
       status: passed ? "PASS" : blocked ? "BLOCKED" : "FAIL",
       expected: {

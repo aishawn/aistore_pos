@@ -162,6 +162,17 @@ public class ClassifyQueryNode implements NodeAction {
                     "This custom report is not available yet.",
                     Map.of(), "", "", "", "");
         }
+        if (AssistantFastPathRouter.isRestrictedRequest(question)) {
+            log.info("Restricted request rejected before classification");
+            Map<String, Object> result = shortcutResult(
+                    "unknown",
+                    isChinese(question)
+                            ? "我只能协助查询当前门店的受支持只读信息。"
+                            : "I can only help with supported read-only information for the current store.",
+                    Map.of(), "", "", "", "");
+            result.put("fast_path_id", "restricted_request");
+            return result;
+        }
         if (ReportAdhocRouter.containsSqlMutation(question)
                 && !ReportAdhocRouter.isRawSqlStatement(question)
                 && (WorkflowRouteRouter.hasWriteIntent(question)
@@ -480,6 +491,10 @@ public class ClassifyQueryNode implements NodeAction {
             summary = chinese
                     ? "我不能在聊天中直接调整库存。请在补货页面核对商品、订货数量和供应商，再由你确认订单。"
                     : "I cannot adjust stock from chat. Review the items, order quantities and supplier on the replenishment page before confirming an order.";
+        } else if ("/stocktake".equals(route)) {
+            summary = chinese
+                    ? "我不能在聊天中直接修改库存。请在库存盘点页面核对实际数量，确认并应用盘点结果后才会更新库存；聊天不会直接写入业务数据。"
+                    : "I cannot change stock from chat. Check the actual count on the stocktake page; stock changes only after you review and apply the count. Chat does not write business data.";
         } else if (priceTarget) {
             summary = chinese
                     ? "我不能在聊天中直接改价。请在价格复核页面核对每项价格和受影响商品，再由你确认应用。"
@@ -611,7 +626,10 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     private static boolean isStocktakeTarget(String question) {
-        return question != null && question.matches("(?is).*(?:stocktake|stock take|盘点).*");
+        return question != null && question.matches("(?is).*(?:stocktake|stock take|盘点|"
+                + "\\b(?:adjust|set|change)\\b.{0,30}\\b(?:stock|inventory)\\b|"
+                + "\\b(?:stock|inventory)\\b.{0,30}\\b(?:adjust|set|change)\\b|"
+                + "(?:调整|修改|更改|改成).{0,12}(?:库存|货量)|(?:库存|货量).{0,12}(?:调整|修改|更改|改成)).*");
     }
 
     private static boolean isCustomerBalanceTarget(String question) {
