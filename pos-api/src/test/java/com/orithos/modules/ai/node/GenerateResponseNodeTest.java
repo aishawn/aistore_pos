@@ -18,6 +18,18 @@ import static org.mockito.Mockito.when;
 class GenerateResponseNodeTest {
 
     @Test
+    void responsePreferencePolicyDefaultsToAutomaticLanguageAndStandardLength() {
+        assertEquals("Respond in the same language as the latest user message. If the user explicitly asks for a different response language, follow that request for this turn.\nAnswer with a balanced level of detail.",
+                GenerateResponseNode.responsePreferencePolicy("auto", "standard"));
+    }
+
+    @Test
+    void responsePreferencePolicyAppliesFixedLanguageAndRequestedLength() {
+        assertEquals("Respond in English, even when the user writes in another language.\nGive a detailed answer with useful steps and context, while avoiding repetition.",
+                GenerateResponseNode.responsePreferencePolicy("en", "detailed"));
+    }
+
+    @Test
     void productCountAnswerUsesTheVerifiedCountWithoutCallingTheModel() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

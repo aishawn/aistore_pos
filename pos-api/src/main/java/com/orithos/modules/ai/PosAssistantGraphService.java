@@ -60,6 +60,11 @@ public class PosAssistantGraphService {
     }
 
     public AssistantResult ask(String question, String threadId, TenantContext tenant, String surface) {
+        return ask(question, threadId, tenant, surface, "auto", "standard");
+    }
+
+    public AssistantResult ask(String question, String threadId, TenantContext tenant, String surface,
+                               String responseLanguage, String responseLength) {
         String effectiveThreadId = resolveThreadId(threadId, tenant);
         String history = conversationMemory.formatHistory(effectiveThreadId);
         StoreContextPack pack = contextPackAssembler.assemble(
@@ -76,6 +81,8 @@ public class PosAssistantGraphService {
         initialState.put("last_intent", pack.lastIntent());
         initialState.put("last_slots", pack.lastSlots());
         initialState.put("ui_surface", pack.surface());
+        initialState.put("response_language", responseLanguage == null ? "auto" : responseLanguage);
+        initialState.put("response_length", responseLength == null ? "standard" : responseLength);
         initialState.put(CorrelationIdContext.STATE_KEY, CorrelationIdContext.current());
         clearTurnOutputState(initialState);
         if (tenant != null) {

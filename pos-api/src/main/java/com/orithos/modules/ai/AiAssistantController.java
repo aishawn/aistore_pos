@@ -86,7 +86,8 @@ public class AiAssistantController {
 
         PosAssistantGraphService.AssistantResult result;
         try {
-            result = service.ask(request.question(), request.threadId(), tenant, request.surface());
+            result = service.ask(request.question(), request.threadId(), tenant, request.surface(),
+                    request.responseLanguage(), request.responseLength());
         } catch (BusinessException e) {
             auditService.recordAssistant(tenant, "unknown", false, elapsedMs(startedAt), request.question(), null);
             throw e;

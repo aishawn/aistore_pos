@@ -1,6 +1,56 @@
 import { expect, test } from "@playwright/test";
 import { useLocalPreviewSession } from "./fixtures/local-preview";
 
+test("assistant settings default to auto and persist response preferences", async ({ page }) => {
+  await useLocalPreviewSession(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("sf_user", JSON.stringify({
+      id: "assistant-settings-user",
+      name: "Assistant Settings User",
+      username: "assistant-settings",
+      isAdmin: true,
+      roleCode: "ADMIN",
+      permissions: ["ai.assistant"],
+    }));
+  });
+
+  let assistantPayload: Record<string, unknown> | null = null;
+  await page.route("**/api/ai/config/client", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ code: 0, message: "ok", data: {
+      enabled: true,
+      assistantAvailable: true,
+      transcriptionAvailable: false,
+      aiTriggerKeywords: [],
+    } }),
+  }));
+  await page.route("**/api/ai/assistant", async (route) => {
+    assistantPayload = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({ status: 200, json: { code: 0, message: "ok", data: { answer: "Ready", intent: "qa" } } });
+  });
+
+  await page.goto("/assistant");
+  await page.getByRole("button", { name: "Assistant settings" }).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog.getByRole("radio", { name: /Auto/ })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("radio", { name: /Standard/ })).toHaveAttribute("aria-checked", "true");
+  await dialog.getByRole("radio", { name: /English/ }).click();
+  await dialog.getByRole("radio", { name: /Detailed/ }).click();
+  await page.keyboard.press("Escape");
+
+  const composer = page.locator("[data-assistant-composer]").last();
+  await composer.getByLabel("Ask Orithos AI").fill("请解释一下库存数据");
+  await composer.getByRole("button", { name: "Send message" }).click();
+  await expect.poll(() => assistantPayload).toMatchObject({ responseLanguage: "en", responseLength: "detailed" });
+
+  await page.reload();
+  await page.getByRole("button", { name: "Assistant settings" }).click();
+  const reopened = page.getByRole("dialog", { name: "Settings" });
+  await expect(reopened.getByRole("radio", { name: /English/ })).toHaveAttribute("aria-checked", "true");
+  await expect(reopened.getByRole("radio", { name: /Detailed/ })).toHaveAttribute("aria-checked", "true");
+});
+
 test("voice input stays editable and only queries after manual confirmation", async ({ page }) => {
   await useLocalPreviewSession(page);
   await page.addInitScript(() => {

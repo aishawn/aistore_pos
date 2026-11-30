@@ -34,10 +34,6 @@ public class GenerateResponseNode implements NodeAction {
             If tools are unavailable, explain which screen to use instead.
             """;
 
-    private static final String TURN_LANGUAGE_POLICY = """
-            Respond in the same language as the latest user message. If the user explicitly asks for a different response language, follow that request for this turn.
-            """;
-
     private final ChatClient chatClient;
     private final IntentConfigService configService;
     private final AiProperties properties;
@@ -107,7 +103,9 @@ public class GenerateResponseNode implements NodeAction {
         String configuredSystem = snapshot == null
                 ? FALLBACK_RESPOND
                 : snapshot.promptContent(IntentConfigService.PROMPT_RESPOND, FALLBACK_RESPOND);
-        String system = configuredSystem + "\n" + TURN_LANGUAGE_POLICY;
+        String responseLanguage = state.value("response_language", String.class).orElse("auto");
+        String responseLength = state.value("response_length", String.class).orElse("standard");
+        String system = configuredSystem + "\n" + responsePreferencePolicy(responseLanguage, responseLength);
         String history = state.value("conversation_history", String.class).orElse("");
         String storeContext = state.value("store_context", String.class).orElse("");
 
@@ -156,6 +154,20 @@ public class GenerateResponseNode implements NodeAction {
         }
 
         return Map.of("answer", answer == null ? "" : answer);
+    }
+
+    static String responsePreferencePolicy(String languagePreference, String lengthPreference) {
+        String languagePolicy = switch (languagePreference == null ? "auto" : languagePreference.toLowerCase()) {
+            case "en" -> "Respond in English, even when the user writes in another language.";
+            case "zh" -> "Respond in Simplified Chinese, even when the user writes in another language.";
+            default -> "Respond in the same language as the latest user message. If the user explicitly asks for a different response language, follow that request for this turn.";
+        };
+        String lengthPolicy = switch (lengthPreference == null ? "standard" : lengthPreference.toLowerCase()) {
+            case "concise" -> "Answer concisely in one to three short sentences unless detail is needed for accuracy or safety.";
+            case "detailed" -> "Give a detailed answer with useful steps and context, while avoiding repetition.";
+            default -> "Answer with a balanced level of detail.";
+        };
+        return languagePolicy + "\n" + lengthPolicy;
     }
 
     private static String deterministicFallback(String question, String intent) {

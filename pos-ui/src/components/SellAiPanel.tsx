@@ -10,12 +10,13 @@ import { AssistantComposer } from "@/components/AssistantComposer";
 import { AssistantShopfrontSync } from "@/components/AssistantShopfrontSync";
 import { AiCommandPreviewCard } from "@/components/ai/AiCommandPreviewCard";
 import { ManagerDailyBriefPanel } from "@/components/ai/ManagerDailyBriefPanel";
+import { AssistantSettingsDialog } from "@/components/ai/AssistantSettingsDialog";
 import { OrithosLogo } from "@/components/OrithosLogo";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { NEGATIVE_STOCK_REVIEW_HREF } from "@/lib/replenishment-safety";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, Boxes, ChevronDown, Eraser, ExternalLink, History, Lightbulb, MessageCircle, MoreHorizontal, PackageSearch, Plus, RefreshCw, ShoppingCart, Sparkles, Store, X } from "lucide-react";
+import { BarChart3, Boxes, ChevronDown, Eraser, ExternalLink, History, Lightbulb, MessageCircle, MoreHorizontal, PackageSearch, Plus, RefreshCw, Settings2, ShoppingCart, Sparkles, Store, X } from "lucide-react";
 import { cn, formatReportColumnHeader } from "@/lib/utils";
 import {
   askAssistant,
@@ -43,6 +44,7 @@ import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { AiFabIcon } from "@/components/AiFabIcon";
 import { useOptionalAiAssistant } from "@/lib/ai-assistant";
 import { useOptionalSellScreen, type LeftView } from "@/lib/sell-screen";
+import { loadAssistantPreferences, persistAssistantPreferences, type AssistantPreferences } from "@/lib/assistant-preferences";
 
 
 const FLOAT_SHADOW =
@@ -465,6 +467,8 @@ export function SellAiPanel({
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [compactViewport, setCompactViewport] = useState(false);
   const [workflowsOpen, setWorkflowsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [assistantPreferences, setAssistantPreferences] = useState<AssistantPreferences>(loadAssistantPreferences);
   const threadLoadRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -526,6 +530,7 @@ export function SellAiPanel({
     if (!pagePresentation || !expanded) return;
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
+      if (document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')) return;
       event.preventDefault();
       if (historyOpen) {
         setHistoryOpen(false);
@@ -1115,7 +1120,7 @@ export function SellAiPanel({
     }, assistantRequestTimeoutMs(text));
     try {
       const result = await readOperationsPreview(text, threadId, controller?.signal)
-        ?? await askAssistant(text, threadId, controller?.signal, surfaceFromPath(pathname));
+        ?? await askAssistant(text, threadId, controller?.signal, surfaceFromPath(pathname), assistantPreferences);
       if (controller?.signal.aborted && requestAbortReasonRef.current === "user") return;
       if (result.threadId) {
         setThreadId(result.threadId);
@@ -1501,7 +1506,13 @@ export function SellAiPanel({
             })}
           </div>
         </div>
+        <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="mt-auto flex h-11 w-full items-center gap-3 rounded-xl border border-white/70 px-3 text-sm text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]">
+          <Settings2 size={17} /> Settings
+        </button>
       </aside>
+      <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="absolute bottom-[92px] left-3 z-30 flex h-11 w-11 items-center justify-center rounded-full border border-white/80 bg-[var(--oh-surface-elevated)]/90 text-[var(--oh-muted)] shadow-lg backdrop-blur transition hover:text-[var(--oh-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] md:hidden">
+        <Settings2 size={18} />
+      </button>
       <section className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(255,255,255,.82),transparent_54%),linear-gradient(180deg,rgba(237,242,250,.2),rgba(237,242,250,.55))]" aria-hidden="true" />
         <header className="relative z-10 flex h-[72px] shrink-0 items-center justify-between px-5 sm:px-8 lg:px-10">
@@ -1534,6 +1545,15 @@ export function SellAiPanel({
 
   const panelDialogs = (
     <>
+      <AssistantSettingsDialog
+        open={settingsOpen}
+        preferences={assistantPreferences}
+        onChange={(next) => {
+          setAssistantPreferences(next);
+          persistAssistantPreferences(next);
+        }}
+        onClose={() => setSettingsOpen(false)}
+      />
       <ConfirmDialog
         open={!!pendingAction}
         title="Confirm Action"

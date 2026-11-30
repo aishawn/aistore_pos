@@ -1,4 +1,5 @@
 import { clearNativeReadCache } from "./native-read-cache";
+import type { AssistantPreferences } from "./assistant-preferences";
 /**
  * Typed client for the Orithos Spring Boot backend.
  * Unwraps the `{ code, message, data }` envelope. The same-origin Next BFF
@@ -1069,6 +1070,7 @@ export function askAssistant(
   threadId?: string | null,
   signal?: AbortSignal,
   surface?: string | null,
+  preferences?: AssistantPreferences,
 ): Promise<AssistantResponse> {
   return api.post<AssistantResponse>(
     "/api/ai/assistant",
@@ -1076,6 +1078,8 @@ export function askAssistant(
       question,
       threadId: threadId || undefined,
       surface: surface || undefined,
+      responseLanguage: preferences?.responseLanguage ?? "auto",
+      responseLength: preferences?.responseLength ?? "standard",
     },
     { signal },
   );

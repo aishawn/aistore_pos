@@ -56,7 +56,8 @@ class AiAssistantControllerTest {
         ObjectProvider<PosAssistantGraphService> graph = mock(ObjectProvider.class);
         PosAssistantGraphService service = mock(PosAssistantGraphService.class);
         when(graph.getIfAvailable()).thenReturn(service);
-        when(service.ask(eq("What should I reorder?"), isNull(), any(TenantContext.class), isNull()))
+        when(service.ask(eq("What should I reorder?"), isNull(), any(TenantContext.class), isNull(),
+                eq("auto"), eq("standard")))
                 .thenThrow(new IllegalStateException("provider request id=secret-123",
                         new IllegalArgumentException("api-key=private-value")));
         TenantContext tenant = new TenantContext(42L, 7L, 3L, java.util.List.of(3L),
@@ -97,7 +98,8 @@ class AiAssistantControllerTest {
                 null, 91L, java.util.List.of(), java.util.List.of(), "report_sales", "deterministic", false,
                 "2026-11-12T07:30:00+10:30", "orithos_ledger", "current_authenticated_store",
                 "2026-11-11", "2026-11-11", "Australia/Melbourne", "available");
-        when(service.ask(eq("What were sales and profit yesterday?"), isNull(), eq(tenant), isNull()))
+        when(service.ask(eq("What were sales and profit yesterday?"), isNull(), eq(tenant), isNull(),
+                eq("auto"), eq("standard")))
                 .thenReturn(assistantResult);
         AiAssistantController controller = new AiAssistantController(
                 graph, mock(ObjectProvider.class), tenants, mock(AiReportSnapshotService.class),
