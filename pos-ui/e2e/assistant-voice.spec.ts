@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { useLocalPreviewSession } from "./fixtures/local-preview";
 
-test("assistant settings default to auto and persist response preferences", async ({ page }) => {
+test("assistant settings default to English and persist response preferences", async ({ page }) => {
   await useLocalPreviewSession(page);
   await page.addInitScript(() => {
     localStorage.setItem("sf_user", JSON.stringify({
@@ -13,6 +13,16 @@ test("assistant settings default to auto and persist response preferences", asyn
       permissions: ["ai.assistant"],
     }));
   });
+
+  await page.route("**/api/ai/manager/daily-brief", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ code: 0, message: "ok", data: {
+      id: 1, businessDate: "2026-11-30", timezone: "Australia/Melbourne", dataAsOf: null,
+      dataQuality: { status: "FRESH", expectedProducts: 1, capturedProducts: 1, productCoverage: 1, observedDays: 21, gapDays: 0, invalidSnapshots: 0 },
+      revision: 1, modelStatus: "TEMPLATE", summaryEn: "No exceptions.", summaryZh: "没有异常。", cards: [], createdAt: null,
+    } }),
+  }));
 
   let assistantPayload: Record<string, unknown> | null = null;
   await page.route("**/api/ai/config/client", (route) => route.fulfill({
@@ -33,9 +43,8 @@ test("assistant settings default to auto and persist response preferences", asyn
   await page.goto("/assistant");
   await page.getByRole("button", { name: "Assistant settings" }).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
-  await expect(dialog.getByRole("radio", { name: /Auto/ })).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("radio", { name: /English/ })).toHaveAttribute("aria-checked", "true");
   await expect(dialog.getByRole("radio", { name: /Standard/ })).toHaveAttribute("aria-checked", "true");
-  await dialog.getByRole("radio", { name: /English/ }).click();
   await dialog.getByRole("radio", { name: /Detailed/ }).click();
   await page.keyboard.press("Escape");
 
@@ -49,6 +58,57 @@ test("assistant settings default to auto and persist response preferences", asyn
   const reopened = page.getByRole("dialog", { name: "Settings" });
   await expect(reopened.getByRole("radio", { name: /English/ })).toHaveAttribute("aria-checked", "true");
   await expect(reopened.getByRole("radio", { name: /Detailed/ })).toHaveAttribute("aria-checked", "true");
+});
+
+test("daily brief groups matching issues and opens their details in a modal", async ({ page }) => {
+  await useLocalPreviewSession(page);
+  await page.addInitScript(() => {
+    localStorage.setItem("sf_user", JSON.stringify({
+      id: "daily-brief-user",
+      name: "Daily Brief User",
+      username: "daily-brief",
+      isAdmin: true,
+      roleCode: "ADMIN",
+      permissions: ["ai.assistant", "ai.manager.brief.read"],
+    }));
+  });
+  await page.route("**/api/ai/manager/daily-brief", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({ code: 0, message: "ok", data: {
+      id: 10,
+      businessDate: "2026-11-30",
+      timezone: "Australia/Melbourne",
+      dataAsOf: null,
+      dataQuality: { status: "REVIEW", expectedProducts: 20, capturedProducts: 20, productCoverage: 1, observedDays: 21, gapDays: 0, invalidSnapshots: 0 },
+      revision: 1,
+      modelStatus: "TEMPLATE",
+      summaryEn: "3 items need review.",
+      summaryZh: "有 3 项需要核对。",
+      createdAt: "2026-11-30T00:00:00Z",
+      cards: [
+        { id: "negative-1", type: "NEGATIVE_STOCK", priority: 1, titleEn: "Negative stock", titleZh: "负库存", summaryEn: "Stock count is below zero.", summaryZh: "库存小于零。", productId: 1, productName: "Product One", evidence: { onHand: -2 }, detailsHref: "/stock/replenishment", actionEn: "Review in POS", actionZh: "在 POS 中核对", requiresReview: true },
+        { id: "negative-2", type: "NEGATIVE_STOCK", priority: 1, titleEn: "Negative stock", titleZh: "负库存", summaryEn: "Stock count is below zero.", summaryZh: "库存小于零。", productId: 2, productName: "Product Two", evidence: { onHand: -1 }, detailsHref: "/stock/replenishment", actionEn: "Review in POS", actionZh: "在 POS 中核对", requiresReview: true },
+        { id: "quality-1", type: "INVENTORY_DATA_QUALITY", priority: 0, titleEn: "Inventory data needs review", titleZh: "库存数据需要核对", summaryEn: "Inventory coverage needs review.", summaryZh: "库存覆盖率需要核对。", productId: null, productName: null, evidence: { status: "REVIEW" }, detailsHref: "/stock/replenishment", actionEn: "Review inventory data", actionZh: "检查库存数据", requiresReview: true },
+      ],
+    } }),
+  }));
+
+  await page.goto("/assistant");
+  const categories = page.getByRole("list", { name: "Issue categories" });
+  await expect(categories.getByRole("listitem")).toHaveCount(2);
+  const negativeStock = categories.getByRole("button", { name: /Negative stock/ });
+  await expect(negativeStock).toContainText("2");
+  await expect(negativeStock).toContainText("Product One");
+  await expect(negativeStock).toContainText("Product Two");
+  await negativeStock.click();
+
+  const details = page.getByRole("dialog", { name: "Negative stock" });
+  await expect(details.getByText("Product One")).toBeVisible();
+  await expect(details.getByText("Product Two")).toBeVisible();
+  await expect(details.getByRole("button", { name: "Resolved" })).toHaveCount(2);
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
 });
 
 test("voice input stays editable and only queries after manual confirmation", async ({ page }) => {

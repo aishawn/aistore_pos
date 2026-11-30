@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import Link from "next/link";
-import { Check, CheckCheck, CircleAlert, RefreshCw, ThumbsDown } from "lucide-react";
+import { Check, CheckCheck, ChevronRight, CircleAlert, RefreshCw, ThumbsDown, X } from "lucide-react";
+import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useAuth } from "@/lib/auth";
+import { groupManagerDailyBriefCards, type AiManagerDailyBriefGroup } from "@/lib/manager-daily-brief-groups";
 import {
   fetchAiManagerDailyBrief,
   refreshAiManagerDailyBrief,
@@ -11,10 +13,19 @@ import {
   type AiManagerDailyBrief,
   type AiManagerDailyBriefCard,
 } from "@/lib/api";
+import type { AssistantResponseLanguage } from "@/lib/assistant-preferences";
 
 type FeedbackStatus = "CONFIRMED" | "INVALID" | "RESOLVED";
 
-export function ManagerDailyBriefPanel() {
+const groupLabels: Record<string, { en: string; zh: string }> = {
+  INVENTORY_DATA_QUALITY: { en: "Inventory data quality", zh: "库存数据质量" },
+  NEGATIVE_STOCK: { en: "Negative stock", zh: "负库存" },
+  RECENT_SALES_NO_STOCK: { en: "Sales with no stock", zh: "有销量但无库存" },
+  SUPPLIER_DATA_MISSING: { en: "Supplier details", zh: "供应商资料" },
+  COST_DATA_MISSING: { en: "Cost data", zh: "成本资料" },
+};
+
+export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage: AssistantResponseLanguage }) {
   const { ready, hasPermission, user } = useAuth();
   const allowed = ready && hasPermission("ai.manager.brief.read");
   const scope = `${user?.vendorId ?? "unknown"}:${user?.outletId ?? "unknown"}`;
@@ -26,7 +37,13 @@ export function ManagerDailyBriefPanel() {
   const error = errorState?.scope === scope ? errorState.message : null;
   const [feedbackState, setFeedbackState] = useState<{ scope: string; values: Record<string, FeedbackStatus> } | null>(null);
   const feedback = feedbackState?.scope === scope ? feedbackState.values : {};
-  const chinese = typeof navigator !== "undefined" && navigator.language.toLowerCase().startsWith("zh");
+  const [selectedGroupType, setSelectedGroupType] = useState<string | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const chinese = responseLanguage === "zh";
+  const groups = brief ? groupManagerDailyBriefCards(brief.cards) : [];
+  const selectedGroup = groups.find((group) => group.type === selectedGroupType) ?? null;
+
+  useDialogFocus(Boolean(selectedGroup), () => setSelectedGroupType(null), selectedGroupType, closeButtonRef);
 
   useEffect(() => {
     if (!allowed) return;
@@ -47,6 +64,7 @@ export function ManagerDailyBriefPanel() {
       const next = await refreshAiManagerDailyBrief();
       setBriefState({ scope, value: next });
       setFeedbackState({ scope, values: {} });
+      setSelectedGroupType(null);
       setErrorState(null);
     } catch (cause) {
       setErrorState({ scope, message: cause instanceof Error ? cause.message : "Could not refresh the daily brief." });
@@ -70,7 +88,7 @@ export function ManagerDailyBriefPanel() {
   };
 
   const qualityLabel = brief?.dataQuality.status === "FRESH"
-    ? (chinese ? "库存数据新鲜" : "Inventory data fresh")
+    ? (chinese ? "库存数据已更新" : "Inventory data is current")
     : (chinese ? "库存数据需核对" : "Inventory data needs review");
 
   return (
@@ -100,33 +118,100 @@ export function ManagerDailyBriefPanel() {
       {error && <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-rose-700"><CircleAlert size={16} className="mt-0.5 shrink-0" />{error}</p>}
       {brief && brief.cards.length === 0 && !loading && <p className="mt-4 text-sm text-[var(--oh-muted)]">{chinese ? "目前没有发现需要核对的库存或商品资料异常。" : "No inventory or catalogue exceptions need review right now."}</p>}
 
-      {brief && brief.cards.length > 0 && <ul className="mt-4 divide-y divide-[var(--oh-border)] border-y border-[var(--oh-border)]">
-        {brief.cards.map((card) => {
-          const title = chinese ? card.titleZh : card.titleEn;
-          const status = feedback[card.id];
-          return <li key={card.id} className="grid gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm font-semibold text-[var(--oh-text)]">{title}{card.productName ? ` · ${card.productName}` : ""}</h3>
-                {card.requiresReview && <span className="text-xs font-medium text-amber-800">{chinese ? "需人工核对" : "Review required"}</span>}
-              </div>
-              <p className="mt-1 text-sm leading-5 text-[var(--oh-text-secondary)]">{chinese ? card.summaryZh : card.summaryEn}</p>
-              {Object.keys(card.evidence).length > 0 && <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--oh-muted)]">
-                {Object.entries(card.evidence).map(([key, value]) => <div key={key} className="flex gap-1"><dt>{evidenceLabel(key, chinese)}:</dt><dd>{evidenceValue(key, value, chinese)}</dd></div>)}
-              </dl>}
-              <Link href={card.detailsHref} className="mt-2 inline-flex min-h-9 items-center text-sm font-medium text-[var(--oh-primary)] underline-offset-2 hover:underline">{chinese ? card.actionZh : card.actionEn}</Link>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-              <button type="button" aria-pressed={status === "CONFIRMED"} onClick={() => void submitFeedback(card, "CONFIRMED")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${status === "CONFIRMED" ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-[var(--oh-border)] hover:bg-[var(--oh-surface)]"}`}><Check size={14} />{chinese ? "有效" : "Valid"}</button>
-              <button type="button" aria-pressed={status === "INVALID"} onClick={() => void submitFeedback(card, "INVALID")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${status === "INVALID" ? "border-rose-600 bg-rose-50 text-rose-900" : "border-[var(--oh-border)] hover:bg-[var(--oh-surface)]"}`}><ThumbsDown size={14} />{chinese ? "无效" : "Invalid"}</button>
-              <button type="button" aria-pressed={status === "RESOLVED"} onClick={() => void submitFeedback(card, "RESOLVED")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${status === "RESOLVED" ? "border-sky-600 bg-sky-50 text-sky-900" : "border-[var(--oh-border)] hover:bg-[var(--oh-surface)]"}`}><CheckCheck size={14} />{chinese ? "已处理" : "Resolved"}</button>
-              {status && <span className="sr-only" role="status">{chinese ? "反馈已记录" : "Feedback recorded"}</span>}
-            </div>
-          </li>;
-        })}
+      {groups.length > 0 && <ul aria-label={chinese ? "问题类别" : "Issue categories"} className="mt-4 grid gap-3 sm:grid-cols-2">
+        {groups.map((group) => <li key={group.type}><BriefGroupCard group={group} chinese={chinese} onOpen={() => setSelectedGroupType(group.type)} /></li>)}
       </ul>}
+
+      {selectedGroup && brief && <BriefDetailsDialog
+        group={selectedGroup}
+        brief={brief}
+        chinese={chinese}
+        feedback={feedback}
+        error={error}
+        closeButtonRef={closeButtonRef}
+        onClose={() => setSelectedGroupType(null)}
+        onFeedback={submitFeedback}
+      />}
     </section>
   );
+}
+
+function BriefGroupCard({ group, chinese, onOpen }: { group: AiManagerDailyBriefGroup; chinese: boolean; onOpen: () => void }) {
+  const first = group.cards[0];
+  const category = groupLabels[group.type];
+  const title = category ? (chinese ? category.zh : category.en) : (chinese ? first.titleZh : first.titleEn);
+  const samples = group.cards.slice(0, 2).map((card) => card.productName ?? (chinese ? card.titleZh : card.titleEn));
+  const remaining = group.cards.length - samples.length;
+
+  return <button type="button" onClick={onOpen} aria-haspopup="dialog" className="group flex min-h-[126px] w-full items-center justify-between gap-4 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/75 p-4 text-left transition hover:border-[var(--oh-primary)]/50 hover:bg-[var(--oh-surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]">
+    <span className="min-w-0">
+      <span className="flex items-center gap-2">
+        <span className="truncate text-sm font-semibold text-[var(--oh-text)]">{title}</span>
+        <span className="shrink-0 rounded-full bg-[var(--oh-orange-light)] px-2 py-0.5 text-xs font-semibold text-[var(--oh-primary)]">{group.cards.length}</span>
+      </span>
+      <span className="mt-2 block text-sm text-[var(--oh-text-secondary)]">{samples.join(" · ")}{remaining > 0 ? (chinese ? ` 等 ${remaining} 项` : ` + ${remaining} more`) : ""}</span>
+      <span className="mt-1 block text-xs text-[var(--oh-muted)]">{chinese ? "点击查看全部详情" : "Select to view all details"}</span>
+    </span>
+    <ChevronRight size={18} className="shrink-0 text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" />
+  </button>;
+}
+
+function BriefDetailsDialog({ group, brief, chinese, feedback, error, closeButtonRef, onClose, onFeedback }: {
+  group: AiManagerDailyBriefGroup;
+  brief: AiManagerDailyBrief;
+  chinese: boolean;
+  feedback: Record<string, FeedbackStatus>;
+  error: string | null;
+  closeButtonRef: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  onFeedback: (card: AiManagerDailyBriefCard, status: FeedbackStatus) => void;
+}) {
+  const category = groupLabels[group.type];
+  const title = category ? (chinese ? category.zh : category.en) : (chinese ? group.cards[0].titleZh : group.cards[0].titleEn);
+
+  return <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section role="dialog" aria-modal="true" aria-labelledby="brief-dialog-title" className="flex max-h-[min(86vh,760px)] w-full max-w-[780px] flex-col overflow-hidden rounded-2xl border border-white/80 bg-[var(--oh-surface-elevated)] shadow-[0_24px_80px_rgba(20,34,57,.28)]">
+      <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--oh-border)] px-5 py-4 sm:px-6">
+        <div>
+          <h2 id="brief-dialog-title" className="text-lg font-semibold text-[var(--oh-text)]">{title}</h2>
+          <p className="mt-1 text-sm text-[var(--oh-muted)]">{group.cards.length} {chinese ? "项 · " : group.cards.length === 1 ? "item · " : "items · "}{brief.businessDate}</p>
+        </div>
+        <button ref={closeButtonRef} type="button" aria-label={chinese ? "关闭详情" : "Close details"} onClick={onClose} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"><X size={18} /></button>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 sm:px-6">
+        <ul className="divide-y divide-[var(--oh-border)]">
+          {group.cards.map((card) => <BriefDetailRow key={card.id} card={card} chinese={chinese} status={feedback[card.id]} onFeedback={onFeedback} />)}
+        </ul>
+        {error && <p role="alert" className="mt-3 text-sm text-rose-700">{error}</p>}
+      </div>
+    </section>
+  </div>;
+}
+
+function BriefDetailRow({ card, chinese, status, onFeedback }: {
+  card: AiManagerDailyBriefCard;
+  chinese: boolean;
+  status?: FeedbackStatus;
+  onFeedback: (card: AiManagerDailyBriefCard, status: FeedbackStatus) => void;
+}) {
+  const title = chinese ? card.titleZh : card.titleEn;
+  return <li className="py-4 first:pt-2 last:pb-2">
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <h3 className="text-sm font-semibold text-[var(--oh-text)]">{title}{card.productName ? ` · ${card.productName}` : ""}</h3>
+      {card.requiresReview && <span className="text-xs font-medium text-amber-800">{chinese ? "需人工核对" : "Review required"}</span>}
+    </div>
+    <p className="mt-1 text-sm leading-5 text-[var(--oh-text-secondary)]">{chinese ? card.summaryZh : card.summaryEn}</p>
+    {Object.keys(card.evidence).length > 0 && <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--oh-muted)]">
+      {Object.entries(card.evidence).map(([key, value]) => <div key={key} className="flex gap-1"><dt>{evidenceLabel(key, chinese)}:</dt><dd>{evidenceValue(key, value, chinese)}</dd></div>)}
+    </dl>}
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <Link href={card.detailsHref} className="inline-flex min-h-9 items-center pr-2 text-sm font-medium text-[var(--oh-primary)] underline-offset-2 hover:underline">{chinese ? card.actionZh : card.actionEn}</Link>
+      <button type="button" aria-pressed={status === "CONFIRMED"} onClick={() => onFeedback(card, "CONFIRMED")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${status === "CONFIRMED" ? "border-emerald-600 bg-emerald-50 text-emerald-900" : "border-[var(--oh-border)] hover:bg-[var(--oh-surface)]"}`}><Check size={14} />{chinese ? "有效" : "Valid"}</button>
+      <button type="button" aria-pressed={status === "INVALID"} onClick={() => onFeedback(card, "INVALID")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${status === "INVALID" ? "border-rose-600 bg-rose-50 text-rose-900" : "border-[var(--oh-border)] hover:bg-[var(--oh-surface)]"}`}><ThumbsDown size={14} />{chinese ? "无效" : "Invalid"}</button>
+      <button type="button" aria-pressed={status === "RESOLVED"} onClick={() => onFeedback(card, "RESOLVED")} className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium ${status === "RESOLVED" ? "border-sky-600 bg-sky-50 text-sky-900" : "border-[var(--oh-border)] hover:bg-[var(--oh-surface)]"}`}><CheckCheck size={14} />{chinese ? "已处理" : "Resolved"}</button>
+      {status && <span className="sr-only" role="status">{chinese ? "反馈已记录" : "Feedback recorded"}</span>}
+    </div>
+  </li>;
 }
 
 function evidenceLabel(key: string, chinese: boolean): string {

@@ -45,7 +45,7 @@ export function AssistantSettingsDialog({ open, preferences, onChange, onClose }
         <div className="space-y-6 px-5 py-5">
           <fieldset>
             <legend className="text-sm font-semibold text-[var(--oh-text)]">Response language</legend>
-            <p className="mt-1 text-xs leading-5 text-[var(--oh-muted)]">Auto follows your question, so English is not forced into Chinese.</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--oh-muted)]">Choose Auto to follow the language of your question.</p>
             <div role="radiogroup" aria-label="Response language" className="mt-3 grid gap-2">
               {languageOptions.map((option) => {
                 const selected = preferences.responseLanguage === option.value;

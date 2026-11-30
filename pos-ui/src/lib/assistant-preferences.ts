@@ -12,11 +12,12 @@ export interface AssistantPreferenceStorage {
 }
 
 export const DEFAULT_ASSISTANT_PREFERENCES: AssistantPreferences = {
-  responseLanguage: "auto",
+  responseLanguage: "en",
   responseLength: "standard",
 };
 
 const STORAGE_KEY = "orithos.ai.preferences";
+const STORAGE_VERSION = 2;
 const RESPONSE_LANGUAGES = new Set<AssistantResponseLanguage>(["auto", "en", "zh"]);
 const RESPONSE_LENGTHS = new Set<AssistantResponseLength>(["concise", "standard", "detailed"]);
 
@@ -34,12 +35,18 @@ export function loadAssistantPreferences(storage = browserStorage()): AssistantP
   try {
     const parsed: unknown = JSON.parse(storage.getItem(STORAGE_KEY) ?? "null");
     if (!parsed || typeof parsed !== "object") return DEFAULT_ASSISTANT_PREFERENCES;
-    const value = parsed as Partial<AssistantPreferences>;
+    const value = parsed as Partial<AssistantPreferences> & { version?: number };
     if (!RESPONSE_LANGUAGES.has(value.responseLanguage as AssistantResponseLanguage)
       || !RESPONSE_LENGTHS.has(value.responseLength as AssistantResponseLength)) {
       return DEFAULT_ASSISTANT_PREFERENCES;
     }
-    return { responseLanguage: value.responseLanguage as AssistantResponseLanguage, responseLength: value.responseLength as AssistantResponseLength };
+    if (value.version != null && value.version !== STORAGE_VERSION) return DEFAULT_ASSISTANT_PREFERENCES;
+    return {
+      responseLanguage: value.version == null && value.responseLanguage === "auto"
+        ? "en"
+        : value.responseLanguage as AssistantResponseLanguage,
+      responseLength: value.responseLength as AssistantResponseLength,
+    };
   } catch {
     return DEFAULT_ASSISTANT_PREFERENCES;
   }
@@ -48,7 +55,7 @@ export function loadAssistantPreferences(storage = browserStorage()): AssistantP
 export function saveAssistantPreferences(storage: AssistantPreferenceStorage | null, preferences: AssistantPreferences): void {
   if (!storage) return;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+    storage.setItem(STORAGE_KEY, JSON.stringify({ ...preferences, version: STORAGE_VERSION }));
   } catch {
     // Preferences remain usable for this session when browser storage is unavailable.
   }
