@@ -42,6 +42,9 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage:
   const chinese = responseLanguage === "zh";
   const groups = brief ? groupManagerDailyBriefCards(brief.cards) : [];
   const selectedGroup = groups.find((group) => group.type === selectedGroupType) ?? null;
+  const briefSummary = brief && groups.length > 0
+    ? (chinese ? `${brief.cards.length} 项待核对，分为 ${groups.length} 类。` : `${brief.cards.length} items to review across ${groups.length} categories.`)
+    : brief ? (chinese ? brief.summaryZh : brief.summaryEn) : "";
 
   useDialogFocus(Boolean(selectedGroup), () => setSelectedGroupType(null), selectedGroupType, closeButtonRef);
 
@@ -101,7 +104,7 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage:
             </h2>
             {brief && <span className="text-xs text-[var(--oh-muted)]">{brief.businessDate} · {brief.timezone} · v{brief.revision}</span>}
           </div>
-          {brief && <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">{chinese ? brief.summaryZh : brief.summaryEn}</p>}
+          {brief && <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">{briefSummary}</p>}
           {brief && <p className="mt-1 text-xs text-[var(--oh-muted)]">
             {qualityLabel}
             {brief.dataQuality.productCoverage != null && ` · ${Math.round(brief.dataQuality.productCoverage * 100)}%`}
@@ -118,7 +121,7 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage:
       {error && <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-rose-700"><CircleAlert size={16} className="mt-0.5 shrink-0" />{error}</p>}
       {brief && brief.cards.length === 0 && !loading && <p className="mt-4 text-sm text-[var(--oh-muted)]">{chinese ? "目前没有发现需要核对的库存或商品资料异常。" : "No inventory or catalogue exceptions need review right now."}</p>}
 
-      {groups.length > 0 && <ul aria-label={chinese ? "问题类别" : "Issue categories"} className="mt-4 grid gap-3 sm:grid-cols-2">
+      {groups.length > 0 && <ul aria-label={chinese ? "问题类别" : "Issue categories"} className="mt-3 grid gap-3 sm:grid-cols-2">
         {groups.map((group) => <li key={group.type}><BriefGroupCard group={group} chinese={chinese} onOpen={() => setSelectedGroupType(group.type)} /></li>)}
       </ul>}
 
@@ -140,19 +143,21 @@ function BriefGroupCard({ group, chinese, onOpen }: { group: AiManagerDailyBrief
   const first = group.cards[0];
   const category = groupLabels[group.type];
   const title = category ? (chinese ? category.zh : category.en) : (chinese ? first.titleZh : first.titleEn);
-  const samples = group.cards.slice(0, 2).map((card) => card.productName ?? (chinese ? card.titleZh : card.titleEn));
-  const remaining = group.cards.length - samples.length;
+  const productCount = group.cards.filter((card) => card.productId != null).length;
+  const summary = productCount > 0
+    ? (chinese ? `${productCount} 个商品需要核对` : `${productCount} ${productCount === 1 ? "product" : "products"} need review`)
+    : (chinese ? first.summaryZh : first.summaryEn);
 
-  return <button type="button" onClick={onOpen} aria-haspopup="dialog" className="group flex min-h-[126px] w-full items-center justify-between gap-4 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/75 p-4 text-left transition hover:border-[var(--oh-primary)]/50 hover:bg-[var(--oh-surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]">
-    <span className="min-w-0">
+  return <button type="button" onClick={onOpen} aria-haspopup="dialog" className="group flex min-h-[112px] w-full items-center justify-between gap-4 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/75 p-4 text-left transition hover:border-[var(--oh-primary)]/50 hover:bg-[var(--oh-surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]">
+    <span className="min-w-0 flex-1">
       <span className="flex items-center gap-2">
         <span className="truncate text-sm font-semibold text-[var(--oh-text)]">{title}</span>
         <span className="shrink-0 rounded-full bg-[var(--oh-orange-light)] px-2 py-0.5 text-xs font-semibold text-[var(--oh-primary)]">{group.cards.length}</span>
       </span>
-      <span className="mt-2 block text-sm text-[var(--oh-text-secondary)]">{samples.join(" · ")}{remaining > 0 ? (chinese ? ` 等 ${remaining} 项` : ` + ${remaining} more`) : ""}</span>
-      <span className="mt-1 block text-xs text-[var(--oh-muted)]">{chinese ? "点击查看全部详情" : "Select to view all details"}</span>
+      <span className="mt-2 block text-sm text-[var(--oh-text-secondary)]">{summary}</span>
+      {first.productName && <span title={first.productName} className="mt-1 block truncate text-xs text-[var(--oh-muted)]">{chinese ? "例如：" : "Example: "}{first.productName}</span>}
     </span>
-    <ChevronRight size={18} className="shrink-0 text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" />
+    <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--oh-primary)]">{chinese ? "查看" : "View"}<ChevronRight size={17} className="text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" /></span>
   </button>;
 }
 

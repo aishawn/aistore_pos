@@ -61,6 +61,7 @@ test("assistant settings default to English and persist response preferences", a
 });
 
 test("daily brief groups matching issues and opens their details in a modal", async ({ page }) => {
+  await page.setViewportSize({ width: 1854, height: 939 });
   await useLocalPreviewSession(page);
   await page.addInitScript(() => {
     localStorage.setItem("sf_user", JSON.stringify({
@@ -100,7 +101,16 @@ test("daily brief groups matching issues and opens their details in a modal", as
   const negativeStock = categories.getByRole("button", { name: /Negative stock/ });
   await expect(negativeStock).toContainText("2");
   await expect(negativeStock).toContainText("Product One");
-  await expect(negativeStock).toContainText("Product Two");
+  await expect(negativeStock).toContainText("2 products need review");
+  await expect(negativeStock).not.toContainText("Product Two");
+
+  const firstWorkflow = page.getByRole("button", { name: /Check stock levels/ });
+  await expect(firstWorkflow).toBeVisible();
+  const workflowBox = await firstWorkflow.boundingBox();
+  const composerBox = await page.locator("[data-assistant-composer]").last().boundingBox();
+  expect(workflowBox).not.toBeNull();
+  expect(composerBox).not.toBeNull();
+  expect((workflowBox?.y ?? 0) + (workflowBox?.height ?? 0)).toBeLessThanOrEqual(composerBox?.y ?? 0);
   await negativeStock.click();
 
   const details = page.getByRole("dialog", { name: "Negative stock" });
