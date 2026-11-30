@@ -1472,7 +1472,7 @@ export function SellAiPanel({
   const workspaceUi = (
     <div className="ai-assistant-shell pointer-events-auto relative z-10 flex h-full w-full overflow-hidden bg-[var(--oh-surface)]">
       <div
-        className="ai-assistant-backdrop pointer-events-none absolute inset-0 z-0 bg-[url('/images/ai-assistant-background.webp')] bg-cover bg-[center_bottom] opacity-75"
+        className="ai-assistant-backdrop pointer-events-none absolute inset-0 z-0 bg-[url('/images/ai-assistant-background.webp')] bg-cover bg-[center_bottom] opacity-35"
         aria-hidden="true"
       />
       <div
@@ -1517,7 +1517,7 @@ export function SellAiPanel({
         <header className="relative z-10 flex h-[72px] shrink-0 items-center justify-between px-5 sm:px-8 lg:px-10">
           <div className="flex items-center gap-2 md:hidden"><Link href="/dashboard" aria-label="Open Dashboard" title="Dashboard" className="inline-flex min-h-11 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] focus-visible:ring-offset-2"><OrithosLogo /></Link></div>
           <div className="relative ml-auto flex items-center gap-2">
-            <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-label="Chat history" title="Chat history" className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)]/70"><MoreHorizontal size={18} /></button>
+            <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-label="Chat history" title="Chat history" className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)]/70 md:hidden"><MoreHorizontal size={18} /></button>
           </div>
         </header>
         {historyError && <p role="alert" className="relative z-10 px-4 py-2 text-sm text-rose-700">{historyError}</p>}

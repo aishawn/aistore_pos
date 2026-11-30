@@ -90,9 +90,14 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage:
     }
   };
 
-  const qualityLabel = brief?.dataQuality.status === "FRESH"
-    ? (chinese ? "库存数据已更新" : "Inventory data is current")
-    : (chinese ? "库存数据需核对" : "Inventory data needs review");
+  const qualityStatus = brief?.dataQuality.status.toUpperCase();
+  const qualityLabel = qualityStatus === "FRESH"
+    ? (chinese ? "库存数据已更新" : "Inventory data is up to date")
+    : qualityStatus === "STALE"
+      ? (chinese ? "库存数据不完整" : "Inventory data is incomplete")
+      : qualityStatus === "UNAVAILABLE"
+        ? (chinese ? "库存数据不可用" : "Inventory data unavailable")
+        : (chinese ? "部分库存记录需要核对" : "Some stock records need review");
 
   return (
     <section aria-labelledby="manager-brief-title" className="relative z-10 mx-auto mb-6 w-full max-w-[1080px] border-b border-[var(--oh-border)] pb-5">
@@ -102,13 +107,13 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage:
             <h2 id="manager-brief-title" className="text-lg font-semibold text-[var(--oh-text)]">
               {chinese ? "每日经营摘要" : "Daily store brief"}
             </h2>
-            {brief && <span className="text-xs text-[var(--oh-muted)]">{brief.businessDate} · {brief.timezone} · v{brief.revision}</span>}
+            {brief && <span className="text-xs text-[var(--oh-muted)]">{formatBriefDate(brief.businessDate, chinese)}</span>}
           </div>
           {brief && <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">{briefSummary}</p>}
-          {brief && <p className="mt-1 text-xs text-[var(--oh-muted)]">
-            {qualityLabel}
-            {brief.dataQuality.productCoverage != null && ` · ${Math.round(brief.dataQuality.productCoverage * 100)}%`}
-            {brief.dataAsOf && ` · ${chinese ? "最近库存更新时间" : "Latest stock update"}: ${new Intl.DateTimeFormat(chinese ? "zh-CN" : "en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: brief.timezone }).format(new Date(brief.dataAsOf))}`}
+          {brief && <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-[var(--oh-muted)]">
+            <span>{qualityLabel}</span>
+            {brief.dataQuality.productCoverage != null && <span>{chinese ? `覆盖率 ${Math.round(brief.dataQuality.productCoverage * 100)}%` : `${Math.round(brief.dataQuality.productCoverage * 100)}% coverage`}</span>}
+            {brief.dataAsOf && <span>{chinese ? "最近更新" : "Updated"} {new Intl.DateTimeFormat(chinese ? "zh-CN" : "en-AU", { dateStyle: "medium", timeStyle: "short", timeZone: brief.timezone }).format(new Date(brief.dataAsOf))}</span>}
           </p>}
         </div>
         <button type="button" onClick={() => void refresh()} disabled={refreshing || loading} className="inline-flex h-10 shrink-0 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-medium text-[var(--oh-text)] hover:bg-[var(--oh-surface)] disabled:cursor-wait disabled:opacity-60">
@@ -137,6 +142,12 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage:
       />}
     </section>
   );
+}
+
+function formatBriefDate(businessDate: string, chinese: boolean): string {
+  const date = new Date(`${businessDate}T12:00:00Z`);
+  if (!Number.isFinite(date.getTime())) return businessDate;
+  return new Intl.DateTimeFormat(chinese ? "zh-CN" : "en-AU", { dateStyle: "medium", timeZone: "UTC" }).format(date);
 }
 
 function BriefGroupCard({ group, chinese, onOpen }: { group: AiManagerDailyBriefGroup; chinese: boolean; onOpen: () => void }) {
