@@ -94,6 +94,26 @@ class ReplenishmentWorkspaceControllerTest {
     }
 
     @Test
+    void outletInventoryAnomalyLookupCastsTheNumericOutletIdToTheMappingColumnType() throws Exception {
+        var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
+        var zones = mock(com.orithos.common.BusinessTimezoneService.class);
+        when(zones.zoneForVendor(1L)).thenReturn(java.time.ZoneId.of("Australia/Melbourne"));
+        when(jdbc.queryForObject(anyString(), org.mockito.ArgumentMatchers.eq(Integer.class),
+                org.mockito.ArgumentMatchers.any(Object[].class))).thenReturn(0);
+        when(jdbc.query(org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.PreparedStatementCreator.class),
+                org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.RowMapper.class)))
+                .thenReturn(List.of());
+
+        new ReplenishmentWorkspaceService(jdbc, "false", zones)
+                .plan(new TenantContext(1L, 2L, 3L, List.of(3L), Set.of()), 21, false, false);
+
+        var sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(jdbc).queryForObject(sql.capture(), org.mockito.ArgumentMatchers.eq(Integer.class),
+                org.mockito.ArgumentMatchers.any(Object[].class));
+        assertTrue(sql.getValue().contains("outlet_id=CAST(? AS TEXT)"));
+    }
+
+    @Test
     void workspaceExcludesNegativeStockWithVerifiedSalesFromDraftSuggestions() throws Exception {
         var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         var zones = mock(com.orithos.common.BusinessTimezoneService.class);

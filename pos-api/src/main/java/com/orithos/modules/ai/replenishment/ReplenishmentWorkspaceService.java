@@ -354,7 +354,7 @@ public class ReplenishmentWorkspaceService {
                   WHERE pi.outlet_id=? AND NOT EXISTS (
                     SELECT 1 FROM shopfront_product_mapping m
                     WHERE m.store_key=(SELECT store_key FROM shopfront_store_mapping
-                                       WHERE outlet_id=? AND enabled=TRUE ORDER BY store_key LIMIT 1)
+                                       WHERE outlet_id=CAST(? AS TEXT) AND enabled=TRUE ORDER BY store_key LIMIT 1)
                       AND m.pos_product_id=pi.product_id AND m.status='MAPPED')
                   UNION
                   SELECT p.id FROM product p
