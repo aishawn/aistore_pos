@@ -131,7 +131,7 @@ export function Sidebar({
       inert={!open && !mobileOpen}
     >
       <div className="flex min-w-[var(--oh-sidebar-width)] flex-1 flex-col">
-      <div className="flex h-[var(--oh-header-height)] w-full items-center border-b border-[var(--oh-sidebar-border)] px-3 py-2">
+      <div className="flex h-[var(--oh-header-height)] w-full flex-none items-center border-b border-[var(--oh-sidebar-border)] px-3 py-2">
         <Link
           href="/dashboard"
           aria-label="Open Dashboard"
@@ -140,7 +140,8 @@ export function Sidebar({
             guardNav(event, "/dashboard");
             if (!event.defaultPrevented) onNavigate?.();
           }}
-          className="group flex h-full min-h-10 w-full min-w-0 flex-none items-center rounded-[var(--oh-radius)] border border-transparent bg-[var(--oh-sidebar-active-bg)] px-4 transition-[background-color,border-color,box-shadow] duration-150 hover:border-[var(--oh-sidebar-border)] hover:shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          className="group flex h-full min-h-10 w-full min-w-0 flex-none items-center rounded-[var(--oh-radius)] border border-transparent bg-[var(--oh-sidebar-active-bg)] px-4 transition-colors duration-150 hover:border-[var(--oh-sidebar-border)] hover:bg-[var(--brand-tint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          style={{ width: "100%", flexBasis: "100%" }}
         >
           <OrithosLogo />
         </Link>
