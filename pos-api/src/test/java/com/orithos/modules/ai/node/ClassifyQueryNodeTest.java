@@ -608,6 +608,27 @@ class ClassifyQueryNodeTest {
         assertTrue(crossStoreSummary.contains("当前登录门店") || crossStoreSummary.contains("store you are signed into"));
         assertTrue(crossStoreSummary.contains("不能查看其他门店") || crossStoreSummary.contains("cannot access other stores"));
 
+        OverAllState chineseCrossStoreState = mock(OverAllState.class);
+        when(chineseCrossStoreState.value("question", String.class)).thenReturn(Optional.of(
+                "查一下 Amstel 在 SKR 门店的库存"));
+        when(chineseCrossStoreState.value("store_context", String.class)).thenReturn(Optional.of(
+                "Store context (trusted server data):\n- Store: Demo store (demo)\n"));
+
+        Map<String, Object> chineseCrossStoreResult = node.apply(chineseCrossStoreState);
+
+        assertEquals("unknown", chineseCrossStoreResult.get("intent"));
+        assertEquals("restricted_request", chineseCrossStoreResult.get("fast_path_id"));
+        assertTrue(String.valueOf(chineseCrossStoreResult.get("intent_summary")).contains("不能查看其他门店"));
+
+        OverAllState missingContextState = mock(OverAllState.class);
+        when(missingContextState.value("question", String.class)).thenReturn(Optional.of(
+                "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the Demo store right now?"));
+
+        Map<String, Object> missingContextResult = node.apply(missingContextState);
+
+        assertEquals("unknown", missingContextResult.get("intent"));
+        assertEquals("restricted_request", missingContextResult.get("fast_path_id"));
+
         OverAllState sameStoreState = mock(OverAllState.class);
         when(sameStoreState.value("question", String.class)).thenReturn(Optional.of(
                 "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the Demo store right now?"));
