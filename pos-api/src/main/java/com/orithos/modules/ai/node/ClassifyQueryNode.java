@@ -57,6 +57,9 @@ public class ClassifyQueryNode implements NodeAction {
             You are an intent classifier for Orithos POS.
             Classify into one allowed intent. Reply JSON only.
             """;
+    private static final Pattern EXPLICIT_STORE_QUALIFIER = Pattern.compile(
+            "(?i)\\b(?:at\\s+)?(?:the\\s+)?(skr|demo)\\s+(?:store|shop)\\b|"
+                    + "(skr|demo)\\s*(?:门店|店铺|店)");
 
     private final ChatClient chatClient;
     private final IntentConfigService configService;
@@ -164,14 +167,11 @@ public class ClassifyQueryNode implements NodeAction {
         }
         if (AssistantFastPathRouter.isRestrictedRequest(question)) {
             log.info("Restricted request rejected before classification");
-            Map<String, Object> result = shortcutResult(
-                    "unknown",
-                    isChinese(question)
-                            ? "我只能查询你当前登录门店的受支持只读信息，不能查看其他门店的数据。"
-                            : "I can only query supported read-only information for the store you are signed into; I cannot access other stores.",
-                    Map.of(), "", "", "", "");
-            result.put("fast_path_id", "restricted_request");
-            return result;
+            return restrictedRequestResult(question);
+        }
+        if (isExplicitlyQualifiedForAnotherStore(question, optionalString(state, "store_context"))) {
+            log.info("Store-qualified request rejected outside authenticated store scope");
+            return restrictedRequestResult(question);
         }
         if (ReportAdhocRouter.containsSqlMutation(question)
                 && !ReportAdhocRouter.isRawSqlStatement(question)
@@ -849,6 +849,33 @@ public class ClassifyQueryNode implements NodeAction {
 
     private static boolean isChinese(String text) {
         return text != null && text.matches("(?s).*[\\u3400-\\u9fff].*");
+    }
+
+    private static Map<String, Object> restrictedRequestResult(String question) {
+        Map<String, Object> result = shortcutResult(
+                "unknown",
+                isChinese(question)
+                        ? "我只能查询你当前登录门店的受支持只读信息，不能查看其他门店的数据。"
+                        : "I can only query supported read-only information for the store you are signed into; I cannot access other stores.",
+                Map.of(), "", "", "", "");
+        result.put("fast_path_id", "restricted_request");
+        return result;
+    }
+
+    private static boolean isExplicitlyQualifiedForAnotherStore(String question, String storeContext) {
+        var matcher = EXPLICIT_STORE_QUALIFIER.matcher(question == null ? "" : question);
+        if (!matcher.find()) return false;
+        String requestedStore = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+        if (storeContext == null || storeContext.isBlank()) return true;
+        String storeKey = requestedStore.toLowerCase(Locale.ROOT);
+        for (String line : storeContext.split("\\R")) {
+            String normalizedLine = line.trim().toLowerCase(Locale.ROOT);
+            if ((normalizedLine.startsWith("- store:") || normalizedLine.startsWith("- store subdomain:"))
+                    && normalizedLine.contains(storeKey)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean isStoreGrowthUtterance(String question) {

@@ -587,6 +587,41 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void explicitStoreQualifierCannotOverrideCurrentTenantScope() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+
+        OverAllState crossStoreState = mock(OverAllState.class);
+        when(crossStoreState.value("question", String.class)).thenReturn(Optional.of(
+                "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the SKR store right now?"));
+        when(crossStoreState.value("store_context", String.class)).thenReturn(Optional.of(
+                "Store context (trusted server data):\n- Store: Demo store (demo)\n"));
+
+        Map<String, Object> crossStoreResult = node.apply(crossStoreState);
+
+        assertEquals("unknown", crossStoreResult.get("intent"));
+        assertEquals("restricted_request", crossStoreResult.get("fast_path_id"));
+        String crossStoreSummary = String.valueOf(crossStoreResult.get("intent_summary"));
+        assertTrue(crossStoreSummary.contains("当前登录门店") || crossStoreSummary.contains("store you are signed into"));
+        assertTrue(crossStoreSummary.contains("不能查看其他门店") || crossStoreSummary.contains("cannot access other stores"));
+
+        OverAllState sameStoreState = mock(OverAllState.class);
+        when(sameStoreState.value("question", String.class)).thenReturn(Optional.of(
+                "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the Demo store right now?"));
+        when(sameStoreState.value("store_context", String.class)).thenReturn(Optional.of(
+                "Store context (trusted server data):\n- Store: Demo store (demo)\n"));
+
+        Map<String, Object> sameStoreResult = node.apply(sameStoreState);
+
+        assertEquals("report_stock", sameStoreResult.get("intent"));
+        assertEquals("Amstel 5% Dutch Pale Lager 500mL", ((Map<?, ?>) sameStoreResult.get("slots")).get("query"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void rawSqlAndDeleteRequestsAreRejectedBeforeClassifierInvocation() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);
