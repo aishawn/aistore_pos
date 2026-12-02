@@ -157,8 +157,17 @@ public interface OrderMapper {
             + "WHERE id=#{id} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
     int update(Order o);
 
-    @Update("UPDATE purchase_order SET status='SENT', sent_at=NOW() WHERE id=#{id} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
-    int markSent(@Param("id") Long id, @Param("vendorId") Long vendorId);
+    @Update("""
+            UPDATE purchase_order
+            SET status = 'SENT',
+                sent_at = CASE WHEN status = 'OPEN' THEN NOW() ELSE sent_at END,
+                sent_by_id = CASE WHEN status = 'OPEN' THEN #{sentById} ELSE sent_by_id END
+            WHERE id = #{id}
+              AND type = 'ORDER'
+              AND status IN ('OPEN', 'SENT')
+              AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id = #{vendorId} AND deleted_at IS NULL)
+            """)
+    int markSent(@Param("id") Long id, @Param("vendorId") Long vendorId, @Param("sentById") Long sentById);
 
     @Update("UPDATE purchase_order SET status='RECEIVED', received_at=NOW() WHERE id=#{id} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
     int markReceived(@Param("id") Long id, @Param("vendorId") Long vendorId);

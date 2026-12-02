@@ -136,7 +136,12 @@ public class OrderController {
     @PutMapping("/{id}/send")
     public ApiResult<Void> send(@PathVariable Long id) {
         nativePosGate.requireEnabled();
-        if (mapper.markSent(id, requireVendor()) == 0) throw new BusinessException(40410, "Order not found.");
+        Long vendorId = requireVendor();
+        if (mapper.markSent(id, vendorId, CurrentUser.id()) == 0) {
+            Order order = mapper.findByIdForVendor(id, vendorId);
+            if (order == null) throw new BusinessException(40410, "Order not found.");
+            throw new BusinessException("Only open purchase orders can be marked as sent.");
+        }
         return ApiResult.ok();
     }
 

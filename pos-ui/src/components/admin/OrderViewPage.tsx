@@ -11,6 +11,7 @@ import { AsyncState } from "@/components/admin/AsyncState";
 import { ArrowLeftIcon, EditIcon } from "@/components/icons";
 import { formatAuDate } from "@/lib/au";
 import { formatPurchaseQuantity } from "@/lib/purchase-quantity";
+import { canRecordPurchaseOrderSent, formatPurchaseOrderSentAt } from "@/lib/purchase-order-events";
 
 interface OrderProduct {
   id: string;
@@ -26,6 +27,7 @@ interface OrderDetail {
   id: string;
   type: string;
   status: string;
+  sentAt?: string | null;
   fromId?: string | number;
   toId?: string | number;
   fromName?: string;
@@ -156,6 +158,9 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
 export function OrderViewPage({ orderId }: { orderId: string }) {
   const router = useRouter();
   const [receiptConfirmation, setReceiptConfirmation] = useState<string | null>(null);
+  const [sendBusy, setSendBusy] = useState(false);
+  const [sendConfirmation, setSendConfirmation] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const { data: order, loading, error, reload } = useApi<OrderDetail>(
     orderId ? `/api/orders/${orderId}` : null,
   );
@@ -163,6 +168,22 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
   const products = order?.products ?? [];
   const lineCount = order?.lineCount ?? products.length;
   const invoiceScanId = order?.reference?.match(/\bInvoice scan #(\d+)/i)?.[1];
+
+  async function recordPurchaseOrderSent() {
+    if (!order || !canRecordPurchaseOrderSent(order.type, order.status) || sendBusy) return;
+    setSendBusy(true);
+    setSendError(null);
+    setSendConfirmation(null);
+    try {
+      await api.put<void>(`/api/orders/${order.id}/send`);
+      setSendConfirmation("Sent status and timestamp recorded.");
+      reload();
+    } catch (cause) {
+      setSendError(cause instanceof Error ? cause.message : "Could not record the sent time.");
+    } finally {
+      setSendBusy(false);
+    }
+  }
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-[var(--oh-surface)] font-sans">
@@ -192,14 +213,32 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
             <p className="oh-type-meta mt-0.5 text-[var(--oh-muted)]">Order details and line items</p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => router.push(`/orders/${orderId}/edit`)}
-          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--oh-primary)] px-4 text-sm font-semibold text-[var(--oh-primary)] transition-colors hover:bg-[var(--oh-primary)]/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-        >
-          <EditIcon size={16} />
-          Edit order
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+          {order && canRecordPurchaseOrderSent(order.type, order.status) && (
+            <div className="flex flex-col items-end gap-1">
+              <button
+                type="button"
+                onClick={() => void recordPurchaseOrderSent()}
+                disabled={sendBusy}
+                aria-busy={sendBusy}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60"
+              >
+                {sendBusy ? "Recording…" : "Record sent"}
+              </button>
+              <span className="max-w-52 text-right text-[10px] leading-4 text-[var(--oh-muted)]">
+                Use after sending to the supplier; this records time in Orithos only.
+              </span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => router.push(`/orders/${orderId}/edit`)}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--oh-primary)] px-4 text-sm font-semibold text-[var(--oh-primary)] transition-colors hover:bg-[var(--oh-primary)]/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          >
+            <EditIcon size={16} />
+            Edit order
+          </button>
+        </div>
       </header>
 
       <main aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
@@ -217,6 +256,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                     <DetailField label="To" value={display(order.toName || order.toId)} />
                     <DetailField label="Order date" value={display(formatAuDate(order.orderDate))} />
                     <DetailField label="Due date" value={display(formatAuDate(order.dueDate))} />
+                    <DetailField label="Sent at" value={order.sentAt ? formatPurchaseOrderSentAt(order.sentAt) : "Not recorded"} />
                     <DetailField label="Reference" value={<>{display(order.reference)}{invoiceScanId && <><span className="px-2 text-[var(--oh-muted)]">·</span><Link href={`/invoices/${invoiceScanId}`} className="font-semibold text-[var(--oh-primary)] hover:underline">Open invoice scan</Link></>}</>} />
                   </div>
                   <div className="grid grid-cols-2 gap-3 border-t border-[var(--oh-border)] bg-[var(--oh-surface)]/70 p-4 sm:grid-cols-3 sm:px-5">
@@ -240,6 +280,8 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                     </div>
                   )}
                 </section>
+                {sendConfirmation && <p role="status" className="text-sm text-emerald-700">{sendConfirmation}</p>}
+                {sendError && <p role="alert" className="text-sm text-rose-700">{sendError}</p>}
 
                 <section aria-labelledby="line-items-heading" className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
                   <div className="flex items-center justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3.5 sm:px-5">
