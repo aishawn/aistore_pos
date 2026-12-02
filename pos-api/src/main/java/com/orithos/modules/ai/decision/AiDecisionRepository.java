@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -28,16 +29,33 @@ public class AiDecisionRepository {
 
     public UUID insert(TenantContext tenant, String type, Instant asOf, String configVersion,
                        String sourceSystem, String sourceVersion, Object dataQuality, Object decision) {
+        return insert(tenant, type, asOf, configVersion, sourceSystem, sourceVersion,
+                "PREVIEW", dataQuality, decision, null);
+    }
+
+    public UUID insertShadow(TenantContext tenant, String type, Instant asOf, String configVersion,
+                             String status, LocalDate businessDate, Object dataQuality, Object decision) {
+        return insert(tenant, type, asOf, configVersion, "orithos-native", "live", status,
+                dataQuality, decision, businessDate);
+    }
+
+    private UUID insert(TenantContext tenant, String type, Instant asOf, String configVersion,
+                        String sourceSystem, String sourceVersion, String status, Object dataQuality,
+                        Object decision, LocalDate shadowBusinessDate) {
         UUID id = UUID.randomUUID();
-        jdbc.update("""
+        List<UUID> inserted = jdbc.query("""
                 INSERT INTO ai_decision_snapshot
                 (id, vendor_id, outlet_id, decision_type, source_system, source_version,
-                 data_as_of, config_version, status, decision_json, data_quality_json, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PREVIEW', ?::jsonb, ?::jsonb, ?)
-                """, id, tenant.vendorId(), tenant.requireOutletId(), type,
-                sourceSystem, sourceVersion, Timestamp.from(asOf), configVersion, json(decision),
-                json(dataQuality), tenant.userId());
-        return id;
+                 data_as_of, config_version, status, decision_json, data_quality_json, created_by,
+                 shadow_business_date)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, NULLIF(?, 0), ?)
+                ON CONFLICT DO NOTHING
+                RETURNING id
+                """, (rs, rowNum) -> UUID.fromString(rs.getString("id")),
+                id, tenant.vendorId(), tenant.requireOutletId(), type,
+                sourceSystem, sourceVersion, Timestamp.from(asOf), configVersion, status, json(decision),
+                json(dataQuality), tenant.userId(), shadowBusinessDate);
+        return inserted.isEmpty() ? null : inserted.getFirst();
     }
 
     public void feedback(TenantContext tenant, UUID snapshotId, String action, Object before, Object after, String note) {

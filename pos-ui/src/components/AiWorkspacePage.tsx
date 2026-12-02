@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BarChart3,
   Camera,
+  ClipboardCheck,
   MessageCircle,
   PackageSearch,
   ScanLine,
@@ -18,7 +19,7 @@ type AiTask = {
   icon: typeof MessageCircle;
   title: string;
   description: string;
-  permission: string;
+  permission: string | string[];
 };
 
 const customerTasks: AiTask[] = [
@@ -58,6 +59,14 @@ const customerTasks: AiTask[] = [
 
 const storeTasks: AiTask[] = [
   {
+    href: "/ai/evaluation",
+    icon: ClipboardCheck,
+    title: "Retail AI Evaluation Lab",
+    description:
+      "Review read-only decision snapshots, data quality, and human feedback history.",
+    permission: ["stock.replenishment", "ai.price_suggestions"],
+  },
+  {
     href: "/stock/price-suggestions",
     icon: BarChart3,
     title: "Price Suggestions",
@@ -92,10 +101,10 @@ export function AiWorkspacePage() {
       </p>
     );
   const visibleCustomerTasks = customerTasks.filter((task) =>
-    hasPermission(task.permission),
+    taskPermissionsVisible(task.permission, hasPermission),
   );
   const visibleStoreTasks = storeTasks.filter((task) =>
-    hasPermission(task.permission),
+    taskPermissionsVisible(task.permission, hasPermission),
   );
 
   return (
@@ -151,6 +160,12 @@ export function AiWorkspacePage() {
       </div>
     </main>
   );
+}
+
+function taskPermissionsVisible(permission: string | string[], hasPermission: (permission: string) => boolean) {
+  return Array.isArray(permission)
+    ? permission.some((required) => hasPermission(required))
+    : hasPermission(permission);
 }
 
 function TaskCard({ href, icon: Icon, title, description }: AiTask) {
