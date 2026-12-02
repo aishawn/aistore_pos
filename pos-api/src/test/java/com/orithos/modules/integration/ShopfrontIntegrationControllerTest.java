@@ -709,25 +709,27 @@ class ShopfrontIntegrationControllerTest {
         assertEquals("line-1", rows.get(0).get("external_line_id"));
         assertEquals("product-1", rows.get(0).get("source_product_id"));
         assertEquals(17L, rows.get(0).get("evaluation_line_id"));
-        verify(jdbc).queryForList(contains("si.id > ?"), any(Object[].class));
+        verify(jdbc).queryForList(contains("si.id>?"), any(Object[].class));
     }
 
     @Test
-    void nativeSaleItemDataAppliesCompositeKeysetCursor() {
+    void nativeSaleItemDataAppliesStableHighWaterAndKeysetCursor() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForList(contains("shopfront_store_mapping"), eq("skr")))
                 .thenReturn(List.of(Map.of("outlet_id", 48L, "shopfront_outlet", "skr", "enabled", true)));
         when(jdbc.queryForObject(contains("COUNT(*)"), eq(Integer.class), any(Object[].class))).thenReturn(2);
+        when(jdbc.queryForObject(contains("MAX(id)"), eq(Long.class))).thenReturn(18L);
         when(jdbc.queryForList(contains("FROM sale_item si JOIN sale s"), any(Object[].class)))
                 .thenReturn(List.of());
         var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true);
 
-        var result = controller.nativeData("token", "skr", "sale_items", 1, 100, "sale-1", 17L);
+        var result = controller.nativeData("token", "skr", "sale_items", 1, 100, "", 17L, 18L);
 
         assertEquals(2, result.data().get("total"));
         ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
-        verify(jdbc).queryForList(contains("s.external_id > ? OR (s.external_id = ? AND si.id > ?)"), args.capture());
-        assertArrayEquals(new Object[]{"skr", 48L, "sale-1", "sale-1", 17L, 100}, args.getValue());
+        verify(jdbc).queryForList(contains("si.id<=? AND si.id>?"), args.capture());
+        assertArrayEquals(new Object[]{"skr", 48L, 18L, 17L, 100}, args.getValue());
+        assertEquals(18L, result.data().get("through_line_id"));
     }
 
     @Test

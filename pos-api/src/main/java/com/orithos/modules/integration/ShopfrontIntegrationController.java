@@ -2110,7 +2110,8 @@ public class ShopfrontIntegrationController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "100") int size,
             @RequestParam(defaultValue = "") String afterExternalId,
-            @RequestParam(defaultValue = "0") long afterLineId) {
+            @RequestParam(defaultValue = "0") long afterLineId,
+            @RequestParam(defaultValue = "0") long throughLineId) {
         authorize(supplied);
         if (!STORE_KEY.matcher(storeKey).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid storeKey is required");
@@ -2143,6 +2144,7 @@ public class ShopfrontIntegrationController {
         String rowsSql;
         Object[] countArgs;
         Object[] rowArgs;
+        long saleItemThroughLineId = 0;
         if ("product_costs".equals(type)) {
             countSql = "SELECT COUNT(*) FROM shopfront_product_mapping m JOIN product p "
                     + "ON p.id=m.pos_product_id AND p.outlet_id=? AND p.deleted_at IS NULL "
@@ -2242,8 +2244,13 @@ public class ShopfrontIntegrationController {
             countArgs = new Object[]{outletId};
             rowArgs = new Object[]{outletId, size, (page - 1) * size};
         } else if ("sale_items".equals(type)) {
+            if (throughLineId <= 0) {
+                Long currentMax = jdbc.queryForObject("SELECT COALESCE(MAX(id),0) FROM sale_item", Long.class);
+                throughLineId = currentMax == null ? 0 : currentMax;
+            }
+            saleItemThroughLineId = throughLineId;
             countSql = "SELECT COUNT(*) FROM sale_item si JOIN sale s ON s.id=si.sale_id AND s.outlet_id=si.outlet_id "
-                    + "WHERE s.outlet_id=? AND s.source_system='shopfront'";
+                    + "WHERE s.outlet_id=? AND s.source_system='shopfront' AND si.id<=?";
             rowsSql = "SELECT s.external_id AS external_sale_id, si.id AS evaluation_line_id, si.external_line_id, "
                     + "pm.source_product_id, si.quantity, si.base_price AS unit_price, "
                     + "si.total_price AS line_total, si.cost, si.tax "
@@ -2251,10 +2258,10 @@ public class ShopfrontIntegrationController {
                     + "LEFT JOIN shopfront_product_mapping pm ON pm.store_key=? "
                     + "AND pm.pos_product_id=si.product_id AND pm.status='MAPPED' "
                     + "WHERE s.outlet_id=? AND s.source_system='shopfront' "
-                    + "AND (s.external_id > ? OR (s.external_id = ? AND si.id > ?)) "
-                    + "ORDER BY s.external_id, si.id LIMIT ?";
-            countArgs = new Object[]{outletId};
-            rowArgs = new Object[]{storeKey, outletId, afterExternalId, afterExternalId, afterLineId, size};
+                    + "AND si.id<=? AND si.id>? "
+                    + "ORDER BY si.id LIMIT ?";
+            countArgs = new Object[]{outletId, throughLineId};
+            rowArgs = new Object[]{storeKey, outletId, throughLineId, afterLineId, size};
         } else if ("purchase_orders".equals(type)) {
             ensurePurchaseOrderBusinessMappingTable();
             countSql = "SELECT COUNT(*) FROM shopfront_purchase_order_business_mapping WHERE store_key=? AND outlet_id=?";
@@ -2349,12 +2356,20 @@ public class ShopfrontIntegrationController {
         }
         result.put("data", data);
         result.put("total", total);
+        if ("sale_items".equals(type)) {
+            result.put("through_line_id", saleItemThroughLineId);
+        }
         result.put("source_of_truth", "orithos_native_business_tables");
         return ApiResult.ok(result);
     }
 
     public ApiResult<Map<String, Object>> nativeData(String supplied, String storeKey, String type, int page, int size) {
-        return nativeData(supplied, storeKey, type, page, size, "", 0);
+        return nativeData(supplied, storeKey, type, page, size, "", 0, 0);
+    }
+
+    public ApiResult<Map<String, Object>> nativeData(String supplied, String storeKey, String type, int page, int size,
+                                                     String afterExternalId, long afterLineId) {
+        return nativeData(supplied, storeKey, type, page, size, afterExternalId, afterLineId, 0);
     }
 
     @GetMapping("/inventory:anomalies")
