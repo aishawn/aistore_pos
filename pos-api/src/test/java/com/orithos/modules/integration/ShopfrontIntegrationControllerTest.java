@@ -732,7 +732,50 @@ class ShopfrontIntegrationControllerTest {
         assertEquals("po-1", rows.get(0).get("source_id"));
         assertEquals("MAPPED", rows.get(0).get("mapping_status"));
         assertEquals(1, ((List<?>) rows.get(0).get("items")).size());
+        verify(jdbc).queryForList(contains("po.created_at, po.sent_at, po.received_at"), any(Object[].class));
         verify(jdbc).queryForList(contains("WHERE m.store_key=? AND m.outlet_id=?"), any(Object[].class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void nativeInventoryHistoryDataReturnsTenantScopedDailySnapshots() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("FROM shopfront_store_mapping"), eq("skr")))
+                .thenReturn(List.of(Map.of("outlet_id", 48L, "shopfront_outlet", "skr", "enabled", true)));
+        when(jdbc.queryForObject(contains("COUNT(*)"), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        when(jdbc.queryForList(contains("FROM inventory_daily_snapshot s"), any(Object[].class)))
+                .thenReturn(List.of(Map.of("source_product_id", "product-1", "business_date", "2026-12-01",
+                        "quantity", new BigDecimal("7.0"), "on_order", new BigDecimal("2.0"))));
+        var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true);
+
+        var result = controller.nativeData("token", "skr", "inventory_history", 1, 100);
+
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) result.data().get("data");
+        assertEquals(1, rows.size());
+        assertEquals("product-1", rows.get(0).get("source_product_id"));
+        assertEquals("2026-12-01", rows.get(0).get("business_date"));
+        verify(jdbc).queryForList(contains("WHERE s.outlet_id=?"), any(Object[].class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void nativePurchaseReceiptDataReturnsActualReceiptEventsForTheMappedOutlet() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("FROM shopfront_store_mapping"), eq("skr")))
+                .thenReturn(List.of(Map.of("outlet_id", 48L, "shopfront_outlet", "skr", "enabled", true)));
+        when(jdbc.queryForObject(contains("COUNT(*)"), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        when(jdbc.queryForList(contains("FROM purchase_receipt r"), any(Object[].class)))
+                .thenReturn(List.of(Map.of("source_order_id", "po-1", "receipt_id", 90L,
+                        "received_at", "2026-12-01T10:00:00Z", "status", "RECEIVED", "items", "[]")));
+        var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true);
+
+        var result = controller.nativeData("token", "skr", "purchase_receipts", 1, 100);
+
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) result.data().get("data");
+        assertEquals(1, rows.size());
+        assertEquals("po-1", rows.get(0).get("source_order_id"));
+        assertEquals("2026-12-01T10:00:00Z", rows.get(0).get("received_at"));
+        verify(jdbc).queryForList(contains("r.vendor_id=(SELECT vendor_id FROM outlet WHERE id=r.outlet_id)"), any(Object[].class));
     }
 
     @Test

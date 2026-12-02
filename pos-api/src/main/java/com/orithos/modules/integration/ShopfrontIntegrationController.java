@@ -2116,8 +2116,8 @@ public class ShopfrontIntegrationController {
         if (page < 1 || size < 1 || size > 2500) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "page must be >= 1 and size must be between 1 and 2500");
         }
-        if (!Set.of("products", "product_costs", "inventory", "sales", "sale_items", "payments", "purchase_orders").contains(type)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type must be products, product_costs, inventory, sales, sale_items, payments, or purchase_orders");
+        if (!Set.of("products", "product_costs", "inventory", "inventory_history", "sales", "sale_items", "payments", "purchase_orders", "purchase_receipts").contains(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type must be products, product_costs, inventory, inventory_history, sales, sale_items, payments, purchase_orders, or purchase_receipts");
         }
         ensureMappingTable();
         ensureShadowTables();
@@ -2212,6 +2212,22 @@ public class ShopfrontIntegrationController {
                     + "ORDER BY m.source_product_id LIMIT ? OFFSET ?";
             countArgs = new Object[]{outletId, storeKey};
             rowArgs = new Object[]{mapping.get("shopfront_outlet"), outletId, outletId, storeKey, size, (page - 1) * size};
+        } else if ("inventory_history".equals(type)) {
+            countSql = "SELECT COUNT(*) FROM inventory_daily_snapshot s "
+                    + "JOIN (SELECT DISTINCT ON (pos_product_id) pos_product_id "
+                    + "FROM shopfront_product_mapping WHERE store_key=? AND status='MAPPED' "
+                    + "ORDER BY pos_product_id, source_product_id) m ON m.pos_product_id=s.product_id "
+                    + "WHERE s.outlet_id=?";
+            rowsSql = "SELECT m.source_product_id, s.business_date::text AS business_date, "
+                    + "s.quantity, s.on_order, s.captured_at "
+                    + "FROM inventory_daily_snapshot s "
+                    + "JOIN (SELECT DISTINCT ON (pos_product_id) pos_product_id, source_product_id "
+                    + "FROM shopfront_product_mapping WHERE store_key=? AND status='MAPPED' "
+                    + "ORDER BY pos_product_id, source_product_id) m ON m.pos_product_id=s.product_id "
+                    + "WHERE s.outlet_id=? "
+                    + "ORDER BY s.business_date, m.source_product_id LIMIT ? OFFSET ?";
+            countArgs = new Object[]{storeKey, outletId};
+            rowArgs = new Object[]{storeKey, outletId, size, (page - 1) * size};
         } else if ("sales".equals(type)) {
             countSql = "SELECT COUNT(*) FROM sale s WHERE s.outlet_id=? AND s.source_system='shopfront'";
             rowsSql = "SELECT s.external_id, s.invoice_id, s.status, s.created_at, s.business_date::text AS business_date, "
@@ -2243,6 +2259,7 @@ public class ShopfrontIntegrationController {
                     + "CASE WHEN m.purchase_order_id=0 THEN 'SKIPPED' "
                     + "WHEN po.id IS NULL THEN 'BROKEN_MAPPING' ELSE 'MAPPED' END AS mapping_status, "
                     + "po.status, po.order_date::text AS order_date, po.due_date::text AS due_date, "
+                    + "po.created_at, po.sent_at, po.received_at, "
                     + "po.invoice_number, po.reference, sm.source_id AS supplier_source_id, "
                     + "po.total_cost, po.expected_total, po.line_count "
                     + "FROM shopfront_purchase_order_business_mapping m "
@@ -2253,6 +2270,26 @@ public class ShopfrontIntegrationController {
                     + "ORDER BY m.source_id LIMIT ? OFFSET ?";
             countArgs = new Object[]{storeKey, outletId};
             rowArgs = new Object[]{storeKey, outletId, size, (page - 1) * size};
+        } else if ("purchase_receipts".equals(type)) {
+            countSql = "SELECT COUNT(*) FROM purchase_receipt r "
+                    + "JOIN shopfront_purchase_order_business_mapping m ON m.purchase_order_id=r.order_id "
+                    + "AND m.outlet_id=r.outlet_id AND m.store_key=? "
+                    + "WHERE r.outlet_id=? AND r.vendor_id=(SELECT vendor_id FROM outlet WHERE id=r.outlet_id)";
+            rowsSql = "SELECT m.source_id AS source_order_id, r.id AS receipt_id, r.received_at, r.status, "
+                    + "COALESCE((SELECT jsonb_agg(jsonb_build_object('source_product_id', pm.source_product_id, "
+                    + "'received_quantity', rl.received_quantity, 'inventory_quantity', rl.inventory_quantity, "
+                    + "'unit_cost', rl.unit_cost) ORDER BY pm.source_product_id)::text "
+                    + "FROM purchase_receipt_line rl LEFT JOIN (SELECT DISTINCT ON (pos_product_id) pos_product_id, source_product_id "
+                    + "FROM shopfront_product_mapping WHERE store_key=? AND status='MAPPED' "
+                    + "ORDER BY pos_product_id, source_product_id) pm ON pm.pos_product_id=rl.product_id "
+                    + "WHERE rl.receipt_id=r.id),'[]') AS items "
+                    + "FROM purchase_receipt r "
+                    + "JOIN shopfront_purchase_order_business_mapping m ON m.purchase_order_id=r.order_id "
+                    + "AND m.outlet_id=r.outlet_id AND m.store_key=? "
+                    + "WHERE r.outlet_id=? AND r.vendor_id=(SELECT vendor_id FROM outlet WHERE id=r.outlet_id) "
+                    + "ORDER BY r.received_at, r.id LIMIT ? OFFSET ?";
+            countArgs = new Object[]{storeKey, outletId};
+            rowArgs = new Object[]{storeKey, storeKey, outletId, size, (page - 1) * size};
         } else {
             countSql = "SELECT COUNT(*) FROM sale_payment sp JOIN sale s ON s.id=sp.sale_id AND s.outlet_id=sp.outlet_id "
                     + "WHERE s.outlet_id=? AND s.source_system='shopfront'";
