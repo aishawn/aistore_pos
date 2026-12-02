@@ -62,7 +62,7 @@ public class AiDecisionShadowScheduler {
         List<Store> stores = jdbc.query("""
                 SELECT DISTINCT o.id AS outlet_id, o.vendor_id
                 FROM shopfront_store_mapping m
-                JOIN outlet o ON o.id = m.outlet_id AND o.deleted_at IS NULL
+                JOIN outlet o ON m.outlet_id = o.id::text AND o.deleted_at IS NULL
                 WHERE m.enabled = TRUE
                 ORDER BY o.id
                 """, (rs, rowNum) -> new Store(rs.getLong("vendor_id"), rs.getLong("outlet_id")));
@@ -81,21 +81,27 @@ public class AiDecisionShadowScheduler {
         LocalDate businessDate = LocalDate.now(zone);
         TenantContext tenant = new TenantContext(store.vendorId(), 0L, store.outletId(),
                 List.of(store.outletId()), SYSTEM_AUTHORITIES);
-        Readiness readiness = readiness(store.outletId());
+        Readiness readiness = readiness(store.outletId(), businessDate);
         generateReplenishment(tenant, businessDate, zone.getId(), readiness);
         generatePricing(tenant, businessDate, zone.getId(), readiness);
     }
 
-    private Readiness readiness(long outletId) {
+    private Readiness readiness(long outletId, LocalDate businessDate) {
         Integer snapshotDays = jdbc.queryForObject("""
-                SELECT COUNT(DISTINCT business_date) FROM inventory_snapshot_capture
-                WHERE outlet_id = ? AND capture_status = 'COMPLETE'
-                """, Integer.class, outletId);
+                SELECT COUNT(*) FROM generate_series(?::date - (?::integer), ?::date - 1,
+                                                     INTERVAL '1 day') expected(day)
+                JOIN inventory_snapshot_capture capture
+                  ON capture.outlet_id = ? AND capture.business_date = expected.day::date
+                 AND capture.capture_status = 'COMPLETE'
+                """, Integer.class, businessDate, minimumInventoryHistoryDays, businessDate, outletId);
         Map<String, Object> leadTimes = jdbc.queryForMap("""
-                SELECT COUNT(*) FILTER (WHERE received_at IS NOT NULL) AS received_count,
-                       COUNT(*) FILTER (WHERE received_at IS NOT NULL AND created_at IS NOT NULL
-                                        AND received_at >= created_at) AS valid_count
-                FROM purchase_order WHERE outlet_id = ? AND type = 'ORDER'
+                SELECT COUNT(receipt.id) AS received_count,
+                       COUNT(*) FILTER (WHERE receipt.id IS NOT NULL AND order_row.sent_at IS NOT NULL
+                                        AND receipt.received_at >= order_row.sent_at) AS valid_count
+                FROM purchase_order order_row
+                LEFT JOIN purchase_receipt receipt
+                  ON receipt.order_id = order_row.id AND receipt.outlet_id = order_row.outlet_id
+                WHERE order_row.outlet_id = ? AND order_row.type = 'ORDER'
                 """, outletId);
         Map<String, Object> products = jdbc.queryForMap("""
                 SELECT COUNT(*) AS active_count,
@@ -129,7 +135,7 @@ public class AiDecisionShadowScheduler {
         String status = blockers.isEmpty() ? "SHADOW" : "BLOCKED";
         Object decision = blockers.isEmpty()
                 ? Map.of("mode", "SHADOW", "result", plan, "manualApprovalRequired", true)
-                : Map.of("mode", "BLOCKED", "candidateCountSuppressed", plan.itemsNeedingOrder(),
+                : Map.of("mode", "BLOCKED", "candidateCountSuppressed", true,
                         "reasonCodes", blockers, "manualApprovalRequired", true);
         Instant now = Instant.now();
         var id = repository.insertShadow(tenant, "REPLENISHMENT", plan.dataAsOf() == null ? now : plan.dataAsOf(),
@@ -152,7 +158,7 @@ public class AiDecisionShadowScheduler {
         String status = blockers.isEmpty() ? "SHADOW" : "BLOCKED";
         Object decision = blockers.isEmpty()
                 ? Map.of("mode", "SHADOW", "result", review, "manualApprovalRequired", true)
-                : Map.of("mode", "BLOCKED", "candidateCountSuppressed", review == null ? 0 : review.top().size(),
+                : Map.of("mode", "BLOCKED", "candidateCountSuppressed", true,
                         "reasonCodes", blockers, "manualApprovalRequired", true);
         Instant now = Instant.now();
         var id = repository.insertShadow(tenant, "PRICING", now, "shadow-pricing-v1", status,
@@ -163,8 +169,8 @@ public class AiDecisionShadowScheduler {
 
     private List<String> blockers(Readiness readiness, boolean needsReplenishment) {
         List<String> reasons = new ArrayList<>();
-        if (readiness.inventorySnapshotDays() < minimumInventoryHistoryDays) reasons.add("INSUFFICIENT_INVENTORY_HISTORY");
-        if (readiness.receivedOrderCount() == 0 || readiness.leadTimeCoverage() < minimumLeadTimeCoverage) {
+        if (readiness.inventorySnapshotDays() < minimumInventoryHistoryDays) reasons.add("INSUFFICIENT_CONSECUTIVE_INVENTORY_HISTORY");
+        if (readiness.receiptEventCount() == 0 || readiness.leadTimeCoverage() < minimumLeadTimeCoverage) {
             reasons.add("LOW_PURCHASE_LEAD_TIME_COVERAGE");
         }
         if (readiness.costTaxIssueCount() > 0) reasons.add("COST_OR_TAX_FIELDS_MISSING");
@@ -179,8 +185,8 @@ public class AiDecisionShadowScheduler {
         result.put("reasonCodes", List.copyOf(blockers));
         result.put("inventorySnapshotDays", readiness.inventorySnapshotDays());
         result.put("minimumInventorySnapshotDays", minimumInventoryHistoryDays);
-        result.put("receivedPurchaseOrders", readiness.receivedOrderCount());
-        result.put("validCreatedToReceiptDurations", readiness.validLeadTimeCount());
+        result.put("actualPurchaseReceiptEvents", readiness.receiptEventCount());
+        result.put("validSentToReceiptDurations", readiness.validLeadTimeCount());
         result.put("validLeadTimeCoverage", readiness.leadTimeCoverage());
         result.put("minimumLeadTimeCoverage", minimumLeadTimeCoverage);
         result.put("activeProducts", readiness.activeProductCount());
@@ -197,6 +203,6 @@ public class AiDecisionShadowScheduler {
     }
 
     private record Store(long vendorId, long outletId) { }
-    private record Readiness(int inventorySnapshotDays, int receivedOrderCount, int validLeadTimeCount,
+    private record Readiness(int inventorySnapshotDays, int receiptEventCount, int validLeadTimeCount,
                              double leadTimeCoverage, int activeProductCount, int costTaxIssueCount) { }
 }

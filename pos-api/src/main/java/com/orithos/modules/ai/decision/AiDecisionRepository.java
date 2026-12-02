@@ -85,8 +85,16 @@ public class AiDecisionRepository {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT id, decision_type AS type, source_system AS source, source_version AS sourceVersion,
                        data_as_of AS "dataAsOf", computed_at AS "computedAt", config_version AS "configVersion",
-                       status, decision_json AS decision, data_quality_json AS "dataQuality"
-                FROM ai_decision_snapshot
+                       shadow_business_date AS "shadowBusinessDate", status,
+                       decision_json AS decision, data_quality_json AS "dataQuality",
+                       (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                                   'action', audit.action, 'createdAt', audit.created_at, 'note', audit.note
+                               ) ORDER BY audit.created_at, audit.id), '[]'::jsonb)
+                        FROM ai_decision_audit audit
+                        WHERE audit.snapshot_id = snapshot.id
+                          AND audit.vendor_id = snapshot.vendor_id
+                          AND audit.outlet_id = snapshot.outlet_id) AS "feedbackAudit"
+                FROM ai_decision_snapshot snapshot
                 WHERE vendor_id = ? AND outlet_id = ? AND decision_type = ?
                 ORDER BY computed_at DESC LIMIT ?
                 """, tenant.vendorId(), tenant.requireOutletId(), type, Math.max(1, Math.min(limit, 100)));
@@ -94,6 +102,7 @@ public class AiDecisionRepository {
             Map<String, Object> normalized = new java.util.LinkedHashMap<>(row);
             normalized.computeIfPresent("decision", (key, value) -> jsonValue(value));
             normalized.computeIfPresent("dataQuality", (key, value) -> jsonValue(value));
+            normalized.computeIfPresent("feedbackAudit", (key, value) -> jsonValue(value));
             return normalized;
         }).toList();
     }

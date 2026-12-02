@@ -7,11 +7,13 @@ import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.replenishment.ReplenishmentPlan;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 import java.sql.ResultSet;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
@@ -21,9 +23,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AiDecisionShadowSchedulerTest {
     @Test
@@ -41,9 +45,9 @@ class AiDecisionShadowSchedulerTest {
             RowMapper mapper = call.getArgument(1);
             return List.of(mapper.mapRow(rs, 0));
         });
-        when(jdbc.queryForObject(contains("COUNT(DISTINCT business_date)"), eq(Integer.class), eq(87L)))
+        when(jdbc.queryForObject(contains("generate_series"), eq(Integer.class), any(), eq(180), any(), eq(87L)))
                 .thenReturn(7);
-        when(jdbc.queryForMap(contains("received_at IS NOT NULL"), eq(87L)))
+        when(jdbc.queryForMap(contains("FROM purchase_order order_row"), eq(87L)))
                 .thenReturn(Map.of("received_count", 100L, "valid_count", 2L));
         when(jdbc.queryForMap(contains("cost_tax_issue_count"), eq(87L)))
                 .thenReturn(Map.of("active_count", 100L, "cost_tax_issue_count", 20L));
@@ -59,9 +63,24 @@ class AiDecisionShadowSchedulerTest {
 
         scheduler.generateDailyShadowSnapshots();
 
+        ArgumentCaptor<String> storeQuery = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(storeQuery.capture(), any(RowMapper.class));
+        assertTrue(storeQuery.getValue().contains("m.outlet_id = o.id::text"));
+
         verify(repository).insertShadow(any(TenantContext.class), eq("REPLENISHMENT"), any(Instant.class),
                 eq("shadow-replenishment-v1"), eq("BLOCKED"), any(), any(), any());
         verify(repository).insertShadow(any(TenantContext.class), eq("PRICING"), any(Instant.class),
                 eq("shadow-pricing-v1"), eq("BLOCKED"), any(), any(), any());
+        verify(jdbc).queryForObject(contains("generate_series"), eq(Integer.class), any(), eq(180), any(), eq(87L));
+        verify(jdbc).queryForMap(contains("FROM purchase_order order_row"), eq(87L));
+
+        ArgumentCaptor<Object> decisions = ArgumentCaptor.forClass(Object.class);
+        verify(repository, times(2)).insertShadow(any(TenantContext.class), anyString(), any(Instant.class),
+                anyString(), eq("BLOCKED"), any(LocalDate.class), any(), decisions.capture());
+        for (Object decision : decisions.getAllValues()) {
+            Map<?, ?> value = (Map<?, ?>) decision;
+            org.junit.jupiter.api.Assertions.assertEquals(true, value.get("candidateCountSuppressed"));
+            org.junit.jupiter.api.Assertions.assertFalse(value.get("candidateCountSuppressed") instanceof Number);
+        }
     }
 }

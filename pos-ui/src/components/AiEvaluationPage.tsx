@@ -12,10 +12,12 @@ type Snapshot = {
   type: DecisionType;
   dataAsOf: string;
   computedAt: string;
+  shadowBusinessDate?: string | null;
   configVersion: string;
   status: string;
   decision: unknown;
   dataQuality: unknown;
+  feedbackAudit: unknown;
 };
 
 const labels: Record<DecisionType, string> = {
@@ -137,13 +139,14 @@ function DecisionCard({ snapshot, onFeedback }: { snapshot: Snapshot; onFeedback
       <div className="flex flex-wrap justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">{labels[snapshot.type]} · {snapshot.status}</h2>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">As of {formatDate(snapshot.dataAsOf)} · generated {formatDate(snapshot.computedAt)} · {snapshot.configVersion}</p>
+          <p className="mt-1 text-xs text-[var(--oh-muted)]">Business date {snapshot.shadowBusinessDate ?? "—"} · as of {formatDate(snapshot.dataAsOf)} · generated {formatDate(snapshot.computedAt)} · {snapshot.configVersion}</p>
         </div>
         <code className="max-w-48 truncate text-xs text-[var(--oh-muted)]" title={snapshot.id}>{snapshot.id}</code>
       </div>
       <div className="mt-4 grid gap-3 lg:grid-cols-2">
         <JsonBlock title="Decision" value={snapshot.decision} />
         <JsonBlock title="Data quality" value={snapshot.dataQuality} />
+        <JsonBlock title="Human feedback audit" value={snapshot.feedbackAudit ?? []} />
       </div>
       <div className="mt-4 grid gap-3 border-t border-[var(--oh-border)] pt-4 md:grid-cols-[180px_1fr_auto]">
         <label className="text-xs font-medium">Feedback
