@@ -693,6 +693,7 @@ class ShopfrontIntegrationControllerTest {
         when(jdbc.queryForList(contains("FROM sale_item si JOIN sale s"), any(Object[].class)))
                 .thenReturn(List.of(new java.util.HashMap<>(Map.of(
                         "external_sale_id", "sale-1", "external_line_id", "line-1",
+                        "evaluation_line_id", 17L,
                         "source_product_id", "product-1", "quantity", new BigDecimal("2.0000"),
                         "base_price", new BigDecimal("6.0000"), "total_price", new BigDecimal("12.00"),
                         "cost", new BigDecimal("4.0000"), "tax", new BigDecimal("1.09")))));
@@ -706,7 +707,8 @@ class ShopfrontIntegrationControllerTest {
         assertEquals("sale-1", rows.get(0).get("external_sale_id"));
         assertEquals("line-1", rows.get(0).get("external_line_id"));
         assertEquals("product-1", rows.get(0).get("source_product_id"));
-        verify(jdbc).queryForList(contains("FROM sale_item si JOIN sale s"), any(Object[].class));
+        assertEquals(17L, rows.get(0).get("evaluation_line_id"));
+        verify(jdbc).queryForList(contains("si.id > ?"), any(Object[].class));
     }
 
     @Test

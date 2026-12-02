@@ -2108,7 +2108,9 @@ public class ShopfrontIntegrationController {
             @RequestParam String storeKey,
             @RequestParam String type,
             @RequestParam(defaultValue = "1") int page,
-            @RequestParam(defaultValue = "100") int size) {
+            @RequestParam(defaultValue = "100") int size,
+            @RequestParam(defaultValue = "") String afterExternalId,
+            @RequestParam(defaultValue = "0") long afterLineId) {
         authorize(supplied);
         if (!STORE_KEY.matcher(storeKey).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid storeKey is required");
@@ -2242,16 +2244,17 @@ public class ShopfrontIntegrationController {
         } else if ("sale_items".equals(type)) {
             countSql = "SELECT COUNT(*) FROM sale_item si JOIN sale s ON s.id=si.sale_id AND s.outlet_id=si.outlet_id "
                     + "WHERE s.outlet_id=? AND s.source_system='shopfront'";
-            rowsSql = "SELECT s.external_id AS external_sale_id, si.external_line_id, "
+            rowsSql = "SELECT s.external_id AS external_sale_id, si.id AS evaluation_line_id, si.external_line_id, "
                     + "pm.source_product_id, si.quantity, si.base_price AS unit_price, "
                     + "si.total_price AS line_total, si.cost, si.tax "
                     + "FROM sale_item si JOIN sale s ON s.id=si.sale_id AND s.outlet_id=si.outlet_id "
                     + "LEFT JOIN shopfront_product_mapping pm ON pm.store_key=? "
                     + "AND pm.pos_product_id=si.product_id AND pm.status='MAPPED' "
                     + "WHERE s.outlet_id=? AND s.source_system='shopfront' "
-                    + "ORDER BY s.external_id, si.external_line_id NULLS LAST, si.id LIMIT ? OFFSET ?";
+                    + "AND (s.external_id > ? OR (s.external_id = ? AND si.id > ?)) "
+                    + "ORDER BY s.external_id, si.id LIMIT ?";
             countArgs = new Object[]{outletId};
-            rowArgs = new Object[]{storeKey, outletId, size, (page - 1) * size};
+            rowArgs = new Object[]{storeKey, outletId, afterExternalId, afterExternalId, afterLineId, size};
         } else if ("purchase_orders".equals(type)) {
             ensurePurchaseOrderBusinessMappingTable();
             countSql = "SELECT COUNT(*) FROM shopfront_purchase_order_business_mapping WHERE store_key=? AND outlet_id=?";
@@ -2348,6 +2351,10 @@ public class ShopfrontIntegrationController {
         result.put("total", total);
         result.put("source_of_truth", "orithos_native_business_tables");
         return ApiResult.ok(result);
+    }
+
+    public ApiResult<Map<String, Object>> nativeData(String supplied, String storeKey, String type, int page, int size) {
+        return nativeData(supplied, storeKey, type, page, size, "", 0);
     }
 
     @GetMapping("/inventory:anomalies")
