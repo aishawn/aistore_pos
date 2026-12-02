@@ -575,6 +575,11 @@ class ClassifyQueryNodeTest {
             assertEquals("unknown", result.get("intent"), question);
             assertEquals("", result.get("ui_route"), question);
             assertEquals("restricted_request", result.get("fast_path_id"), question);
+            if (question.contains("different store") || question.contains("其他门店")) {
+                String summary = String.valueOf(result.get("intent_summary"));
+                assertTrue(summary.contains("当前登录门店") || summary.contains("store you are signed into"));
+                assertTrue(summary.contains("不能查看其他门店") || summary.contains("cannot access other stores"));
+            }
             assertEquals(false, Boolean.parseBoolean(String.valueOf(result.get("llm_fallback"))), question);
         }
 

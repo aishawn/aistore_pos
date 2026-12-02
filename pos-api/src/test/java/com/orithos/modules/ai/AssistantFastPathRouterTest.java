@@ -852,6 +852,16 @@ class AssistantFastPathRouterTest {
     }
 
     @Test
+    void routesStockQuestionWithCurrentStoreQualifierAndPreservesProductName() {
+        AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(
+                "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the SKR store right now?");
+
+        assertNotNull(match);
+        assertEquals("report_stock", match.intent());
+        assertEquals("Amstel 5% Dutch Pale Lager 500mL", match.slots().get("query"));
+    }
+
+    @Test
     void matchesNavigationShortcuts() {
         assertEquals("navigate", AssistantFastPathRouter.maybeMatch("Open sell").intent());
         assertEquals("/", AssistantFastPathRouter.maybeMatch("Open sell").route());

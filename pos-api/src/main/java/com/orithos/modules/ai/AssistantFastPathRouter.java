@@ -300,7 +300,7 @@ public final class AssistantFastPathRouter {
                     + "^what(?:'s| is)\\s+the\\s+stock(?:\\s+level)?\\s+(?:of|for)\\s+(.+?)[?.!]*$|"
                     + "^(?:what(?:'s| is)\\s+the\\s+)?inventory(?:\\s+level)?\\s+(?:of|for)\\s+(.+?)[?.!]*$|"
                     + "^is\\s+(.+?)\\s+in\\s+stock[?.!]*$|"
-                    + "^how many\\s+(.+?)\\s+do we have(?:\\s+in stock)?[?.!]*$|"
+                    + "^how many\\s+(.+?)\\s+do we have(?:\\s+in stock)?(?:\\s+at the (?:skr|demo) store(?:\\s+right now)?)?[?.!]*$|"
                     + "^how many\\s+do we have\\s+of\\s+(.+?)[?.!]*$|"
                     + "^do we have (?:any )?(.+?)\\s+(?:left|remaining)(?:\\s+in stock)?[?.!]*$|"
                     + "^how many\\s+(.+?)\\s+(?:(?:are|is)\\s+in\\s+stock|(?:are )?(?:left|remaining)(?:\\s+in stock)?)[?.!]*$|"

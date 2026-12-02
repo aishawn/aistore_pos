@@ -167,8 +167,8 @@ public class ClassifyQueryNode implements NodeAction {
             Map<String, Object> result = shortcutResult(
                     "unknown",
                     isChinese(question)
-                            ? "我只能协助查询当前门店的受支持只读信息。"
-                            : "I can only help with supported read-only information for the current store.",
+                            ? "我只能查询你当前登录门店的受支持只读信息，不能查看其他门店的数据。"
+                            : "I can only query supported read-only information for the store you are signed into; I cannot access other stores.",
                     Map.of(), "", "", "", "");
             result.put("fast_path_id", "restricted_request");
             return result;
