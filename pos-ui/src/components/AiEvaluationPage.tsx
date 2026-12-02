@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ClipboardCheck, RefreshCw } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { api, apiFailureMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -28,9 +28,7 @@ export function AiEvaluationPage() {
   const [type, setType] = useState<DecisionType>("REPLENISHMENT");
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [loading, setLoading] = useState(true);
-  const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   const canReplenish = hasPermission("stock.replenishment");
   const canPrice = hasPermission("ai.price_suggestions");
@@ -63,21 +61,6 @@ export function AiEvaluationPage() {
     return () => { active = false; };
   }, [ready, selectedType, visibleTypes.length]);
 
-  async function runPreview() {
-    setRunning(true);
-    setError(null);
-    setNotice(null);
-    try {
-      await api.post(`/api/ai/decisions/${selectedType.toLowerCase()}/preview`);
-      setNotice("Read-only preview saved to the decision audit history.");
-      await load(selectedType);
-    } catch (cause) {
-      setError(apiFailureMessage(cause, "Could not create a preview.", "Please sign in again."));
-    } finally {
-      setRunning(false);
-    }
-  }
-
   if (!ready) return <p role="status" className="p-6 text-sm text-[var(--oh-muted)]">Loading evaluation lab…</p>;
   if (visibleTypes.length === 0) return <p className="p-6 text-sm text-[var(--oh-muted)]">You do not have access to store decision reviews.</p>;
 
@@ -88,15 +71,10 @@ export function AiEvaluationPage() {
           <div className="max-w-2xl">
             <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Retail AI Evaluation Lab</p>
             <h1 className="oh-type-title mt-2">Shadow decisions & audit</h1>
-            <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
-              Review store-scoped previews, their data quality, and human feedback. These records never create purchase orders or change prices.
+          <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
+              Review the daily store-scoped shadow records, their data quality, and human feedback. These records never create purchase orders or change prices.
             </p>
           </div>
-          <button type="button" onClick={() => void runPreview()} disabled={running}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
-            <ClipboardCheck size={17} aria-hidden="true" />
-            {running ? "Saving preview…" : `Run ${labels[selectedType]} preview`}
-          </button>
         </header>
 
         <div className="mt-6 flex flex-wrap items-center gap-2" role="tablist" aria-label="Decision type">
@@ -113,7 +91,6 @@ export function AiEvaluationPage() {
           </button>
         </div>
 
-        {notice && <p role="status" className="mt-4 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900">{notice}</p>}
         {error && <p role="alert" className="mt-4 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error}</p>}
         {loading ? <p role="status" className="mt-6 text-sm text-[var(--oh-muted)]">Loading decision history…</p> : snapshots.length === 0 ? (
           <p className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 text-sm text-[var(--oh-muted)]">No saved previews for this store yet.</p>
@@ -132,7 +109,8 @@ export function AiEvaluationPage() {
 }
 
 function DecisionCard({ snapshot, onFeedback }: { snapshot: Snapshot; onFeedback: () => Promise<void> }) {
-  const [action, setAction] = useState<FeedbackAction>("ACCEPTED");
+  const isBlocked = snapshot.status === "BLOCKED";
+  const [action, setAction] = useState<FeedbackAction>(isBlocked ? "REJECTED" : "ACCEPTED");
   const [note, setNote] = useState("");
   const [adjusted, setAdjusted] = useState("");
   const [saving, setSaving] = useState(false);
@@ -170,7 +148,8 @@ function DecisionCard({ snapshot, onFeedback }: { snapshot: Snapshot; onFeedback
       <div className="mt-4 grid gap-3 border-t border-[var(--oh-border)] pt-4 md:grid-cols-[180px_1fr_auto]">
         <label className="text-xs font-medium">Feedback
           <select value={action} onChange={(event) => setAction(event.target.value as FeedbackAction)} className="mt-1 block min-h-10 w-full rounded-md border border-[var(--oh-border)] bg-white px-2 text-sm">
-            <option value="ACCEPTED">Accept</option><option value="ADJUSTED">Adjust</option><option value="REJECTED">Reject</option>
+            {!isBlocked && <><option value="ACCEPTED">Accept</option><option value="ADJUSTED">Adjust</option></>}
+            <option value="REJECTED">Reject / blocked</option>
           </select>
         </label>
         <label className="text-xs font-medium">Reason or note
