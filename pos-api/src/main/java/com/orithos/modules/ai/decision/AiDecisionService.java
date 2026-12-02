@@ -54,7 +54,7 @@ public class AiDecisionService {
         Map<String, Object> engine = Map.of("status", "NATIVE_LEDGER", "version", "weighted-velocity-v1");
         Map<String, Object> forecastResult = forecastPreview(tenant);
         UUID id = insert(tenant, "REPLENISHMENT", at, "weighted-velocity-v1",
-                Map.of("result", result, "engine", engine));
+                Map.of("result", result, "engine", engine, "forecast", forecastResult));
         return Map.of("snapshotId", id, "type", "REPLENISHMENT", "status", "PREVIEW", "dataAsOf", at,
                 "result", result, "engine", engine, "forecast", forecastResult);
     }
