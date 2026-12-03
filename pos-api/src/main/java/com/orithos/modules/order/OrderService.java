@@ -31,17 +31,20 @@ public class OrderService {
     private final SupplierMapper supplierMapper;
     private final ProductMapper productMapper;
     private final BusinessTimezoneService businessTimezone;
+    private final com.orithos.modules.product.ProductCostLedger costLedger;
 
     public OrderService(OrderMapper orderMapper,
                         OutletMapper outletMapper,
                         SupplierMapper supplierMapper,
                         ProductMapper productMapper,
-                        BusinessTimezoneService businessTimezone) {
+                        BusinessTimezoneService businessTimezone,
+                        com.orithos.modules.product.ProductCostLedger costLedger) {
         this.orderMapper = orderMapper;
         this.outletMapper = outletMapper;
         this.supplierMapper = supplierMapper;
         this.productMapper = productMapper;
         this.businessTimezone = businessTimezone;
+        this.costLedger = costLedger;
     }
 
     /** Paginated order search for the Orders page Filter action. */
@@ -161,6 +164,9 @@ public class OrderService {
             if (orderMapper.updateReceivedQuantity(line.getId(), orderId, received.add(requested.quantity())) != 1) {
                 throw new IllegalStateException("Purchase order line could not be updated.");
             }
+            costLedger.recordReceiptLine(vendorId, order.getOutletId(), line.getProductId(), orderId,
+                    receiptLine.getId(), line.getOrderedCost(), packSize, line.getFees(), line.getFreight(),
+                    line.getRebate(), inventoryQuantity, java.time.Instant.now());
         }
 
         List<OrderProduct> updatedLines = orderMapper.findProductsByOrderId(orderId);
@@ -673,6 +679,9 @@ public class OrderService {
                 if (orderMapper.insertInventoryMovement(movement) != 1) {
                     throw new IllegalStateException("Inventory movement could not be recorded.");
                 }
+                costLedger.recordReceiptLine(vendorId, outletId, line.getProductId(), orderId,
+                        receiptLine.getId(), caseCost, pack, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                        units, java.time.Instant.now());
             }
         }
         orderMapper.updateTotals(orderId, total, total, count, "INCLUSIVE");

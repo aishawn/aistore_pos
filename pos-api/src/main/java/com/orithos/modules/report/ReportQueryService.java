@@ -131,7 +131,7 @@ public class ReportQueryService {
                          SUM(si.cost) AS shopfront_cost,
                          COUNT(*) AS line_count,
                          COUNT(*) FILTER (WHERE si.cost IS NULL) AS missing_shopfront_cost_count,
-                         SUM(COALESCE(si.cost, pc.cost,
+                         SUM(COALESCE(si.cost, pc.landed_cost, pc.average_cost, pc.cost,
                              CASE WHEN COALESCE(p.cost_percentage, 0) = 0
                                        AND (p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL)
                                   THEN p.cost END, 0) * COALESCE(si.quantity, 0)) AS cost
@@ -730,7 +730,7 @@ public class ReportQueryService {
                          SUM(si.cost) AS shopfront_cost,
                          COUNT(*) AS line_count,
                          COUNT(*) FILTER (WHERE si.cost IS NULL) AS missing_shopfront_cost_count,
-                         SUM(COALESCE(si.cost, pc.cost,
+                         SUM(COALESCE(si.cost, pc.landed_cost, pc.average_cost, pc.cost,
                              CASE WHEN COALESCE(p.cost_percentage, 0) = 0
                                        AND (p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL)
                                   THEN p.cost END, 0) * COALESCE(si.quantity, 0)) AS cost
@@ -771,7 +771,7 @@ public class ReportQueryService {
                          SUM(si.cost) AS shopfront_cost,
                          COUNT(*) AS line_count,
                          COUNT(*) FILTER (WHERE si.cost IS NULL) AS missing_shopfront_cost_count,
-                         SUM(COALESCE(si.cost, pc.cost,
+                         SUM(COALESCE(si.cost, pc.landed_cost, pc.average_cost, pc.cost,
                              CASE WHEN COALESCE(p.cost_percentage, 0) = 0
                                        AND (p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL)
                                   THEN p.cost END, 0) * COALESCE(si.quantity, 0)) AS cost

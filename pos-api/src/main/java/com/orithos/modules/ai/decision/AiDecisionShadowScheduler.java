@@ -110,10 +110,10 @@ public class AiDecisionShadowScheduler {
         Map<String, Object> products = jdbc.queryForMap("""
                 SELECT COUNT(*) AS active_count,
                        COUNT(*) FILTER (WHERE p.cost_percentage <> 0
-                                        OR COALESCE(pc.average_cost, pc.cost,
+                                        OR COALESCE(pc.landed_cost, pc.average_cost, pc.cost,
                                              CASE WHEN p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL
                                                   THEN p.cost END) IS NULL
-                                        OR COALESCE(pc.average_cost, pc.cost,
+                                        OR COALESCE(pc.landed_cost, pc.average_cost, pc.cost,
                                              CASE WHEN p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL
                                                   THEN p.cost END) <= 0
                                         OR p.tax_rate_id IS NULL OR p.cost_tax_rate_id IS NULL) AS cost_tax_issue_count

@@ -26,7 +26,7 @@ class OrderServiceTenantScopeTest {
         OrderMapper orders = mock(OrderMapper.class);
         OrderService service = new OrderService(
                 orders, mock(OutletMapper.class), mock(SupplierMapper.class), mock(ProductMapper.class),
-                mock(BusinessTimezoneService.class));
+                mock(BusinessTimezoneService.class), mock(com.orithos.modules.product.ProductCostLedger.class));
 
         BusinessException error = assertThrows(
                 BusinessException.class, () -> service.search(new OrderListQuery()));

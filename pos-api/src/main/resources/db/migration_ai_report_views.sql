@@ -80,7 +80,7 @@ SELECT
     p.id AS product_id,
     p.outlet_id,
     (CASE WHEN p.cost_percentage <> 0 THEN NULL ELSE
-        COALESCE(pc.average_cost, pc.cost,
+        COALESCE(pc.landed_cost, pc.average_cost, pc.cost,
             CASE WHEN p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL
                  THEN p.cost END)
     END)::NUMERIC(14,4) AS cost,

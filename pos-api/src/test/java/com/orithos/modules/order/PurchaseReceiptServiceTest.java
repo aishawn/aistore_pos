@@ -29,7 +29,7 @@ class PurchaseReceiptServiceTest {
     private final OrderMapper orders = mock(OrderMapper.class);
     private final ProductMapper products = mock(ProductMapper.class);
     private final OrderService service = new OrderService(orders, mock(OutletMapper.class), mock(SupplierMapper.class),
-            products, mock(BusinessTimezoneService.class));
+            products, mock(BusinessTimezoneService.class), mock(com.orithos.modules.product.ProductCostLedger.class));
     private final PurchaseReceiptRequest request = new PurchaseReceiptRequest(List.of(
             new PurchaseReceiptRequest.Line(71L, new BigDecimal("4"))));
 

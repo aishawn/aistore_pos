@@ -21,7 +21,7 @@ public interface SupplyChainMapper {
                    COALESCE(pi.quantity, 0) AS current_stock,
                    COALESCE(pi.on_order, 0) AS incoming_stock,
                    COALESCE(pi.reorder_level, 0) AS reorder_level,
-                   COALESCE(pc.last_cost, pc.cost, p.cost) AS last_cost
+                   COALESCE(pc.last_cost, pc.landed_cost, pc.cost, p.cost) AS last_cost
             FROM product p
             LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = #{outletId}
             LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = #{outletId}
