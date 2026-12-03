@@ -801,6 +801,8 @@ public final class AssistantFastPathRouter {
     private static String cleanStockQuery(String value) {
         String query = cleanQuery(value);
         if (query == null) return null;
+        query = query.replaceFirst("(?i)^(?:demo|skr)\\s*(?:店|门店)(?:的)?\\s*", "").trim();
+        if (query.isEmpty()) return null;
         var vbCanAlias = VB_CAN_STOCK_ALIAS.matcher(query);
         if (vbCanAlias.matches()) return "VB CAN" + vbCanAlias.group(1);
         return switch (query.toLowerCase(Locale.ROOT)) {

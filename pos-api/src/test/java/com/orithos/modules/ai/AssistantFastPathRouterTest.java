@@ -862,6 +862,20 @@ class AssistantFastPathRouterTest {
     }
 
     @Test
+    void stripsChineseStoreQualifierFromMixedLanguageCurrentStockQuestion() {
+        for (String question : new String[]{
+                "Demo 店的 Amstel 5% Dutch Pale Lager 500mL 现在有多少库存？",
+                "SKR 店的 Amstel 5% Dutch Pale Lager 500mL 现在有多少库存？"
+        }) {
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+
+            assertNotNull(match, question);
+            assertEquals("report_stock", match.intent(), question);
+            assertEquals("Amstel 5% Dutch Pale Lager 500mL", match.slots().get("query"), question);
+        }
+    }
+
+    @Test
     void routesCurrentStockQuestionsWithoutAStoreQualifier() {
         for (String question : new String[]{
                 "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock right now?",
