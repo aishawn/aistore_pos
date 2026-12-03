@@ -12,7 +12,7 @@ from app import main
 from app import sync
 from app.db import Base
 from app.config import Settings
-from app.models import DailySalesSummary, InventorySnapshot, InventorySnapshotManifest, Product, Sale, SaleItem, ShopfrontReportSnapshot, Store, SyncJob, SyncRun
+from app.models import DailySalesSummary, InventorySnapshot, InventorySnapshotManifest, Product, Sale, SaleItem, ShopfrontReportSnapshot, ShopfrontSyncCheckpoint, Store, SyncJob, SyncRun
 from app.sync import _upsert_sale_product, merge_sale_detail
 from app.pos import PosIntegrationError
 
@@ -389,7 +389,23 @@ async def test_pos_product_reimport_excludes_products_without_current_catalog_ev
 @pytest.mark.asyncio
 async def test_inventory_fetch_releases_sqlite_write_transaction(db_session, monkeypatch):
     store = Store(store_key="skr", vendor="skr")
-    db_session.add(store)
+    stale_product = Product(
+        store_key="skr",
+        shopfront_product_id="stale-product",
+        name="Stale product",
+        raw_payload={"status": "ACTIVE", "trackInventory": True},
+        catalog_last_seen_at=datetime(2026, 10, 30, tzinfo=timezone.utc),
+    )
+    db_session.add_all([
+        store,
+        stale_product,
+        InventorySnapshot(
+            store_key="skr",
+            shopfront_product_id="stale-product",
+            outlet_id="outlet-1",
+            quantity=Decimal("12"),
+        ),
+    ])
     db_session.commit()
 
     class FakeClient:
@@ -403,7 +419,7 @@ async def test_inventory_fetch_releases_sqlite_write_transaction(db_session, mon
             return []
 
         async def fetch_products(self, *args):
-            return [{"id": "product-1", "name": "Test product", "inventory": []}]
+            return [{"id": "product-1", "name": "Test product", "status": "ACTIVE", "inventory": []}]
 
         async def fetch_inventory(self, *args, **kwargs):
             assert not db_session.in_transaction()
@@ -442,6 +458,13 @@ async def test_inventory_fetch_releases_sqlite_write_transaction(db_session, mon
     assert manifest.complete is True
     assert manifest.source_product_ids == ["product-1"]
     assert manifest.snapshot_at is not None
+    db_session.refresh(stale_product)
+    assert stale_product.catalog_last_seen_at is None
+    assert stale_product.raw_payload["status"] == "NOT_ACTIVE"
+    assert db_session.scalar(select(InventorySnapshot.id).where(
+        InventorySnapshot.store_key == "skr",
+        InventorySnapshot.shopfront_product_id == "stale-product",
+    )) is None
 
 
 @pytest.mark.asyncio
@@ -1074,6 +1097,57 @@ async def test_sync_chunk_persists_pos_result_in_run_counts(db_session, monkeypa
     run = db_session.get(SyncRun, run.id)
     assert run.status == "failed"
     assert "POS temporarily unavailable" in (run.error or "")
+
+
+@pytest.mark.asyncio
+async def test_full_inventory_refresh_forces_complete_catalog_scan_with_checkpoint(db_session, monkeypatch):
+    run = SyncRun(
+        store_key="skr",
+        from_date="2026-10-26",
+        to_date="2026-10-26",
+        status="completed",
+        counts={
+            "inventory_sync_complete": True,
+            "inventory_source_product_ids": ["current-product"],
+            "sales": 0,
+        },
+    )
+    db_session.add_all([
+        run,
+        ShopfrontSyncCheckpoint(
+            store_key="skr",
+            checkpoint_key="catalog",
+            value="2026-10-25T00:00:00+00:00",
+        ),
+    ])
+    db_session.commit()
+    captured = {}
+
+    async def fake_sync_store(*args, **kwargs):
+        captured.update(kwargs)
+        return run
+
+    async def fake_push_snapshot(*args, **kwargs):
+        return {"status": "completed", "sales_imported": 0}
+
+    monkeypatch.setattr(main.settings, "pos_import_enabled", True)
+    monkeypatch.setattr(main, "sync_store", fake_sync_store)
+    monkeypatch.setattr(main, "push_pos_snapshot", fake_push_snapshot)
+
+    ok = await main._sync_history_chunk(
+        db_session,
+        "skr",
+        Store(store_key="skr", vendor="skr"),
+        date(2026, 10, 26),
+        date(2026, 10, 26),
+        None,
+        include_catalog=True,
+        force_full_catalog=False,
+        refresh_inventory=True,
+    )
+
+    assert ok is True
+    assert captured["products_updated_after"] is None
 
 
 @pytest.mark.asyncio

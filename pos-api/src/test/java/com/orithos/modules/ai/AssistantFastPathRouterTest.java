@@ -842,6 +842,33 @@ class AssistantFastPathRouterTest {
     }
 
     @Test
+    void routesNamedProductQuantitySalesQuestionsToDeterministicReport() {
+        AssistantFastPathRouter.Match english = AssistantFastPathRouter.maybeMatch(
+                "How many Amstel 5% Dutch Pale Lager 500mL were sold yesterday?");
+        assertNotNull(english);
+        assertEquals("report_qty", english.intent());
+        assertEquals("Amstel 5% Dutch Pale Lager 500mL", english.slots().get("category"));
+
+        AssistantFastPathRouter.Match chinese = AssistantFastPathRouter.maybeMatch(
+                "昨天卖出了多少瓶 Amstel 5% Dutch Pale Lager 500mL？");
+        assertNotNull(chinese);
+        assertEquals("report_qty", chinese.intent());
+        assertEquals("Amstel 5% Dutch Pale Lager 500mL", chinese.slots().get("category"));
+    }
+
+    @Test
+    void asksForMetricAndPeriodWhenBusinessStatusQuestionIsAmbiguous() {
+        for (String question : new String[]{"How are we doing?", "How is business?", "生意怎么样？"}) {
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+
+            assertNotNull(match, question);
+            assertEquals("qa", match.intent(), question);
+            assertTrue(match.summary().contains("period") || match.summary().contains("期间"), question);
+            assertTrue(match.summary().contains("sales") || match.summary().contains("销售"), question);
+        }
+    }
+
+    @Test
     void routesHowManyProductAreInStockToDeterministicStockReport() {
         AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(
                 "How many -196 LEMON P/F 6% 330ML are in stock?");
@@ -849,6 +876,16 @@ class AssistantFastPathRouterTest {
         assertNotNull(match);
         assertEquals("report_stock", match.intent());
         assertEquals("-196 LEMON P/F 6% 330ML", match.slots().get("query"));
+    }
+
+    @Test
+    void routesHowManyProductAreInStockRightNowToDeterministicStockReport() {
+        AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(
+                "How many ZZZ-TEST-NONEXIST-20261204 are in stock right now?");
+
+        assertNotNull(match);
+        assertEquals("report_stock", match.intent());
+        assertEquals("ZZZ-TEST-NONEXIST-20261204", match.slots().get("query"));
     }
 
     @Test

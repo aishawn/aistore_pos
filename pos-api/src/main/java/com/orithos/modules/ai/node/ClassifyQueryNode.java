@@ -191,6 +191,23 @@ public class ClassifyQueryNode implements NodeAction {
         boolean historicalStockContext = FollowUpSupport.hasHistoricalStockUnavailableContext(conversationHistory)
                 && (lastIntent.isBlank() || "unknown".equals(lastIntent));
 
+        // A dated sales question can refer to the item from the preceding stock
+        // lookup. Carry its product filter while letting the normal report path
+        // resolve the date from the current utterance.
+        if (FollowUpSupport.isContextualSalesFollowUp(question)) {
+            Map<String, String> slots = FollowUpSupport.contextualSalesSlots(question, lastIntent, lastSlots);
+            if (slots.isEmpty()) {
+                String message = isChinese(question)
+                        ? "请先说明要查询的商品名称，我再帮你查对应日期的销量。"
+                        : "Please name the product so I can look up its sales for that date.";
+                return shortcutResult("unknown", message, Map.of(), "", "", "", "");
+            }
+            Map<String, Object> result = shortcutResult("report_sales", "Product sales follow-up",
+                    slots, "", "", "", "");
+            result.put("fast_path_id", "contextual_sales_follow_up");
+            return result;
+        }
+
         // Invoice OCR beats supplier entity-write heuristics on “upload … bill”.
         WorkflowRouteRouter.Override invoiceScan = WorkflowRouteRouter.invoiceScanOverride(question);
         if (invoiceScan != null) {

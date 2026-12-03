@@ -28,6 +28,10 @@ public final class FollowUpSupport {
                     + "|(?:and\\s+)?two\\s+days\\s+before(?:\\s+that)?)"
                     + "(?:呢|吗|啊)?[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern CONTEXTUAL_SALES_FOLLOW_UP = Pattern.compile(
+            "(?is)^(?=.*(?:\\b(?:this|that|same)\\s+(?:item|product)\\b|这个商品|该商品|这款商品|这个产品|该产品))"
+                    + "(?=.*(?:昨天|昨日|yesterday|前天|day before yesterday|上周|last week|本周|this week))"
+                    + "(?=.*(?:\\bsell(?:s|ing)?\\b|\\bsold\\b|\\bsales\\b|销售额|销量|销售|卖了|售出)).*$");
 
     private FollowUpSupport() {}
 
@@ -36,6 +40,31 @@ public final class FollowUpSupport {
             return false;
         }
         return RELATIVE_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /**
+     * Recognize a dated sales question that refers to the item from the prior
+     * stock turn, such as "这个商品昨天卖了多少？".
+     */
+    public static boolean isContextualSalesFollowUp(String question) {
+        return question != null && CONTEXTUAL_SALES_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /** Carry only the product filters from a previous item-stock question. */
+    public static Map<String, String> contextualSalesSlots(
+            String question, String previousIntent, Map<String, String> previous) {
+        if (!isContextualSalesFollowUp(question) || !"report_stock".equals(previousIntent)
+                || previous == null || previous.get("query") == null
+                || previous.get("query").isBlank()) {
+            return Map.of();
+        }
+        Map<String, String> slots = new HashMap<>();
+        slots.put("query", previous.get("query"));
+        String category = previous.get("category");
+        if (category != null && !category.isBlank()) {
+            slots.put("category", category);
+        }
+        return slots;
     }
 
     public static boolean isReportIntent(String intent) {

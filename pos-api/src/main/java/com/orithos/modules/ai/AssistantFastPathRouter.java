@@ -104,6 +104,15 @@ public final class AssistantFastPathRouter {
     private static final Pattern QUANTITY_RANGE = Pattern.compile(
             "^(?:(?:units|quantity)\\s+sold\\s+(?:(?:last|past|previous)\\s+\\d+\\s+days?|this\\s+week)|(?:近|最近|过去)\\s*\\d+\\s*天\\s*(?:销量|销售数量)|这周(?:卖了多少件?|销量(?:是多少)?)|本周(?:卖了多少件?|销量(?:是多少)?))$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern PRODUCT_QUANTITY_SALES = Pattern.compile(
+            "^(?:how many\\s+(.+?)\\s+(?:were|was)\\s+sold\\s+(?:yesterday|today)|"
+                    + "(?:yesterday|today)\\s+(?:we\\s+)?sold\\s+how many(?:\\s+(?:bottles?|cans?|units?|items?))?\\s+(.+?)|"
+                    + "(?:昨天|昨日|今天|今日)卖出(?:了)?多少(?:瓶|罐|件|个|包|盒)?\\s*(.+?))[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern AMBIGUOUS_BUSINESS_STATUS = Pattern.compile(
+            "^(?:how are we doing|how(?:'s| is) business|how is trade|how did we do|"
+                    + "生意怎么样|店里生意怎么样|经营情况怎么样)[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern DEAD_STOCK_RANGE = Pattern.compile(
             "^(?:(?:show(?:\\s+me)?\\s+)?(?:the\\s+)?(?:dead\\s+stock|dead\\s+inventory|slow\\s+moving\\s+stock)\\s+(?:for\\s+)?(?:the\\s+)?(?:last|past|previous)\\s+(\\d+)\\s+days?|"
                     + "(?:(?:which|what)\\s+)?products?\\s+(?:have\\s+had\\s+)?no\\s+sales\\s+(?:for\\s+)?(?:last\\s+)?(\\d+)\\s+days?|"
@@ -303,7 +312,7 @@ public final class AssistantFastPathRouter {
                     + "^how many\\s+(.+?)\\s+do we have(?:\\s+in stock)?(?:\\s+at the (?:skr|demo) store)?(?:\\s+(?:right now|currently|at present))?[?.!]*$|"
                     + "^how many\\s+do we have\\s+of\\s+(.+?)[?.!]*$|"
                     + "^do we have (?:any )?(.+?)\\s+(?:left|remaining)(?:\\s+in stock)?[?.!]*$|"
-                    + "^how many\\s+(.+?)\\s+(?:(?:are|is)\\s+in\\s+stock|(?:are )?(?:left|remaining)(?:\\s+in stock)?)[?.!]*$|"
+                    + "^how many\\s+(.+?)\\s+(?:(?:are|is)\\s+in\\s+stock|(?:are )?(?:left|remaining)(?:\\s+in stock)?)(?:\\s+at the (?:skr|demo) store)?(?:\\s+(?:right now|currently|at present))?[?.!]*$|"
                     + "^have we got\\s+(?:any\\s+)?(.+?)(?:\\s+in (?:the )?(?:shop|store))?[?.!]*$|"
                     + "^do we have\\s+(?!(?:any\\s+)?(?:customers?|suppliers?|orders?|invoices?|sales|revenue|takings)\\b)(?:any\\s+)?(.+?)(?:\\s+in stock)?[?.!]*$|"
                     + "^any\\s+(.+?)\\s+in stock[?.!]*$|"
@@ -375,6 +384,35 @@ public final class AssistantFastPathRouter {
         if (RESTRICTED_REQUEST.matcher(question.trim()).find()) {
             return new Match("unknown", "I can only help with supported read-only tasks for the current store.",
                     Map.of(), "", "", "", "");
+        }
+        if (AMBIGUOUS_BUSINESS_STATUS.matcher(normalized).matches()) {
+            boolean chinese = normalized.matches(".*[\\u3400-\\u9fff].*");
+            return new Match(
+                    "qa",
+                    chinese
+                            ? "你想查哪项门店数据（销售额、利润、交易笔数或库存），以及哪个期间（今天、昨天或自定义日期范围）？"
+                            : "Which store metric do you mean—sales, profit, transaction count, or stock—and for which period (today, yesterday, or a date range)?",
+                    Map.of(),
+                    "",
+                    "",
+                    "",
+                    "");
+        }
+        var productQuantitySales = PRODUCT_QUANTITY_SALES.matcher(question.trim());
+        if (productQuantitySales.matches()) {
+            String product = cleanQuery(firstNonNull(
+                    productQuantitySales.group(1), productQuantitySales.group(2), productQuantitySales.group(3)));
+            if (product != null) {
+                boolean chinese = normalized.matches(".*[\\u3400-\\u9fff].*");
+                return new Match(
+                        "report_qty",
+                        chinese ? "商品销量" : "Product quantity sold",
+                        Map.of("category", product, "product_name", product),
+                        "",
+                        "",
+                        "",
+                        "");
+            }
         }
         if (AGGREGATE_STOCK_QUESTION.matcher(normalized).matches()) {
             boolean chinese = normalized.matches(".*[\\u3400-\\u9fff].*");

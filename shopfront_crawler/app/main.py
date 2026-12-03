@@ -2572,7 +2572,18 @@ async def _sync_history_chunk(
             # An empty inventory mirror requires a full catalogue query. An
             # incremental query can contain no changed products and would
             # leave the mirror falsely empty.
-            products_updated_after=(catalog_checkpoint.value if include_catalog and catalog_checkpoint and not force_full_catalog else None),
+            # A complete inventory refresh must compare stock against the
+            # current full catalogue. An incremental catalogue window can
+            # leave retired cached products looking active and make an
+            # otherwise complete source inventory snapshot fail validation.
+            products_updated_after=(
+                catalog_checkpoint.value
+                if include_catalog
+                and catalog_checkpoint
+                and not force_full_catalog
+                and not refresh_inventory
+                else None
+            ),
             refresh_inventory=refresh_inventory,
             progress_callback=report_progress,
         )

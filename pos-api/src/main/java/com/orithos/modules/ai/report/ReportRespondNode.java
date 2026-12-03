@@ -83,6 +83,14 @@ public class ReportRespondNode implements NodeAction {
                             + (dateRange.isBlank() ? "" : "销售统计区间：" + dateRange + "。");
                 }
                 case "report_stock_value" -> "No on-hand products with a recorded cost were found.";
+                case "report_qty" -> slots.getOrDefault("product_name", "").isBlank()
+                        ? (chinese ? "所选期间没有匹配的销售数量记录。数据来源：Orithos POS 报表。"
+                        : "No matching quantity records were found for " + rangeText(from, to) + ". Source: Orithos POS report.")
+                        : (chinese
+                        ? rangeText(from, to, true) + "的销售明细中没有找到商品「"
+                                + slots.get("product_name") + "」的记录；这不表示商品不存在或库存为零。数据来源：Orithos POS 报表。"
+                        : "No sales detail matched product \"" + slots.get("product_name") + "\" for "
+                                + rangeText(from, to) + ". This does not establish that the product is missing or out of stock. Source: Orithos POS report.");
                 case "report_top_category" -> chinese
                         ? "所选期间没有已完成销售记录，暂时无法比较品类销量。"
                         : "No completed sales were recorded for that period, so category sales cannot be ranked.";
@@ -105,7 +113,8 @@ public class ReportRespondNode implements NodeAction {
             case "report_stock_summary" -> formatStockSummary(rows.get(0), chinese);
             case "report_dead_stock" -> formatDead(rows, slots.getOrDefault("days", "30"), from, to, chinese);
             case "report_stock_value" -> formatStockValue(rows, chinese);
-            case "report_qty" -> formatQuantitySeries(rows, from, to);
+            case "report_qty" -> formatQuantitySeries(
+                    rows, from, to, slots.getOrDefault("product_name", ""), chinese);
             case "report_top_category" -> formatTopCategories(rows, from, to, chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to);
             default -> formatSeries(rows, "sales", "Sales", from, to);
@@ -331,12 +340,29 @@ public class ReportRespondNode implements NodeAction {
         return label + " for " + range + " total " + sum + " (" + days + (days == 1 ? " day)." : " days).");
     }
 
-    private String formatQuantitySeries(List<Map<String, Object>> rows, String from, String to) {
+    private String formatQuantitySeries(List<Map<String, Object>> rows, String from, String to,
+                                        String productName, boolean chinese) {
         BigDecimal total = BigDecimal.ZERO;
         for (Map<String, Object> row : rows) {
             total = total.add(ReportQueryService.toDecimal(row.get("qty")));
         }
         int days = rows.size();
+        if (productName != null && !productName.isBlank()) {
+            return chinese
+                    ? rangeText(from, to, true) + "商品「" + productName + "」售出 "
+                            + total.stripTrailingZeros().toPlainString() + " 件（"
+                            + days + " 个有销售记录的日期）。数据来源：Orithos POS 报表。"
+                    : "Product \"" + productName + "\" sold "
+                            + total.stripTrailingZeros().toPlainString() + " units for "
+                            + rangeText(from, to) + " (" + days + (days == 1
+                            ? " day with sales). Source: Orithos POS report."
+                            : " days with sales). Source: Orithos POS report.");
+        }
+        if (chinese) {
+            return rangeText(from, to, true) + "商品销量合计 "
+                    + total.stripTrailingZeros().toPlainString() + " 件（"
+                    + days + " 个有销售记录的日期）。数据来源：Orithos POS 报表。";
+        }
         return "Quantity sold for " + rangeText(from, to) + " total "
                 + total.stripTrailingZeros().toPlainString() + " units ("
                 + days + (days == 1 ? " day)." : " days).");

@@ -45,6 +45,51 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void contextualSalesFollowUpReusesTheProductFromThePreviousStockQuestion() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("这个商品昨天卖了多少？"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_stock"));
+        when(state.value("last_slots")).thenReturn(Optional.of(
+                Map.of("query", "Amstel 5% Dutch Pale Lager 500mL")));
+        when(state.value("conversation_history", String.class)).thenReturn(Optional.of(
+                "User: How many Amstel 5% Dutch Pale Lager 500mL do we have in stock?\n"
+                        + "Assistant (report_stock): Last recorded stock is 120."));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_sales", result.get("intent"));
+        assertEquals("Amstel 5% Dutch Pale Lager 500mL",
+                ((Map<?, ?>) result.get("slots")).get("query"));
+        assertEquals("contextual_sales_follow_up", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
+    void contextualSalesFollowUpAsksForTheProductWhenThePriorStockTurnHasNoProductFilter() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("这个商品昨天卖了多少？"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_stock"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of()));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("unknown", result.get("intent"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("商品名称"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void classifierUsesConfiguredModelThroughRemoteOpenAiCompatibleClient() {
         OpenAiChatOptions options = ClassifyQueryNode.classifyOptions(aiProperties("qwen-flash"));
         assertEquals("qwen-flash", options.getModel());

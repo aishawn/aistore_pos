@@ -24,6 +24,29 @@ class FollowUpSupportTest {
     }
 
     @Test
+    void recognizesDatedSalesQuestionsAboutThePreviouslyMentionedItem() {
+        assertTrue(FollowUpSupport.isContextualSalesFollowUp("这个商品昨天卖了多少？"));
+        assertTrue(FollowUpSupport.isContextualSalesFollowUp("How many did this item sell yesterday?"));
+        assertFalse(FollowUpSupport.isContextualSalesFollowUp("这个商品昨天库存多少？"));
+        assertFalse(FollowUpSupport.isContextualSalesFollowUp("昨天卖了多少？"));
+    }
+
+    @Test
+    void carriesOnlyProductFiltersFromThePriorStockTurn() {
+        Map<String, String> previous = Map.of(
+                "query", "Amstel 5% Dutch Pale Lager 500mL", "category", "beer", "from", "2026-12-03");
+
+        Map<String, String> inherited = FollowUpSupport.contextualSalesSlots(
+                "这个商品昨天卖了多少？", "report_stock", previous);
+
+        assertEquals(Map.of("query", "Amstel 5% Dutch Pale Lager 500mL", "category", "beer"), inherited);
+        assertEquals(Map.of(), FollowUpSupport.contextualSalesSlots(
+                "这个商品昨天卖了多少？", "report_stock", Map.of("category", "beer")));
+        assertEquals(Map.of(), FollowUpSupport.contextualSalesSlots(
+                "这个商品昨天卖了多少？", "report_sales", previous));
+    }
+
+    @Test
     void recognizesOnlyExplicitHistoricalStockRefusalsInHistory() {
         assertTrue(FollowUpSupport.hasHistoricalStockUnavailableContext(
                 "Assistant: Stock reports show a live snapshot; historical stock is unavailable."));

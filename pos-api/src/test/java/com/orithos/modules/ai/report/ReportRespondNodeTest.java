@@ -302,6 +302,31 @@ class ReportRespondNodeTest {
     }
 
     @Test
+    void productQuantitySummaryNamesProductAndFollowsChineseQuestionLanguage() {
+        OverAllState state = state("", List.of(Map.of("date", "2026-12-03", "qty", 7)),
+                "2026-12-03", "2026-12-03");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天卖出了多少瓶 Amstel？"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-03", "to", "2026-12-03", "product_name", "Amstel")));
+
+        assertEquals("2026-12-03商品「Amstel」售出 7 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
+    void missingProductSalesDetailIsNotReportedAsZeroOrMissingProduct() {
+        OverAllState state = state("", List.of(), "2026-12-03", "2026-12-03");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天卖出了多少瓶 Amstel？"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-03", "to", "2026-12-03", "product_name", "Amstel")));
+
+        assertEquals("2026-12-03的销售明细中没有找到商品「Amstel」的记录；这不表示商品不存在或库存为零。数据来源：Orithos POS 报表。",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
     void averageTicketSummaryIncludesAudAndNamesItsSalesTransactionCount() {
         OverAllState state = state("", List.of(Map.of("sales", 12.99, "tickets", 1, "aov", 12.99)));
         when(state.value("intent", String.class)).thenReturn(Optional.of("report_aov"));
