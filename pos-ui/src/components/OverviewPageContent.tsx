@@ -28,6 +28,7 @@ import { money, useOverview } from "./useOverview";
 import { useAiAssistant } from "@/lib/ai-assistant";
 import type { SidebarGroupItem, SidebarSubGroup } from "@/lib/sidebar-navigation";
 import { DashboardIntroAnimation } from "./AiTransitionOverlay";
+import { ManagerDailyBriefPanel } from "./ai/ManagerDailyBriefPanel";
 const modules = [
   {
     label: "Sell",
@@ -348,6 +349,7 @@ export function OverviewPageContent({
                 </section>
               </aside>
             </div>
+            <ManagerDailyBriefPanel />
             <DashboardAiBar disabled={transitionState !== "idle"} onSend={(question, element) => openAssistant("ai-bar", element, question)} />
           </>
         ) : null}

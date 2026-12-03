@@ -13,7 +13,7 @@ import {
   type AiManagerDailyBrief,
   type AiManagerDailyBriefCard,
 } from "@/lib/api";
-import type { AssistantResponseLanguage } from "@/lib/assistant-preferences";
+import { loadAssistantPreferences, type AssistantResponseLanguage } from "@/lib/assistant-preferences";
 
 type FeedbackStatus = "CONFIRMED" | "INVALID" | "RESOLVED";
 
@@ -25,8 +25,12 @@ const groupLabels: Record<string, { en: string; zh: string }> = {
   COST_DATA_MISSING: { en: "Cost data", zh: "成本资料" },
 };
 
-export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage: AssistantResponseLanguage }) {
+export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage?: AssistantResponseLanguage }) {
   const { ready, hasPermission, user } = useAuth();
+  // The dashboard mounts the panel without a language prop; read the saved assistant preference once,
+  // lazily. The panel renders nothing until auth is ready, so this cannot cause a hydration mismatch.
+  const [savedLanguage] = useState<AssistantResponseLanguage>(() => loadAssistantPreferences().responseLanguage);
+  const language = responseLanguage ?? savedLanguage;
   const allowed = ready && hasPermission("ai.manager.brief.read");
   const scope = `${user?.vendorId ?? "unknown"}:${user?.outletId ?? "unknown"}`;
   const [briefState, setBriefState] = useState<{ scope: string; value: AiManagerDailyBrief } | null>(null);
@@ -39,7 +43,7 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage:
   const feedback = feedbackState?.scope === scope ? feedbackState.values : {};
   const [selectedGroupType, setSelectedGroupType] = useState<string | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const chinese = responseLanguage === "zh";
+  const chinese = language === "zh";
   const groups = brief ? groupManagerDailyBriefCards(brief.cards) : [];
   const selectedGroup = groups.find((group) => group.type === selectedGroupType) ?? null;
   const briefSummary = brief && groups.length > 0
