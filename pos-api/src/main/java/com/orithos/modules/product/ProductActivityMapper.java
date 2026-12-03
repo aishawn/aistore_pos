@@ -21,8 +21,8 @@ public interface ProductActivityMapper {
             WHERE s.status NOT IN ('VOIDED', 'PARKED')
               AND (si.product_id = #{productId}
                    OR (si.product_id IS NULL AND si.note = (SELECT name FROM product WHERE id = #{productId} LIMIT 1)))
-              AND COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at)) >= #{from}
-              AND COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at)) < #{to}
+              AND COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at)) >= CAST(#{from} AS DATE)
+              AND COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at)) < CAST(#{to} AS DATE)
             GROUP BY CAST(EXTRACT(MONTH FROM COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at))) AS INTEGER)
             """)
     List<MonthAmount> salesByMonth(@Param("productId") Long productId,
@@ -37,8 +37,8 @@ public interface ProductActivityMapper {
             WHERE op.product_id = #{productId}
               AND po.status = 'RECEIVED'
               AND (po.type IS NULL OR po.type <> 'TRANSFER')
-              AND COALESCE(DATE(po.received_at), po.order_date) >= #{from}
-              AND COALESCE(DATE(po.received_at), po.order_date) < #{to}
+              AND COALESCE(DATE(po.received_at), po.order_date) >= CAST(#{from} AS DATE)
+              AND COALESCE(DATE(po.received_at), po.order_date) < CAST(#{to} AS DATE)
             GROUP BY CAST(EXTRACT(MONTH FROM COALESCE(DATE(po.received_at), po.order_date)) AS INTEGER)
             """)
     List<MonthAmount> purchasesByMonth(@Param("productId") Long productId,
