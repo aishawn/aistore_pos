@@ -263,6 +263,24 @@ class AiManagerDailyBriefServiceTest {
                 .allMatch(card -> "Supplier details need review.".equals(card.summaryEn())));
     }
 
+    @Test
+    void readsTheProviderPayloadWhenItUsesItsOwnKeysAndABareArray() throws Exception {
+        var json = new ObjectMapper().registerModule(new JavaTimeModule());
+
+        var object = json.readValue("""
+                {"explanations":[{"cardId":"card-1","explanationEnAu":"Stock is low.","explanationZhCn":"库存偏低。"}]}
+                """, AiManagerDailyBriefService.Explanations.class);
+        assertEquals(1, object.explanations().size());
+        assertEquals("Stock is low.", object.explanations().getFirst().summaryEn());
+        assertEquals("库存偏低。", object.explanations().getFirst().summaryZh());
+
+        var bare = json.readValue("""
+                [{"cardId":"card-2","summaryEn":"Supplier missing.","summaryZh":"缺少供应商。"}]
+                """, AiManagerDailyBriefService.Explanations.class);
+        assertEquals(1, bare.explanations().size());
+        assertEquals("Supplier missing.", bare.explanations().getFirst().summaryEn());
+    }
+
     private static AiManagerDailyBriefService service(AiManagerDailyBriefMapper mapper,
                                                        ReplenishmentWorkspaceService replenishment,
                                                        BusinessTimezoneService zones, ObjectMapper json,
