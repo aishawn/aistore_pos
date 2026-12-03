@@ -30,17 +30,20 @@ public class ProductController {
     private final ProductCompetitionPriceMapper competitionPriceMapper;
     private final ProductImportService importService;
     private final ProductActivityService activityService;
+    private final ProductCostLedger costLedger;
 
     public ProductController(ProductMapper mapper,
                              ProductService productService,
                              ProductCompetitionPriceMapper competitionPriceMapper,
                              ProductImportService importService,
-                             ProductActivityService activityService) {
+                             ProductActivityService activityService,
+                             ProductCostLedger costLedger) {
         this.mapper = mapper;
         this.productService = productService;
         this.competitionPriceMapper = competitionPriceMapper;
         this.importService = importService;
         this.activityService = activityService;
+        this.costLedger = costLedger;
     }
 
     @GetMapping
@@ -143,8 +146,18 @@ public class ProductController {
         return ApiResult.ok(productService.checkBarcodeAvailability(code, excludeProductId));
     }
 
-    @GetMapping("/{id}/activity-chart")
-    public ApiResult<ProductActivityService.Chart> activityChart(@PathVariable Long id) {
+    /** Where the current unit cost came from: received purchase lines or the catalogue. */
+    @GetMapping("/{id}/cost")
+    public ApiResult<Map<String, Object>> cost(@PathVariable Long id) {
+        Long vendorId = requireVendorId();
+        Map<String, Object> provenance = costLedger.provenance(vendorId, id);
+        if (provenance == null) {
+            throw new BusinessException(40410, "Product not found.");
+        }
+        return ApiResult.ok(provenance);
+    }
+
+    @GetMapping("/{id}/activity-chart")    public ApiResult<ProductActivityService.Chart> activityChart(@PathVariable Long id) {
         return ApiResult.ok(activityService.chart(id));
     }
 

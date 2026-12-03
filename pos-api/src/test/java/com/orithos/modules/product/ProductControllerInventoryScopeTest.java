@@ -36,7 +36,7 @@ class ProductControllerInventoryScopeTest {
         mapper = mock(ProductMapper.class);
         controller = new ProductController(mapper, mock(ProductService.class),
                 mock(ProductCompetitionPriceMapper.class), mock(ProductImportService.class),
-                mock(ProductActivityService.class));
+                mock(ProductActivityService.class), mock(ProductCostLedger.class));
         var principal = new AuthUser(9L, "tenant-user", false, OUTLET_ID, VENDOR_ID);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));

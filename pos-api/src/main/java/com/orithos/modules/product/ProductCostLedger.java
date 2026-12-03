@@ -81,8 +81,47 @@ public class ProductCostLedger {
         return landed;
     }
 
-    /** Recomputes {@code product_cost.landed_cost} from the observation window. */
-    public void refreshDerived(long vendorId, long outletId, long productId) {
+    /**
+     * Cost provenance for one product, so an owner can see where the number came from.
+     *
+     * @return null when the product is outside the vendor's scope
+     */
+    public java.util.Map<String, Object> provenance(long vendorId, long productId) {
+        var rows = jdbc.query("""
+                SELECT p.outlet_id, p.cost AS catalogue_cost, p.case_cost,
+                       pc.landed_cost, pc.cost_source, pc.cost_basis, pc.observed_at, pc.sample_units
+                FROM product p
+                JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = ?
+                LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
+                WHERE p.id = ? AND p.deleted_at IS NULL
+                """, (rs, rowNum) -> new Object[]{
+                        rs.getLong("outlet_id"), rs.getBigDecimal("catalogue_cost"), rs.getBigDecimal("case_cost"),
+                        rs.getBigDecimal("landed_cost"), rs.getString("cost_source"), rs.getString("cost_basis"),
+                        rs.getTimestamp("observed_at"), rs.getBigDecimal("sample_units")}, vendorId, productId);
+        if (rows.isEmpty()) return null;
+        Object[] row = rows.get(0);
+        long outletId = ((Number) row[0]).longValue();
+        java.math.BigDecimal landed = (java.math.BigDecimal) row[3];
+        Long observations = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM product_cost_observation
+                WHERE vendor_id = ? AND outlet_id = ? AND product_id = ? AND observed_at > ?
+                """, Long.class, vendorId, outletId, productId,
+                Timestamp.from(Instant.now().minus(WINDOW_DAYS, ChronoUnit.DAYS)));
+        java.util.Map<String, Object> result = new java.util.LinkedHashMap<>();
+        result.put("productId", productId);
+        result.put("outletId", outletId);
+        result.put("catalogueCost", row[1]);
+        result.put("caseCost", row[2]);
+        result.put("landedCost", landed);
+        result.put("effectiveCost", landed != null ? landed : row[1]);
+        result.put("source", row[4]);
+        result.put("basis", row[5]);
+        result.put("observedAt", row[6] == null ? null : ((Timestamp) row[6]).toInstant().toString());
+        result.put("sampleUnits", row[7]);
+        result.put("observationCount", observations == null ? 0L : observations);
+        return result;
+    }
+    /** Recomputes {@code product_cost.landed_cost} from the observation window. */    public void refreshDerived(long vendorId, long outletId, long productId) {
         var rows = jdbc.query("""
                 SELECT SUM(landed_unit_cost * units) / NULLIF(SUM(units), 0) AS landed,
                        SUM(units) AS units,

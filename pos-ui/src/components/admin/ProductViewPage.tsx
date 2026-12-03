@@ -82,6 +82,21 @@ interface InventoryEvent {
   quantity?: number | null;
 }
 
+/** Where the unit cost came from: received purchase lines, or the catalogue. */
+interface ProductCostProvenance {
+  productId: number;
+  outletId: number;
+  catalogueCost: number | null;
+  caseCost: number | null;
+  landedCost: number | null;
+  effectiveCost: number | null;
+  source: string | null;
+  basis: string | null;
+  observedAt: string | null;
+  sampleUnits: number | null;
+  observationCount: number;
+}
+
 const EMPTY_YEAR = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 const NAV: { id: NavId; label: string; description: string; Icon: typeof LineChartIcon }[] = [
@@ -140,6 +155,12 @@ const MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "
 function money(x?: number | null) {
   if (x === null || x === undefined) return "—";
   return `$${Number(x).toFixed(2)}`;
+}
+
+function formatCostDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-AU", { dateStyle: "medium", timeZone: "Australia/Melbourne" }).format(date);
 }
 
 function display(value?: string | null) {
@@ -339,6 +360,7 @@ function ProductHomeReport({
   coreSupplierName,
   coreSupplierId,
   chart,
+  cost,
 }: {
   product: ProductDetail;
   taxRateName?: string;
@@ -346,20 +368,23 @@ function ProductHomeReport({
   coreSupplierName?: string;
   coreSupplierId?: string;
   chart: ActivityChart | null;
+  cost: ProductCostProvenance | null;
 }) {
   const router = useRouter();
+  // Prefer the cost observed on received purchase lines; fall back to the catalogue value.
+  const unitCost = cost?.effectiveCost ?? product.cost;
   const priceRows: React.ReactNode[][] = [];
   if (product.price != null) {
     priceRows.push([
       "Default Price",
       "1",
       money(product.price),
-      money(product.cost),
-      marginPct(product.price, product.cost),
+      money(unitCost),
+      marginPct(product.price, unitCost),
     ]);
   }
   if (priceRows.length === 0) {
-    priceRows.push(["Default Price", "1", "—", money(product.cost), "—"]);
+    priceRows.push(["Default Price", "1", "—", money(unitCost), "—"]);
   }
 
   const barcodeRows: React.ReactNode[][] =
@@ -389,6 +414,21 @@ function ProductHomeReport({
           ]}
           rows={priceRows}
         />
+        <div className="mt-3 border-t border-[var(--oh-border)] pt-2 text-xs text-[var(--oh-muted)]">
+          {cost && cost.landedCost != null ? (
+            <span>
+              Cost from <strong className="font-medium text-[var(--oh-text-secondary)]">{cost.observationCount}</strong>{" "}
+              received purchase line{cost.observationCount === 1 ? "" : "s"}
+              {cost.observedAt ? ` · last seen ${formatCostDate(cost.observedAt)}` : ""}
+              {cost.sampleUnits != null ? ` · ${Math.round(cost.sampleUnits).toLocaleString("en-AU")} units observed` : ""}
+              {cost.catalogueCost != null && Math.abs(cost.catalogueCost - cost.landedCost) > 0.0005
+                ? ` · catalogue ${money(cost.catalogueCost)}`
+                : ""}
+            </span>
+          ) : (
+            <span>Catalogue cost only — no received purchase line in the last 12 months.</span>
+          )}
+        </div>
       </InfoCard>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -473,6 +513,9 @@ export function ProductViewPage({ productId }: { productId: string }) {
     { page: 1, size: 50 },
   );
   const chart = useApi<ActivityChart>(productId ? `/api/products/${productId}/activity-chart` : null);
+  const costProvenance = useApi<ProductCostProvenance>(
+    productId ? `/api/products/${productId}/cost` : null,
+  );
   const sales = useApi<ProductSaleLine[]>(
     nav === "sales-history" || nav === "sales-summary" ? `/api/products/${productId}/sales` : null,
   );
@@ -566,6 +609,7 @@ className="min-h-9 rounded-md border border-[var(--oh-tile-red-border)] bg-[var(
                   coreSupplierName={coreSupplierName}
                   coreSupplierId={coreSupplierId}
                   chart={chart.data}
+                  cost={costProvenance.data}
                 />
               )}
               {nav === "sales-summary" && (
