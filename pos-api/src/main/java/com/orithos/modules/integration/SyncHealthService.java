@@ -41,7 +41,11 @@ public class SyncHealthService {
         ZoneId zone = timezones.zoneForVendor(tenant.vendorId());
 
         long products = count("SELECT COUNT(*) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
-        long mapped = count("SELECT COUNT(DISTINCT pos_product_id) FROM shopfront_product_mapping WHERE outlet_id=? AND status='MAPPED'", outletId);
+        long mapped = count("""
+                SELECT COUNT(DISTINCT m.pos_product_id) FROM shopfront_product_mapping m
+                JOIN product p ON p.id = m.pos_product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                WHERE m.status='MAPPED'
+                """, outletId);
         long inventoryRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=?", outletId);
         long negativeRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND quantity<0", outletId);
         long normalisedRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND source_quantity<0", outletId);
@@ -58,17 +62,17 @@ public class SyncHealthService {
         long promotionCount = count("SELECT COALESCE(MAX(jsonb_array_length(promotions)),0) FROM shopfront_promotion_snapshot WHERE outlet_id=?", outletId);
 
         List<Map<String, Object>> entities = new ArrayList<>();
-        entities.add(entity("products", "Products", products, mapped, "mapped",
+        entities.add(entity("products", "Products", products, mapped, "mapped", null,
                 staleness(mapped == 0, null, 0)));
-        entities.add(entity("inventory", "Inventory", inventoryRows, inventoryRows, "rows",
+        entities.add(entity("inventory", "Inventory", inventoryRows, inventoryRows, "rows", inventorySyncedAt,
                 staleness(inventoryRows == 0, inventorySyncedAt, INVENTORY_STALE_HOURS)));
-        entities.add(entity("sales", "Sales", sales, sales, "shopfront rows",
+        entities.add(entity("sales", "Sales", sales, sales, "shopfront rows", salesSyncedAt,
                 staleness(sales == 0, salesSyncedAt, SALES_STALE_HOURS)));
-        entities.add(entity("purchases", "Purchases", purchases, purchases, "orders",
+        entities.add(entity("purchases", "Purchases", purchases, purchases, "orders", purchasesSyncedAt,
                 staleness(purchases == 0, purchasesSyncedAt, PURCHASE_STALE_DAYS * 24)));
-        entities.add(entity("customers", "Customers", customers, customers, "customers",
+        entities.add(entity("customers", "Customers", customers, customers, "customers", customersSyncedAt,
                 staleness(customers == 0, customersSyncedAt, 0)));
-        entities.add(entity("promotions", "Promotions", promotionCount, promotionCount, "promotions",
+        entities.add(entity("promotions", "Promotions", promotionCount, promotionCount, "promotions", promotionsSyncedAt,
                 staleness(promotionCount == 0, promotionsSyncedAt, PROMOTION_STALE_HOURS)));
 
         Map<String, Object> inventory = new LinkedHashMap<>();
@@ -121,13 +125,14 @@ public class SyncHealthService {
     }
 
     private static Map<String, Object> entity(String key, String label, long posCount, long matched,
-                                              String matchedLabel, String status) {
+                                              String matchedLabel, Instant lastSyncAt, String status) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("key", key);
         map.put("label", label);
         map.put("posCount", posCount);
         map.put("matchedCount", matched);
         map.put("matchedLabel", matchedLabel);
+        map.put("lastSyncAt", iso(lastSyncAt));
         map.put("status", status);
         return map;
     }

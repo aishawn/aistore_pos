@@ -162,6 +162,7 @@ export function SyncHealthPage() {
                       <th scope="col" className="px-4 py-2 font-medium">Entity</th>
                       <th scope="col" className="px-4 py-2 font-medium">Rows in POS</th>
                       <th scope="col" className="px-4 py-2 font-medium">Matched</th>
+                      <th scope="col" className="px-4 py-2 font-medium">Last sync</th>
                       <th scope="col" className="px-4 py-2 font-medium">Status</th>
                     </tr>
                   </thead>
@@ -173,6 +174,9 @@ export function SyncHealthPage() {
                         <td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">
                           {entity.matchedCount.toLocaleString("en-AU")}
                           <span className="ml-1 text-xs text-[var(--oh-muted)]">{entity.matchedLabel}</span>
+                        </td>
+                        <td className="px-4 py-3 text-[var(--oh-text-secondary)]">
+                          {entity.lastSyncAt ? formatWhen(entity.lastSyncAt, timeZone) : "Not recorded"}
                         </td>
                         <td className="px-4 py-3">
                           <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${statusClass(entity.status)}`}>

@@ -1074,6 +1074,7 @@ export interface SyncHealthEntity {
   posCount: number;
   matchedCount: number;
   matchedLabel: string;
+  lastSyncAt: string | null;
   status: SyncHealthStatus;
 }
 
