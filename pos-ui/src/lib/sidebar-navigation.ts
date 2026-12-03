@@ -167,6 +167,12 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
             adminOnly: true,
             hint: "Admin-only volume, latency, and guard rates",
           },
+          {
+            label: "Sync Health",
+            href: "/sync-health",
+            adminOnly: true,
+            hint: "What Shopfront delivered, and what is usable",
+          },
         ],
       },
     ],

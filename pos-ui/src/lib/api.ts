@@ -1065,6 +1065,40 @@ export function fetchAiReportMetrics(hours = 24): Promise<AiReportMetrics> {
   return api.get<AiReportMetrics>("/api/ai/metrics", { hours });
 }
 
+/** Read-only Shopfront → POS parity snapshot for the signed-in outlet. */
+export type SyncHealthStatus = "OK" | "STALE" | "MISSING" | "UNKNOWN" | string;
+
+export interface SyncHealthEntity {
+  key: string;
+  label: string;
+  posCount: number;
+  matchedCount: number;
+  matchedLabel: string;
+  status: SyncHealthStatus;
+}
+
+export interface SyncHealth {
+  outletId: number;
+  timezone: string;
+  generatedAt: string;
+  products: number;
+  unmappedProducts: number;
+  inventory: {
+    rows: number;
+    negativeRows: number;
+    normalisedRows: number;
+    coverage: number | null;
+    syncedAt: string | null;
+  };
+  cost: { landedProducts: number; catalogueProducts: number; landedShare: number | null };
+  entities: SyncHealthEntity[];
+  warnings: { code: string; message: string }[];
+}
+
+export function fetchSyncHealth(): Promise<SyncHealth> {
+  return api.get<SyncHealth>("/api/sync-health");
+}
+
 export function askAssistant(
   question: string,
   threadId?: string | null,

@@ -1,0 +1,159 @@
+package com.orithos.modules.integration;
+
+import com.orithos.common.BusinessTimezoneService;
+import com.orithos.modules.ai.report.TenantContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Read-only Shopfront → POS parity snapshot for one outlet.
+ *
+ * <p>Every number here is derived from POS-owned rows, so the page still works when the crawler is
+ * down. Status is intentionally conservative: a date that cannot be read is reported as unknown
+ * rather than "fine".
+ */
+@Service
+public class SyncHealthService {
+    private static final int INVENTORY_STALE_HOURS = 36;
+    private static final int SALES_STALE_HOURS = 36;
+    private static final int PURCHASE_STALE_DAYS = 7;
+    private static final int PROMOTION_STALE_HOURS = 48;
+
+    private final JdbcTemplate jdbc;
+    private final BusinessTimezoneService timezones;
+
+    public SyncHealthService(JdbcTemplate jdbc, BusinessTimezoneService timezones) {
+        this.jdbc = jdbc;
+        this.timezones = timezones;
+    }
+
+    public Map<String, Object> snapshot(TenantContext tenant) {
+        long outletId = tenant.requireOutletId();
+        ZoneId zone = timezones.zoneForVendor(tenant.vendorId());
+
+        long products = count("SELECT COUNT(*) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
+        long mapped = count("SELECT COUNT(DISTINCT pos_product_id) FROM shopfront_product_mapping WHERE outlet_id=? AND status='MAPPED'", outletId);
+        long inventoryRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=?", outletId);
+        long negativeRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND quantity<0", outletId);
+        long normalisedRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND source_quantity<0", outletId);
+        Instant inventorySyncedAt = instant("SELECT MAX(updated_at) FROM product_inventory WHERE outlet_id=?", outletId);
+        long landedCosts = count("SELECT COUNT(*) FROM product_cost WHERE outlet_id=? AND landed_cost>0", outletId);
+        long catalogueCosts = count("SELECT COUNT(*) FROM product WHERE outlet_id=? AND deleted_at IS NULL AND cost>0", outletId);
+        long sales = count("SELECT COUNT(*) FROM sale WHERE outlet_id=? AND source_system='shopfront'", outletId);
+        Instant salesSyncedAt = instant("SELECT MAX(created_at) FROM sale WHERE outlet_id=? AND source_system='shopfront'", outletId);
+        long purchases = count("SELECT COUNT(*) FROM purchase_order WHERE outlet_id=?", outletId);
+        Instant purchasesSyncedAt = instant("SELECT MAX(created_at) FROM purchase_order WHERE outlet_id=?", outletId);
+        long customers = count("SELECT COUNT(*) FROM customer WHERE outlet_id=? AND deleted_at IS NULL", outletId);
+        Instant customersSyncedAt = instant("SELECT MAX(updated_at) FROM customer WHERE outlet_id=? AND deleted_at IS NULL", outletId);
+        Instant promotionsSyncedAt = instant("SELECT MAX(snapshot_at) FROM shopfront_promotion_snapshot WHERE outlet_id=?", outletId);
+        long promotionCount = count("SELECT COALESCE(MAX(jsonb_array_length(promotions)),0) FROM shopfront_promotion_snapshot WHERE outlet_id=?", outletId);
+
+        List<Map<String, Object>> entities = new ArrayList<>();
+        entities.add(entity("products", "Products", products, mapped, "mapped",
+                staleness(mapped == 0, null, 0)));
+        entities.add(entity("inventory", "Inventory", inventoryRows, inventoryRows, "rows",
+                staleness(inventoryRows == 0, inventorySyncedAt, INVENTORY_STALE_HOURS)));
+        entities.add(entity("sales", "Sales", sales, sales, "shopfront rows",
+                staleness(sales == 0, salesSyncedAt, SALES_STALE_HOURS)));
+        entities.add(entity("purchases", "Purchases", purchases, purchases, "orders",
+                staleness(purchases == 0, purchasesSyncedAt, PURCHASE_STALE_DAYS * 24)));
+        entities.add(entity("customers", "Customers", customers, customers, "customers",
+                staleness(customers == 0, customersSyncedAt, 0)));
+        entities.add(entity("promotions", "Promotions", promotionCount, promotionCount, "promotions",
+                staleness(promotionCount == 0, promotionsSyncedAt, PROMOTION_STALE_HOURS)));
+
+        Map<String, Object> inventory = new LinkedHashMap<>();
+        inventory.put("rows", inventoryRows);
+        inventory.put("negativeRows", negativeRows);
+        inventory.put("normalisedRows", normalisedRows);
+        inventory.put("coverage", products <= 0 ? null : round(inventoryRows / (double) products));
+        inventory.put("syncedAt", iso(inventorySyncedAt));
+
+        Map<String, Object> cost = new LinkedHashMap<>();
+        cost.put("landedProducts", landedCosts);
+        cost.put("catalogueProducts", catalogueCosts);
+        cost.put("landedShare", products <= 0 ? null : round(landedCosts / (double) products));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("outletId", outletId);
+        result.put("timezone", zone.getId());
+        result.put("generatedAt", Instant.now().toString());
+        result.put("products", products);
+        result.put("unmappedProducts", Math.max(0, products - mapped));
+        result.put("inventory", inventory);
+        result.put("cost", cost);
+        result.put("entities", entities);
+        result.put("warnings", warnings(inventoryRows, products, negativeRows, mapped, products));
+        return result;
+    }
+
+    private List<Map<String, Object>> warnings(long inventoryRows, long products, long negativeRows,
+                                               long mapped, long productCount) {
+        List<Map<String, Object>> warnings = new ArrayList<>();
+        if (negativeRows > 0) {
+            warnings.add(warning("NEGATIVE_STOCK", negativeRows + " inventory rows are still negative"));
+        }
+        if (products > 0 && mapped < products) {
+            warnings.add(warning("UNMAPPED_PRODUCTS",
+                    (productCount - mapped) + " products have no Shopfront mapping"));
+        }
+        if (products > 0 && inventoryRows < products) {
+            warnings.add(warning("INVENTORY_GAPS",
+                    (products - inventoryRows) + " products have never received an inventory row"));
+        }
+        return warnings;
+    }
+
+    private static Map<String, Object> warning(String code, String message) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("code", code);
+        map.put("message", message);
+        return map;
+    }
+
+    private static Map<String, Object> entity(String key, String label, long posCount, long matched,
+                                              String matchedLabel, String status) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("key", key);
+        map.put("label", label);
+        map.put("posCount", posCount);
+        map.put("matchedCount", matched);
+        map.put("matchedLabel", matchedLabel);
+        map.put("status", status);
+        return map;
+    }
+
+    private static String staleness(boolean empty, Instant last, int staleAfterHours) {
+        if (empty) return "MISSING";
+        if (last == null) return "UNKNOWN";
+        if (staleAfterHours > 0 && Duration.between(last, Instant.now()).toHours() > staleAfterHours) return "STALE";
+        return "OK";
+    }
+
+    private long count(String sql, Object... args) {
+        Long value = jdbc.queryForObject(sql, Long.class, args);
+        return value == null ? 0 : value;
+    }
+
+    private Instant instant(String sql, Object... args) {
+        Timestamp value = jdbc.queryForObject(sql, Timestamp.class, args);
+        return value == null ? null : value.toInstant();
+    }
+
+    private static String iso(Instant value) {
+        return value == null ? null : value.toString();
+    }
+
+    private static Double round(double value) {
+        return Math.round(value * 10000d) / 10000d;
+    }
+}
