@@ -65,10 +65,12 @@ public class InventoryDailySnapshotService {
                 """, (rs, rowNum) -> rs.getLong(1), outletId, businessDate, expected);
         if (captureIds.isEmpty()) return false;
 
+        // A tracked product without an inventory row has no recorded stock. Treat it
+        // as zero so one or two catalogue rows do not keep every daily capture PARTIAL.
         int recorded = jdbc.update("""
                 INSERT INTO inventory_daily_snapshot
                     (outlet_id, product_id, business_date, quantity, on_order, captured_at)
-                SELECT p.outlet_id, p.id, ?, pi.quantity, COALESCE(pi.on_order, 0), CURRENT_TIMESTAMP
+                SELECT p.outlet_id, p.id, ?, COALESCE(pi.quantity, 0), COALESCE(pi.on_order, 0), CURRENT_TIMESTAMP
                 FROM product p
                 LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = p.outlet_id
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL
