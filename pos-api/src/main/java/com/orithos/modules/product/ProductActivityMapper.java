@@ -14,7 +14,7 @@ import java.util.List;
 public interface ProductActivityMapper {
 
     @Select("""
-            SELECT MONTH(COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at))) AS month,
+            SELECT CAST(EXTRACT(MONTH FROM COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at))) AS INTEGER) AS month,
                    COALESCE(SUM(si.total_price), 0) AS amount
             FROM sale_item si
             JOIN sale s ON s.id = si.sale_id
@@ -23,14 +23,14 @@ public interface ProductActivityMapper {
                    OR (si.product_id IS NULL AND si.note = (SELECT name FROM product WHERE id = #{productId} LIMIT 1)))
               AND COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at)) >= #{from}
               AND COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at)) < #{to}
-            GROUP BY MONTH(COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at)))
+            GROUP BY CAST(EXTRACT(MONTH FROM COALESCE(s.business_date, DATE(s.local_sold_at), DATE(s.created_at))) AS INTEGER)
             """)
     List<MonthAmount> salesByMonth(@Param("productId") Long productId,
                                    @Param("from") String from,
                                    @Param("to") String to);
 
     @Select("""
-            SELECT MONTH(COALESCE(DATE(po.received_at), po.order_date)) AS month,
+            SELECT CAST(EXTRACT(MONTH FROM COALESCE(DATE(po.received_at), po.order_date)) AS INTEGER) AS month,
                    COALESCE(SUM(COALESCE(op.received_quantity, op.ordered_quantity, 0) * COALESCE(op.base_cost, 0)), 0) AS amount
             FROM order_product op
             JOIN purchase_order po ON po.id = op.order_id
@@ -39,7 +39,7 @@ public interface ProductActivityMapper {
               AND (po.type IS NULL OR po.type <> 'TRANSFER')
               AND COALESCE(DATE(po.received_at), po.order_date) >= #{from}
               AND COALESCE(DATE(po.received_at), po.order_date) < #{to}
-            GROUP BY MONTH(COALESCE(DATE(po.received_at), po.order_date))
+            GROUP BY CAST(EXTRACT(MONTH FROM COALESCE(DATE(po.received_at), po.order_date)) AS INTEGER)
             """)
     List<MonthAmount> purchasesByMonth(@Param("productId") Long productId,
                                        @Param("from") String from,
