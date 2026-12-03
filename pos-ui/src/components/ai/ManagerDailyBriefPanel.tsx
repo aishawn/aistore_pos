@@ -25,7 +25,7 @@ const groupLabels: Record<string, { en: string; zh: string }> = {
   COST_DATA_MISSING: { en: "Cost data", zh: "成本资料" },
 };
 
-export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage?: AssistantResponseLanguage }) {
+export function ManagerDailyBriefPanel({ responseLanguage, fullWidth = false }: { responseLanguage?: AssistantResponseLanguage; fullWidth?: boolean }) {
   const { ready, hasPermission, user } = useAuth();
   // The dashboard mounts the panel without a language prop; read the saved assistant preference once,
   // lazily. The panel renders nothing until auth is ready, so this cannot cause a hydration mismatch.
@@ -104,7 +104,7 @@ export function ManagerDailyBriefPanel({ responseLanguage }: { responseLanguage?
         : (chinese ? "部分库存记录需要核对" : "Some stock records need review");
 
   return (
-    <section aria-labelledby="manager-brief-title" className="relative z-10 mx-auto mb-6 w-full max-w-[1080px] border-b border-[var(--oh-border)] pb-5">
+    <section aria-labelledby="manager-brief-title" className={`relative z-10 mx-auto mb-6 w-full ${fullWidth ? "max-w-none" : "max-w-[1080px]"} border-b border-[var(--oh-border)] pb-5`}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

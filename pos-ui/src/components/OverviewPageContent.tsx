@@ -308,6 +308,7 @@ export function OverviewPageContent({
         {active === "radial" ? (
           <>
             <DashboardIntroAnimation />
+            <ManagerDailyBriefPanel fullWidth />
             <div className="ov-radial-dashboard">
               <div className="ov-radial-main">
                 <div className="ov-radial-area">
@@ -349,7 +350,6 @@ export function OverviewPageContent({
                 </section>
               </aside>
             </div>
-            <ManagerDailyBriefPanel />
             <DashboardAiBar disabled={transitionState !== "idle"} onSend={(question, element) => openAssistant("ai-bar", element, question)} />
           </>
         ) : null}
