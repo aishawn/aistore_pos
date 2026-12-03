@@ -960,6 +960,10 @@
   margin-top: -108px;
   padding-top: 20px;
 }
+/* With the daily brief above the grid, the negative pull-up would overlap it. */
+.ov-radial-dashboard.ov-has-brief .ov-radial-side {
+  margin-top: 0;
+}
 .ov-pulse-panel,
 .ov-insights-panel {
   border: 1px solid #ffffff;

@@ -309,7 +309,7 @@ export function OverviewPageContent({
           <>
             <DashboardIntroAnimation />
             <ManagerDailyBriefPanel fullWidth />
-            <div className="ov-radial-dashboard">
+            <div className={`ov-radial-dashboard${hasPermission("ai.manager.brief.read") ? " ov-has-brief" : ""}`}>
               <div className="ov-radial-main">
                 <div className="ov-radial-area">
                   <RadialPie
