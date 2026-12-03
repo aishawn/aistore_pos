@@ -7,8 +7,11 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
 /**
- * Civil clock for the current Orithos pilot stores in South Australia. The
- * zone rules cover Adelaide daylight-saving transitions and business dates.
+ * Civil clock fallback for the Orithos pilot stores. The pilot store is
+ * Cellarbrations at St Kilda Road (Melbourne), and {@code company.timezone}
+ * is the authoritative per-vendor setting; this constant is only the fallback
+ * used where no vendor scope is available. Do not treat "Adelaide" references
+ * in older notes, comments or the crawler as current.
  */
 public final class AustraliaTime {
 
@@ -25,7 +28,7 @@ public final class AustraliaTime {
         return LocalDateTime.now(ZONE);
     }
 
-    /** Business date of an instant, using Adelaide ACST/ACDT rules. */
+    /** Business date of an instant in {@link #ZONE} (AEST/AEDT). */
     public static LocalDate businessDate(Instant instant) {
         return instant.atZone(ZONE).toLocalDate();
     }

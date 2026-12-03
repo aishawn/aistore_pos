@@ -17,6 +17,26 @@ POS code is maintained on `main` in `aishawn/aistore_pos`. Dokploy auto-deploys 
 | Dokploy | <https://dokploy.orithos.com.au/> | `ORTHOS_DOKPLOY_USER` / `ORTHOS_DOKPLOY_PASS` | Deployment and environment management. |
 | App server SSH | `45.63.26.89` | `SERVER_USER` / `SERVER_PASS` | Approved host for docker/`psql` diagnostics when the workstation cannot reach PG. |
 
+## AI feature switches
+
+These are the only switches that decide whether an AI capability is live. **`AI_ENABLED` is the master gate**: with it off, the assistant graph (`PosAssistantGraphConfig`) is not created at all. Values below are what the local `.env` resolved to on 2026-12-03; Dokploy Compose environment can override them, so confirm the runtime value there before claiming a capability is on.
+
+| Variable | Property | Default | Local value 2026-12-03 | What it actually controls |
+|---|---|---|---|---|
+| `AI_ENABLED` | `app.ai.enabled` | `false` | `true` | Master gate for the assistant graph (classify/respond/report nodes). Off = no assistant, no chat, no AI reports. |
+| `AI_GATEWAY_ENABLED` | `app.ai.gateway.enabled` | falls back to `AI_ENABLED` | not set | Provider adapter on/off. Leave unset unless deliberately decoupling from `AI_ENABLED`. |
+| `AI_FORECAST_ENABLED` | `app.ai.forecast.enabled` | `false` | `true` | `POST /api/ai/forecast/sales` and `/risks` only. It does **not** feed the replenishment workspace: `ReplenishmentWorkspaceService` still reports `Forecast = UNAVAILABLE` in code, so turning this on does not make suggested order quantities forecast-driven. |
+| `AI_COMMANDS_ENABLED` | command parsing | `false` | `true` | Whether the assistant may produce an AI command draft at all. |
+| `AI_COMMANDS_EXECUTION_ENABLED` | `app.ai.commands.execution-enabled` | `false` | `false` | Whether a confirmed draft may write (price, product name, customer phone/email). Keep `false` until command writes have their own approval + read-back evidence. |
+| `AI_DECISION_SHADOW_ENABLED` | `app.ai.decision.shadow.enabled` | `true` | not set | Nightly shadow audit rows at 23:55 store time. Never writes purchases or prices. |
+| `AI_SERVICE_BASE_URL` / `AI_FORECAST_BASE_URL` | gateway/forecast endpoints | `https://ai.orithos.com.au` | set | Where POS calls the AI services. |
+
+Rules for changing them:
+
+1. Change the switch **and** the runtime check in the same task; do not flip a switch and then claim the feature works from the code alone.
+2. `AI_FORECAST_ENABLED=true` does not imply forecast-driven ordering. That requires wiring `ForecastService` into `ReplenishmentWorkspaceService` and is a separate, evidence-gated change.
+3. Never enable `AI_COMMANDS_EXECUTION_ENABLED` in production without the command write path's permission, idempotency, and read-back checks in place.
+
 ## Database Cutover Reconciliation (2026-11-12)
 
 - Live POS and crawler ledger use `45.63.26.89:5432`; crawler's separate `CRAWL_DATABASE_URL` remains on `45.63.26.89:5679`. Runtime inspection confirmed both. The retired `45.90.109.111:5888` remains read-only for comparison and must not be re-enabled.
@@ -45,7 +65,7 @@ Orithos is the POS backend and operational ledger. Shopfront is the upstream sou
 
 Both SKR and Demo are expected to contain the same synced Shopfront data. Sync runs may be scheduled and manually triggered multiple times per day. Before queuing a run, inspect crawler status and avoid duplicates while an applicable job is active. Use the current crawler configuration and its README for the active schedule and endpoints; do not copy an old schedule into a new runbook.
 
-For each affected store and Adelaide business date, verify:
+For each affected store and business date (store timezone: `company.timezone`, live value `Australia/Melbourne`; the pilot store is *Cellarbrations at St Kilda Road*), verify:
 
 1. The crawler job reached a terminal successful state; queued or partial work is not completion.
 2. Shopfront source report/API values, crawler run/mirror status, and downstream acknowledgement/import results agree for the relevant data domain.

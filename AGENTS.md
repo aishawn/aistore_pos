@@ -36,6 +36,7 @@
 - Enforce vendor and outlet scope in the backend. A shared database is not proof of tenant isolation.
 - Shelf prices include GST; at 10%, GST is inclusive price / 11 (`GstMath`). Use decimal arithmetic. Round cash to 5 cents; keep card amounts exact.
 - Use the store timezone for business dates (SKR/Demo currently use `Australia/Melbourne`); use UTC for transport/audit timestamps.
+- Timezone source of truth (decided 2026-12-03): the per-vendor `settings` row `company.timezone` — live value `Australia/Melbourne` for vendor 55, and `Australia/Melbourne` as the default for vendor 1. The pilot store is *Cellarbrations at St Kilda Road* (Melbourne). "Adelaide" references in older handoffs, comments, and `shopfront-crawler/main.py` are stale; do not reintroduce them and do not present a timezone change as a docs-only edit without re-checking `company.timezone`.
 - Business writes must use the Orithos API and an approved test environment unless the owner explicitly approves a production write. Do not use Odoo or Shopfront as a write target.
 - Keep `AI_ENABLED=false` in production until the provider and budget are explicitly configured.
 - Change Next.js pages under `pos-ui/app`; shared UI/API code is under `pos-ui/src`. The API client is `pos-ui/src/lib/api.ts`.
