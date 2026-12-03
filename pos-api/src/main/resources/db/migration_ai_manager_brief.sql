@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS ai_manager_daily_brief (
   data_as_of TIMESTAMP WITH TIME ZONE NULL,
   data_quality VARCHAR(24) NOT NULL,
   payload_json TEXT NOT NULL,
-  model_status VARCHAR(24) NOT NULL,
+  model_status VARCHAR(32) NOT NULL,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (vendor_id, outlet_id, business_date, revision)
 );
@@ -29,3 +29,6 @@ CREATE TABLE IF NOT EXISTS ai_manager_daily_brief_event (
 
 CREATE INDEX IF NOT EXISTS idx_ai_manager_daily_brief_event_actor
   ON ai_manager_daily_brief_event (vendor_id, outlet_id, user_id, created_at DESC);
+
+-- Status values include TEMPLATE_PROVIDER_FAILURE (25 chars); VARCHAR(24) rejected the insert.
+ALTER TABLE ai_manager_daily_brief ALTER COLUMN model_status TYPE VARCHAR(32);

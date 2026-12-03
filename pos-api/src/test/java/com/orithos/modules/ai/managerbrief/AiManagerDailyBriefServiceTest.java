@@ -217,6 +217,52 @@ class AiManagerDailyBriefServiceTest {
         assertEquals("Supplier details are missing or need a primary supplier selection.", rejected.summaryEn());
     }
 
+    @Test
+    void explainsALargeBriefInBatchesBelowTheProviderTokenBudget() throws Exception {
+        var mapper = mock(AiManagerDailyBriefMapper.class);
+        var replenishment = mock(ReplenishmentWorkspaceService.class);
+        var zones = mock(BusinessTimezoneService.class);
+        var provider = mock(ObjectProvider.class);
+        var jdbc = mock(JdbcTemplate.class);
+        var json = new ObjectMapper().registerModule(new JavaTimeModule());
+        var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var pattern = java.util.regex.Pattern.compile("product-(\\d+)-supplier_data_missing");
+        AiGateway gateway = new AiGateway() {
+            @Override
+            @SuppressWarnings("unchecked")
+            public <T> AiCompletion<T> complete(AiTenantContext tenant, AiTask task, PromptVersion prompt,
+                                                 String content, Class<T> outputType) {
+                calls.incrementAndGet();
+                var matcher = pattern.matcher(content);
+                var values = new java.util.ArrayList<AiManagerDailyBriefService.Explanation>();
+                while (matcher.find()) {
+                    values.add(new AiManagerDailyBriefService.Explanation(matcher.group(),
+                            "Supplier details need review.", "供应商资料需要核对。"));
+                }
+                return new AiCompletion<>((T) new AiManagerDailyBriefService.Explanations(values), "test", "test", 1, 2, Duration.ZERO, false);
+            }
+        };
+        when(provider.getIfAvailable()).thenReturn(gateway);
+        when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(mapper.findLatest(55L, 87L, today)).thenReturn(storedBrief(json, today, 2));
+        when(mapper.maxRevision(55L, 87L, today)).thenReturn(2);
+        when(replenishment.plan(TENANT, 21, true, false)).thenReturn(factsWithProducts(20));
+        doAnswer(invocation -> {
+            AiManagerDailyBriefRow row = invocation.getArgument(0);
+            row.setId(35L);
+            return 1;
+        }).when(mapper).insert(any(AiManagerDailyBriefRow.class));
+
+        var result = service(mapper, replenishment, zones, json, provider, jdbc).getOrRefresh(TENANT, true);
+
+        assertEquals(3, calls.get());
+        assertEquals("USED", result.modelStatus());
+        assertEquals(20, result.cards().size());
+        org.junit.jupiter.api.Assertions.assertTrue(result.cards().stream()
+                .allMatch(card -> "Supplier details need review.".equals(card.summaryEn())));
+    }
+
     private static AiManagerDailyBriefService service(AiManagerDailyBriefMapper mapper,
                                                        ReplenishmentWorkspaceService replenishment,
                                                        BusinessTimezoneService zones, ObjectMapper json,
@@ -248,6 +294,24 @@ class AiManagerDailyBriefServiceTest {
                 new ReplenishmentWorkspaceView.Forecast(false, "rules_v1", "UNAVAILABLE", null),
                 new ReplenishmentWorkspaceView.PurchaseWorkflow(false, "READ_ONLY_PREVIEW", "disabled"),
                 new ReplenishmentWorkspaceView.CatalogueCoverage("COMPLETE", 0, 0, 0));
+    }
+
+    private static ReplenishmentWorkspaceView factsWithProducts(int count) {
+        var history = new ReplenishmentWorkspaceView.InventoryHistory("FRESH", Instant.now().toString(),
+                "Australia/Melbourne", 10, 10, 1d, 28, 0, 0, Map.of(), null, null);
+        var products = new java.util.ArrayList<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct>();
+        for (int index = 0; index < count; index++) {
+            long id = 700L + index;
+            products.add(new ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct(id, "Item " + id,
+                    "sku-" + id, "Units", 2, 4, 3, 0.2, null, "steady", 5, 5, 25d, "REVIEW_DATA",
+                    List.of("SUPPLIER_MISSING"), 0, "Supplier missing", List.of(), "rules_v1", null, 10d,
+                    "LOW", "REVIEW", List.of("SUPPLIER_MISSING"), null, null, null, 0, null));
+        }
+        return new ReplenishmentWorkspaceView("Test", 56, 21, 21, products, true, count, false,
+                null, count, Map.of(), Instant.now().toString(), history,
+                new ReplenishmentWorkspaceView.Forecast(false, "rules_v1", "UNAVAILABLE", null),
+                new ReplenishmentWorkspaceView.PurchaseWorkflow(false, "READ_ONLY_PREVIEW", "disabled"),
+                new ReplenishmentWorkspaceView.CatalogueCoverage("COMPLETE", count, count, 0));
     }
 
     private static ReplenishmentWorkspaceView factsWithTwoProducts() {
