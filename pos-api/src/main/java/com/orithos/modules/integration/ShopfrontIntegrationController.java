@@ -2991,18 +2991,35 @@ public class ShopfrontIntegrationController {
             // replace+snapshot_complete on the first 500-row chunk wiped the
             // outlet ledger whenever a later chunk failed or was skipped.
             List<Object[]> inventoryRows = new ArrayList<>();
+            List<Object[]> normalizationRows = new ArrayList<>();
+            Long inventoryVendorId = jdbc.queryForObject(
+                    "SELECT vendor_id FROM outlet WHERE id = ?", Long.class, outletId);
             for (JsonNode item : items) {
                 String sourceId = text(item, "source_id");
                 Long productId = inventoryMappings.get(sourceId);
                 if (productId == null || productId <= 0) continue;
-                inventoryRows.add(new Object[]{productId, outletId, decimal(item, "quantity", BigDecimal.ZERO),
+                // The source store never received opening stock, so its API reports a negative
+                // on-hand. Keep that value for audit and store a non-negative quantity that the
+                // storefront and AI can use.
+                BigDecimal sourceQuantity = decimal(item, "quantity", BigDecimal.ZERO);
+                boolean negative = sourceQuantity.signum() < 0;
+                inventoryRows.add(new Object[]{productId, outletId,
+                        negative ? BigDecimal.ZERO : sourceQuantity,
                         decimal(item, "reorder_level"), decimal(item, "reorder_amount"),
                         decimal(item, "reorder_limit"), decimal(item, "max_quantity"),
-                        decimal(item, "on_order", BigDecimal.ZERO)});
+                        decimal(item, "on_order", BigDecimal.ZERO),
+                        negative ? sourceQuantity : null,
+                        negative ? new java.sql.Timestamp(System.currentTimeMillis()) : null});
+                if (negative && inventoryVendorId != null) {
+                    normalizationRows.add(new Object[]{inventoryVendorId, outletId, productId, sourceQuantity});
+                }
             }
             if (!inventoryRows.isEmpty()) {
-                jdbc.batchUpdate("INSERT INTO product_inventory (product_id,outlet_id,quantity,reorder_level,reorder_amount,reorder_limit,max_quantity,on_order) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (product_id,outlet_id) DO UPDATE SET quantity=EXCLUDED.quantity,reorder_level=EXCLUDED.reorder_level,reorder_amount=EXCLUDED.reorder_amount,reorder_limit=EXCLUDED.reorder_limit,max_quantity=EXCLUDED.max_quantity,on_order=EXCLUDED.on_order", inventoryRows);
+                jdbc.batchUpdate("INSERT INTO product_inventory (product_id,outlet_id,quantity,reorder_level,reorder_amount,reorder_limit,max_quantity,on_order,source_quantity,normalized_at) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT (product_id,outlet_id) DO UPDATE SET quantity=EXCLUDED.quantity,reorder_level=EXCLUDED.reorder_level,reorder_amount=EXCLUDED.reorder_amount,reorder_limit=EXCLUDED.reorder_limit,max_quantity=EXCLUDED.max_quantity,on_order=EXCLUDED.on_order,source_quantity=EXCLUDED.source_quantity,normalized_at=EXCLUDED.normalized_at", inventoryRows);
                 updated += inventoryRows.size();
+            }
+            if (!normalizationRows.isEmpty()) {
+                jdbc.batchUpdate("INSERT INTO inventory_normalization_audit (vendor_id,outlet_id,product_id,source_quantity,first_seen_at,last_seen_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT (outlet_id,product_id) DO UPDATE SET source_quantity=EXCLUDED.source_quantity,last_seen_at=EXCLUDED.last_seen_at,sync_count=inventory_normalization_audit.sync_count+1", normalizationRows);
             }
             // Prune only on the final chunk. Skip when replace=true so a legacy
             // first-chunk "complete" flag cannot delete rows later batches need.
