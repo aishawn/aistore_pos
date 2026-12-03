@@ -128,7 +128,7 @@ export function SyncHealthPage() {
                 icon={<Boxes size={18} aria-hidden="true" />}
                 label="Inventory coverage"
                 value={formatPercent(data.inventory.coverage)}
-                detail={`${data.inventory.rows.toLocaleString("en-AU")} rows · updated ${formatWhen(data.inventory.syncedAt, timeZone)}`}
+                detail={`${(data.inventory.eligibleProducts - data.inventory.missingProducts).toLocaleString("en-AU")} of ${data.inventory.eligibleProducts.toLocaleString("en-AU")} sellable products · updated ${formatWhen(data.inventory.syncedAt, timeZone)}`}
               />
               <Stat
                 icon={<Database size={18} aria-hidden="true" />}

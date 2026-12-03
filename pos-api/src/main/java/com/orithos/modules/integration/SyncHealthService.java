@@ -48,6 +48,15 @@ public class SyncHealthService {
                 WHERE m.status='MAPPED'
                 """, outletId);
         long inventoryRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=?", outletId);
+        long inventoryEligible = count("""
+                SELECT COUNT(*) FROM product
+                WHERE outlet_id=? AND deleted_at IS NULL AND status='ACTIVE' AND COALESCE(track_inventory,0)=1
+                """, outletId);
+        long inventoryCovered = count("""
+                SELECT COUNT(*) FROM product p
+                JOIN product_inventory pi ON pi.product_id=p.id AND pi.outlet_id=p.outlet_id
+                WHERE p.outlet_id=? AND p.deleted_at IS NULL AND p.status='ACTIVE' AND COALESCE(p.track_inventory,0)=1
+                """, outletId);
         long negativeRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND quantity<0", outletId);
         long normalisedRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND source_quantity<0", outletId);
         Instant inventorySyncedAt = instant("SELECT MAX(updated_at) FROM product_inventory WHERE outlet_id=?", outletId);
@@ -80,7 +89,11 @@ public class SyncHealthService {
         inventory.put("rows", inventoryRows);
         inventory.put("negativeRows", negativeRows);
         inventory.put("normalisedRows", normalisedRows);
-        inventory.put("coverage", products <= 0 ? null : round(inventoryRows / (double) products));
+        inventory.put("eligibleProducts", inventoryEligible);
+        inventory.put("missingProducts", Math.max(0, inventoryEligible - inventoryCovered));
+        // Coverage is measured against sellable (active, stock-tracked) products; inactive or
+        // non-stock rows would otherwise make a complete catalogue look only 94% covered.
+        inventory.put("coverage", inventoryEligible <= 0 ? null : round(inventoryCovered / (double) inventoryEligible));
         inventory.put("syncedAt", iso(inventorySyncedAt));
 
         Map<String, Object> cost = new LinkedHashMap<>();
@@ -97,23 +110,24 @@ public class SyncHealthService {
         result.put("inventory", inventory);
         result.put("cost", cost);
         result.put("entities", entities);
-        result.put("warnings", warnings(inventoryRows, products, negativeRows, mapped, products));
+        result.put("warnings", warnings(inventoryEligible, inventoryCovered, negativeRows, mapped, products));
         return result;
     }
 
-    private List<Map<String, Object>> warnings(long inventoryRows, long products, long negativeRows,
+    private List<Map<String, Object>> warnings(long inventoryEligible, long inventoryCovered, long negativeRows,
                                                long mapped, long productCount) {
         List<Map<String, Object>> warnings = new ArrayList<>();
         if (negativeRows > 0) {
             warnings.add(warning("NEGATIVE_STOCK", negativeRows + " inventory rows are still negative"));
         }
-        if (products > 0 && mapped < products) {
+        if (productCount > 0 && mapped < productCount) {
             warnings.add(warning("UNMAPPED_PRODUCTS",
                     (productCount - mapped) + " products have no Shopfront mapping"));
         }
-        if (products > 0 && inventoryRows < products) {
+        long missingInventory = Math.max(0, inventoryEligible - inventoryCovered);
+        if (missingInventory > 0) {
             warnings.add(warning("INVENTORY_GAPS",
-                    (products - inventoryRows) + " products have never received an inventory row"));
+                    missingInventory + " sellable products have never received an inventory row"));
         }
         return warnings;
     }

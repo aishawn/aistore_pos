@@ -1088,6 +1088,8 @@ export interface SyncHealth {
     rows: number;
     negativeRows: number;
     normalisedRows: number;
+    eligibleProducts: number;
+    missingProducts: number;
     coverage: number | null;
     syncedAt: string | null;
   };
