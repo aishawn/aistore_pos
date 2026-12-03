@@ -861,10 +861,12 @@ class ShopfrontIntegrationControllerTest {
 
     @Test
     @SuppressWarnings({"unchecked", "rawtypes"})
-    void batchesBusinessInventoryWritesWithoutChangingNegativeQuantity() throws Exception {
+    void batchesBusinessInventoryWritesAndNormalisesNegativeQuantity() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForList(contains("SELECT m.source_product_id"), any(Object[].class)))
                 .thenReturn(List.of(Map.of("source_product_id", "p1", "pos_product_id", 77L)));
+        when(jdbc.queryForObject(contains("SELECT vendor_id FROM outlet"), eq(Long.class), any()))
+                .thenReturn(55L);
         var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true, true);
         Method importBusiness = ShopfrontIntegrationController.class.getDeclaredMethod(
                 "importBusiness", String.class, String.class, Map.class,
@@ -879,7 +881,16 @@ class ShopfrontIntegrationControllerTest {
         ArgumentCaptor<List<Object[]>> rows = ArgumentCaptor.forClass((Class) List.class);
         verify(jdbc).batchUpdate(contains("INSERT INTO product_inventory"), rows.capture());
         assertEquals(1, rows.getValue().size());
-        assertEquals(new BigDecimal("-5.25"), rows.getValue().get(0)[2]);
+        Object[] stored = rows.getValue().get(0);
+        // The source on-hand is kept for audit; the stored quantity a storefront or the AI reads is 0.
+        assertEquals(BigDecimal.ZERO, stored[2]);
+        assertEquals(new BigDecimal("-5.25"), stored[8]);
+        org.junit.jupiter.api.Assertions.assertNotNull(stored[9]);
+
+        ArgumentCaptor<List<Object[]>> audit = ArgumentCaptor.forClass((Class) List.class);
+        verify(jdbc).batchUpdate(contains("INSERT INTO inventory_normalization_audit"), audit.capture());
+        assertEquals(1, audit.getValue().size());
+        assertEquals(new BigDecimal("-5.25"), audit.getValue().get(0)[3]);
         assertEquals(1, result.get("updated"));
         assertEquals(0, result.get("skipped"));
         verify(jdbc, org.mockito.Mockito.never()).update(contains("DELETE FROM product_inventory"), any(Object[].class));
