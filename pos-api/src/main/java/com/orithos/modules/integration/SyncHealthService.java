@@ -41,6 +41,7 @@ public class SyncHealthService {
         ZoneId zone = timezones.zoneForVendor(tenant.vendorId());
 
         long products = count("SELECT COUNT(*) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
+        Instant productsSyncedAt = instant("SELECT MAX(COALESCE(shopfront_source_updated_at, updated_at)) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
         long mapped = count("""
                 SELECT COUNT(DISTINCT m.pos_product_id) FROM shopfront_product_mapping m
                 JOIN product p ON p.id = m.pos_product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
@@ -62,8 +63,8 @@ public class SyncHealthService {
         long promotionCount = count("SELECT COALESCE(MAX(jsonb_array_length(promotions)),0) FROM shopfront_promotion_snapshot WHERE outlet_id=?", outletId);
 
         List<Map<String, Object>> entities = new ArrayList<>();
-        entities.add(entity("products", "Products", products, mapped, "mapped", null,
-                staleness(mapped == 0, null, 0)));
+        entities.add(entity("products", "Products", products, mapped, "mapped", productsSyncedAt,
+                staleness(products == 0, productsSyncedAt, 48)));
         entities.add(entity("inventory", "Inventory", inventoryRows, inventoryRows, "rows", inventorySyncedAt,
                 staleness(inventoryRows == 0, inventorySyncedAt, INVENTORY_STALE_HOURS)));
         entities.add(entity("sales", "Sales", sales, sales, "shopfront rows", salesSyncedAt,
