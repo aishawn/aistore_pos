@@ -256,11 +256,11 @@ class AiManagerDailyBriefServiceTest {
 
         var result = service(mapper, replenishment, zones, json, provider, jdbc).getOrRefresh(TENANT, true);
 
-        assertEquals(3, calls.get());
-        assertEquals("USED", result.modelStatus());
+        assertEquals(2, calls.get());
+        assertEquals("USED_PARTIAL", result.modelStatus());
         assertEquals(20, result.cards().size());
-        org.junit.jupiter.api.Assertions.assertTrue(result.cards().stream()
-                .allMatch(card -> "Supplier details need review.".equals(card.summaryEn())));
+        assertEquals(16, result.cards().stream()
+                .filter(card -> "Supplier details need review.".equals(card.summaryEn())).count());
     }
 
     @Test
