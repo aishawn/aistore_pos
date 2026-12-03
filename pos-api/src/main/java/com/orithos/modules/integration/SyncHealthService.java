@@ -41,7 +41,7 @@ public class SyncHealthService {
         ZoneId zone = timezones.zoneForVendor(tenant.vendorId());
 
         long products = count("SELECT COUNT(*) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
-        Instant productsSyncedAt = instant("SELECT MAX(COALESCE(shopfront_source_updated_at, updated_at)) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
+        Instant productsSyncedAt = instant("SELECT MAX(updated_at) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
         long mapped = count("""
                 SELECT COUNT(DISTINCT m.pos_product_id) FROM shopfront_product_mapping m
                 JOIN product p ON p.id = m.pos_product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
