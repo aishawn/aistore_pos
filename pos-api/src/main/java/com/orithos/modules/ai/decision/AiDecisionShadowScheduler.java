@@ -36,6 +36,7 @@ public class AiDecisionShadowScheduler {
     private final boolean enabled;
     private final int minimumInventoryHistoryDays;
     private final double minimumLeadTimeCoverage;
+    private final int minimumValidLeadTimeSamples;
     private final boolean costGstVerified;
 
     public AiDecisionShadowScheduler(JdbcTemplate jdbc, BusinessTimezoneService timezones,
@@ -44,6 +45,7 @@ public class AiDecisionShadowScheduler {
                                      @Value("${AI_DECISION_SHADOW_ENABLED:true}") boolean enabled,
                                      @Value("${AI_SHADOW_MIN_INVENTORY_HISTORY_DAYS:180}") int minimumInventoryHistoryDays,
                                      @Value("${AI_SHADOW_MIN_LEAD_TIME_COVERAGE:0.8}") double minimumLeadTimeCoverage,
+                                     @Value("${AI_SHADOW_MIN_VALID_LEAD_TIME_SAMPLES:10}") int minimumValidLeadTimeSamples,
                                      @Value("${AI_SHADOW_COST_GST_VERIFIED:false}") boolean costGstVerified) {
         this.jdbc = jdbc;
         this.timezones = timezones;
@@ -53,6 +55,7 @@ public class AiDecisionShadowScheduler {
         this.enabled = enabled;
         this.minimumInventoryHistoryDays = Math.max(1, minimumInventoryHistoryDays);
         this.minimumLeadTimeCoverage = Math.max(0, Math.min(1, minimumLeadTimeCoverage));
+        this.minimumValidLeadTimeSamples = Math.max(1, minimumValidLeadTimeSamples);
         this.costGstVerified = costGstVerified;
     }
 
@@ -95,8 +98,9 @@ public class AiDecisionShadowScheduler {
                  AND capture.capture_status = 'COMPLETE'
                 """, Integer.class, businessDate, minimumInventoryHistoryDays, businessDate, outletId);
         Map<String, Object> leadTimes = jdbc.queryForMap("""
-                SELECT COUNT(receipt.id) AS received_count,
-                       COUNT(*) FILTER (WHERE receipt.id IS NOT NULL AND order_row.sent_at IS NOT NULL
+                SELECT COUNT(receipt.id) FILTER (WHERE receipt.received_at IS NOT NULL) AS received_count,
+                       COUNT(*) FILTER (WHERE receipt.id IS NOT NULL AND receipt.received_at IS NOT NULL
+                                        AND order_row.sent_at IS NOT NULL
                                         AND receipt.received_at >= order_row.sent_at) AS valid_count
                 FROM purchase_order order_row
                 LEFT JOIN purchase_receipt receipt
@@ -170,7 +174,9 @@ public class AiDecisionShadowScheduler {
     private List<String> blockers(Readiness readiness, boolean needsReplenishment) {
         List<String> reasons = new ArrayList<>();
         if (readiness.inventorySnapshotDays() < minimumInventoryHistoryDays) reasons.add("INSUFFICIENT_CONSECUTIVE_INVENTORY_HISTORY");
-        if (readiness.receiptEventCount() == 0 || readiness.leadTimeCoverage() < minimumLeadTimeCoverage) {
+        if (readiness.validLeadTimeCount() < minimumValidLeadTimeSamples
+                || readiness.receiptEventCount() == 0
+                || readiness.leadTimeCoverage() < minimumLeadTimeCoverage) {
             reasons.add("LOW_PURCHASE_LEAD_TIME_COVERAGE");
         }
         if (readiness.costTaxIssueCount() > 0) reasons.add("COST_OR_TAX_FIELDS_MISSING");
@@ -187,8 +193,10 @@ public class AiDecisionShadowScheduler {
         result.put("minimumInventorySnapshotDays", minimumInventoryHistoryDays);
         result.put("actualPurchaseReceiptEvents", readiness.receiptEventCount());
         result.put("validSentToReceiptDurations", readiness.validLeadTimeCount());
+        result.put("minimumValidLeadTimeSamples", minimumValidLeadTimeSamples);
         result.put("validLeadTimeCoverage", readiness.leadTimeCoverage());
         result.put("minimumLeadTimeCoverage", minimumLeadTimeCoverage);
+        result.put("leadTimeCoverageDenominator", "purchase_receipt rows with received_at");
         result.put("activeProducts", readiness.activeProductCount());
         result.put("costOrTaxFieldIssues", readiness.costTaxIssueCount());
         result.put("costGstBasisBusinessVerified", costGstVerified);

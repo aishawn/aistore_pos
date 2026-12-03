@@ -48,7 +48,7 @@ class AiDecisionShadowSchedulerTest {
         when(jdbc.queryForObject(contains("generate_series"), eq(Integer.class), any(), eq(180), any(), eq(87L)))
                 .thenReturn(7);
         when(jdbc.queryForMap(contains("FROM purchase_order order_row"), eq(87L)))
-                .thenReturn(Map.of("received_count", 100L, "valid_count", 2L));
+                .thenReturn(Map.of("received_count", 10L, "valid_count", 9L));
         when(jdbc.queryForMap(contains("cost_tax_issue_count"), eq(87L)))
                 .thenReturn(Map.of("active_count", 100L, "cost_tax_issue_count", 20L));
         when(timezones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
@@ -59,7 +59,7 @@ class AiDecisionShadowSchedulerTest {
                 anyString(), any(), any(), any())).thenReturn(UUID.randomUUID());
 
         AiDecisionShadowScheduler scheduler = new AiDecisionShadowScheduler(jdbc, timezones,
-                replenishment, pricing, repository, true, 180, 0.8, false);
+                replenishment, pricing, repository, true, 180, 0.8, 10, false);
 
         scheduler.generateDailyShadowSnapshots();
 
@@ -72,7 +72,10 @@ class AiDecisionShadowSchedulerTest {
         verify(repository).insertShadow(any(TenantContext.class), eq("PRICING"), any(Instant.class),
                 eq("shadow-pricing-v1"), eq("BLOCKED"), any(), any(), any());
         verify(jdbc).queryForObject(contains("generate_series"), eq(Integer.class), any(), eq(180), any(), eq(87L));
-        verify(jdbc).queryForMap(contains("FROM purchase_order order_row"), eq(87L));
+        ArgumentCaptor<String> leadTimeQuery = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, times(2)).queryForMap(leadTimeQuery.capture(), eq(87L));
+        assertTrue(leadTimeQuery.getAllValues().stream()
+                .anyMatch(query -> query.contains("COUNT(receipt.id) FILTER (WHERE receipt.received_at IS NOT NULL)")));
 
         ArgumentCaptor<Object> decisions = ArgumentCaptor.forClass(Object.class);
         verify(repository, times(2)).insertShadow(any(TenantContext.class), anyString(), any(Instant.class),
@@ -81,6 +84,19 @@ class AiDecisionShadowSchedulerTest {
             Map<?, ?> value = (Map<?, ?>) decision;
             org.junit.jupiter.api.Assertions.assertEquals(true, value.get("candidateCountSuppressed"));
             org.junit.jupiter.api.Assertions.assertFalse(value.get("candidateCountSuppressed") instanceof Number);
+            org.junit.jupiter.api.Assertions.assertTrue(((List<?>) value.get("reasonCodes"))
+                    .contains("LOW_PURCHASE_LEAD_TIME_COVERAGE"));
+        }
+
+        ArgumentCaptor<Map> qualitySnapshots = ArgumentCaptor.forClass(Map.class);
+        verify(repository, times(2)).insertShadow(any(TenantContext.class), anyString(), any(Instant.class),
+                anyString(), anyString(), any(LocalDate.class), qualitySnapshots.capture(), any());
+        for (Map<?, ?> quality : qualitySnapshots.getAllValues()) {
+            org.junit.jupiter.api.Assertions.assertEquals(10, quality.get("minimumValidLeadTimeSamples"));
+            org.junit.jupiter.api.Assertions.assertEquals(9, quality.get("validSentToReceiptDurations"));
+            org.junit.jupiter.api.Assertions.assertEquals(0.9, quality.get("validLeadTimeCoverage"));
+            org.junit.jupiter.api.Assertions.assertEquals("purchase_receipt rows with received_at",
+                    quality.get("leadTimeCoverageDenominator"));
         }
     }
 }
