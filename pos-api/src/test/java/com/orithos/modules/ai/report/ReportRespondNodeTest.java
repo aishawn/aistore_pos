@@ -425,6 +425,23 @@ class ReportRespondNodeTest {
     }
 
     @Test
+    void incompleteStockFreshnessLabelsTheQuantityAsLastRecordedAndUnverified() {
+        OverAllState stock = state("", List.of(Map.of(
+                "name", "Amstel 5% Dutch Pale Lager 500mL", "quantity", 120,
+                "dataAsOf", "2026-11-26T23:49:42Z")));
+        when(stock.value("intent", String.class)).thenReturn(Optional.of("report_stock"));
+        when(stock.value("question", String.class)).thenReturn(Optional.of("How many Amstel are in stock?"));
+        when(stock.value("slots")).thenReturn(Optional.of(Map.of("query", "Amstel")));
+        when(stock.value("report_data_status", String.class)).thenReturn(Optional.of("incomplete"));
+
+        String answer = String.valueOf(node.apply(stock).get("answer"));
+
+        assertTrue(answer.contains("last recorded stock"));
+        assertTrue(answer.contains("current inventory cannot be confirmed"));
+        assertTrue(answer.contains("2026-11-26T23:49:42Z"));
+    }
+
+    @Test
     void stockAnswerAsksForAnExactProductWhenMultipleMatchesExist() {
         String asOf = "2026-11-19T06:15:00Z";
         List<Map<String, Object>> rows = List.of(

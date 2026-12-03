@@ -77,6 +77,7 @@ public class PosAssistantGraphConfig {
             strategies.put("question", new ReplaceStrategy());
             strategies.put("conversation_history", new ReplaceStrategy());
             strategies.put("store_context", new ReplaceStrategy());
+            strategies.put("store_subdomain", new ReplaceStrategy());
             strategies.put("last_intent", new ReplaceStrategy());
             strategies.put("last_slots", new ReplaceStrategy());
             strategies.put("ui_surface", new ReplaceStrategy());

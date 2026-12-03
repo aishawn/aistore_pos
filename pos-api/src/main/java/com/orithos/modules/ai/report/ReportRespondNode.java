@@ -42,6 +42,12 @@ public class ReportRespondNode implements NodeAction {
         String dataStatus = ReportGraphState.string(state, "report_data_status");
         Map<String, Object> result = new java.util.HashMap<>();
         String answer = format(intent, rows, from, to, slots, chinese, question);
+        if ("report_stock".equals(intent) && "incomplete".equalsIgnoreCase(dataStatus)
+                && rows != null && !rows.isEmpty()) {
+            answer += chinese
+                    ? " 以上为最后记录的库存数量，当前库存无法确认。"
+                    : " This is the last recorded stock; current inventory cannot be confirmed.";
+        }
         if ("report_dead_stock".equals(intent) && "incomplete".equalsIgnoreCase(dataStatus)) {
             answer = rows == null || rows.isEmpty()
                     ? (chinese ? "无法确认所选期间是否确实没有滞销商品。" : "I cannot confirm that there were no dead-stock items for the selected period.")

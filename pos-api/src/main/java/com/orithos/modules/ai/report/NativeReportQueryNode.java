@@ -9,12 +9,15 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @Component
 public class NativeReportQueryNode implements NodeAction {
+
+    private static final Duration MAX_STOCK_SNAPSHOT_AGE = Duration.ofHours(24);
 
     private final NativeAiReportQueryService queryService;
     private final ReportPeriodResolver periodResolver;
@@ -154,15 +157,36 @@ public class NativeReportQueryNode implements NodeAction {
                 && syncSnapshot.map(snapshot -> !snapshot.fresh()
                         || !snapshot.covers(window.from().toLocalDate(),
                         window.toExclusive().minusNanos(1).toLocalDate())).orElse(true);
+        boolean stockFreshnessUnverified = "report_stock".equals(intent)
+                && stockSnapshotStale(result.rows());
         String dataStatus = result.error() != null ? "unavailable"
                 : "unavailable".equals(rowStatus) ? "unavailable"
                 : deadStockFreshnessUnverified ? "incomplete"
+                : stockFreshnessUnverified ? "incomplete"
                 : hasConflictingDataSources(result.rows(), result.dataSource()) ? "incomplete"
                 : reportSource == null ? "incomplete"
                 : noData || "no_data".equals(rowStatus) ? "no_data"
                 : "incomplete".equals(rowStatus) || dataAsOf == null ? "incomplete" : "available";
         addProvenance(out, window, dataStatus, dataAsOf, reportSource, timezone);
         return out;
+    }
+
+    private static boolean stockSnapshotStale(List<Map<String, Object>> rows) {
+        if (rows == null || rows.isEmpty()) return false;
+        Instant now = Instant.now();
+        for (Map<String, Object> row : rows) {
+            Object value = row.get("dataAsOf");
+            if (!(value instanceof String timestamp) || timestamp.isBlank()) continue;
+            try {
+                Instant asOf = Instant.parse(timestamp);
+                if (asOf.isAfter(now) || Duration.between(asOf, now).compareTo(MAX_STOCK_SNAPSHOT_AGE) > 0) {
+                    return true;
+                }
+            } catch (RuntimeException ignored) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Map<String, Object> salesMetrics(Map<String, Object> overview, boolean canViewCost) {

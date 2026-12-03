@@ -78,6 +78,7 @@ public class PosAssistantGraphService {
         initialState.put("question", question);
         initialState.put("conversation_history", history == null ? "" : history);
         initialState.put("store_context", pack.promptSummary());
+        initialState.put("store_subdomain", pack.subdomain());
         initialState.put("last_intent", pack.lastIntent());
         initialState.put("last_slots", pack.lastSlots());
         initialState.put("ui_surface", pack.surface());

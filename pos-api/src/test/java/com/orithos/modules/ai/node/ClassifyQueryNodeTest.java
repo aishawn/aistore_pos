@@ -639,6 +639,18 @@ class ClassifyQueryNodeTest {
 
         assertEquals("report_stock", sameStoreResult.get("intent"));
         assertEquals("Amstel 5% Dutch Pale Lager 500mL", ((Map<?, ?>) sameStoreResult.get("slots")).get("query"));
+
+        OverAllState sameStoreWithAuthoritativeSubdomain = mock(OverAllState.class);
+        when(sameStoreWithAuthoritativeSubdomain.value("question", String.class)).thenReturn(Optional.of(
+                "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the Demo store right now?"));
+        when(sameStoreWithAuthoritativeSubdomain.value("store_subdomain", String.class))
+                .thenReturn(Optional.of("demo"));
+
+        Map<String, Object> subdomainScopedResult = node.apply(sameStoreWithAuthoritativeSubdomain);
+
+        assertEquals("report_stock", subdomainScopedResult.get("intent"));
+        assertEquals("Amstel 5% Dutch Pale Lager 500mL",
+                ((Map<?, ?>) subdomainScopedResult.get("slots")).get("query"));
         verifyNoInteractions(chatClient, config, sanitizer, properties);
     }
 

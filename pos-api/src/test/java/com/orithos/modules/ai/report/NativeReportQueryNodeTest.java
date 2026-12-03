@@ -26,6 +26,31 @@ import static org.mockito.Mockito.when;
 class NativeReportQueryNodeTest {
 
     @Test
+    void staleProductStockSnapshotIsMarkedIncomplete() {
+        NativeAiReportQueryService queryService = mock(NativeAiReportQueryService.class);
+        NativeReportQueryNode node = new NativeReportQueryNode(queryService,
+                new ReportPeriodResolver(), mock(ReportQueryService.class), mock(ShopfrontSyncWatermark.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_stock"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("How many Amstel are in stock?"));
+        when(state.value("slots")).thenReturn(Optional.of(Map.of("query", "Amstel")));
+        when(state.value("vendor_id")).thenReturn(Optional.of(55L));
+        when(state.value("outlet_id")).thenReturn(Optional.of(87L));
+        when(state.value("can_report_query")).thenReturn(Optional.of(true));
+        when(queryService.query(any(TenantContext.class), eq("report_stock"), any(), any()))
+                .thenReturn(new NativeAiReportQueryService.Result(
+                        List.of(Map.of("name", "Amstel 5% Dutch Pale Lager 500mL",
+                                "quantity", 120, "dataAsOf", "2026-11-26T23:49:42Z")),
+                        null, null, AiReportDataSourceRegistry.DATA_SOURCE_NAME));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("incomplete", result.get("report_data_status"));
+        assertEquals("2026-11-26T23:49:42Z", result.get("report_data_as_of"));
+    }
+
+    @Test
     void deadStockDoesNotReadWatermarkWithoutReportPermission() {
         NativeAiReportQueryService queryService = mock(NativeAiReportQueryService.class);
         ShopfrontSyncWatermark syncWatermark = mock(ShopfrontSyncWatermark.class);
@@ -438,6 +463,7 @@ class NativeReportQueryNodeTest {
         OverAllState state = mock(OverAllState.class);
         LocalDateTime from = LocalDateTime.of(2026, 10, 16, 0, 0);
         LocalDateTime to = LocalDateTime.of(2026, 10, 17, 0, 0);
+        String recentSnapshot = java.time.Instant.now().minusSeconds(3600).toString();
 
         when(state.value(anyString())).thenReturn(Optional.empty());
         when(state.value("intent", String.class)).thenReturn(Optional.of("report_stock"));
@@ -447,7 +473,7 @@ class NativeReportQueryNodeTest {
         when(queryService.query(any(TenantContext.class), anyString(), any(), any()))
                 .thenReturn(new NativeAiReportQueryService.Result(
                         List.of(Map.of("name", "Wine", "quantity", 3,
-                                "dataAsOf", "2026-11-19T06:15:00Z",
+                                "dataAsOf", recentSnapshot,
                                 "dataSource", "authoritative_api_source")), null));
 
         Map<String, Object> result = node.apply(state);
@@ -455,7 +481,7 @@ class NativeReportQueryNodeTest {
         assertEquals("authoritative_api_source", result.get("report_data_source"));
         assertEquals("orithos_template", result.get("sql_path"));
         assertEquals("current_authenticated_store", result.get("report_store_scope"));
-        assertEquals("2026-11-19T06:15:00Z", result.get("report_data_as_of"));
+        assertEquals(recentSnapshot, result.get("report_data_as_of"));
         assertEquals("2026-10-16", result.get("report_period_from"));
         assertEquals("Australia/Melbourne", result.get("report_time_zone"));
         assertEquals("available", result.get("report_data_status"));

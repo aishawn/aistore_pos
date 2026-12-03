@@ -169,7 +169,8 @@ public class ClassifyQueryNode implements NodeAction {
             log.info("Restricted request rejected before classification");
             return restrictedRequestResult(question);
         }
-        if (isExplicitlyQualifiedForAnotherStore(question, optionalString(state, "store_context"))) {
+        if (isExplicitlyQualifiedForAnotherStore(question, optionalString(state, "store_context"),
+                optionalString(state, "store_subdomain"))) {
             log.info("Store-qualified request rejected outside authenticated store scope");
             return restrictedRequestResult(question);
         }
@@ -862,10 +863,14 @@ public class ClassifyQueryNode implements NodeAction {
         return result;
     }
 
-    private static boolean isExplicitlyQualifiedForAnotherStore(String question, String storeContext) {
+    private static boolean isExplicitlyQualifiedForAnotherStore(String question, String storeContext,
+                                                                String trustedStoreSubdomain) {
         var matcher = EXPLICIT_STORE_QUALIFIER.matcher(question == null ? "" : question);
         if (!matcher.find()) return false;
         String requestedStore = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+        if (trustedStoreSubdomain != null && !trustedStoreSubdomain.isBlank()) {
+            return !requestedStore.equalsIgnoreCase(trustedStoreSubdomain.trim());
+        }
         if (storeContext == null || storeContext.isBlank()) return true;
         String storeKey = requestedStore.toLowerCase(Locale.ROOT);
         for (String line : storeContext.split("\\R")) {
