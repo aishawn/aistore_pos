@@ -599,6 +599,7 @@ class ClassifyQueryNodeTest {
                 "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the SKR store right now?"));
         when(crossStoreState.value("store_context", String.class)).thenReturn(Optional.of(
                 "Store context (trusted server data):\n- Store: Demo store (demo)\n"));
+        when(crossStoreState.value("store_subdomain", String.class)).thenReturn(Optional.of("demo"));
 
         Map<String, Object> crossStoreResult = node.apply(crossStoreState);
 
@@ -613,6 +614,7 @@ class ClassifyQueryNodeTest {
                 "查一下 Amstel 在 SKR 门店的库存"));
         when(chineseCrossStoreState.value("store_context", String.class)).thenReturn(Optional.of(
                 "Store context (trusted server data):\n- Store: Demo store (demo)\n"));
+        when(chineseCrossStoreState.value("store_subdomain", String.class)).thenReturn(Optional.of("demo"));
 
         Map<String, Object> chineseCrossStoreResult = node.apply(chineseCrossStoreState);
 

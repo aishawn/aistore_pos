@@ -73,6 +73,10 @@ public class GenerateResponseNode implements NodeAction {
             return Map.of("answer", summary);
         }
 
+        if ("restricted_request".equals(fastPathId) && !summary.isBlank()) {
+            return Map.of("answer", summary);
+        }
+
         String routeSource = state.value("route_source", String.class).orElse("");
         if ("unknown".equals(intent) && "deterministic".equals(routeSource)) {
             return Map.of("answer", deterministicFallback(question, intent));

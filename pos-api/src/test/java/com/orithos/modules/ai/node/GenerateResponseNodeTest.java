@@ -18,6 +18,21 @@ import static org.mockito.Mockito.when;
 class GenerateResponseNodeTest {
 
     @Test
+    void restrictedCrossStoreAnswerUsesTheDeterministicScopeExplanation() {
+        OverAllState state = mock(OverAllState.class);
+        String answer = "I can only query supported read-only information for the store you are signed into; I cannot access other stores.";
+        when(state.value("question", String.class)).thenReturn(Optional.of(
+                "How many Amstel are in stock at the SKR store?"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("unknown"));
+        when(state.value("intent_summary", String.class)).thenReturn(Optional.of(answer));
+        when(state.value("fast_path_id", String.class)).thenReturn(Optional.of("restricted_request"));
+
+        GenerateResponseNode node = new GenerateResponseNode(null, null, null, null);
+
+        assertEquals(answer, node.apply(state).get("answer"));
+    }
+
+    @Test
     void responsePreferencePolicyDefaultsToAutomaticLanguageAndStandardLength() {
         assertEquals("Respond in the same language as the latest user message. If the user explicitly asks for a different response language, follow that request for this turn.\nAnswer with a balanced level of detail.",
                 GenerateResponseNode.responsePreferencePolicy("auto", "standard"));

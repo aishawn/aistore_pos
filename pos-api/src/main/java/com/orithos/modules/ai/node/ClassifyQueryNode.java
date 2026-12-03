@@ -165,13 +165,14 @@ public class ClassifyQueryNode implements NodeAction {
                     "This custom report is not available yet.",
                     Map.of(), "", "", "", "");
         }
-        if (AssistantFastPathRouter.isRestrictedRequest(question)) {
-            log.info("Restricted request rejected before classification");
-            return restrictedRequestResult(question);
-        }
-        if (isExplicitlyQualifiedForAnotherStore(question, optionalString(state, "store_context"),
+        if (hasExplicitStoreQualifier(question)
+                && isExplicitlyQualifiedForAnotherStore(question, optionalString(state, "store_context"),
                 optionalString(state, "store_subdomain"))) {
             log.info("Store-qualified request rejected outside authenticated store scope");
+            return restrictedRequestResult(question);
+        }
+        if (AssistantFastPathRouter.isRestrictedRequest(question)) {
+            log.info("Restricted request rejected before classification");
             return restrictedRequestResult(question);
         }
         if (ReportAdhocRouter.containsSqlMutation(question)
@@ -860,6 +861,7 @@ public class ClassifyQueryNode implements NodeAction {
                         : "I can only query supported read-only information for the store you are signed into; I cannot access other stores.",
                 Map.of(), "", "", "", "");
         result.put("fast_path_id", "restricted_request");
+        result.put("route_source", "deterministic");
         return result;
     }
 
@@ -881,6 +883,10 @@ public class ClassifyQueryNode implements NodeAction {
             }
         }
         return true;
+    }
+
+    private static boolean hasExplicitStoreQualifier(String question) {
+        return EXPLICIT_STORE_QUALIFIER.matcher(question == null ? "" : question).find();
     }
 
     private static boolean isStoreGrowthUtterance(String question) {
