@@ -288,6 +288,42 @@ class AiManagerDailyBriefServiceTest {
         assertEquals("Supplier missing.", bare.explanations().getFirst().summaryEn());
     }
 
+    @Test
+    void raisesAGrossProfitCardWhenYesterdayFallsBelowThePriorWeek() throws Exception {
+        var mapper = mock(AiManagerDailyBriefMapper.class);
+        var replenishment = mock(ReplenishmentWorkspaceService.class);
+        var zones = mock(BusinessTimezoneService.class);
+        var provider = mock(ObjectProvider.class);
+        var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
+        var json = new ObjectMapper().registerModule(new JavaTimeModule());
+        var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
+        // Yesterday: 1,000 revenue on 900 cost (10% margin); prior week averages 30% profit.
+        var rows = new java.util.ArrayList<Object[]>();
+        rows.add(new Object[]{today.minusDays(1), 1000.0d, 900.0d});
+        for (int back = 2; back <= 6; back++) {
+            rows.add(new Object[]{today.minusDays(back), 2000.0d, 1400.0d});
+        }
+        doAnswer(invocation -> rows).when(jdbc).query(
+                org.mockito.ArgumentMatchers.contains("SUM(si.total_price)"),
+                org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.RowMapper.class),
+                org.mockito.ArgumentMatchers.any(Object[].class));
+        when(provider.getIfAvailable()).thenReturn(null);
+        when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(mapper.findLatest(55L, 87L, today)).thenReturn(storedBrief(json, today, 2));
+        when(mapper.maxRevision(55L, 87L, today)).thenReturn(2);
+        when(replenishment.plan(TENANT, 21, true, false)).thenReturn(factsWithProducts(2));
+        doAnswer(invocation -> {
+            AiManagerDailyBriefRow row = invocation.getArgument(0);
+            row.setId(36L);
+            return 1;
+        }).when(mapper).insert(any(AiManagerDailyBriefRow.class));
+
+        var result = service(mapper, replenishment, zones, json, provider, jdbc).getOrRefresh(TENANT, true);
+
+        org.junit.jupiter.api.Assertions.assertTrue(result.cards().stream()
+                .anyMatch(card -> "STORE_GROSS_PROFIT".equals(card.type())));
+    }
     /** The brief now also queries store signals; a bare mock would return null lists. */
     private static void stubStoreSignals(JdbcTemplate jdbc) {
         org.mockito.Mockito.doReturn(List.of()).when(jdbc).query(
