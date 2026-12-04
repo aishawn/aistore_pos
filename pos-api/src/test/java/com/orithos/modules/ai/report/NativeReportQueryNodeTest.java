@@ -538,4 +538,86 @@ class NativeReportQueryNodeTest {
         assertNull(result.get("report_data_source"));
         assertEquals("incomplete", result.get("report_data_status"));
     }
+
+    @Test
+    void noDataSalesAnswerUsesLedgerWatermarkAsDataTime() {
+        NativeAiReportQueryService queryService = mock(NativeAiReportQueryService.class);
+        ReportPeriodResolver resolver = mock(ReportPeriodResolver.class);
+        ReportQueryService reportQuery = mock(ReportQueryService.class);
+        when(reportQuery.ledgerDataAsOf(87L)).thenReturn(Instant.parse("2026-12-04T03:10:00Z"));
+        NativeReportQueryNode node = new NativeReportQueryNode(queryService, resolver, reportQuery);
+        OverAllState state = mock(OverAllState.class);
+
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("How many Amstel were sold yesterday?"));
+        when(state.value("report_from")).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 3, 0, 0)));
+        when(state.value("report_to")).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 4, 0, 0)));
+        when(state.value("vendor_id")).thenReturn(Optional.of(55L));
+        when(state.value("outlet_id")).thenReturn(Optional.of(87L));
+        when(state.value("can_report_query")).thenReturn(Optional.of(true));
+        when(state.value("slots")).thenReturn(Optional.of(Map.of("query", "Amstel")));
+        when(queryService.query(any(TenantContext.class), anyString(), any(), any()))
+                .thenReturn(new NativeAiReportQueryService.Result(
+                        List.of(), null, null, AiReportDataSourceRegistry.DATA_SOURCE_NAME));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("2026-12-04T03:10:00Z", result.get("report_data_as_of"));
+        assertEquals("no_data", result.get("report_data_status"));
+    }
+
+    @Test
+    void noDataStockAnswerUsesInventoryWatermarkAsDataTime() {
+        NativeAiReportQueryService queryService = mock(NativeAiReportQueryService.class);
+        ReportPeriodResolver resolver = mock(ReportPeriodResolver.class);
+        ReportQueryService reportQuery = mock(ReportQueryService.class);
+        when(reportQuery.inventoryDataAsOf(87L)).thenReturn(Instant.parse("2026-12-04T01:30:00Z"));
+        NativeReportQueryNode node = new NativeReportQueryNode(queryService, resolver, reportQuery);
+        OverAllState state = mock(OverAllState.class);
+
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_stock"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("How many Amstel are in stock?"));
+        when(state.value("report_from")).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 3, 0, 0)));
+        when(state.value("report_to")).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 4, 0, 0)));
+        when(state.value("vendor_id")).thenReturn(Optional.of(55L));
+        when(state.value("outlet_id")).thenReturn(Optional.of(87L));
+        when(state.value("can_report_query")).thenReturn(Optional.of(true));
+        when(state.value("slots")).thenReturn(Optional.of(Map.of("query", "Amstel")));
+        when(queryService.query(any(TenantContext.class), anyString(), any(), any()))
+                .thenReturn(new NativeAiReportQueryService.Result(
+                        List.of(), null, null, AiReportDataSourceRegistry.DATA_SOURCE_NAME));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("2026-12-04T01:30:00Z", result.get("report_data_as_of"));
+        assertEquals("no_data", result.get("report_data_status"));
+    }
+
+    @Test
+    void unavailableReportDoesNotFabricateDataTime() {
+        NativeAiReportQueryService queryService = mock(NativeAiReportQueryService.class);
+        ReportPeriodResolver resolver = mock(ReportPeriodResolver.class);
+        ReportQueryService reportQuery = mock(ReportQueryService.class);
+        NativeReportQueryNode node = new NativeReportQueryNode(queryService, resolver, reportQuery);
+        OverAllState state = mock(OverAllState.class);
+
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("How many Amstel were sold yesterday?"));
+        when(state.value("report_from")).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 3, 0, 0)));
+        when(state.value("report_to")).thenReturn(Optional.of(LocalDateTime.of(2026, 12, 4, 0, 0)));
+        when(state.value("vendor_id")).thenReturn(Optional.of(55L));
+        when(state.value("outlet_id")).thenReturn(Optional.of(87L));
+        when(state.value("can_report_query")).thenReturn(Optional.of(true));
+        when(state.value("slots")).thenReturn(Optional.of(Map.of("query", "Amstel")));
+        when(queryService.query(any(TenantContext.class), anyString(), any(), any()))
+                .thenReturn(new NativeAiReportQueryService.Result(List.of(), "NATIVE_REPORT_UNAVAILABLE"));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertNull(result.get("report_data_as_of"));
+        assertEquals("unavailable", result.get("report_data_status"));
+    }
 }

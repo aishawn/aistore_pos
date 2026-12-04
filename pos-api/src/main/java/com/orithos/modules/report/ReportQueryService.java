@@ -525,6 +525,23 @@ public class ReportQueryService {
                 : businessTimezone.zoneForVendor(vendorId).getId();
     }
 
+    /**
+     * Last change to the outlet's sales ledger. Used only as the data timestamp when a report
+     * period has no matching rows, so a no-data answer can still state when its data is from.
+     */
+    public Instant ledgerDataAsOf(long outletId) {
+        Timestamp value = jdbc.queryForObject(
+                "SELECT MAX(updated_at) FROM sale WHERE outlet_id = ?", Timestamp.class, outletId);
+        return value == null ? null : value.toInstant();
+    }
+
+    /** Last change to the outlet's on-hand quantities, for stock answers without rows. */
+    public Instant inventoryDataAsOf(long outletId) {
+        Timestamp value = jdbc.queryForObject(
+                "SELECT MAX(updated_at) FROM product_inventory WHERE outlet_id = ?", Timestamp.class, outletId);
+        return value == null ? null : value.toInstant();
+    }
+
     public ZoneId zoneForVendor(Long vendorId) {
         if (vendorId == null || businessTimezone == null) return AustraliaTime.ZONE;
         ZoneId timezone = businessTimezone.zoneForVendor(vendorId);

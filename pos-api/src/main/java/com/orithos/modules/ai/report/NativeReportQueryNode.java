@@ -151,6 +151,13 @@ public class NativeReportQueryNode implements NodeAction {
         String dataAsOf = "report_dead_stock".equals(intent)
                 ? syncSnapshot.map(snapshot -> snapshot.syncedAt().toString()).orElse(null)
                 : result.dataAsOf() == null ? latestDataAsOf(result.rows()) : result.dataAsOf();
+        // A period with no matching rows carries no row-level watermark. Fall back to the
+        // outlet's last ledger/inventory change so a no-data answer still states its data time
+        // instead of leaving it unavailable; never replace it with the generation time.
+        if ((dataAsOf == null || dataAsOf.isBlank()) && result.error() == null
+                && tenant != null && tenant.requireOutletId() != null) {
+            dataAsOf = reportWatermark(intent, tenant.requireOutletId());
+        }
         String rowStatus = reportDataStatus(result.rows());
         String reportSource = dataSource(result.rows(), result.dataSource());
         boolean deadStockFreshnessUnverified = "report_dead_stock".equals(intent)
@@ -297,6 +304,20 @@ public class NativeReportQueryNode implements NodeAction {
 
     private static String latestDataAsOf(Map<String, Object> first, Map<String, Object> second) {
         return latestDataAsOf(List.of(first, second));
+    }
+
+    private String reportWatermark(String intent, long outletId) {
+        try {
+            Instant watermark = switch (intent) {
+                case "report_stock", "report_stock_value" -> reportQueryService.inventoryDataAsOf(outletId);
+                case "report_dead_stock" -> null;
+                default -> reportQueryService.ledgerDataAsOf(outletId);
+            };
+            return watermark == null ? null : watermark.toString();
+        } catch (RuntimeException ignored) {
+            // A missing watermark must not turn a valid no-data answer into a failure.
+            return null;
+        }
     }
 
     private ReportPeriodResolver.Window windowFromState(OverAllState state) {
