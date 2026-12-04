@@ -47,7 +47,9 @@ public class AiManagerDailyBriefService {
     private static final int MAX_EXPLAINED_CARDS = 16;
     private static final int EXPLANATION_PARALLELISM = 4;
     /** One noisy type must not fill the whole brief and hide the other signals. */
-    private static final int MAX_CARDS_PER_TYPE = 12;
+    private static final int MAX_CARDS_PER_TYPE = 8;
+    /** Total cards kept after the priority sort; the UI groups them, so this bounds the drill-down. */
+    private static final int MAX_CARDS = 40;
 
     private final AiManagerDailyBriefMapper mapper;
     private final ReplenishmentWorkspaceService replenishment;
@@ -166,7 +168,7 @@ public class AiManagerDailyBriefService {
         cards.sort(Comparator.comparingInt(AiManagerDailyBriefResponse.Card::priority)
                 .thenComparing(card -> card.productName() == null ? "" : card.productName(), String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(card -> card.productId() == null ? 0L : card.productId()));
-        if (cards.size() > 30) cards = new ArrayList<>(cards.subList(0, 30));
+        if (cards.size() > MAX_CARDS) cards = new ArrayList<>(cards.subList(0, MAX_CARDS));
 
         String summaryEn = cards.isEmpty() ? "No verified inventory or catalogue exceptions were found in the current snapshot."
                 : cards.size() + " items need review. Check the data quality and highest priority stock exceptions first.";
