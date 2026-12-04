@@ -76,8 +76,9 @@ public class ProfitLeakService {
             item.put("landedCost", round2(cost));
             item.put("gapPerUnit", round2(price / 1.1 - cost));
             item.put("unitsSold", round2((double) row[4]));
-            // A cost more than double the shelf price is usually a case-vs-unit mismatch, not a price error.
-            item.put("suspectedUnitMismatch", cost > price * 2);
+            // A unit cost above the shelf price is almost always a case price entered as a unit cost,
+            // not a pricing decision; small gaps are the real GST-driven leaks.
+            item.put("suspectedUnitMismatch", cost > price);
             belowCost.add(item);
         }
 
