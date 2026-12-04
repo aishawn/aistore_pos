@@ -223,6 +223,7 @@ function SalesPurchasesChart({
   }
   const count = Math.max(2, Math.min(MONTHS.length, Math.max(financialYearMonthCount(), lastWithData + 1)));
   const months = MONTHS.slice(0, count);
+  const partialMonth = count === financialYearMonthCount() && count < MONTHS.length ? months[months.length - 1] : null;
   const salesValues = months.map((_, index) => sales[index] ?? 0);
   const purchaseValues = months.map((_, index) => purchases[index] ?? 0);
 
@@ -296,6 +297,7 @@ function SalesPurchasesChart({
         </span>
         <span className="text-[var(--oh-muted)]">
           Financial year {months[0]}–{months[months.length - 1]}
+          {partialMonth ? ` · ${partialMonth} to date` : ""}
         </span>
       </div>
     </div>

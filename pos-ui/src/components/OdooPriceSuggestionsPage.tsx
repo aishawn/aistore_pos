@@ -149,7 +149,6 @@ export function OdooPriceSuggestionsPage() {
   const failedAppend = useRef(false);
   const scrollRoot = useRef<HTMLElement>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const sentinel = useRef<HTMLDivElement>(null);
   const searchParams = useSearchParams();
   const initialQuery = searchParams?.get("q") ?? "";
   const [query, setQuery] = useState(initialQuery);
@@ -209,16 +208,6 @@ export function OdooPriceSuggestionsPage() {
     void load(false);
     return () => { requestRevision.current += 1; requestBusy.current = false; };
   }, [load]);
-
-  useEffect(() => {
-    const node = sentinel.current, root = scrollRoot.current;
-    if (!node || !root || data?.nextOffset == null || loading || refreshing || loadingMore || error) return;
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) void load(false, true);
-    }, { root, rootMargin: "240px 0px" });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [data?.nextOffset, loading, loadingMore, refreshing, error, load]);
 
   useEffect(() => { void getCompetitorSources().then(setCompetitorSources).catch(() => setCompetitorSources([])); }, []);
 
@@ -354,7 +343,7 @@ export function OdooPriceSuggestionsPage() {
         </div>
       </header>
 
-      <main ref={scrollRoot} data-testid="price-suggestions-scroll" className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+      <main ref={scrollRoot} data-testid="price-suggestions-scroll" className="min-h-0 flex-1 overflow-y-auto pb-[calc(6rem+env(safe-area-inset-bottom))]">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
           <section
             aria-label="Review summary"
@@ -598,12 +587,12 @@ export function OdooPriceSuggestionsPage() {
                                   <Link
                                     href={bulkEditHref(product)}
                                     onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
-                                    className="inline-flex h-9 items-center rounded-lg border border-[var(--oh-border)] px-2.5 text-xs font-semibold text-[var(--oh-text)] transition-colors hover:border-[var(--oh-primary)]/40 hover:bg-[var(--oh-orange-light)] hover:text-[var(--oh-orange-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                                    className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                                   >
                                     Edit price
                                   </Link>
                                 ) : (
-                                  <span className="inline-flex h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">Fix stock first</span>
+                                  <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">Fix stock first</span>
                                 )}
                                 <button
                                   type="button"
@@ -620,32 +609,24 @@ export function OdooPriceSuggestionsPage() {
                           </tr>
                           {expanded && (
                             <tr key={`${product.id}-detail`} className="border-b border-[var(--oh-border)] bg-[var(--oh-surface)]">
-                              <td colSpan={7} className="px-4 py-4">
-                                <div id={`price-suggestion-explanation-${product.id}`} className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4">
-                                  <div className="flex flex-wrap items-start justify-between gap-3">
-                                    <div className="min-w-0 flex-1">
-                                      <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">{product.reason}</p>
-                                      <p className="mt-1 text-xs text-[var(--oh-muted)]">
-                                        {verified > 0
-                                          ? `${verified} verified competitor price reference${verified === 1 ? "" : "s"} recorded.`
-                                          : "No verified competitor price recorded for this product."}
-                                      </p>
-                                    </div>
-                                  </div>
-                                  <div className="mt-3 border-t border-[var(--oh-border)] pt-3">
-                                    <CompetitorPriceEditor
-                                      productId={product.id}
-                                      productName={product.name}
-                                      productSku={product.sku}
-                                      productVolumeMl={product.volumeMl}
-                                      productVintage={product.vintage}
-                                      productAbv={product.abv}
-                                      storeTimezone={storeTimezone}
-                                      sources={competitorSources}
-                                      observations={product.competitorPrices}
-                                      onChanged={() => void load(true)}
-                                    />
-                                  </div>
+                              <td colSpan={7} className="px-4 py-3">
+                                <div
+                                  id={`price-suggestion-explanation-${product.id}`}
+                                  className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 pb-4 pt-3"
+                                >
+                                  <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">{product.reason}</p>
+                                  <CompetitorPriceEditor
+                                    productId={product.id}
+                                    productName={product.name}
+                                    productSku={product.sku}
+                                    productVolumeMl={product.volumeMl}
+                                    productVintage={product.vintage}
+                                    productAbv={product.abv}
+                                    storeTimezone={storeTimezone}
+                                    sources={competitorSources}
+                                    observations={product.competitorPrices}
+                                    onChanged={() => void load(true)}
+                                  />
                                 </div>
                               </td>
                             </tr>
@@ -660,9 +641,9 @@ export function OdooPriceSuggestionsPage() {
 
             <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-5 text-[var(--oh-muted)]">
-                Prices are applied in Bulk price edit. Missing costs are never estimated.
+                Sorted by revenue at stake. Prices are applied in Bulk price edit; missing costs are never estimated.
               </p>
-              <div ref={sentinel} className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
+              <div className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
                 {loadingMore ? (
                   <span className="inline-flex items-center gap-1.5"><LoaderCircle size={14} className="animate-spin" /> Loading more…</span>
                 ) : data?.nextOffset != null ? (
