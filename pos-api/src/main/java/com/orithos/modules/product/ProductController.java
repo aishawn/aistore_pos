@@ -1,6 +1,7 @@
 package com.orithos.modules.product;
 
 import com.orithos.common.ApiResult;
+import com.orithos.common.AustraliaTime;
 import com.orithos.common.BusinessException;
 import com.orithos.common.PageResult;
 import com.orithos.common.PriceQuantityUtils;
@@ -16,10 +17,13 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/api/products")
@@ -81,6 +85,67 @@ public class ProductController {
             if (series != null) {
                 item.setPerformance30d(series);
             }
+        }
+    }
+
+    /**
+     * Read-only price-review candidates: active products ordered by the units sold in
+     * the last 28 business dates (highest first), with the daily series and barcodes
+     * attached. Suggestion maths stays in the client so this remains a list endpoint.
+     */
+    @GetMapping("/price-review")
+    public ApiResult<PageResult<Product>> priceReview(
+            @RequestParam(defaultValue = "0") int offset,
+            @RequestParam(defaultValue = "40") int limit,
+            @RequestParam(required = false) String q) {
+        Long vendorId = CurrentUser.vendorId();
+        Long outletId = CurrentUser.outletId();
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        int size = Math.max(1, Math.min(limit, 100));
+        int safeOffset = Math.max(0, offset);
+        ProductQuery query = new ProductQuery();
+        query.setVendorId(vendorId);
+        query.setOutletId(outletId);
+        query.setStatus("ACTIVE");
+        query.setName(q);
+        query.setPage(safeOffset / size + 1);
+        query.setSize(size);
+        query.setOffsetOverride(safeOffset);
+        query.normalize();
+
+        // 28 business dates ending today, exclusive upper bound, matching the client's
+        // slice of the 30-day performance series.
+        LocalDate salesToExclusive = AustraliaTime.today().plusDays(1);
+        LocalDate salesFrom = salesToExclusive.minusDays(28);
+
+        List<Product> items = mapper.pageBySoldUnits(query, salesFrom, salesToExclusive);
+        attachPerformance(items);
+        attachBarcodes(items);
+        return ApiResult.ok(PageResult.of(items, mapper.count(query), query.getPage(), query.getSize()));
+    }
+
+    private void attachBarcodes(List<Product> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        List<Long> productIds = items.stream()
+                .map(Product::getId)
+                .filter(Objects::nonNull)
+                .toList();
+        if (productIds.isEmpty()) {
+            return;
+        }
+        Map<Long, List<ProductBarcode>> barcodesByProduct = new HashMap<>();
+        for (ProductBarcodeRow row : mapper.findBarcodesByProductIds(productIds)) {
+            ProductBarcode barcode = new ProductBarcode();
+            barcode.setId(row.getId());
+            barcode.setCode(row.getCode());
+            barcodesByProduct.computeIfAbsent(row.getProductId(), ignored -> new ArrayList<>()).add(barcode);
+        }
+        for (Product item : items) {
+            item.setBarcodes(barcodesByProduct.getOrDefault(item.getId(), List.of()));
         }
     }
 

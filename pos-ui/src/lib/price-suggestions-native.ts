@@ -180,30 +180,55 @@ export function buildSuggestion(product: ProductRow, marginTarget: number, taxRa
   };
 }
 
+/**
+ * Review candidates ordered by real 28-day sales. Falls back to the catalogue
+ * page only while a rolling deploy is still serving the previous backend.
+ */
+async function fetchReviewPage(offset: number, search: string): Promise<Page<ProductRow>> {
+  const trimmed = search.trim();
+  try {
+    return await api.get<Page<ProductRow>>("/api/products/price-review", {
+      offset,
+      limit: PAGE_SIZE,
+      ...(trimmed ? { q: trimmed } : {}),
+    });
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 404) {
+      return api.get<Page<ProductRow>>("/api/products", {
+        page: Math.floor(offset / PAGE_SIZE) + 1,
+        size: PAGE_SIZE,
+        status: "ACTIVE",
+      });
+    }
+    throw cause;
+  }
+}
+
 export async function fetchPriceSuggestions(
   marginTarget: number,
   offset: number,
+  search = "",
 ): Promise<PriceSuggestionData> {
-  const page = Math.floor(offset / PAGE_SIZE) + 1;
   try {
-    const [me, products, taxRates] = await Promise.all([
+    const [me, taxRates, products] = await Promise.all([
       api.get<{ name?: string }>("/api/auth/me"),
-      api.get<Page<ProductRow>>("/api/products", { page, size: PAGE_SIZE, status: "ACTIVE" }),
       api.get<TaxRateRow[]>("/api/tax-rates"),
+      fetchReviewPage(offset, search),
     ]);
     const observations = await getCompetitorObservations(products.items.map((product) => Number(product.id)), true);
     const items = products.items.map((product) => ({
       ...buildSuggestion(product, marginTarget, taxRates),
       competitorPrices: observations.filter((observation) => observation.productId === Number(product.id)),
     }));
-    const nextOffset = page * PAGE_SIZE < products.total ? offset + PAGE_SIZE : null;
+    const loaded = offset + products.items.length;
+    const nextOffset = loaded < products.total ? loaded : null;
     return {
       company: me.name || "Store",
       historyDays: 28,
       marginTarget,
       products: items,
       total: products.total,
-      truncated: page * PAGE_SIZE < products.total,
+      truncated: nextOffset != null,
       generatedAt: new Date().toISOString(),
       writeEnabled: false,
       nextOffset,

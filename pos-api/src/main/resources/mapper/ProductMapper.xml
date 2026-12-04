@@ -228,6 +228,43 @@
         <include refid="filters"/>
     </select>
 
+    <!--
+      Read-only price-review queue: the same product columns as `page`, ordered by
+      units sold in the requested business-date window (highest first). The sales
+      window mirrors ProductActivityMapper.salesQuantityByDay so the order agrees
+      with the "Sold 28d" figures shown in the UI.
+    -->
+    <select id="pageBySoldUnits" resultMap="ProductMap">
+        SELECT p.*,
+               CASE WHEN p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL
+                          OR p.cost_percentage &lt;&gt; 0
+                    THEN p.cost ELSE NULL END AS cost_unit_safe,
+               c.name AS category_name,
+               b.name AS brand_name,
+               (SELECT pp.price FROM product_price pp
+                 WHERE pp.product_id = p.id ORDER BY pp.quantity LIMIT 1) AS price,
+               COALESCE(inv.total_qty, 0) AS stock_quantity
+        FROM product p
+        LEFT JOIN category c ON c.id = p.category_id
+        LEFT JOIN brand b ON b.id = p.brand_id
+        <include refid="inventoryJoin"/>
+        LEFT JOIN (
+            SELECT si.product_id, COALESCE(SUM(si.quantity), 0) AS units
+            FROM sale_item si
+            INNER JOIN sale s ON s.id = si.sale_id
+            WHERE s.status NOT IN ('VOIDED', 'PARKED')
+              AND s.outlet_id = #{q.outletId}
+              AND COALESCE(s.business_date, CAST(s.local_sold_at AS date), CAST(s.created_at AS date))
+                    &gt;= CAST(#{salesFrom} AS date)
+              AND COALESCE(s.business_date, CAST(s.local_sold_at AS date), CAST(s.created_at AS date))
+                    &lt; CAST(#{salesToExclusive} AS date)
+            GROUP BY si.product_id
+        ) sold ON sold.product_id = p.id
+        <include refid="filters"/>
+        ORDER BY COALESCE(sold.units, 0) DESC, p.name ASC, p.id ASC
+        LIMIT #{q.size} OFFSET #{q.offset}
+    </select>
+
     <!-- Full-catalog Case/Item/Value totals; mirrors Shopfront case-cost valuation. -->
     <select id="onHandSummary" resultType="com.orithos.modules.product.ProductOnHandSummary">
         SELECT COUNT(*) AS productCount,

@@ -187,6 +187,7 @@ export function OdooPriceSuggestionsPage() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams?.get("q") ?? "";
   const [query, setQuery] = useState(initialQuery);
+  const [serverSearch, setServerSearch] = useState(initialQuery);
   const [filter, setFilter] = useState<FilterId>(initialQuery ? "all" : "review");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -212,7 +213,7 @@ export function OdooPriceSuggestionsPage() {
     try {
       const correlationId = crypto.randomUUID();
       setRequestId(correlationId);
-      const payload = await fetchPriceSuggestions(marginTarget, offset);
+      const payload = await fetchPriceSuggestions(marginTarget, offset, serverSearch);
       if (revision !== requestRevision.current) return;
       setNeedsConnection(false);
       if (payload.nextOffset != null && payload.nextOffset <= offset) throw new Error("Suggestions did not advance. Retry to continue.");
@@ -236,7 +237,7 @@ export function OdooPriceSuggestionsPage() {
         setRefreshing(false);
       }
     }
-  }, [marginTarget]);
+  }, [marginTarget, serverSearch]);
 
   useEffect(() => {
     setData(null);
@@ -395,7 +396,7 @@ export function OdooPriceSuggestionsPage() {
                       {" · "}
                       <span
                         className="font-semibold tabular-nums text-[var(--oh-orange-dark)]"
-                        title={`${money.format(potentialUplift)} across the scanned products at the last 28 days of volume`}
+                        title={`${money.format(potentialUplift)} across the loaded products at the last 28 days of volume`}
                       >
                         {potentialUplift >= 1000 ? moneyRound.format(potentialUplift) : money.format(potentialUplift)}
                       </span>{" "}
@@ -404,15 +405,15 @@ export function OdooPriceSuggestionsPage() {
                   ) : null}
                 </>
               ) : (
-                <>No price rises in the {whole.format(data?.products.length ?? 0)} products scanned so far.</>
+                <>No price rises in the {whole.format(data?.products.length ?? 0)} products loaded so far.</>
               )}
             </p>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--oh-muted)]">
               {lastLoadedAt !== null && <span>Updated {formatStoreEpoch(lastLoadedAt, storeTimezone)}</span>}
               <span className="hidden h-3 w-px bg-[var(--oh-border-strong)] sm:block" aria-hidden="true" />
               <span>
-                Scanned <span className="font-semibold tabular-nums text-[var(--oh-text-secondary)]">{whole.format(data?.products.length ?? 0)}</span>
-                {data ? <> of {whole.format(data.total)} active products</> : null}
+                <span className="font-semibold tabular-nums text-[var(--oh-text-secondary)]">{whole.format(data?.products.length ?? 0)}</span>
+                {data ? <> of {whole.format(data.total)} products</> : null} · 28-day sales order
               </span>
             </p>
           </section>
@@ -464,12 +465,16 @@ export function OdooPriceSuggestionsPage() {
                   <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--oh-muted)]" />
                   <input
                     value={query}
-                    onChange={(event) => setQuery(event.target.value)}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      setQuery(next);
+                      if (!next.trim() && serverSearch) setServerSearch("");
+                    }}
                     placeholder="Search product or SKU"
                     className="h-9 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
                   />
                   {query && (
-                    <button type="button" onClick={() => setQuery("")} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
+                    <button type="button" onClick={() => { setQuery(""); if (serverSearch) setServerSearch(""); }} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
                       <X size={14} aria-hidden="true" />
                     </button>
                   )}
@@ -486,13 +491,29 @@ export function OdooPriceSuggestionsPage() {
               </div>
             </div>
 
+            {serverSearch && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-2 text-xs text-[var(--oh-muted)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Search size={13} aria-hidden="true" />
+                  Catalogue search: <span className="font-semibold text-[var(--oh-text)]">“{serverSearch}”</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { setServerSearch(""); setQuery(""); }}
+                  className="inline-flex min-h-8 items-center gap-1 rounded-md px-2 font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                >
+                  Clear · show all products
+                </button>
+              </div>
+            )}
+
             {visibleItems.length === 0 ? (
               <EmptyState
                 title={
                   data?.products.length === 0
                     ? "No active products found"
                     : query
-                      ? "No match in the scanned products"
+                      ? "No match in the loaded products"
                       : filter === "review"
                         ? "No price rises in this batch"
                         : "No items match this view"
@@ -512,7 +533,7 @@ export function OdooPriceSuggestionsPage() {
                         className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
                       >
                         {loadingMore ? <LoaderCircle size={14} className="animate-spin" /> : null}
-                        Scan more products
+                        Load more products
                       </button>
                     )}
                   </div>
@@ -520,7 +541,7 @@ export function OdooPriceSuggestionsPage() {
               >
                 {query ? (
                   <>
-                    Nothing in the {whole.format(data?.products.length ?? 0)} scanned products matches “{query}”.{" "}
+                    Nothing in the {whole.format(data?.products.length ?? 0)} loaded products matches “{query}”.{" "}
                     <Link href={`/products?q=${encodeURIComponent(query)}`} className="font-semibold text-[var(--oh-primary)] hover:underline">
                       Search the full catalogue
                     </Link>
@@ -528,7 +549,7 @@ export function OdooPriceSuggestionsPage() {
                   </>
                 ) : filter === "review" ? (
                   <>
-                    Scanned {whole.format(data?.products.length ?? 0)} of {whole.format(data?.total ?? 0)} active products in catalogue order. Scan more to keep looking, or choose another filter.
+                    The top {whole.format(data?.products.length ?? 0)} of {whole.format(data?.total ?? 0)} products by 28-day sales are loaded. Load more to keep looking, or choose another filter.
                   </>
                 ) : (
                   "Adjust the filter or search to see more products."
@@ -760,7 +781,7 @@ export function OdooPriceSuggestionsPage() {
 
             <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-5 text-[var(--oh-muted)]">
-                Sorted by revenue at stake. Prices are applied in Bulk price edit; missing costs are never estimated.
+                Loaded in 28-day sales order; rows are ranked by revenue at stake. Prices are applied in Bulk price edit; missing costs are never estimated.
               </p>
               <div className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
                 {loadingMore ? (
@@ -770,7 +791,7 @@ export function OdooPriceSuggestionsPage() {
                     {error ? "Retry loading" : "Load more"}
                   </button>
                 ) : (
-                  <span>All scanned items loaded</span>
+                  <span>All products loaded</span>
                 )}
               </div>
             </div>

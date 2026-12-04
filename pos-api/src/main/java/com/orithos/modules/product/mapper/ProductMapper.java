@@ -2,6 +2,7 @@ package com.orithos.modules.product.mapper;
 
 import com.orithos.modules.product.Product;
 import com.orithos.modules.product.ProductBarcode;
+import com.orithos.modules.product.ProductBarcodeRow;
 import com.orithos.modules.product.ProductFilterOption;
 import com.orithos.modules.product.ProductInventory;
 import com.orithos.modules.product.ProductPrice;
@@ -14,6 +15,7 @@ import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 
 /** XML-backed (see resources/mapper/ProductMapper.xml) for dynamic filtering. */
@@ -21,6 +23,15 @@ import java.util.List;
 public interface ProductMapper {
     List<Product> page(@Param("q") ProductQuery q);
     long count(@Param("q") ProductQuery q);
+
+    /**
+     * Active products ordered by the units sold in the given business-date window,
+     * highest first. Read-only price-review queue; mirrors the daily series that
+     * supplies the product performance charts.
+     */
+    List<Product> pageBySoldUnits(@Param("q") ProductQuery q,
+                                  @Param("salesFrom") LocalDate salesFrom,
+                                  @Param("salesToExclusive") LocalDate salesToExclusive);
     com.orithos.modules.product.ProductOnHandSummary onHandSummary(@Param("q") ProductQuery q);
     Product findById(@Param("id") Long id);
 
@@ -125,6 +136,15 @@ public interface ProductMapper {
 
     @Select("SELECT id, code FROM product_barcode WHERE product_id = #{productId} ORDER BY id")
     List<ProductBarcode> findBarcodesByProductId(@Param("productId") Long productId);
+
+    @Select({
+            "<script>",
+            "SELECT product_id AS productId, id, code FROM product_barcode WHERE product_id IN",
+            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
+            "ORDER BY product_id, id",
+            "</script>"
+    })
+    List<ProductBarcodeRow> findBarcodesByProductIds(@Param("ids") List<Long> ids);
 
     @Select("SELECT COALESCE(SUM(pi.quantity), 0) FROM product_inventory pi "
             + "JOIN outlet o ON o.id = pi.outlet_id "

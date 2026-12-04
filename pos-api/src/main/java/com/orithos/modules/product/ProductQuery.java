@@ -42,6 +42,8 @@ public class ProductQuery {
     private Boolean viiGiftCard;
     private int page = 1;
     private int size = 10;
+    /** Explicit row offset for callers that page by offset instead of page number. */
+    private Integer offsetOverride;
     /**
      * Catalogue sort field. Default {@code name} matches Shopfront Products
      * (symbol → digit → letter). {@code created_at} keeps newest-first.
@@ -53,6 +55,9 @@ public class ProductQuery {
     private Long outletId;
 
     public int getOffset() {
+        if (offsetOverride != null && offsetOverride >= 0) {
+            return offsetOverride;
+        }
         return Math.max(0, (page - 1) * size);
     }
 
