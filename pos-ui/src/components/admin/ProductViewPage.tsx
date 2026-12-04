@@ -648,7 +648,7 @@ export function ProductViewPage({ productId }: { productId: string }) {
                 ]}
               />
               {nav === "home" && chart.error && (
-                <div role="alert" aria-live="assertive" className="mb-4 rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                <div role="alert" aria-live="assertive" className="mb-4 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-tile-red-bg)] px-4 py-3 text-sm text-[var(--oh-tile-red-text)]">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>Sales and purchases chart: {chart.error}</span>
                     <button

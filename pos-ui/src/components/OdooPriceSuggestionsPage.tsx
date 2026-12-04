@@ -716,7 +716,7 @@ export function OdooPriceSuggestionsPage() {
                           {" · "}Margin {percent(product.currentMargin)}
                           {product.suggestedMargin != null ? ` → ${percent(product.suggestedMargin)}` : ""}
                         </p>
-                        <div className="flex items-center gap-1">
+                        <div className="ml-auto flex items-center gap-1">
                           {canBulkEditPriceSuggestion(product) ? (
                             <Link
                               href={bulkEditHref(product)}
