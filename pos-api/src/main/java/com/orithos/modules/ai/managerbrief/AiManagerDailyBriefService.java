@@ -46,6 +46,8 @@ public class AiManagerDailyBriefService {
     /** Only the highest-priority cards get a model explanation; the rest keep the POS template text. */
     private static final int MAX_EXPLAINED_CARDS = 16;
     private static final int EXPLANATION_PARALLELISM = 4;
+    /** One noisy type must not fill the whole brief and hide the other signals. */
+    private static final int MAX_CARDS_PER_TYPE = 12;
 
     private final AiManagerDailyBriefMapper mapper;
     private final ReplenishmentWorkspaceService replenishment;
@@ -157,6 +159,9 @@ public class AiManagerDailyBriefService {
             }
         }
         addStoreSignals(tenant, facts, cards);
+        // A single noisy type used to fill the whole list and hide every other signal, so cap each
+        // type before the global priority sort.
+        cards = applyPerTypeCap(cards);
 
         cards.sort(Comparator.comparingInt(AiManagerDailyBriefResponse.Card::priority)
                 .thenComparing(card -> card.productName() == null ? "" : card.productName(), String.CASE_INSENSITIVE_ORDER)
@@ -402,6 +407,29 @@ public class AiManagerDailyBriefService {
 
     private static double round2(double value) {
         return Math.round(value * 100d) / 100d;
+    }
+
+    /** Keeps at most {@link #MAX_CARDS_PER_TYPE} cards per type, highest recent sales first. */
+    private static List<AiManagerDailyBriefResponse.Card> applyPerTypeCap(List<AiManagerDailyBriefResponse.Card> cards) {
+        Map<String, List<AiManagerDailyBriefResponse.Card>> byType = new HashMap<>();
+        for (var card : cards) {
+            byType.computeIfAbsent(card.type(), ignored -> new ArrayList<>()).add(card);
+        }
+        List<AiManagerDailyBriefResponse.Card> kept = new ArrayList<>();
+        for (var entry : byType.entrySet()) {
+            var list = entry.getValue();
+            list.sort(Comparator
+                    .comparingDouble((AiManagerDailyBriefResponse.Card card) -> -recentSalesUnits(card))
+                    .thenComparing(card -> card.productName() == null ? "" : card.productName(), String.CASE_INSENSITIVE_ORDER)
+                    .thenComparingLong(card -> card.productId() == null ? 0L : card.productId()));
+            kept.addAll(list.subList(0, Math.min(MAX_CARDS_PER_TYPE, list.size())));
+        }
+        return kept;
+    }
+
+    private static double recentSalesUnits(AiManagerDailyBriefResponse.Card card) {
+        Object value = card.evidence() == null ? null : card.evidence().get("recentSalesUnits");
+        return value instanceof Number number ? number.doubleValue() : 0d;
     }
 
     /**

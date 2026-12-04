@@ -262,10 +262,11 @@ class AiManagerDailyBriefServiceTest {
 
         var result = service(mapper, replenishment, zones, json, provider, jdbc).getOrRefresh(TENANT, true);
 
+        // 20 products of one type are capped to 12 before explanation, which is two batches.
         assertEquals(2, calls.get());
-        assertEquals("USED_PARTIAL", result.modelStatus());
-        assertEquals(20, result.cards().size());
-        assertEquals(16, result.cards().stream()
+        assertEquals("USED", result.modelStatus());
+        assertEquals(12, result.cards().size());
+        assertEquals(12, result.cards().stream()
                 .filter(card -> "Supplier details need review.".equals(card.summaryEn())).count());
     }
 
