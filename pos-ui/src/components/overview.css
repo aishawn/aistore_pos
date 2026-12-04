@@ -1101,7 +1101,8 @@
 .ov-insights-panel li strong, .ov-insights-panel li small { display: block; overflow-wrap: anywhere; }
 .ov-insights-panel li strong { font-size: 14px; font-weight: 650; }
 .ov-insights-panel li small { margin-top: 3px; color: var(--ov-muted); font-size: 13px; }
-.ov-insights-panel li a > svg { margin-left: auto; flex: 0 0 auto; color: #7d8695; }
+.ov-insights-panel li a > svg,
+.ov-insights-panel li button.ov-insight-button > svg { margin-left: auto; flex: 0 0 auto; color: #7d8695; }
 .ov-insights-empty { display: flex; align-items: center; gap: 9px; min-height: 72px; padding: 10px 6px; color: var(--ov-muted); font-size: 14px; }
 .ov-insights-empty svg { color: #159a72; }
 .ov-ai-bar { display: flex; align-items: center; gap: 10px; min-height: 66px; margin-top: 22px; padding: 8px 10px 8px 18px; border: 1px solid #ffffff; border-radius: 36px; background: #ffffffd4; box-shadow: 0 16px 42px #e96b2524, inset 0 1px #fff; backdrop-filter: blur(16px); }
@@ -1576,7 +1577,8 @@
 .dark .ov-panel-action {
   color: var(--brand-link);
 }
-.dark .ov-insights-panel li a > svg {
+.dark .ov-insights-panel li a > svg,
+.dark .ov-insights-panel li button.ov-insight-button > svg {
   color: var(--brand-muted);
 }
 .dark .ov-submenu :is(a, button),
@@ -1599,6 +1601,7 @@
 .dark .ov-actions a:hover,
 .dark .ov-ai-suggestions button:hover,
 .dark .ov-insights-panel li a:hover,
+.dark .ov-insights-panel li button.ov-insight-button:hover,
 .dark .ov-workspace .ov-report-link:hover {
   background: var(--brand-tint);
 }
