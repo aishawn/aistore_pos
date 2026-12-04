@@ -80,7 +80,10 @@ type ProductRow = {
 
 type TaxRateRow = { id: number; amount?: number | string | null };
 
-const PAGE_SIZE = 40;
+// One page of the sales-ranked review queue. Kept under the 100-id cap on the
+// competitor observation lookup and large enough to include high-impact items
+// that sit just outside the top sellers.
+const PAGE_SIZE = 80;
 
 function sku(row: ProductRow) {
   return row.barcodes?.find((barcode) => barcode.code)?.code || "";

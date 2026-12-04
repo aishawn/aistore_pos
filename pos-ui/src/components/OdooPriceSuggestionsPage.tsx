@@ -781,7 +781,7 @@ export function OdooPriceSuggestionsPage() {
 
             <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-5 text-[var(--oh-muted)]">
-                Loaded in 28-day sales order; rows are ranked by revenue at stake. Prices are applied in Bulk price edit; missing costs are never estimated.
+                Loaded in 28-day sales order; rows are ranked by potential uplift. Prices are applied in Bulk price edit; missing costs are never estimated.
               </p>
               <div className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
                 {loadingMore ? (
