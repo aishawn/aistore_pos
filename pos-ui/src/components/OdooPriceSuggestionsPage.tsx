@@ -187,7 +187,7 @@ export function OdooPriceSuggestionsPage() {
   const searchParams = useSearchParams();
   const initialQuery = searchParams?.get("q") ?? "";
   const [query, setQuery] = useState(initialQuery);
-  const [filter, setFilter] = useState<FilterId>("review");
+  const [filter, setFilter] = useState<FilterId>(initialQuery ? "all" : "review");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
