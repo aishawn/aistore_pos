@@ -382,7 +382,7 @@ export function OdooPriceSuggestionsPage() {
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
           <section
             aria-label="Review summary"
-            className="flex flex-col gap-2 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3 shadow-[var(--oh-shadow-card)] sm:flex-row sm:items-center sm:justify-between"
+            className="flex flex-col gap-2 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3 shadow-[var(--oh-shadow-card)] xl:flex-row xl:items-center xl:justify-between"
           >
             <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">
               {counts.raise > 0 ? (
@@ -433,8 +433,8 @@ export function OdooPriceSuggestionsPage() {
           )}
 
           <section aria-busy={refreshing} className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
-            <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] px-3 py-3 lg:flex-row lg:items-center lg:justify-between">
-              <div role="group" aria-label="Filter price suggestions" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:pb-0">
+            <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] px-3 py-3 xl:flex-row xl:items-center xl:justify-between">
+              <div role="group" aria-label="Filter price suggestions" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 xl:pb-0">
                 {FILTERS.map((option) => {
                   const active = filter === option.id;
                   const count = counts[option.id];
@@ -536,7 +536,7 @@ export function OdooPriceSuggestionsPage() {
               </EmptyState>
             ) : (
               <>
-              <div className="hidden overflow-x-auto md:block">
+              <div className="hidden overflow-x-auto xl:block">
                 <table className="w-full min-w-[840px] table-fixed border-collapse text-sm">
                   <caption className="sr-only">Price suggestions sorted by commercial impact</caption>
                   <thead>
@@ -663,7 +663,7 @@ export function OdooPriceSuggestionsPage() {
                 </table>
               </div>
 
-              <ul className="divide-y divide-[var(--oh-border)] md:hidden">
+              <ul className="divide-y divide-[var(--oh-border)] xl:hidden">
                 {visibleItems.map((product) => {
                   const expanded = expandedId === product.id;
                   const showBadge = product.status !== "raise" && product.status !== "ok";
