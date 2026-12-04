@@ -76,6 +76,8 @@ public class ProfitLeakService {
             item.put("landedCost", round2(cost));
             item.put("gapPerUnit", round2(price / 1.1 - cost));
             item.put("unitsSold", round2((double) row[4]));
+            // A cost more than double the shelf price is usually a case-vs-unit mismatch, not a price error.
+            item.put("suspectedUnitMismatch", cost > price * 2);
             belowCost.add(item);
         }
 

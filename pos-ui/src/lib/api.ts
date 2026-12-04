@@ -1111,6 +1111,7 @@ export interface ProfitLeakProduct {
   landedCost: number;
   gapPerUnit: number;
   unitsSold: number;
+  suspectedUnitMismatch: boolean;
 }
 
 export interface ProfitLeakReport {

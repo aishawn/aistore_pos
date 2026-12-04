@@ -149,6 +149,11 @@ export function ProfitLeaksPage() {
                         <tr key={product.productId}>
                           <th scope="row" className="px-4 py-3 text-left font-medium text-[var(--oh-text)]">
                             {product.name}
+                            {product.suspectedUnitMismatch ? (
+                              <span className="ml-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
+                                check pack size
+                              </span>
+                            ) : null}
                           </th>
                           <td className="px-4 py-3 text-right tabular-nums">{money(product.shelfPrice)}</td>
                           <td className="px-4 py-3 text-right tabular-nums">{money(product.netPrice)}</td>
