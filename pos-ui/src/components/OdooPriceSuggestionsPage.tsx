@@ -520,7 +520,7 @@ export function OdooPriceSuggestionsPage() {
               >
                 {query ? (
                   <>
-                    Nothing scanned matches “{query}”.{" "}
+                    Nothing in the {whole.format(data?.products.length ?? 0)} scanned products matches “{query}”.{" "}
                     <Link href={`/products?q=${encodeURIComponent(query)}`} className="font-semibold text-[var(--oh-primary)] hover:underline">
                       Search the full catalogue
                     </Link>
