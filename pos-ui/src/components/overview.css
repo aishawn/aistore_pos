@@ -960,10 +960,6 @@
   margin-top: -108px;
   padding-top: 20px;
 }
-/* With the daily brief above the grid, the negative pull-up would overlap it. */
-.ov-radial-dashboard.ov-has-brief .ov-radial-side {
-  margin-top: 0;
-}
 .ov-pulse-panel,
 .ov-insights-panel {
   border: 1px solid #ffffff;
@@ -1096,6 +1092,9 @@
 .ov-insights-panel li + li { border-top: 1px solid #e2e7ef; }
 .ov-insights-panel li a { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 8px; border-radius: 14px; }
 .ov-insights-panel li a:hover { background: #f5f8fd; }
+.ov-insights-panel li button.ov-insight-button { display: flex; width: 100%; align-items: center; gap: 12px; min-height: 58px; padding: 10px 8px; border: 0; border-radius: 14px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.ov-insights-panel li button.ov-insight-button:hover { background: #f5f8fd; }
+.ov-insights-panel li button.ov-insight-button:focus-visible { outline: 2px solid var(--brand-orange); outline-offset: 2px; }
 .ov-insight-bullet { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; color: var(--brand-orange); background: #fff0e6; border-radius: 12px; }
 .ov-insight-blue .ov-insight-bullet { color: #4b57d8; background: #eeedff; }
 .ov-insight-green .ov-insight-bullet { color: #159a72; background: #e5f7ef; }

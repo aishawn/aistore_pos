@@ -6,7 +6,6 @@ import {
   ArrowRight,
   BarChart3,
   BadgeCheck,
-  CheckCircle2,
   ChevronRight,
   Flag,
   Lightbulb,
@@ -28,7 +27,7 @@ import { money, useOverview } from "./useOverview";
 import { useAiAssistant } from "@/lib/ai-assistant";
 import type { SidebarGroupItem, SidebarSubGroup } from "@/lib/sidebar-navigation";
 import { DashboardIntroAnimation } from "./AiTransitionOverlay";
-import { ManagerDailyBriefPanel } from "./ai/ManagerDailyBriefPanel";
+import { DailyBriefInsight } from "./ai/DailyBriefInsight";
 const modules = [
   {
     label: "Sell",
@@ -308,8 +307,7 @@ export function OverviewPageContent({
         {active === "radial" ? (
           <>
             <DashboardIntroAnimation />
-            <ManagerDailyBriefPanel fullWidth />
-            <div className={`ov-radial-dashboard${hasPermission("ai.manager.brief.read") ? " ov-has-brief" : ""}`}>
+            <div className="ov-radial-dashboard">
               <div className="ov-radial-main">
                 <div className="ov-radial-area">
                   <RadialPie
@@ -346,7 +344,7 @@ export function OverviewPageContent({
                     <h2>Quick insights</h2>
                     {insights.length ? <span className="ov-panel-period">{insights.length} ready</span> : null}
                   </div>
-                  {loading && !data ? <div className="ov-insights-loading" aria-busy="true" aria-label="Loading quick insights">{[0, 1].map((item) => <div key={item}><span className="ov-skeleton" /><span><i className="ov-skeleton" /><i className="ov-skeleton" /></span></div>)}</div> : !data && error ? <p className="ov-pulse-pending" role="status">Insights will appear when store data is available.</p> : insights.length ? <ul>{insights.map((insight) => <li key={insight.href} className={`ov-insight-${insight.tone}`}><Link href={insight.href}><span className="ov-insight-bullet"><ArrowUpRight size={15} /></span><span><strong>{insight.title}</strong><small>{insight.description}</small></span><ArrowRight size={16} /></Link></li>)}</ul> : <div className="ov-insights-empty"><CheckCircle2 size={18} /><span>No new insights yet.</span></div>}
+                  {loading && !data ? <div className="ov-insights-loading" aria-busy="true" aria-label="Loading quick insights">{[0, 1].map((item) => <div key={item}><span className="ov-skeleton" /><span><i className="ov-skeleton" /><i className="ov-skeleton" /></span></div>)}</div> : !data && error ? <p className="ov-pulse-pending" role="status">Insights will appear when store data is available.</p> : <ul><DailyBriefInsight />{insights.map((insight) => <li key={insight.href} className={`ov-insight-${insight.tone}`}><Link href={insight.href}><span className="ov-insight-bullet"><ArrowUpRight size={15} /></span><span><strong>{insight.title}</strong><small>{insight.description}</small></span><ArrowRight size={16} /></Link></li>)}</ul>}
                 </section>
               </aside>
             </div>
