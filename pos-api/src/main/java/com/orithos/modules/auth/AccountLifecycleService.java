@@ -188,6 +188,37 @@ public class AccountLifecycleService {
         return body;
     }
 
+    /**
+     * Administrator/manager sets a staff password directly, without an email round-trip.
+     * Outstanding reset/invite links are revoked, and the staff member's refresh sessions are
+     * cleared so other devices sign in again when their current access token expires.
+     */
+    public Map<String, Object> adminSetPassword(Long userId, String newPassword, Boolean requireChange) {
+        permissionAccess.requireUsersManager();
+        User user = userService.require(userId);
+        assertCanManageUser(user);
+        if (userId.equals(CurrentUser.id())) {
+            throw new BusinessException(40001, "Use Account settings to change your own password");
+        }
+        if (user.getOutletId() == null) {
+            throw new BusinessException(40104, "User is not bound to an outlet");
+        }
+        userService.setPassword(userId, newPassword);
+        boolean mustChange = requireChange == null || requireChange;
+        if (mustChange) {
+            // setPassword clears the flag; an administrator-set password is temporary by default.
+            userService.markPendingPasswordReset(userId, true);
+        }
+        tokenStore.revokeRefresh(userId);
+        accountTokens.revokeForUser(userId, AccountTokenStore.PURPOSE_RESET);
+        accountTokens.revokeForUser(userId, AccountTokenStore.PURPOSE_INVITE);
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("user", publicUser(userService.require(userId)));
+        body.put("requireChange", mustChange);
+        return body;
+    }
+
     public Map<String, Object> issueResetLink(Long userId) {
         permissionAccess.requireUsersManager();
         User user = userService.require(userId);

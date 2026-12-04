@@ -2,6 +2,7 @@ package com.orithos.modules.user;
 
 import com.orithos.common.ApiResult;
 import com.orithos.common.BusinessException;
+import com.orithos.modules.auth.AccountLifecycleService;
 import com.orithos.modules.user.entity.Role;
 import com.orithos.modules.user.entity.User;
 import com.orithos.modules.user.mapper.RoleMapper;
@@ -12,6 +13,7 @@ import com.orithos.security.PermissionAccess;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 @RestController
@@ -21,11 +23,15 @@ public class UserController {
     private final UserService userService;
     private final RoleMapper roleMapper;
     private final PermissionAccess permissionAccess;
+    private final AccountLifecycleService accountLifecycle;
 
-    public UserController(UserService userService, RoleMapper roleMapper, PermissionAccess permissionAccess) {
+    public UserController(UserService userService, RoleMapper roleMapper,
+                          PermissionAccess permissionAccess,
+                          AccountLifecycleService accountLifecycle) {
         this.userService = userService;
         this.roleMapper = roleMapper;
         this.permissionAccess = permissionAccess;
+        this.accountLifecycle = accountLifecycle;
     }
 
     @GetMapping
@@ -119,6 +125,15 @@ public class UserController {
         return ApiResult.ok();
     }
 
+    /**
+     * Administrator/manager sets a staff password. Separate from {@link #update} so the password
+     * never travels in a profile patch, and so a manager's Clerk-only scope is enforced in one place.
+     */
+    @PutMapping("/{id}/password")
+    public ApiResult<Map<String, Object>> setPassword(@PathVariable Long id, @RequestBody SetUserPasswordRequest req) {
+        return ApiResult.ok(accountLifecycle.adminSetPassword(id, req.password(), req.requireChange()));
+    }
+
     @PutMapping("/{id}/dashboard")
     public ApiResult<Void> updateDashboard(@PathVariable Long id, @RequestBody DashboardRequest req) {
         AdminAccess.requireAdmin();
@@ -143,6 +158,8 @@ public class UserController {
                                     String email, Long roleId, Boolean isAdmin, Long outletId) {}
 
     public record DashboardRequest(String dashboard) {}
+
+    public record SetUserPasswordRequest(String password, Boolean requireChange) {}
 
     public record UpdateUserRequest(String name, String email, String phone, String image,
                                     Long roleId, String darkMode, Boolean pendingPasswordReset) {}

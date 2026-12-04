@@ -67,16 +67,24 @@ public class UserService {
         setPassword(userId, newPassword);
     }
 
-    /** Set a new password (invite / reset flows). Clears pendingPasswordReset. */
+    /** Set a new password (invite / reset / administrator-set flows). Clears pendingPasswordReset. */
     public void setPassword(Long userId, String newPassword) {
+        validatePassword(newPassword);
+        if (userMapper.updatePassword(userId, encoder.encode(newPassword)) != 1) {
+            throw new BusinessException(40400, "User not found");
+        }
+    }
+
+    /**
+     * Password policy shared by signup, invite, reset, self-service change and administrator-set flows.
+     * Keeps account creation from accepting a password shorter than the reset flow allows.
+     */
+    public static void validatePassword(String newPassword) {
         if (newPassword == null || newPassword.length() < 8) {
             throw new BusinessException(40001, "New password must be at least 8 characters");
         }
         if (newPassword.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new BusinessException(40001, "New password must be no more than 72 UTF-8 bytes");
-        }
-        if (userMapper.updatePassword(userId, encoder.encode(newPassword)) != 1) {
-            throw new BusinessException(40400, "User not found");
         }
     }
 
@@ -133,6 +141,7 @@ public class UserService {
         if (vendorId == null) {
             throw new BusinessException(40100, "Unauthorized");
         }
+        validatePassword(rawPassword);
         if (userMapper.findByVendorAndUsername(vendorId, u.getUsername()) != null) {
             throw new BusinessException(40901, "Username already exists");
         }
