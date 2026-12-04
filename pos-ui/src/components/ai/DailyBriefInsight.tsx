@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ArrowRight, Sparkles, X } from "lucide-react";
 import { fetchAiManagerDailyBrief, type AiManagerDailyBrief } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -16,6 +17,7 @@ export function DailyBriefInsight() {
   const allowed = ready && hasPermission("ai.manager.brief.read");
   const [brief, setBrief] = useState<AiManagerDailyBrief | null>(null);
   const [open, setOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -26,6 +28,8 @@ export function DailyBriefInsight() {
       .catch(() => { /* the dialog shows its own error state */ });
     return () => { active = false; };
   }, [allowed]);
+
+  useEffect(() => { setMounted(true); }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -60,7 +64,7 @@ export function DailyBriefInsight() {
         <ArrowRight size={16} />
       </button>
 
-      {open ? (
+      {open && mounted ? createPortal(
         <div
           className="fixed inset-0 z-[9000] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6"
           onMouseDown={(event) => { if (event.target === event.currentTarget) setOpen(false); }}
@@ -84,7 +88,8 @@ export function DailyBriefInsight() {
             </div>
             <ManagerDailyBriefPanel embedded />
           </div>
-        </div>
+        </div>,
+        document.body,
       ) : null}
     </li>
   );
