@@ -143,7 +143,9 @@ public class ShopfrontNativeSaleImporter {
                 if (unitPrice.signum() == 0 && quantity.signum() != 0) {
                     unitPrice = lineTotal.divide(quantity, 4, RoundingMode.HALF_UP);
                 }
-                BigDecimal cost = nullableMoney(decimalNode(item, "cost"));
+                // Shopfront sends the line cost (unit cost x quantity); sale_item.cost is a unit cost
+                // everywhere else in this codebase, including the native checkout.
+                BigDecimal cost = unitCost(nullableMoney(decimalNode(item, "cost")), quantity);
                 BigDecimal tax = money(decimalNode(item, "tax"));
                 String externalLineId = truncate(firstNonBlank(
                         text(item, "id"), text(item, "external_line_id"), text(item, "source_line_id")), 64);
@@ -498,6 +500,12 @@ public class ShopfrontNativeSaleImporter {
 
     private static BigDecimal unitPrice(BigDecimal value) {
         return value == null ? BigDecimal.ZERO : value.setScale(4, RoundingMode.HALF_UP);
+    }
+
+    /** Converts a source line cost into the per-unit cost this ledger stores. */
+    static BigDecimal unitCost(BigDecimal lineCost, BigDecimal quantity) {
+        if (lineCost == null || quantity == null || quantity.signum() <= 0) return null;
+        return lineCost.divide(quantity, 4, RoundingMode.HALF_UP);
     }
 
     private static String stringValue(Object value) {

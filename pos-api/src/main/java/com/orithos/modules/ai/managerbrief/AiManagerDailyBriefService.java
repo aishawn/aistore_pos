@@ -269,43 +269,66 @@ public class AiManagerDailyBriefService {
                 ? businessTimezone.zoneForVendor(tenant.vendorId()).getId()
                 : facts.inventoryHistory().businessTimezone();
 
-        // 1. Yesterday's takings against the prior week. Gross profit is deliberately not reported:
-        // imported Shopfront sale lines carry a line-level cost, so a per-unit margin would be wrong
-        // until that line-cost semantics is fixed.
+        // 1. Yesterday's trade: takings and gross profit against the prior week. Revenue and cost
+        // both come from sale lines, because summing the sale header across its lines multiplies it.
         var dayRows = jdbc.query("""
                 SELECT COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date) AS d,
-                       COALESCE(SUM(s.total_price), 0) AS revenue
+                       COALESCE(SUM(si.total_price), 0) AS revenue,
+                       COALESCE(SUM(COALESCE(si.cost, COALESCE(pc.landed_cost, pc.cost, p.cost) * si.quantity, 0)), 0) AS cost
                 FROM sale s
+                JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                LEFT JOIN product p ON p.id = si.product_id AND p.outlet_id = s.outlet_id
+                LEFT JOIN product_cost pc ON pc.product_id = si.product_id AND pc.outlet_id = s.outlet_id
                 WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL AND s.linked_sale_id IS NULL
                   AND COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date)
                       >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - 8
                 GROUP BY 1
-                """, (rs, rowNum) -> new Object[]{rs.getDate("d").toLocalDate(), rs.getDouble("revenue")},
+                """, (rs, rowNum) -> new Object[]{rs.getDate("d").toLocalDate(),
+                        rs.getDouble("revenue"), rs.getDouble("cost")},
                 outletId, zone);
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of(zone));
-        Map<java.time.LocalDate, Double> revenueByDay = new HashMap<>();
+        Map<java.time.LocalDate, double[]> tradeByDay = new HashMap<>();
         for (Object[] row : dayRows) {
-            revenueByDay.put((java.time.LocalDate) row[0], (double) row[1]);
+            tradeByDay.put((java.time.LocalDate) row[0], new double[]{(double) row[1], (double) row[2]});
         }
-        Double yesterday = revenueByDay.get(today.minusDays(1));
-        double priorTotal = 0;
+        double[] yesterday = tradeByDay.get(today.minusDays(1));
+        double priorRevenue = 0;
+        double priorProfit = 0;
         int priorDays = 0;
         for (int back = 2; back <= 8; back++) {
-            Double revenue = revenueByDay.get(today.minusDays(back));
-            if (revenue == null || revenue <= 0) continue;
-            priorTotal += revenue;
+            double[] day = tradeByDay.get(today.minusDays(back));
+            if (day == null || day[0] <= 0) continue;
+            priorRevenue += day[0];
+            priorProfit += day[0] - day[1];
             priorDays++;
         }
-        if (yesterday != null && yesterday > 0 && priorDays >= 3) {
-            double priorAvg = priorTotal / priorDays;
-            if (priorAvg > 0 && yesterday < priorAvg * 0.75) {
-                double changePct = (yesterday - priorAvg) / priorAvg * 100;
-                cards.add(new AiManagerDailyBriefResponse.Card("store-revenue-trend", "STORE_REVENUE_TREND", 5,
+        if (yesterday != null && yesterday[0] > 0 && priorDays >= 3) {
+            double priorAvgRevenue = priorRevenue / priorDays;
+            double priorAvgProfit = priorProfit / priorDays;
+            double profit = yesterday[0] - yesterday[1];
+            double margin = profit / yesterday[0];
+            double priorMargin = priorAvgRevenue > 0 ? priorAvgProfit / priorAvgRevenue : 0;
+            // A margin outside this band means the cost data for the day is not trustworthy.
+            boolean marginPlausible = margin > 0.05 && margin < 0.6 && priorMargin > 0.05 && priorMargin < 0.6;
+            if (marginPlausible && priorAvgProfit > 0 && profit < priorAvgProfit * 0.8) {
+                double changePct = (profit - priorAvgProfit) / priorAvgProfit * 100;
+                cards.add(new AiManagerDailyBriefResponse.Card("store-gross-profit", "STORE_GROSS_PROFIT", 5,
+                        "Gross profit dropped", "毛利下滑",
+                        "Yesterday's gross profit is below the prior-week average.", "昨日毛利低于上周平均水平。",
+                        null, null,
+                        Map.of("source", "ORITHOS_COMPLETED_SALES", "revenue", round2(yesterday[0]),
+                                "grossProfit", round2(profit), "marginPct", round2(margin * 100),
+                                "priorAverage", round2(priorAvgProfit), "changePct", round2(changePct)),
+                        "/reports/dashboard", "Open reports", "打开报表", true));
+            }
+            if (priorAvgRevenue > 0 && yesterday[0] < priorAvgRevenue * 0.75) {
+                double changePct = (yesterday[0] - priorAvgRevenue) / priorAvgRevenue * 100;
+                cards.add(new AiManagerDailyBriefResponse.Card("store-revenue-trend", "STORE_REVENUE_TREND", 6,
                         "Takings are down", "营业额下滑",
                         "Yesterday's takings are well below the prior-week average.", "昨日营业额明显低于上周平均水平。",
                         null, null,
-                        Map.of("source", "ORITHOS_COMPLETED_SALES", "revenue", round2(yesterday),
-                                "priorAverage", round2(priorAvg), "changePct", round2(changePct)),
+                        Map.of("source", "ORITHOS_COMPLETED_SALES", "revenue", round2(yesterday[0]),
+                                "priorAverage", round2(priorAvgRevenue), "changePct", round2(changePct)),
                         "/reports/dashboard", "Open reports", "打开报表", true));
             }
         }
