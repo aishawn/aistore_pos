@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildSuggestion, canBulkEditPriceSuggestion } from "./price-suggestions-native.ts";
+import { buildSuggestion, canBulkEditPriceSuggestion, suggestionUplift } from "./price-suggestions-native.ts";
 
 const product = { id: 1, name: "GST-free groceries", price: 15, cost: 10, taxRateId: 2 };
 
@@ -81,4 +81,14 @@ test("requires tax review when a product tax rate is absent", () => {
   const result = buildSuggestion(product, 0.3, []);
   assert.equal(result.status, "review_tax");
   assert.equal(result.suggestedPrice, null);
+});
+
+test("ranks a price rise by the extra revenue at the last 28 days of volume", () => {
+  assert.equal(suggestionUplift({ status: "raise", currentPrice: 10, suggestedPrice: 12.6, soldUnits: 40 }), 104);
+});
+
+test("only counts price rises as uplift", () => {
+  assert.equal(suggestionUplift({ status: "ok", currentPrice: 10, suggestedPrice: null, soldUnits: 40 }), 0);
+  assert.equal(suggestionUplift({ status: "missing_cost", currentPrice: 10, suggestedPrice: null, soldUnits: 40 }), 0);
+  assert.equal(suggestionUplift({ status: "raise", currentPrice: 10, suggestedPrice: 12, soldUnits: null }), 0);
 });

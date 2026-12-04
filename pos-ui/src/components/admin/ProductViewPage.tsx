@@ -192,7 +192,16 @@ function splitCasesItems(total?: number | null, caseQuantity?: number | null) {
   return { cases: 0, items: Number.isFinite(value) ? value : 0 };
 }
 
-/** Dual-line area chart for sales (blue) and purchases (red). July–June. */
+/** Months elapsed in the Australian financial year (July–June) for the store timezone. */
+function financialYearMonthCount() {
+  const month = Number(
+    new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Melbourne", month: "numeric" }).format(new Date()),
+  );
+  if (!Number.isFinite(month) || month < 1 || month > 12) return MONTHS.length;
+  return ((month - 7 + 12) % 12) + 1;
+}
+
+/** Dual-line area chart for sales (brand orange) and purchases (module blue). July–June. */
 function SalesPurchasesChart({
   sales,
   purchases,
@@ -205,11 +214,23 @@ function SalesPurchasesChart({
   const pad = { top: 16, right: 16, bottom: 28, left: 48 };
   const innerW = w - pad.left - pad.right;
   const innerH = h - pad.top - pad.bottom;
-  const peak = Math.max(1, ...sales, ...purchases);
-  const maxVal = Math.max(220, Math.ceil(peak / 50) * 50);
-  const step = innerW / (MONTHS.length - 1);
 
-  function path(values: number[], fill: string, stroke: string) {
+  // Plot the elapsed financial-year months (and any later month that still holds
+  // data) so future months do not read as a collapse to zero.
+  let lastWithData = -1;
+  for (let i = 0; i < MONTHS.length; i += 1) {
+    if ((sales[i] ?? 0) > 0 || (purchases[i] ?? 0) > 0) lastWithData = i;
+  }
+  const count = Math.max(2, Math.min(MONTHS.length, Math.max(financialYearMonthCount(), lastWithData + 1)));
+  const months = MONTHS.slice(0, count);
+  const salesValues = months.map((_, index) => sales[index] ?? 0);
+  const purchaseValues = months.map((_, index) => purchases[index] ?? 0);
+
+  const peak = Math.max(1, ...salesValues, ...purchaseValues);
+  const maxVal = Math.max(220, Math.ceil(peak / 50) * 50);
+  const step = innerW / (months.length - 1);
+
+  function path(values: number[], stroke: string) {
     const coords = values.map((v, i) => [
       pad.left + i * step,
       pad.top + innerH - (v / maxVal) * innerH,
@@ -218,8 +239,8 @@ function SalesPurchasesChart({
     const area = `${line} L${pad.left + innerW},${pad.top + innerH} L${pad.left},${pad.top + innerH} Z`;
     return (
       <g>
-        <path d={area} fill={fill} opacity={0.15} />
-        <path d={line} fill="none" stroke={stroke} strokeWidth={2} />
+        <path d={area} fill={stroke} opacity={0.1} />
+        <path d={line} fill="none" stroke={stroke} strokeWidth={2} strokeLinejoin="round" />
       </g>
     );
   }
@@ -228,7 +249,12 @@ function SalesPurchasesChart({
 
   return (
     <div className="overflow-x-auto">
-      <svg viewBox={`0 0 ${w} ${h}`} className="w-full min-w-[480px]" aria-label="Sales and purchases chart">
+      <svg
+        viewBox={`0 0 ${w} ${h}`}
+        className="w-full min-w-[480px]"
+        role="img"
+        aria-label={`Sales and purchases, ${months[0]} to ${months[months.length - 1]}`}
+      >
         {yTicks.map((tick) => {
           const y = pad.top + innerH - (tick / maxVal) * innerH;
           return (
@@ -241,32 +267,35 @@ function SalesPurchasesChart({
                 stroke="var(--oh-border)"
                 strokeDasharray="4 4"
               />
-              <text x={pad.left - 8} y={y + 4} textAnchor="end" className="fill-[var(--oh-muted)] text-[13px]">
-                ${tick}
+              <text x={pad.left - 8} y={y + 4} textAnchor="end" className="fill-[var(--oh-muted)] text-[12px]">
+                ${tick.toLocaleString("en-AU")}
               </text>
             </g>
           );
         })}
-        {path(purchases, "#e53e3e", "#e53e3e")}
-        {path(sales, "#2b6cb0", "#2b6cb0")}
-        {MONTHS.map((m, i) => (
+        {path(purchaseValues, "#244a9d")}
+        {path(salesValues, "#c2410c")}
+        {months.map((month, i) => (
           <text
-            key={m}
+            key={month}
             x={pad.left + i * step}
             y={h - 6}
             textAnchor="middle"
-            className="fill-[var(--oh-muted)] text-[13px]"
+            className="fill-[var(--oh-muted)] text-[12px]"
           >
-            {m}
+            {month}
           </text>
         ))}
       </svg>
-      <div className="mt-2 flex justify-center gap-6 text-[13px]">
-        <span className="flex items-center gap-1.5 text-[var(--oh-text-secondary)]">
-          <span className="inline-block h-0.5 w-4 bg-[#e53e3e]" /> Purchases
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-x-6 gap-y-1 text-xs text-[var(--oh-text-secondary)]">
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-0.5 w-4 rounded-full bg-[#c2410c]" /> Sales
         </span>
-        <span className="flex items-center gap-1.5 text-[var(--oh-text-secondary)]">
-          <span className="inline-block h-0.5 w-4 bg-[#2b6cb0]" /> Sales
+        <span className="flex items-center gap-1.5">
+          <span className="inline-block h-0.5 w-4 rounded-full bg-[#244a9d]" /> Purchases
+        </span>
+        <span className="text-[var(--oh-muted)]">
+          Financial year {months[0]}–{months[months.length - 1]}
         </span>
       </div>
     </div>
@@ -557,29 +586,58 @@ export function ProductViewPage({ productId }: { productId: string }) {
     }
   }
 
-  return (
-    <div className="h-full overflow-auto bg-[var(--oh-surface)] font-sans">
-      <div className="px-5 pt-5 md:px-6">
-        <button
-          type="button"
-          onClick={() => router.push("/products")}
-          className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--oh-muted)] hover:text-[var(--oh-text)]"
-        >
-          <ArrowLeftIcon size={16} />
-          Back to Products
-        </button>
-      </div>
+  const meta = [
+    product?.barcodes?.[0]?.code ? `SKU ${product.barcodes[0].code}` : null,
+    product?.categoryName?.trim() || null,
+    product?.status ? product.status.charAt(0) + product.status.slice(1).toLowerCase() : null,
+  ].filter(Boolean).join(" · ");
 
-      <div className="mx-5 mt-4 rounded-[var(--oh-radius)] bg-[var(--oh-primary)] px-6 py-4 text-center md:mx-6">
-        <h1 className="text-[18px] font-semibold text-white md:text-[20px]">
-          {product?.name ?? "Product Report"}
-        </h1>
-      </div>
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--oh-surface)] font-sans">
+      <header className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+        <div className="px-4 pt-1.5 md:px-6">
+          <button
+            type="button"
+            onClick={() => router.push("/products")}
+            className="-ml-1.5 inline-flex min-h-9 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-[var(--oh-muted)] transition-colors hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          >
+            <ArrowLeftIcon size={14} />
+            Products
+          </button>
+        </div>
+        <div className="flex flex-wrap items-start justify-between gap-3 px-4 pb-3 md:px-6">
+          <div className="min-w-0">
+            <h1 className="truncate text-xl font-semibold tracking-tight text-[var(--oh-text)]">
+              {loading ? "Loading…" : product?.name ?? "Product report"}
+            </h1>
+            {meta ? <p className="mt-0.5 truncate text-[13px] text-[var(--oh-muted)]">{meta}</p> : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => router.push(`/products/${productId}/edit`)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--oh-primary)] px-3.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            >
+              <EditIcon size={15} />
+              Edit product
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowDeleteConfirm(true)}
+              disabled={deleteBusy}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--oh-danger)] bg-[var(--oh-surface-elevated)] px-3.5 text-sm font-semibold text-[var(--oh-danger)] transition-colors hover:bg-[var(--oh-tile-red-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-danger)] disabled:opacity-60"
+            >
+              <DeleteIcon size={15} />
+              Delete
+            </button>
+          </div>
+        </div>
+      </header>
 
       <AsyncState loading={loading} error={error} empty={false} onRetry={reloadProduct}>
         {product && (
-          <div className="mx-5 mb-6 mt-4 flex flex-col gap-4 lg:mx-6 lg:flex-row">
-            <div className="min-w-0 flex-1">
+          <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+            <main className="order-last min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6 lg:order-first">
               <AsyncDependencyNotice
                 dependencies={[
                   { label: "Tax rates", error: taxRates.error, loading: taxRates.loading, onRetry: taxRates.reload },
@@ -764,56 +822,48 @@ className="min-h-9 rounded-md border border-[var(--oh-tile-red-border)] bg-[var(
                   ])}
                 />
               )}
-            </div>
+            </main>
 
-            <aside className="w-full shrink-0 lg:w-[260px]">
-<div className="sticky top-4 space-y-3 rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 shadow-[var(--oh-shadow-card)]">
-                <button
-                  type="button"
-                  onClick={() => router.push(`/products/${productId}/edit`)}
-                  className="flex w-full items-center justify-center gap-2 rounded-[var(--oh-radius)] bg-[var(--oh-success)] px-4 py-2.5 text-[13px] font-semibold text-white transition-colors hover:opacity-90"
-                >
-                  <EditIcon size={16} />
-                  Edit
-                </button>
-
-                <nav className="space-y-0.5">
-                  {NAV.map(({ id, label, description, Icon }) => {
-                    const active = nav === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setNav(id)}
-                        className={cn(
-                          "flex w-full items-start gap-2.5 rounded-md px-2.5 py-2.5 text-left transition-colors",
-                          active
-                            ? "bg-[var(--oh-tile-blue-bg)] text-[var(--oh-tile-blue-text)]"
-                            : "text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]",
-                        )}
-                      >
-                        <Icon size={16} className="mt-0.5 shrink-0" strokeWidth={1.75} />
-                        <div className="min-w-0">
-                          <div className={cn("text-[13px] font-semibold", active && "text-[var(--oh-tile-blue-text)]")}>
-                            {label}
-                          </div>
-                          <div className="mt-0.5 text-[13px] leading-snug text-[var(--oh-muted)]">{description}</div>
+            <aside className="order-first shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface)] lg:order-last lg:w-[268px] lg:border-b-0 lg:border-l">
+              <nav
+                aria-label="Product sections"
+                className="flex shrink-0 gap-1 overflow-x-auto px-2 pb-2 pt-2 lg:flex-1 lg:flex-col lg:space-y-0.5 lg:px-3 lg:py-3"
+              >
+                {NAV.map(({ id, label, description, Icon }) => {
+                  const active = nav === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setNav(id)}
+                      aria-pressed={active}
+                      className={cn(
+                        "relative flex min-h-11 w-auto shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] lg:w-full lg:items-start lg:gap-2.5 lg:py-3",
+                        active
+                          ? "bg-[var(--oh-surface-elevated)] text-[var(--oh-primary)] shadow-sm"
+                          : "text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface-muted)]",
+                      )}
+                    >
+                      {active && (
+                        <span className="absolute bottom-0 left-2 right-2 h-[3px] rounded-t bg-[var(--oh-primary)] lg:bottom-2 lg:left-0 lg:right-auto lg:top-2 lg:h-auto lg:w-[3px] lg:rounded-r lg:rounded-t-none" />
+                      )}
+                      <Icon
+                        size={16}
+                        className={cn("shrink-0 lg:mt-0.5", active && "text-[var(--oh-primary)]")}
+                        strokeWidth={1.75}
+                      />
+                      <div className="min-w-0">
+                        <div className={cn("whitespace-nowrap text-[13px] font-semibold lg:whitespace-normal", active && "text-[var(--oh-primary)]")}>
+                          {label}
                         </div>
-                      </button>
-                    );
-                  })}
-                </nav>
-
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  disabled={deleteBusy}
-                  className="flex w-full items-center justify-center gap-2 rounded-[var(--oh-radius)] border border-[var(--oh-danger)] px-4 py-2.5 text-[13px] font-semibold text-[var(--oh-danger)] transition-colors hover:bg-[var(--oh-tile-red-bg)] disabled:opacity-60"
-                >
-                  <DeleteIcon size={16} />
-                  Delete
-                </button>
-              </div>
+                        <div className="mt-0.5 hidden text-[13px] leading-snug text-[var(--oh-muted)] lg:block">
+                          {description}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </nav>
             </aside>
           </div>
         )}

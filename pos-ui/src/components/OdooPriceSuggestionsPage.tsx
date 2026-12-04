@@ -1,14 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertCircle, Download, LoaderCircle, RefreshCw, Search, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  ChevronDown,
+  Download,
+  LoaderCircle,
+  RefreshCw,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { formatStoreEpoch } from "@/lib/retail-date";
 import { friendlyProductName } from "@/lib/product-display-name";
+import { cn } from "@/lib/utils";
 import {
   fetchPriceSuggestions,
   canBulkEditPriceSuggestion,
+  suggestionUplift,
   type PriceSuggestionData,
   type PriceSuggestionProduct,
   type SuggestionStatus,
@@ -20,18 +32,62 @@ import { logPriceSuggestionInteraction } from "@/lib/competitor-prices";
 import { getCompetitorSources, type CompetitorSource } from "@/lib/competitor-prices";
 
 const money = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
+const moneyRound = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 });
 const number = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 });
+const whole = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
 const MARGIN_OPTIONS = [0.2, 0.25, 0.3, 0.35, 0.4];
 
+const REVIEW_STATUSES: SuggestionStatus[] = ["raise", "review_stock", "review_cost", "review_tax", "missing_cost"];
+const NEEDS_REVIEW_STATUSES: SuggestionStatus[] = ["review_stock", "review_cost", "review_tax"];
+const EXCLUDED_STATUSES: SuggestionStatus[] = ["fixed_price", "unsaleable"];
+
+type FilterId = "review" | "raise" | "needs_review" | "missing_cost" | "excluded" | "all";
+
+const FILTERS: { id: FilterId; label: string }[] = [
+  { id: "review", label: "To review" },
+  { id: "raise", label: "Below target" },
+  { id: "needs_review", label: "Needs review" },
+  { id: "missing_cost", label: "Missing cost" },
+  { id: "excluded", label: "Excluded" },
+  { id: "all", label: "All items" },
+];
+
 function statusLabel(status: SuggestionStatus) {
-  if (status === "raise") return "Raise price";
-  if (status === "review_stock") return "Review stock";
-  if (status === "review_cost") return "Review";
-  if (status === "review_tax") return "Review tax";
-  if (status === "fixed_price") return "Fixed denomination";
+  if (status === "raise") return "Below target";
+  if (status === "review_stock") return "Stock issue";
+  if (status === "review_cost") return "Cost review";
+  if (status === "review_tax") return "Tax review";
+  if (status === "fixed_price") return "Fixed price";
   if (status === "missing_cost") return "Missing cost";
   if (status === "unsaleable") return "No shelf price";
   return "On target";
+}
+
+function suggestionHint(status: SuggestionStatus) {
+  if (status === "missing_cost") return "Set cost";
+  if (status === "review_stock") return "Fix stock";
+  if (status === "review_tax") return "Fix tax";
+  if (status === "review_cost") return "Review cost";
+  if (status === "fixed_price") return "Fixed price";
+  if (status === "unsaleable") return "Set price";
+  return "—";
+}
+
+function matchesFilter(product: PriceSuggestionProduct, filter: FilterId) {
+  if (filter === "all") return true;
+  if (filter === "raise") return product.status === "raise";
+  if (filter === "needs_review") return NEEDS_REVIEW_STATUSES.includes(product.status);
+  if (filter === "missing_cost") return product.status === "missing_cost";
+  if (filter === "excluded") return EXCLUDED_STATUSES.includes(product.status);
+  return REVIEW_STATUSES.includes(product.status);
+}
+
+function bulkEditHref(product: PriceSuggestionProduct) {
+  const search = encodeURIComponent(product.sku || product.name);
+  const suggestion = product.status === "raise" && product.suggestedListPrice != null
+    ? `&productId=${product.id}&suggestedPrice=${product.suggestedListPrice}&expectedPrice=${product.currentListPrice}`
+    : "";
+  return `/stock/bulk-price-edit?search=${search}${suggestion}`;
 }
 
 function csvCell(value: string | number | null) {
@@ -67,6 +123,23 @@ function downloadSuggestions(products: PriceSuggestionProduct[]) {
   URL.revokeObjectURL(url);
 }
 
+function percent(value: number | null | undefined) {
+  return value == null ? "—" : `${(value * 100).toFixed(1)}%`;
+}
+
+function EmptyState({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
+      <span className="grid size-10 place-items-center rounded-full bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]">
+        <Sparkles size={18} aria-hidden="true" />
+      </span>
+      <h2 className="mt-1 text-[15px] font-semibold text-[var(--oh-text)]">{title}</h2>
+      <p className="max-w-md text-sm leading-6 text-[var(--oh-muted)]">{children}</p>
+      {action}
+    </div>
+  );
+}
+
 export function OdooPriceSuggestionsPage() {
   const [data, setData] = useState<PriceSuggestionData | null>(null);
   const [marginTarget, setMarginTarget] = useState(0.3);
@@ -77,11 +150,10 @@ export function OdooPriceSuggestionsPage() {
   const scrollRoot = useRef<HTMLElement>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
-  const [showAll, setShowAll] = useState(false);
   const searchParams = useSearchParams();
   const initialQuery = searchParams?.get("q") ?? "";
   const [query, setQuery] = useState(initialQuery);
-  const [statusFilter, setStatusFilter] = useState<"all" | SuggestionStatus>("all");
+  const [filter, setFilter] = useState<FilterId>("review");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
@@ -89,7 +161,7 @@ export function OdooPriceSuggestionsPage() {
   const [requestId, setRequestId] = useState<string | null>(null);
   const [needsConnection, setNeedsConnection] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [storeTimezone, setStoreTimezone] = useState("Australia/Adelaide");
+  const [storeTimezone, setStoreTimezone] = useState("Australia/Melbourne");
   const requestRevision = useRef(0);
 
   const load = useCallback(async (refresh = false, append = false) => {
@@ -137,6 +209,7 @@ export function OdooPriceSuggestionsPage() {
     void load(false);
     return () => { requestRevision.current += 1; requestBusy.current = false; };
   }, [load]);
+
   useEffect(() => {
     const node = sentinel.current, root = scrollRoot.current;
     if (!node || !root || data?.nextOffset == null || loading || refreshing || loadingMore || error) return;
@@ -149,24 +222,46 @@ export function OdooPriceSuggestionsPage() {
 
   useEffect(() => { void getCompetitorSources().then(setCompetitorSources).catch(() => setCompetitorSources([])); }, []);
 
-  const actionItems = useMemo(
-    () => data?.products.filter((product) => product.status === "raise" || product.status === "review_stock" || product.status === "review_cost" || product.status === "review_tax" || product.status === "missing_cost" || product.status === "fixed_price") ?? [],
+  const counts = useMemo(() => {
+    const products = data?.products ?? [];
+    const count = (statuses: SuggestionStatus[]) => products.filter((product) => statuses.includes(product.status)).length;
+    return {
+      review: count(REVIEW_STATUSES),
+      raise: count(["raise"]),
+      needs_review: count(NEEDS_REVIEW_STATUSES),
+      missing_cost: count(["missing_cost"]),
+      excluded: count(EXCLUDED_STATUSES),
+      all: products.length,
+    };
+  }, [data]);
+
+  const raiseItems = useMemo(
+    () => (data?.products ?? []).filter((product) => product.status === "raise"),
     [data],
   );
-  const baseItems = useMemo(
-    () => (showAll ? data?.products ?? [] : actionItems),
-    [showAll, data?.products, actionItems],
+
+  const potentialUplift = useMemo(
+    () => raiseItems.reduce((sum, product) => sum + suggestionUplift(product), 0),
+    [raiseItems],
   );
+
   const visibleItems = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return baseItems.filter((product) => {
-      const matchesQuery = !normalizedQuery
-        || product.name.toLowerCase().includes(normalizedQuery)
-        || product.sku.toLowerCase().includes(normalizedQuery);
-      const matchesStatus = statusFilter === "all" || product.status === statusFilter;
-      return matchesQuery && matchesStatus;
-    });
-  }, [baseItems, query, statusFilter]);
+    return (data?.products ?? [])
+      .filter((product) => matchesFilter(product, filter))
+      .filter((product) => {
+        if (!normalizedQuery) return true;
+        return product.name.toLowerCase().includes(normalizedQuery) || product.sku.toLowerCase().includes(normalizedQuery);
+      })
+      .slice()
+      .sort((a, b) => {
+        const impact = suggestionUplift(b) - suggestionUplift(a);
+        if (impact !== 0) return impact;
+        const volume = (b.soldUnits ?? -1) - (a.soldUnits ?? -1);
+        if (volume !== 0) return volume;
+        return friendlyProductName(a.name).localeCompare(friendlyProductName(b.name), "en-AU", { numeric: true, sensitivity: "base" });
+      });
+  }, [data, filter, query]);
 
   function trackSuggestion(product: PriceSuggestionProduct, eventType: "VIEW" | "OPEN_PRODUCT" | "OPEN_BULK_EDIT") {
     if (!data) return;
@@ -188,250 +283,416 @@ export function OdooPriceSuggestionsPage() {
 
   if (loading && !data) {
     return (
-      <main className="mx-auto flex h-full max-w-5xl flex-col gap-4 px-4 py-6 sm:px-6">
-        <div className="h-8 w-56 animate-pulse rounded bg-[var(--oh-border)]" />
-        <div className="h-24 animate-pulse rounded-xl bg-[var(--oh-border)]" />
-        <div className="h-64 animate-pulse rounded-xl bg-[var(--oh-border)]" />
-      </main>
+      <div className="flex h-full flex-col overflow-hidden bg-[var(--oh-surface)]">
+        <div className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-4 md:px-6">
+          <div className="h-6 w-48 animate-pulse rounded bg-[var(--oh-border)]" />
+          <div className="mt-2 h-4 w-96 max-w-full animate-pulse rounded bg-[var(--oh-border)]" />
+        </div>
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
+          <div className="h-16 animate-pulse rounded-xl bg-[var(--oh-border)]" />
+          <div className="h-72 animate-pulse rounded-xl bg-[var(--oh-border)]" />
+        </div>
+      </div>
     );
   }
 
   if (needsConnection && !data) {
     return (
-      <main className="mx-auto flex h-full max-w-lg flex-col items-start justify-center gap-3 px-4 py-10">
-        <h1 className="text-xl font-semibold text-[var(--oh-text)]">Connect Orithos to review price suggestions</h1>
-        <p className="text-sm text-[var(--oh-muted)]">Suggestions use this store&apos;s Orithos costs and shelf prices. Nothing is written from this page.</p>
-        <Link href="/settings/integrations" className="inline-flex min-h-11 items-center rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
-          Open Integrations
-        </Link>
-      </main>
+      <div className="flex h-full items-center justify-center bg-[var(--oh-surface)] px-4 py-10">
+        <div className="max-w-md rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-6 shadow-[var(--oh-shadow-card)]">
+          <h1 className="text-lg font-semibold text-[var(--oh-text)]">Connect Orithos to review price suggestions</h1>
+          <p className="mt-1 text-sm leading-6 text-[var(--oh-muted)]">Suggestions use this store&apos;s Orithos costs and shelf prices. Nothing is written from this page.</p>
+          <Link href="/settings/integrations" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+            Open Integrations
+          </Link>
+        </div>
+      </div>
     );
   }
 
   return (
-    <main ref={scrollRoot} data-testid="price-suggestions-scroll" className="mx-auto flex h-full min-h-0 w-full max-w-5xl flex-col gap-4 overflow-y-auto px-4 py-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:px-6 sm:py-7">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-muted)]">AI Workspace</p>
-          <h1 className="mt-1 text-xl font-semibold text-[var(--oh-text)]">Price Suggestions</h1>
-          <p className="mt-1 max-w-2xl text-sm text-[var(--oh-muted)]">
-            Shelf suggestions use each product&apos;s Orithos tax rate and a target margin on net sales excluding tax.
-            You apply any change in Products or Bulk Price Edit — this page never writes prices.
-            {lastLoadedAt !== null && (
-              <span className="ml-2">Last refreshed {formatStoreEpoch(lastLoadedAt, storeTimezone)}.</span>
-            )}
-          </p>
-        </div>
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--oh-surface)] font-sans">
+      <header className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-4 md:flex-row md:items-start md:justify-between md:px-6">
+          <div className="min-w-0">
+            <h1 className="oh-type-title text-[var(--oh-text)]">Price suggestions</h1>
+            <p className="mt-1 max-w-2xl text-sm leading-5 text-[var(--oh-muted)]">
+              Target-margin review using the current shelf price, recorded cost, product tax and 28-day sales. Read-only — prices are applied in Bulk price edit.
+            </p>
+          </div>
           <div className="flex flex-wrap items-center gap-2">
-          <label className="inline-flex min-h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
-            Target margin
-            <select
-              value={String(marginTarget)}
-              onChange={(event) => { setMarginTarget(Number(event.target.value)); }}
-              className="rounded bg-transparent font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+            <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-xs font-medium text-[var(--oh-muted)]">
+              Target margin
+              <select
+                value={String(marginTarget)}
+                onChange={(event) => setMarginTarget(Number(event.target.value))}
+                className="rounded bg-transparent text-sm font-semibold text-[var(--oh-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+              >
+                {MARGIN_OPTIONS.map((value) => (
+                  <option key={value} value={value}>{(value * 100).toFixed(0)}%</option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={() => void load(true)}
+              disabled={refreshing}
+              aria-label="Refresh price suggestions"
+              title="Refresh price suggestions"
+              className="grid size-10 place-items-center rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
             >
-              {MARGIN_OPTIONS.map((value) => (
-                <option key={value} value={value}>{(value * 100).toFixed(0)}%</option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            onClick={() => void load(true)}
-            disabled={refreshing}
-            className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm font-medium text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
-          >
-            {refreshing ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
-            Refresh
-          </button>
+              {refreshing ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+            </button>
+            <Link
+              href="/stock/bulk-price-edit"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            >
+              Bulk price edit
+              <ArrowUpRight size={15} aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </header>
 
-      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm leading-5 text-amber-950">
-        Suggestions only. Orithos does not update Orithos list prices from this screen. Missing costs stay without a suggestion — costs are never invented.
-      </p>
+      <main ref={scrollRoot} data-testid="price-suggestions-scroll" className="min-h-0 flex-1 overflow-y-auto pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 py-4 md:px-6">
+          <section
+            aria-label="Review summary"
+            className="flex flex-col gap-2 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3 shadow-[var(--oh-shadow-card)] sm:flex-row sm:items-center sm:justify-between"
+          >
+            <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">
+              {counts.raise > 0 ? (
+                <>
+                  <span className="font-semibold tabular-nums text-[var(--oh-text)]">{whole.format(counts.raise)}</span>{" "}
+                  {counts.raise === 1 ? "product is" : "products are"} below the{" "}
+                  <span className="font-semibold text-[var(--oh-text)]">{(marginTarget * 100).toFixed(0)}%</span> target
+                  {potentialUplift > 0 ? (
+                    <>
+                      {" · "}
+                      <span
+                        className="font-semibold tabular-nums text-[var(--oh-orange-dark)]"
+                        title={`${money.format(potentialUplift)} across the scanned products at the last 28 days of volume`}
+                      >
+                        {potentialUplift >= 1000 ? moneyRound.format(potentialUplift) : money.format(potentialUplift)}
+                      </span>{" "}
+                      potential per 28 days
+                    </>
+                  ) : null}
+                </>
+              ) : (
+                <>No price rises in the {whole.format(data?.products.length ?? 0)} products scanned so far.</>
+              )}
+            </p>
+            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--oh-muted)]">
+              {lastLoadedAt !== null && <span>Updated {formatStoreEpoch(lastLoadedAt, storeTimezone)}</span>}
+              <span className="hidden h-3 w-px bg-[var(--oh-border-strong)] sm:block" aria-hidden="true" />
+              <span>
+                Scanned <span className="font-semibold tabular-nums text-[var(--oh-text-secondary)]">{whole.format(data?.products.length ?? 0)}</span>
+                {data ? <> of {whole.format(data.total)} active products</> : null}
+              </span>
+            </p>
+          </section>
 
-      <CompetitorSourcesPanel />
-
-      {error && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900">
-          <span className="flex min-w-0 items-start gap-2"><AlertCircle size={17} className="mt-0.5 shrink-0" /><span>{error}{requestId ? <span className="mt-1 block break-all font-mono text-xs text-red-800/80">Request ID: {requestId}</span> : null}</span></span>
-          <button type="button" onClick={() => void load(true, failedAppend.current)} disabled={refreshing || loadingMore} className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-red-300 bg-white px-3 font-semibold underline-offset-2 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60">
-            {refreshing ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />} Retry
-          </button>
-        </div>
-      )}
-
-      {data && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <SummaryCard title="Products to review" value={String(actionItems.length)} detail={`of ${number.format(data.products.length)} POS products`} />
-          <SummaryCard title="Target margin" value={`${(data.marginTarget * 100).toFixed(0)}%`} detail="On net sales excluding GST" />
-          <SummaryCard title="Sales lookback" value={`${data.historyDays}d`} detail={data.company} />
-        </div>
-      )}
-
-      <section aria-busy={refreshing} className="rounded-xl border border-[var(--oh-border)] bg-white">
-        <div className="flex flex-col gap-2 border-b border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="text-sm font-semibold text-[var(--oh-text)]">{showAll ? "All POS products" : "Items to review"}</h2>
-            <p className="mt-1 text-xs text-[var(--oh-muted)]">Suggestions are read-only. Costs and taxes require review.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => data && downloadSuggestions(visibleItems)}
-              disabled={!data || visibleItems.length === 0}
-              className="inline-flex min-h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Download size={16} />
-              Export CSV
-            </button>
-            {statusFilter !== "review_stock" && <Link href="/stock/bulk-price-edit" className="inline-flex min-h-11 items-center rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
-              Bulk price edit
-            </Link>}
-            <Link href="/products" className="inline-flex min-h-11 items-center rounded-md bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
-              Open products
-            </Link>
-            <button
-              type="button"
-              onClick={() => setShowAll((value) => !value)}
-              className="min-h-11 rounded-md px-2 text-sm font-semibold text-[var(--oh-orange-dark)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-            >
-              {showAll ? "Show suggestions only" : "Show all products"}
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 border-b border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 py-3 sm:flex-row sm:items-center">
-          <label className="relative min-w-0 flex-1">
-            <span className="sr-only">Search products or SKU</span>
-            <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--oh-muted)]" />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search product or SKU"
-              className="h-11 w-full rounded-md border border-[var(--oh-border)] bg-white pl-9 pr-9 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
-            />
-            {query ? (
-              <button type="button" onClick={() => setQuery("")} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
-                <X size={16} aria-hidden="true" />
+          {error && (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--oh-tile-red-border)] bg-[var(--oh-tile-red-bg)] px-4 py-3 text-sm text-[var(--oh-tile-red-text)]">
+              <span className="flex min-w-0 items-start gap-2">
+                <AlertCircle size={17} className="mt-0.5 shrink-0" />
+                <span>
+                  {error}
+                  {requestId ? <span className="mt-1 block break-all font-mono text-xs opacity-80">Request ID: {requestId}</span> : null}
+                </span>
+              </span>
+              <button type="button" onClick={() => void load(true, failedAppend.current)} disabled={refreshing || loadingMore} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold disabled:cursor-wait disabled:opacity-60">
+                {refreshing ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />} Retry
               </button>
-            ) : null}
-          </label>
-          <label className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
-            <span className="text-[var(--oh-muted)]">Status</span>
-            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as "all" | SuggestionStatus)} className="rounded bg-transparent font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]">
-              <option value="all">All</option>
-              <option value="raise">Raise price</option>
-              <option value="review_stock">Review stock</option>
-              <option value="review_cost">Review</option>
-              <option value="review_tax">Review tax</option>
-              <option value="missing_cost">Missing cost</option>
-              <option value="fixed_price">Fixed denomination</option>
-              <option value="unsaleable">No shelf price</option>
-              <option value="ok">On target</option>
-            </select>
-          </label>
-          {(query || statusFilter !== "all") ? (
-            <span className="text-xs text-[var(--oh-muted)]" aria-live="polite">{visibleItems.length} shown</span>
-          ) : null}
-        </div>
+            </div>
+          )}
 
-        {visibleItems.length === 0 ? (
-          <p className="px-4 py-8 text-sm text-[var(--oh-muted)]">
-            {data?.products.length ? "No products match the current filters." : "No POS products found."}
-          </p>
-        ) : (
-          <ul className="divide-y divide-[var(--oh-border)]">
-            {visibleItems.map((product) => (
-              <li key={product.id} className="px-4 py-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-[var(--oh-text)]" title={product.name}>{friendlyProductName(product.name)}</p>
-                    <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
-                      {product.sku || "No SKU"} · Sold {product.soldUnits == null ? "—" : number.format(product.soldUnits)} · On hand {number.format(product.onHand)}
-                    </p>
-                    {product.currentNetPrice != null && <p className="mt-1 text-xs text-[var(--oh-muted)]">
-                      Current net {money.format(product.currentNetPrice)} · Tax {money.format(product.currentGst ?? 0)}
-                      {product.suggestedNetPrice != null && product.suggestedPrice != null ? ` · Suggested net ${money.format(product.suggestedNetPrice)} · Tax ${money.format(product.suggestedGst ?? 0)}` : ""}
-                    </p>}
-                    <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">
-                      Cost {product.cost == null ? "—" : money.format(product.cost)}
-                      {" · "}Current {product.currentPrice == null ? "—" : money.format(product.currentPrice)}
-                      {product.currentMargin != null ? ` (${(product.currentMargin * 100).toFixed(1)}%)` : ""}
-                      {product.suggestedPrice != null ? ` · Suggested ${money.format(product.suggestedPrice)}` : ""}
-                    </p>
-                    <button type="button" onClick={() => toggleSuggestion(product)} className="mt-2 min-h-9 text-left text-xs font-medium text-[var(--oh-primary)] underline underline-offset-2">
-                      {product.competitorPrices.some((item) => item.reviewStatus === "VERIFIED")
-                        ? `${product.competitorPrices.filter((item) => item.reviewStatus === "VERIFIED").length} verified competitor price reference(s)`
-                        : "No recent verified competitor price · Record or review"}
-                    </button>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-stretch gap-2 sm:items-end">
-                    <span className="inline-flex justify-center rounded-full bg-[var(--oh-orange-light)] px-2.5 py-1 text-xs font-bold text-[var(--oh-orange-dark)]">
-                      {statusLabel(product.status)}
-                    </span>
-                    <Link
-                      href={`/products?q=${encodeURIComponent(product.sku || product.name)}`}
-                      onClick={() => trackSuggestion(product, "OPEN_PRODUCT")}
-                      className="inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-                    >
-                      Open product
-                    </Link>
-                    {canBulkEditPriceSuggestion(product) && <Link
-                      href={`/stock/bulk-price-edit?search=${encodeURIComponent(product.sku || product.name)}${product.status === "raise" && product.suggestedListPrice != null ? `&productId=${product.id}&suggestedPrice=${product.suggestedListPrice}&expectedPrice=${product.currentListPrice}` : ""}`}
-                      onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
-                      className="inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-                    >
-                      Bulk edit this product
-                    </Link>}
+          <section aria-busy={refreshing} className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
+            <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] px-3 py-3 lg:flex-row lg:items-center lg:justify-between">
+              <div role="group" aria-label="Filter price suggestions" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 lg:pb-0">
+                {FILTERS.map((option) => {
+                  const active = filter === option.id;
+                  const count = counts[option.id];
+                  return (
                     <button
+                      key={option.id}
                       type="button"
-                      onClick={() => toggleSuggestion(product)}
-                      aria-expanded={expandedId === product.id}
-                      aria-controls={`price-suggestion-explanation-${product.id}`}
-                      className="min-h-11 rounded-md px-2 text-sm font-semibold text-[var(--oh-orange-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                      aria-pressed={active}
+                      onClick={() => setFilter(option.id)}
+                      disabled={count === 0 && option.id !== "review"}
+                      className={cn(
+                        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40",
+                        active
+                          ? "bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"
+                          : "text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]",
+                      )}
                     >
-                      {expandedId === product.id ? "Hide explanation" : "Explain suggestion"}
+                      {option.label}
+                      <span className={cn("tabular-nums", active ? "text-[var(--oh-orange-dark)]" : "text-[var(--oh-muted)]")}>{count}</span>
                     </button>
-                  </div>
-                </div>
-                {expandedId === product.id && (
-                  <div id={`price-suggestion-explanation-${product.id}`} className="mt-2 rounded-md bg-[var(--oh-surface)] px-3 py-2 text-sm leading-5 text-[var(--oh-text-secondary)]">
-                    <p>{product.reason}</p>
-                    <CompetitorPriceEditor
-                      productId={product.id}
-                      productName={product.name}
-                      productSku={product.sku}
-                      productVolumeMl={product.volumeMl}
-                      productVintage={product.vintage}
-                      productAbv={product.abv}
-                      storeTimezone={storeTimezone}
-                      sources={competitorSources}
-                      observations={product.competitorPrices}
-                      onChanged={() => void load(true)}
-                    />
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      {data && <div ref={sentinel} className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]" aria-live="polite">
-        <span>{loadingMore ? "Loading more price suggestions…" : data.nextOffset != null ? `Loaded ${data.products.length} suggestions` : "All suggestions loaded"}</span>
-        {data.nextOffset != null && <button type="button" disabled={loading || refreshing || loadingMore} onClick={() => void load(Boolean(error), true)} className="min-h-11 rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{error ? "Retry loading" : "Load more"}</button>}
-      </div>}
-    </main>
-  );
-}
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="relative min-w-0 flex-1 lg:w-56 lg:flex-none">
+                  <span className="sr-only">Search products or SKU</span>
+                  <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--oh-muted)]" />
+                  <input
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder="Search product or SKU"
+                    className="h-9 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                  />
+                  {query && (
+                    <button type="button" onClick={() => setQuery("")} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
+                      <X size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => downloadSuggestions(visibleItems)}
+                  disabled={visibleItems.length === 0}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Download size={14} aria-hidden="true" />
+                  <span className="hidden sm:inline">Export</span>
+                </button>
+              </div>
+            </div>
 
-function SummaryCard({ title, value, detail }: { title: string; value: string; detail: string }) {
-  return (
-    <div className="rounded-xl border border-[var(--oh-border)] bg-white px-4 py-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">{title}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--oh-text)]">{value}</p>
-      <p className="mt-1 text-xs text-[var(--oh-muted)]">{detail}</p>
+            {visibleItems.length === 0 ? (
+              <EmptyState
+                title={
+                  data?.products.length === 0
+                    ? "No active products found"
+                    : query
+                      ? "No match in the scanned products"
+                      : filter === "review"
+                        ? "No price rises in this batch"
+                        : "No items match this view"
+                }
+                action={
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                    {filter !== "all" && (
+                      <button type="button" onClick={() => setFilter("all")} className="inline-flex min-h-10 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+                        Show all {counts.all} items
+                      </button>
+                    )}
+                    {data?.nextOffset != null && (
+                      <button
+                        type="button"
+                        onClick={() => void load(false, true)}
+                        disabled={loadingMore}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+                      >
+                        {loadingMore ? <LoaderCircle size={14} className="animate-spin" /> : null}
+                        Scan more products
+                      </button>
+                    )}
+                  </div>
+                }
+              >
+                {query ? (
+                  <>
+                    Nothing scanned matches “{query}”.{" "}
+                    <Link href={`/products?q=${encodeURIComponent(query)}`} className="font-semibold text-[var(--oh-primary)] hover:underline">
+                      Search the full catalogue
+                    </Link>
+                    .
+                  </>
+                ) : filter === "review" ? (
+                  <>
+                    Scanned {whole.format(data?.products.length ?? 0)} of {whole.format(data?.total ?? 0)} active products in catalogue order. Scan more to keep looking, or choose another filter.
+                  </>
+                ) : (
+                  "Adjust the filter or search to see more products."
+                )}
+              </EmptyState>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[840px] table-fixed border-collapse text-sm">
+                  <caption className="sr-only">Price suggestions sorted by commercial impact</caption>
+                  <thead>
+                    <tr className="border-b border-[var(--oh-border)] bg-[var(--oh-surface)] text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--oh-muted)]">
+                      <th scope="col" className="px-4 py-2.5 font-semibold">Product</th>
+                      <th scope="col" className="w-[88px] px-2 py-2.5 text-right font-semibold">Sold 28d</th>
+                      <th scope="col" className="w-[96px] px-2 py-2.5 text-right font-semibold">Cost</th>
+                      <th scope="col" className="w-[104px] px-2 py-2.5 text-right font-semibold">Shelf</th>
+                      <th scope="col" className="w-[88px] px-2 py-2.5 text-right font-semibold">Margin</th>
+                      <th scope="col" className="w-[132px] px-2 py-2.5 text-right font-semibold">Suggested</th>
+                      <th scope="col" className="w-[164px] px-4 py-2.5 text-right font-semibold">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleItems.map((product) => {
+                      const expanded = expandedId === product.id;
+                      const verified = product.competitorPrices.filter((item) => item.reviewStatus === "VERIFIED").length;
+                      const showBadge = product.status !== "raise" && product.status !== "ok";
+                      return (
+                        <Fragment key={product.id}>
+                          <tr className={cn("border-b border-[var(--oh-border)] align-middle transition-colors hover:bg-[var(--oh-paper)]", expanded && "bg-[var(--oh-paper)]")}>
+                            <td className="min-w-0 px-4 py-2.5">
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <Link
+                                  href={`/products/${product.id}/view`}
+                                  onClick={() => trackSuggestion(product, "OPEN_PRODUCT")}
+                                  title={product.name}
+                                  className="min-w-0 truncate text-sm font-semibold text-[var(--oh-text)] hover:text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                                >
+                                  {friendlyProductName(product.name)}
+                                </Link>
+                                {showBadge && (
+                                  <span
+                                    className={cn(
+                                      "inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold",
+                                      product.status === "missing_cost"
+                                        ? "border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]"
+                                        : "border-[var(--oh-border)] bg-[var(--oh-surface)] text-[var(--oh-text-secondary)]",
+                                    )}
+                                  >
+                                    {statusLabel(product.status)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--oh-muted)]">
+                                <span className="truncate">{product.sku || "No SKU"}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>On hand {number.format(product.onHand)}</span>
+                                {verified > 0 && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-medium text-[var(--oh-text-secondary)]">{verified} competitor ref{verified === 1 ? "" : "s"}</span>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-2 py-2.5 text-right text-sm tabular-nums text-[var(--oh-text-secondary)]">
+                              {product.soldUnits == null ? <span className="text-[var(--oh-muted)]">—</span> : number.format(product.soldUnits)}
+                            </td>
+                            <td className="px-2 py-2.5 text-right text-sm tabular-nums text-[var(--oh-text-secondary)]">
+                              {product.cost == null ? <span className="text-[var(--oh-muted)]">—</span> : money.format(product.cost)}
+                            </td>
+                            <td className="px-2 py-2.5 text-right text-sm font-medium tabular-nums text-[var(--oh-text)]">
+                              {product.currentPrice == null ? <span className="font-normal text-[var(--oh-muted)]">—</span> : money.format(product.currentPrice)}
+                            </td>
+                            <td className="px-2 py-2.5 text-right text-sm tabular-nums text-[var(--oh-text-secondary)]">
+                              {percent(product.currentMargin)}
+                            </td>
+                            <td className="px-2 py-2.5 text-right">
+                              {product.suggestedPrice == null ? (
+                                <span className="text-xs text-[var(--oh-muted)]">{suggestionHint(product.status)}</span>
+                              ) : (
+                                <span className="flex flex-col items-end">
+                                  <span className="text-sm font-semibold tabular-nums text-[var(--oh-text)]">{money.format(product.suggestedPrice)}</span>
+                                  <span className="text-xs font-semibold tabular-nums text-[var(--oh-orange-dark)]">
+                                    +{money.format(product.suggestedPrice - (product.currentPrice ?? 0))} · {percent(product.suggestedMargin)}
+                                  </span>
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <div className="flex items-center justify-end gap-1">
+                                {canBulkEditPriceSuggestion(product) ? (
+                                  <Link
+                                    href={bulkEditHref(product)}
+                                    onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
+                                    className="inline-flex h-9 items-center rounded-lg border border-[var(--oh-border)] px-2.5 text-xs font-semibold text-[var(--oh-text)] transition-colors hover:border-[var(--oh-primary)]/40 hover:bg-[var(--oh-orange-light)] hover:text-[var(--oh-orange-dark)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                                  >
+                                    Edit price
+                                  </Link>
+                                ) : (
+                                  <span className="inline-flex h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">Fix stock first</span>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => toggleSuggestion(product)}
+                                  aria-expanded={expanded}
+                                  aria-controls={`price-suggestion-explanation-${product.id}`}
+                                  aria-label={expanded ? `Hide details for ${product.name}` : `Show details for ${product.name}`}
+                                  className="grid size-9 place-items-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                                >
+                                  <ChevronDown size={16} aria-hidden="true" className={cn("transition-transform", expanded && "rotate-180")} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                          {expanded && (
+                            <tr key={`${product.id}-detail`} className="border-b border-[var(--oh-border)] bg-[var(--oh-surface)]">
+                              <td colSpan={7} className="px-4 py-4">
+                                <div id={`price-suggestion-explanation-${product.id}`} className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4">
+                                  <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div className="min-w-0 flex-1">
+                                      <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">{product.reason}</p>
+                                      <p className="mt-1 text-xs text-[var(--oh-muted)]">
+                                        {verified > 0
+                                          ? `${verified} verified competitor price reference${verified === 1 ? "" : "s"} recorded.`
+                                          : "No verified competitor price recorded for this product."}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <div className="mt-3 border-t border-[var(--oh-border)] pt-3">
+                                    <CompetitorPriceEditor
+                                      productId={product.id}
+                                      productName={product.name}
+                                      productSku={product.sku}
+                                      productVolumeMl={product.volumeMl}
+                                      productVintage={product.vintage}
+                                      productAbv={product.abv}
+                                      storeTimezone={storeTimezone}
+                                      sources={competitorSources}
+                                      observations={product.competitorPrices}
+                                      onChanged={() => void load(true)}
+                                    />
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs leading-5 text-[var(--oh-muted)]">
+                Prices are applied in Bulk price edit. Missing costs are never estimated.
+              </p>
+              <div ref={sentinel} className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
+                {loadingMore ? (
+                  <span className="inline-flex items-center gap-1.5"><LoaderCircle size={14} className="animate-spin" /> Loading more…</span>
+                ) : data?.nextOffset != null ? (
+                  <button type="button" disabled={loading || refreshing || loadingMore} onClick={() => void load(Boolean(error), true)} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
+                    {error ? "Retry loading" : "Load more"}
+                  </button>
+                ) : (
+                  <span>All scanned items loaded</span>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <details className="group rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden">
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-[var(--oh-text)]">Competitor price sources</span>
+                <span className="mt-0.5 block text-xs text-[var(--oh-muted)]">Manage which retailers can be referenced when recording competitor prices.</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--oh-text-secondary)]">
+                Manage
+                <ChevronDown size={15} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+              </span>
+            </summary>
+            <div className="border-t border-[var(--oh-border)] p-3">
+              <CompetitorSourcesPanel />
+            </div>
+          </details>
+        </div>
+      </main>
     </div>
   );
 }

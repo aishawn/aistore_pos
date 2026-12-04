@@ -34,11 +34,27 @@ export function canBulkEditPriceSuggestion(product: Pick<PriceSuggestionProduct,
   return product.status !== "review_stock";
 }
 
+/**
+ * Extra revenue a price rise would add over the 28-day sales window at the
+ * current unit volume. Used to rank review items by commercial impact.
+ */
+export function suggestionUplift(
+  product: Pick<PriceSuggestionProduct, "status" | "currentPrice" | "suggestedPrice" | "soldUnits">,
+) {
+  if (product.status !== "raise" || product.currentPrice == null || product.suggestedPrice == null) return 0;
+  const gap = product.suggestedPrice - product.currentPrice;
+  if (!Number.isFinite(gap) || gap <= 0) return 0;
+  const units = product.soldUnits ?? 0;
+  return Number.isFinite(units) && units > 0 ? Math.round(gap * units * 100) / 100 : 0;
+}
+
 export type PriceSuggestionData = {
   company: string;
   historyDays: number;
   marginTarget: number;
   products: PriceSuggestionProduct[];
+  /** Active products in the catalogue, not just the loaded page. */
+  total: number;
   truncated: boolean;
   generatedAt: string;
   writeEnabled: false;
@@ -186,6 +202,7 @@ export async function fetchPriceSuggestions(
       historyDays: 28,
       marginTarget,
       products: items,
+      total: products.total,
       truncated: page * PAGE_SIZE < products.total,
       generatedAt: new Date().toISOString(),
       writeEnabled: false,
