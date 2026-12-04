@@ -127,6 +127,7 @@ public final class LegacyApiWriteProtectionFilter extends OncePerRequestFilter {
         if ("GET".equalsIgnoreCase(method)
                 && (path.equals("/api/reports/native-overview")
                 || path.equals("/api/reports/native-sales-history")
+                || path.equals("/api/reports/profit-leaks")
                 || path.equals("/api/reports/purchase"))) {
             return false;
         }
