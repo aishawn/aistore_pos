@@ -309,7 +309,8 @@ public class AiManagerDailyBriefService {
             double priorAvgRevenue = priorRevenue / priorDays;
             double priorAvgProfit = priorProfit / priorDays;
             double profit = yesterday[1] - yesterday[2];
-            double margin = yesterday[1] > 0 ? profit / yesterday[1] : 0;
+            // Same ratio the dashboard tile shows: gross profit over tax-inclusive takings.
+            double margin = yesterday[0] > 0 ? profit / yesterday[0] : 0;
             double priorMargin = priorRevenue > 0 ? priorProfit / priorRevenue : 0;
             // A margin outside this band means the cost data for the day is not trustworthy.
             boolean marginPlausible = margin > 0.05 && margin < 0.6 && priorMargin > 0.05 && priorMargin < 0.6;
