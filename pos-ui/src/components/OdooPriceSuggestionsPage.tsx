@@ -434,7 +434,7 @@ export function OdooPriceSuggestionsPage() {
 
           <section aria-busy={refreshing} className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
             <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] px-3 py-3 xl:flex-row xl:items-center xl:justify-between">
-              <div role="group" aria-label="Filter price suggestions" className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 xl:pb-0">
+              <div role="group" aria-label="Filter price suggestions" className="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 pb-1 xl:mx-0 xl:flex-1 xl:flex-wrap xl:overflow-visible xl:px-0 xl:pb-0">
                 {FILTERS.map((option) => {
                   const active = filter === option.id;
                   const count = counts[option.id];
@@ -458,8 +458,8 @@ export function OdooPriceSuggestionsPage() {
                   );
                 })}
               </div>
-              <div className="flex items-center gap-2">
-                <label className="relative min-w-0 flex-1 lg:w-56 lg:flex-none">
+              <div className="flex shrink-0 items-center gap-2">
+                <label className="relative min-w-0 flex-1 xl:w-56 xl:flex-none">
                   <span className="sr-only">Search products or SKU</span>
                   <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--oh-muted)]" />
                   <input
