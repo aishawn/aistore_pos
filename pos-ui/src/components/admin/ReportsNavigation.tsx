@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { ArrowLeftRight, BarChart3, Boxes, ReceiptText, ShoppingBag, WalletCards } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, BarChart3, Boxes, ReceiptText, ShoppingBag, WalletCards } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type ReportTab = {
@@ -49,6 +49,12 @@ const TABS: ReportTab[] = [
     href: "/reports/transfer",
     icon: ArrowLeftRight,
     match: ["/reports/transfer"],
+  },
+  {
+    label: "Profit leaks",
+    href: "/reports/profit-leaks",
+    icon: AlertTriangle,
+    match: ["/reports/profit-leaks"],
   },
 ];
 

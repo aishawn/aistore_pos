@@ -1102,6 +1102,32 @@ export function fetchSyncHealth(): Promise<SyncHealth> {
   return api.get<SyncHealth>("/api/sync-health");
 }
 
+/** Profit-leak review built on the verified (landed) cost basis. */
+export interface ProfitLeakProduct {
+  productId: number;
+  name: string;
+  shelfPrice: number;
+  netPrice: number;
+  landedCost: number;
+  gapPerUnit: number;
+  unitsSold: number;
+}
+
+export interface ProfitLeakReport {
+  outletId: number;
+  windowDays: number;
+  timezone: string;
+  belowCost: ProfitLeakProduct[];
+  belowCostCount: number;
+  lossLines: { losingLines: number; lossAmount: number; excludedLines: number };
+  refunds: { count: number; amount: number; ratePct: number; priorCount: number; priorAmount: number };
+  notes: string[];
+}
+
+export function fetchProfitLeaks(days = 28): Promise<ProfitLeakReport> {
+  return api.get<ProfitLeakReport>("/api/reports/profit-leaks", { days });
+}
+
 export function askAssistant(
   question: string,
   threadId?: string | null,

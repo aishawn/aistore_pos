@@ -26,18 +26,21 @@ public class ReportController {
     private final ShopfrontPurchaseReportService shopfrontPurchaseReportService;
     private final TenantContextFactory tenantContextFactory;
     private final PermissionAccess permissionAccess;
+    private final ProfitLeakService profitLeakService;
 
     public ReportController(RedisTemplate<String, Object> redis, ReportMapper reportMapper,
                             ReportQueryService reportQueryService,
                             ShopfrontPurchaseReportService shopfrontPurchaseReportService,
                             TenantContextFactory tenantContextFactory,
-                            PermissionAccess permissionAccess) {
+                            PermissionAccess permissionAccess,
+                            ProfitLeakService profitLeakService) {
         this.redis = redis;
         this.reportMapper = reportMapper;
         this.reportQueryService = reportQueryService;
         this.shopfrontPurchaseReportService = shopfrontPurchaseReportService;
         this.tenantContextFactory = tenantContextFactory;
         this.permissionAccess = permissionAccess;
+        this.profitLeakService = profitLeakService;
     }
 
     @GetMapping("/daily-sales")
@@ -49,6 +52,14 @@ public class ReportController {
             return ApiResult.ok(DailySalesReport.of(today, null, null, 0));
         }
         return ApiResult.ok(reportQueryService.dailySales(outletId, today));
+    }
+
+    /** Products priced below their verified cost, loss-making lines and refund drift. */
+    @GetMapping("/profit-leaks")
+    public ApiResult<Map<String, Object>> profitLeaks(@RequestParam(required = false) Integer days) {
+        permissionAccess.requirePermission("reports.dashboard");
+        var tenant = tenantContextFactory.fromSecurity();
+        return ApiResult.ok(profitLeakService.review(tenant, days == null ? 28 : days));
     }
 
     @GetMapping("/native-overview")
