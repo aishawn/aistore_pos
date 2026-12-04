@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { AlertTriangle, CheckCircle2, LoaderCircle, RefreshCw, TrendingDown } from "lucide-react";
 import { apiFailureMessage, fetchProfitLeaks, type ProfitLeakReport } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -148,12 +149,20 @@ export function ProfitLeaksPage() {
                       {data.belowCost.map((product) => (
                         <tr key={product.productId}>
                           <th scope="row" className="px-4 py-3 text-left font-medium text-[var(--oh-text)]">
-                            {product.name}
+                            <Link href={`/products/${product.productId}/view`} className="underline-offset-2 hover:underline">
+                              {product.name}
+                            </Link>
                             {product.suspectedUnitMismatch ? (
                               <span className="ml-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-800">
                                 check pack size
                               </span>
                             ) : null}
+                            <Link
+                              href={`/stock/price-suggestions?q=${encodeURIComponent(product.name)}`}
+                              className="ml-2 inline-flex items-center rounded-full border border-[var(--oh-border)] px-2 py-0.5 text-[11px] font-medium text-[var(--oh-primary)] hover:bg-[var(--oh-surface)]"
+                            >
+                              suggest a price
+                            </Link>
                           </th>
                           <td className="px-4 py-3 text-right tabular-nums">{money(product.shelfPrice)}</td>
                           <td className="px-4 py-3 text-right tabular-nums">{money(product.netPrice)}</td>

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { AlertCircle, Download, LoaderCircle, RefreshCw, Search, X } from "lucide-react";
 import { formatStoreEpoch } from "@/lib/retail-date";
 import { friendlyProductName } from "@/lib/product-display-name";
@@ -77,7 +78,9 @@ export function OdooPriceSuggestionsPage() {
   const [loadingMore, setLoadingMore] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
   const [showAll, setShowAll] = useState(false);
-  const [query, setQuery] = useState("");
+  const searchParams = useSearchParams();
+  const initialQuery = searchParams?.get("q") ?? "";
+  const [query, setQuery] = useState(initialQuery);
   const [statusFilter, setStatusFilter] = useState<"all" | SuggestionStatus>("all");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
