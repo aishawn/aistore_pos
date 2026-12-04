@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -156,6 +157,42 @@ class ShopfrontNativeSaleImporterTest {
                 .findFirst().orElseThrow();
         Object[] values = (Object[]) saleInsert.getRawArguments()[2];
         assertEquals(321L, values[4]);
+    }
+
+    @Test
+    void convertsLineCostToPerUnitCostAndKeepsRefundCosts() {
+        assertEquals(new BigDecimal("7.0000"),
+                ShopfrontNativeSaleImporter.unitCost(new BigDecimal("21.00"), new BigDecimal("3")));
+        assertEquals(new BigDecimal("5.0500"),
+                ShopfrontNativeSaleImporter.unitCost(new BigDecimal("-10.10"), new BigDecimal("-2")));
+        assertEquals(new BigDecimal("12.5000"),
+                ShopfrontNativeSaleImporter.unitCost(new BigDecimal("12.50"), BigDecimal.ONE));
+        assertNull(ShopfrontNativeSaleImporter.unitCost(null, BigDecimal.ONE));
+        assertNull(ShopfrontNativeSaleImporter.unitCost(new BigDecimal("12.50"), BigDecimal.ZERO));
+    }
+
+    @Test
+    void storesUnitCostOnImportedSaleLine() throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("shopfront_product_mapping"), any(Object[].class)))
+                .thenReturn(java.util.List.of());
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class)))
+                .thenAnswer(invocation -> invocation.getArgument(0, String.class).contains("INSERT INTO sale")
+                        ? 99L : null);
+
+        var payload = new ObjectMapper().readTree("""
+                [{"external_id":"sf-unit-cost","status":"COMPLETED","created_at":"2026-12-04T01:00:00Z",
+                  "total_price":42.00,"total_tax":3.82,"total_cost":21.00,
+                  "items":[{"id":"line-u","quantity":3,"unit_price":14.00,"line_total":42.00,"cost":21.00,"tax":3.82}]}]
+                """);
+        new ShopfrontNativeSaleImporter(jdbc).upsertSales("skr", 87L, payload);
+
+        var insert = org.mockito.Mockito.mockingDetails(jdbc).getInvocations().stream()
+                .filter(call -> call.getMethod().getName().equals("update")
+                        && call.getArgument(0, String.class).contains("INSERT INTO sale_item"))
+                .findFirst().orElseThrow();
+        Object[] values = (Object[]) insert.getRawArguments()[1];
+        assertEquals(new BigDecimal("7.0000"), values[4]);
     }
 
     @Test

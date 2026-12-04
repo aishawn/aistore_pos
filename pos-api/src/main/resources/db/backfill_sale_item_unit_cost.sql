@@ -1,6 +1,10 @@
 -- One-off: Shopfront sends a line cost (unit cost x quantity) while sale_item.cost is a unit cost
 -- everywhere else (native checkout, reports). Normalise the imported history and keep the original
 -- value so the change is auditable and reversible.
+--
+-- Only history imported BEFORE the unit-cost importer was deployed (2026-12-04 02:04:44 UTC) is
+-- normalised. Imports after that already store a per-unit cost; dividing them again would corrupt
+-- the ledger, so the guard excludes them and the script stays safe to re-run.
 
 CREATE TABLE IF NOT EXISTS sale_cost_normalization (
     sale_item_id BIGINT PRIMARY KEY,
@@ -17,9 +21,10 @@ SELECT si.id, si.sale_id, si.outlet_id, si.quantity, si.cost, ROUND(si.cost / si
 FROM sale_item si
 JOIN sale s ON s.id = si.sale_id
 WHERE s.source_system = 'shopfront'
-  AND si.quantity > 0
+  AND COALESCE(s.updated_at, s.created_at) < TIMESTAMP '2026-12-04 02:04:44'
+  AND si.quantity <> 0
   AND si.cost IS NOT NULL
-  AND si.cost > 0
+  AND si.cost <> 0
 ON CONFLICT (sale_item_id) DO NOTHING;
 
 UPDATE sale_item si

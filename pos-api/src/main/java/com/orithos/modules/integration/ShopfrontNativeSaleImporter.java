@@ -504,7 +504,9 @@ public class ShopfrontNativeSaleImporter {
 
     /** Converts a source line cost into the per-unit cost this ledger stores. */
     static BigDecimal unitCost(BigDecimal lineCost, BigDecimal quantity) {
-        if (lineCost == null || quantity == null || quantity.signum() <= 0) return null;
+        // Refund lines carry a negative quantity and a negative line cost; they must keep a
+        // per-unit cost too, otherwise the day's cost becomes unavailable whenever a refund exists.
+        if (lineCost == null || quantity == null || quantity.signum() == 0) return null;
         return lineCost.divide(quantity, 4, RoundingMode.HALF_UP);
     }
 
