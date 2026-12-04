@@ -271,9 +271,11 @@ public class AiManagerDailyBriefService {
 
         // 1. Yesterday's trade: takings and gross profit against the prior week. Revenue and cost
         // both come from sale lines, because summing the sale header across its lines multiplies it.
+        // Gross profit uses ex-GST line revenue, the same basis as the reports dashboard.
         var dayRows = jdbc.query("""
                 SELECT COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date) AS d,
                        COALESCE(SUM(si.total_price), 0) AS revenue,
+                       COALESCE(SUM(si.total_price - COALESCE(si.tax, 0)), 0) AS net_revenue,
                        COALESCE(SUM(COALESCE(si.cost, COALESCE(pc.landed_cost, pc.cost, p.cost) * si.quantity, 0)), 0) AS cost
                 FROM sale s
                 JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
@@ -284,12 +286,13 @@ public class AiManagerDailyBriefService {
                       >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - 8
                 GROUP BY 1
                 """, (rs, rowNum) -> new Object[]{rs.getDate("d").toLocalDate(),
-                        rs.getDouble("revenue"), rs.getDouble("cost")},
+                        rs.getDouble("revenue"), rs.getDouble("net_revenue"), rs.getDouble("cost")},
                 outletId, zone);
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of(zone));
         Map<java.time.LocalDate, double[]> tradeByDay = new HashMap<>();
         for (Object[] row : dayRows) {
-            tradeByDay.put((java.time.LocalDate) row[0], new double[]{(double) row[1], (double) row[2]});
+            tradeByDay.put((java.time.LocalDate) row[0],
+                    new double[]{(double) row[1], (double) row[2], (double) row[3]});
         }
         double[] yesterday = tradeByDay.get(today.minusDays(1));
         double priorRevenue = 0;
@@ -299,15 +302,15 @@ public class AiManagerDailyBriefService {
             double[] day = tradeByDay.get(today.minusDays(back));
             if (day == null || day[0] <= 0) continue;
             priorRevenue += day[0];
-            priorProfit += day[0] - day[1];
+            priorProfit += day[1] - day[2];
             priorDays++;
         }
         if (yesterday != null && yesterday[0] > 0 && priorDays >= 3) {
             double priorAvgRevenue = priorRevenue / priorDays;
             double priorAvgProfit = priorProfit / priorDays;
-            double profit = yesterday[0] - yesterday[1];
-            double margin = profit / yesterday[0];
-            double priorMargin = priorAvgRevenue > 0 ? priorAvgProfit / priorAvgRevenue : 0;
+            double profit = yesterday[1] - yesterday[2];
+            double margin = yesterday[1] > 0 ? profit / yesterday[1] : 0;
+            double priorMargin = priorRevenue > 0 ? priorProfit / priorRevenue : 0;
             // A margin outside this band means the cost data for the day is not trustworthy.
             boolean marginPlausible = margin > 0.05 && margin < 0.6 && priorMargin > 0.05 && priorMargin < 0.6;
             if (marginPlausible && priorAvgProfit > 0 && profit < priorAvgProfit * 0.8) {
@@ -316,7 +319,7 @@ public class AiManagerDailyBriefService {
                         "Gross profit dropped", "毛利下滑",
                         "Yesterday's gross profit is below the prior-week average.", "昨日毛利低于上周平均水平。",
                         null, null,
-                        Map.of("source", "ORITHOS_COMPLETED_SALES", "revenue", round2(yesterday[0]),
+                        Map.of("source", "ORITHOS_COMPLETED_SALES", "netRevenue", round2(yesterday[1]),
                                 "grossProfit", round2(profit), "marginPct", round2(margin * 100),
                                 "priorAverage", round2(priorAvgProfit), "changePct", round2(changePct)),
                         "/reports/dashboard", "Open reports", "打开报表", true));

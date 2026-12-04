@@ -298,11 +298,11 @@ class AiManagerDailyBriefServiceTest {
         stubStoreSignals(jdbc);
         var json = new ObjectMapper().registerModule(new JavaTimeModule());
         var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
-        // Yesterday: 1,000 revenue on 900 cost (10% margin); prior week averages 30% profit.
+        // Yesterday: 910 net revenue on 819 cost (10% margin); prior week averages 30% profit.
         var rows = new java.util.ArrayList<Object[]>();
-        rows.add(new Object[]{today.minusDays(1), 1000.0d, 900.0d});
+        rows.add(new Object[]{today.minusDays(1), 1000.0d, 910.0d, 819.0d});
         for (int back = 2; back <= 6; back++) {
-            rows.add(new Object[]{today.minusDays(back), 2000.0d, 1400.0d});
+            rows.add(new Object[]{today.minusDays(back), 2000.0d, 1820.0d, 1274.0d});
         }
         doAnswer(invocation -> rows).when(jdbc).query(
                 org.mockito.ArgumentMatchers.contains("SUM(si.total_price)"),
