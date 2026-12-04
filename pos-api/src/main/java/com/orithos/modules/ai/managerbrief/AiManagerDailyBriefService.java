@@ -347,8 +347,8 @@ public class AiManagerDailyBriefService {
         // 3. Refunds: last 7 days against the previous 7.
         double[] recent = refundWindow(outletId, zone, 0);
         double[] prior = refundWindow(outletId, zone, 7);
-        boolean spike = recent[0] >= 3 && prior[0] > 0 && recent[0] > prior[0] * 2;
-        boolean heavy = recent[2] > 0 && recent[1] > 0 && recent[2] / recent[1] > 0.03;
+        boolean spike = recent[0] >= 5 && prior[0] > 0 && recent[0] > prior[0] * 2;
+        boolean heavy = recent[2] > 0 && recent[1] > 0 && recent[2] / recent[1] > 0.02;
         if (spike || heavy) {
             cards.add(new AiManagerDailyBriefResponse.Card("store-refunds", "REFUND_ANOMALY", 7,
                     "Refunds need a look", "退款需要核对",
