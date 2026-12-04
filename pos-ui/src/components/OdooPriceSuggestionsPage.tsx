@@ -140,6 +140,41 @@ function EmptyState({ title, children, action }: { title: string; children: Reac
   );
 }
 
+function SuggestionDetail({
+  product,
+  anchorId,
+  storeTimezone,
+  sources,
+  onChanged,
+}: {
+  product: PriceSuggestionProduct;
+  anchorId: string;
+  storeTimezone: string;
+  sources: CompetitorSource[];
+  onChanged: () => void;
+}) {
+  return (
+    <div
+      id={anchorId}
+      className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 pb-4 pt-3"
+    >
+      <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">{product.reason}</p>
+      <CompetitorPriceEditor
+        productId={product.id}
+        productName={product.name}
+        productSku={product.sku}
+        productVolumeMl={product.volumeMl}
+        productVintage={product.vintage}
+        productAbv={product.abv}
+        storeTimezone={storeTimezone}
+        sources={sources}
+        observations={product.competitorPrices}
+        onChanged={onChanged}
+      />
+    </div>
+  );
+}
+
 export function OdooPriceSuggestionsPage() {
   const [data, setData] = useState<PriceSuggestionData | null>(null);
   const [marginTarget, setMarginTarget] = useState(0.3);
@@ -334,7 +369,7 @@ export function OdooPriceSuggestionsPage() {
             </button>
             <Link
               href="/stock/bulk-price-edit"
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] sm:w-auto"
             >
               Bulk price edit
               <ArrowUpRight size={15} aria-hidden="true" />
@@ -500,7 +535,8 @@ export function OdooPriceSuggestionsPage() {
                 )}
               </EmptyState>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="hidden overflow-x-auto md:block">
                 <table className="w-full min-w-[840px] table-fixed border-collapse text-sm">
                   <caption className="sr-only">Price suggestions sorted by commercial impact</caption>
                   <thead>
@@ -598,7 +634,7 @@ export function OdooPriceSuggestionsPage() {
                                   type="button"
                                   onClick={() => toggleSuggestion(product)}
                                   aria-expanded={expanded}
-                                  aria-controls={`price-suggestion-explanation-${product.id}`}
+                                  aria-controls={`price-suggestion-explanation-${product.id}-table`}
                                   aria-label={expanded ? `Hide details for ${product.name}` : `Show details for ${product.name}`}
                                   className="grid size-9 place-items-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                                 >
@@ -610,24 +646,13 @@ export function OdooPriceSuggestionsPage() {
                           {expanded && (
                             <tr key={`${product.id}-detail`} className="border-b border-[var(--oh-border)] bg-[var(--oh-surface)]">
                               <td colSpan={7} className="px-4 py-3">
-                                <div
-                                  id={`price-suggestion-explanation-${product.id}`}
-                                  className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 pb-4 pt-3"
-                                >
-                                  <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">{product.reason}</p>
-                                  <CompetitorPriceEditor
-                                    productId={product.id}
-                                    productName={product.name}
-                                    productSku={product.sku}
-                                    productVolumeMl={product.volumeMl}
-                                    productVintage={product.vintage}
-                                    productAbv={product.abv}
-                                    storeTimezone={storeTimezone}
-                                    sources={competitorSources}
-                                    observations={product.competitorPrices}
-                                    onChanged={() => void load(true)}
-                                  />
-                                </div>
+                                <SuggestionDetail
+                                  product={product}
+                                  anchorId={`price-suggestion-explanation-${product.id}-table`}
+                                  storeTimezone={storeTimezone}
+                                  sources={competitorSources}
+                                  onChanged={() => void load(true)}
+                                />
                               </td>
                             </tr>
                           )}
@@ -637,6 +662,100 @@ export function OdooPriceSuggestionsPage() {
                   </tbody>
                 </table>
               </div>
+
+              <ul className="divide-y divide-[var(--oh-border)] md:hidden">
+                {visibleItems.map((product) => {
+                  const expanded = expandedId === product.id;
+                  const showBadge = product.status !== "raise" && product.status !== "ok";
+                  return (
+                    <li key={product.id} className={cn("px-4 py-3", expanded && "bg-[var(--oh-paper)]")}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              href={`/products/${product.id}/view`}
+                              onClick={() => trackSuggestion(product, "OPEN_PRODUCT")}
+                              className="min-w-0 truncate text-sm font-semibold text-[var(--oh-text)] hover:text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                            >
+                              {friendlyProductName(product.name)}
+                            </Link>
+                            {showBadge && (
+                              <span
+                                className={cn(
+                                  "inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold",
+                                  product.status === "missing_cost"
+                                    ? "border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]"
+                                    : "border-[var(--oh-border)] bg-[var(--oh-surface)] text-[var(--oh-text-secondary)]",
+                                )}
+                              >
+                                {statusLabel(product.status)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 truncate text-xs text-[var(--oh-muted)]">
+                            {product.sku || "No SKU"} · On hand {number.format(product.onHand)}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          {product.suggestedPrice == null ? (
+                            <p className="text-xs text-[var(--oh-muted)]">{suggestionHint(product.status)}</p>
+                          ) : (
+                            <>
+                              <p className="text-sm font-semibold tabular-nums text-[var(--oh-text)]">{money.format(product.suggestedPrice)}</p>
+                              <p className="text-xs font-semibold tabular-nums text-[var(--oh-orange-dark)]">
+                                +{money.format(product.suggestedPrice - (product.currentPrice ?? 0))}
+                              </p>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-[var(--oh-muted)]">
+                          Sold {product.soldUnits == null ? "—" : number.format(product.soldUnits)}
+                          {" · "}Shelf {product.currentPrice == null ? "—" : money.format(product.currentPrice)}
+                          {" · "}Margin {percent(product.currentMargin)}
+                          {product.suggestedMargin != null ? ` → ${percent(product.suggestedMargin)}` : ""}
+                        </p>
+                        <div className="flex items-center gap-1">
+                          {canBulkEditPriceSuggestion(product) ? (
+                            <Link
+                              href={bulkEditHref(product)}
+                              onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
+                              className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                            >
+                              Edit price
+                            </Link>
+                          ) : (
+                            <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">Fix stock first</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleSuggestion(product)}
+                            aria-expanded={expanded}
+                            aria-controls={`price-suggestion-explanation-${product.id}-card`}
+                            aria-label={expanded ? `Hide details for ${product.name}` : `Show details for ${product.name}`}
+                            className="grid size-9 place-items-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                          >
+                            <ChevronDown size={16} aria-hidden="true" className={cn("transition-transform", expanded && "rotate-180")} />
+                          </button>
+                        </div>
+                      </div>
+                      {expanded && (
+                        <div className="mt-3">
+                          <SuggestionDetail
+                            product={product}
+                            anchorId={`price-suggestion-explanation-${product.id}-card`}
+                            storeTimezone={storeTimezone}
+                            sources={competitorSources}
+                            onChanged={() => void load(true)}
+                          />
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              </>
             )}
 
             <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
