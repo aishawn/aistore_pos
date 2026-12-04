@@ -156,6 +156,8 @@ public class AiManagerDailyBriefService {
                 }
             }
         }
+        addStoreSignals(tenant, facts, cards);
+
         cards.sort(Comparator.comparingInt(AiManagerDailyBriefResponse.Card::priority)
                 .thenComparing(card -> card.productName() == null ? "" : card.productName(), String.CASE_INSENSITIVE_ORDER)
                 .thenComparing(card -> card.productId() == null ? 0L : card.productId()));
@@ -246,6 +248,160 @@ public class AiManagerDailyBriefService {
         var completion = provider.completeStructured(new AiTenantContext(tenant.vendorId(), outlet,
                 tenant.userId(), "manager-daily-brief"), AiTask.EXPLANATION, PROMPT, input, Explanations.class);
         return validateExplanations(batch, completion.value() == null ? null : completion.value().explanations()).explanations();
+    }
+
+    /**
+     * Store-level signals that are not inventory exceptions: trade drift, cost outrunning the
+     * pricing basis, refund anomalies and batches about to expire. Each one is data-gated, so a
+     * quiet store produces no noise.
+     */
+    private void addStoreSignals(TenantContext tenant, ReplenishmentWorkspaceView facts,
+                                 List<AiManagerDailyBriefResponse.Card> cards) {
+        long outletId = tenant.requireOutletId();
+        String zone = facts.inventoryHistory() == null || facts.inventoryHistory().businessTimezone() == null
+                ? businessTimezone.zoneForVendor(tenant.vendorId()).getId()
+                : facts.inventoryHistory().businessTimezone();
+
+        // 1. Yesterday's takings against the prior week. Gross profit is deliberately not reported:
+        // imported Shopfront sale lines carry a line-level cost, so a per-unit margin would be wrong
+        // until that line-cost semantics is fixed.
+        var dayRows = jdbc.query("""
+                SELECT COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date) AS d,
+                       COALESCE(SUM(s.total_price), 0) AS revenue
+                FROM sale s
+                WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL AND s.linked_sale_id IS NULL
+                  AND COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date)
+                      >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - 8
+                GROUP BY 1
+                """, (rs, rowNum) -> new Object[]{rs.getDate("d").toLocalDate(), rs.getDouble("revenue")},
+                outletId, zone);
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of(zone));
+        Map<java.time.LocalDate, Double> revenueByDay = new HashMap<>();
+        for (Object[] row : dayRows) {
+            revenueByDay.put((java.time.LocalDate) row[0], (double) row[1]);
+        }
+        Double yesterday = revenueByDay.get(today.minusDays(1));
+        double priorTotal = 0;
+        int priorDays = 0;
+        for (int back = 2; back <= 8; back++) {
+            Double revenue = revenueByDay.get(today.minusDays(back));
+            if (revenue == null || revenue <= 0) continue;
+            priorTotal += revenue;
+            priorDays++;
+        }
+        if (yesterday != null && yesterday > 0 && priorDays >= 3) {
+            double priorAvg = priorTotal / priorDays;
+            if (priorAvg > 0 && yesterday < priorAvg * 0.75) {
+                double changePct = (yesterday - priorAvg) / priorAvg * 100;
+                cards.add(new AiManagerDailyBriefResponse.Card("store-revenue-trend", "STORE_REVENUE_TREND", 5,
+                        "Takings are down", "营业额下滑",
+                        "Yesterday's takings are well below the prior-week average.", "昨日营业额明显低于上周平均水平。",
+                        null, null,
+                        Map.of("source", "ORITHOS_COMPLETED_SALES", "revenue", round2(yesterday),
+                                "priorAverage", round2(priorAvg), "changePct", round2(changePct)),
+                        "/reports/dashboard", "Open reports", "打开报表", true));
+            }
+        }
+
+        // 2. Cost observed on purchase lines above the catalogue value pricing was set from.
+        var overRows = jdbc.query("""
+                WITH sold AS (
+                    SELECT si.product_id, SUM(si.quantity) AS units
+                    FROM sale s JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                    WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL AND s.linked_sale_id IS NULL
+                      AND COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date)
+                          >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - 28
+                    GROUP BY si.product_id
+                )
+                SELECT p.id, p.name, p.cost AS catalogue, pc.landed_cost, sold.units
+                FROM product p
+                JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
+                JOIN sold ON sold.product_id = p.id
+                WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+                  AND COALESCE(p.cost, 0) > 0 AND pc.landed_cost > p.cost * 1.02
+                ORDER BY (pc.landed_cost / p.cost) DESC, sold.units DESC
+                LIMIT 3
+                """, (rs, rowNum) -> new Object[]{rs.getLong("id"), rs.getString("name"),
+                        rs.getDouble("catalogue"), rs.getDouble("landed_cost"), rs.getDouble("units")},
+                outletId, zone, outletId);
+        for (Object[] row : overRows) {
+            double catalogue = (double) row[2];
+            double landed = (double) row[3];
+            cards.add(new AiManagerDailyBriefResponse.Card("product-" + row[0] + "-cost-above-price", "COST_ABOVE_PRICE", 6,
+                    "Cost is above the pricing basis", "成本已高于定价基准",
+                    "Purchase cost is above the catalogue cost the shelf price was set from.", "采购成本已高于货架价的定价基准。",
+                    (Long) row[0], (String) row[1],
+                    Map.of("source", "ORITHOS_PURCHASE_LINES_AND_CATALOGUE", "catalogueCost", round2(catalogue),
+                            "landedCost", round2(landed), "increasePct", round2((landed - catalogue) / catalogue * 100),
+                            "soldUnits28d", round2((double) row[4])),
+                    "/products/" + row[0] + "/view", "Review the price", "核对售价", true));
+        }
+
+        // 3. Refunds: last 7 days against the previous 7.
+        double[] recent = refundWindow(outletId, zone, 0);
+        double[] prior = refundWindow(outletId, zone, 7);
+        boolean spike = recent[0] >= 3 && prior[0] > 0 && recent[0] > prior[0] * 2;
+        boolean heavy = recent[2] > 0 && recent[1] > 0 && recent[2] / recent[1] > 0.03;
+        if (spike || heavy) {
+            cards.add(new AiManagerDailyBriefResponse.Card("store-refunds", "REFUND_ANOMALY", 7,
+                    "Refunds need a look", "退款需要核对",
+                    "Refund volume or value is above the normal range.", "退款笔数或金额高于正常范围。",
+                    null, null,
+                    Map.of("source", "ORITHOS_COMPLETED_SALES", "refundCount7d", recent[0],
+                            "refundAmount7d", round2(recent[3]), "refundRate", round2(recent[2] * 100),
+                            "priorRefundCount7d", prior[0]),
+                    "/reports/daily-sales", "Review refunds", "查看退款", true));
+        }
+
+        // 4. Received batches expiring within seven days that still have stock on them.
+        var expiryRows = jdbc.query("""
+                SELECT p.id, p.name, prb.batch_code, prb.expiry_date, prb.date_type, prb.inventory_quantity
+                FROM purchase_receipt_batch prb
+                JOIN purchase_receipt_line prl ON prl.id = prb.receipt_line_id
+                JOIN product p ON p.id = prl.product_id AND p.outlet_id = ?
+                WHERE prb.inventory_quantity > 0 AND p.deleted_at IS NULL
+                  AND prb.expiry_date BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - 1
+                                         AND (CURRENT_TIMESTAMP AT TIME ZONE ?)::date + 7
+                ORDER BY prb.expiry_date, p.name
+                LIMIT 3
+                """, (rs, rowNum) -> new Object[]{rs.getLong("id"), rs.getString("name"),
+                        rs.getString("batch_code"), rs.getDate("expiry_date").toLocalDate(),
+                        rs.getString("date_type"), rs.getDouble("inventory_quantity")}, outletId, zone, zone);
+        for (Object[] row : expiryRows) {
+            cards.add(new AiManagerDailyBriefResponse.Card("product-" + row[0] + "-expiring-" + row[2], "EXPIRING_STOCK", 8,
+                    "Batch expiring soon", "批次即将到期",
+                    "A received batch expires within seven days and still has stock.", "已收货批次在 7 天内到期且仍有库存。",
+                    (Long) row[0], (String) row[1],
+                    Map.of("source", "ORITHOS_RECEIPT_BATCHES", "batch", row[2], "expiryDate", row[3].toString(),
+                            "dateType", row[4] == null ? "UNKNOWN" : row[4], "units", round2((double) row[5])),
+                    "/stock/replenishment", "Review the batch", "核对批次", true));
+        }
+    }
+
+    /** [refundCount, revenue, refundRate, refundAmount] for a 7-day window starting {@code daysAgo}. */
+    private double[] refundWindow(long outletId, String zone, int daysAgo) {
+        Object[] row = jdbc.queryForObject("""
+                SELECT COUNT(*) FILTER (WHERE COALESCE(s.total_price, 0) < 0 OR s.refund_reason IS NOT NULL OR s.linked_sale_id IS NOT NULL) AS refund_count,
+                       COALESCE(SUM(CASE WHEN COALESCE(s.total_price, 0) >= 0 THEN s.total_price ELSE 0 END), 0) AS revenue,
+                       COALESCE(SUM(ABS(s.total_price)) FILTER (WHERE COALESCE(s.total_price, 0) < 0 OR s.refund_reason IS NOT NULL OR s.linked_sale_id IS NOT NULL), 0) AS refund_amount
+                FROM sale s
+                WHERE s.outlet_id = ?
+                  AND COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date)
+                      >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
+                  AND COALESCE(s.business_date, s.local_sold_at::date, s.created_at::date)
+                      < (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
+                """, (rs, rowNum) -> new Object[]{rs.getDouble("refund_count"), rs.getDouble("revenue"),
+                        rs.getDouble("refund_amount")},
+                outletId, zone, daysAgo + 7, zone, daysAgo);
+        double count = row == null ? 0 : (double) row[0];
+        double revenue = row == null ? 0 : (double) row[1];
+        double amount = row == null ? 0 : (double) row[2];
+        double rate = revenue > 0 ? amount / revenue : 0;
+        return new double[]{count, revenue, rate, amount};
+    }
+
+    private static double round2(double value) {
+        return Math.round(value * 100d) / 100d;
     }
 
     /**

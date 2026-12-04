@@ -43,6 +43,7 @@ class AiManagerDailyBriefServiceTest {
         var zones = mock(BusinessTimezoneService.class);
         var provider = mock(ObjectProvider.class);
         var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
         var objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
         var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
         var row = storedBrief(objectMapper, today, 4);
@@ -63,6 +64,7 @@ class AiManagerDailyBriefServiceTest {
         var zones = mock(BusinessTimezoneService.class);
         var provider = mock(ObjectProvider.class);
         var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
         var objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
         var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
         when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
@@ -102,6 +104,7 @@ class AiManagerDailyBriefServiceTest {
         var zones = mock(BusinessTimezoneService.class);
         var provider = mock(ObjectProvider.class);
         var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
         var json = new ObjectMapper().registerModule(new JavaTimeModule());
         var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
         var input = new java.util.concurrent.atomic.AtomicReference<String>();
@@ -145,6 +148,7 @@ class AiManagerDailyBriefServiceTest {
         var zones = mock(BusinessTimezoneService.class);
         var provider = mock(ObjectProvider.class);
         var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
         var json = new ObjectMapper().registerModule(new JavaTimeModule());
         var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
         AiGateway gateway = new AiGateway() {
@@ -182,6 +186,7 @@ class AiManagerDailyBriefServiceTest {
         var zones = mock(BusinessTimezoneService.class);
         var provider = mock(ObjectProvider.class);
         var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
         var json = new ObjectMapper().registerModule(new JavaTimeModule());
         var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
         AiGateway gateway = new AiGateway() {
@@ -224,6 +229,7 @@ class AiManagerDailyBriefServiceTest {
         var zones = mock(BusinessTimezoneService.class);
         var provider = mock(ObjectProvider.class);
         var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
         var json = new ObjectMapper().registerModule(new JavaTimeModule());
         var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
         var calls = new java.util.concurrent.atomic.AtomicInteger();
@@ -281,6 +287,13 @@ class AiManagerDailyBriefServiceTest {
         assertEquals("Supplier missing.", bare.explanations().getFirst().summaryEn());
     }
 
+    /** The brief now also queries store signals; a bare mock would return null lists. */
+    private static void stubStoreSignals(JdbcTemplate jdbc) {
+        org.mockito.Mockito.doReturn(List.of()).when(jdbc).query(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.RowMapper.class),
+                org.mockito.ArgumentMatchers.any(Object[].class));
+    }
     private static AiManagerDailyBriefService service(AiManagerDailyBriefMapper mapper,
                                                        ReplenishmentWorkspaceService replenishment,
                                                        BusinessTimezoneService zones, ObjectMapper json,

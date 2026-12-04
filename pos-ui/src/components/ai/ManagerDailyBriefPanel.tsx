@@ -23,6 +23,10 @@ const groupLabels: Record<string, { en: string; zh: string }> = {
   RECENT_SALES_NO_STOCK: { en: "Sales with no stock", zh: "有销量但无库存" },
   SUPPLIER_DATA_MISSING: { en: "Supplier details", zh: "供应商资料" },
   COST_DATA_MISSING: { en: "Cost data", zh: "成本资料" },
+  STORE_REVENUE_TREND: { en: "Takings", zh: "营业额" },
+  COST_ABOVE_PRICE: { en: "Cost above pricing basis", zh: "成本高于定价基准" },
+  REFUND_ANOMALY: { en: "Refunds", zh: "退款" },
+  EXPIRING_STOCK: { en: "Expiring batches", zh: "临期批次" },
 };
 
 export function ManagerDailyBriefPanel({ responseLanguage, fullWidth = false }: { responseLanguage?: AssistantResponseLanguage; fullWidth?: boolean }) {
