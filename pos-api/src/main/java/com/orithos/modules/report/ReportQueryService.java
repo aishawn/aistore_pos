@@ -128,7 +128,7 @@ public class ReportQueryService {
                 FROM sale s
                 LEFT JOIN (
                   SELECT si.sale_id,
-                         SUM(si.cost) AS shopfront_cost,
+                         SUM(si.cost * COALESCE(si.quantity, 0)) AS shopfront_cost,
                          COUNT(*) AS line_count,
                          COUNT(*) FILTER (WHERE si.cost IS NULL) AS missing_shopfront_cost_count,
                          SUM(COALESCE(si.cost, pc.landed_cost, pc.average_cost, pc.cost,
@@ -503,8 +503,7 @@ public class ReportQueryService {
                 FROM sale s
                 LEFT JOIN LATERAL (
                   SELECT COUNT(*) AS line_count,
-                         SUM(CASE WHEN s.source_system = 'shopfront' THEN si.cost
-                                  ELSE si.cost * si.quantity END) AS cost,
+                         SUM(si.cost * si.quantity) AS cost,
                          COUNT(*) FILTER (WHERE si.cost IS NULL) AS missing_cost_count,
                          SUM(si.tax) AS tax,
                          COUNT(*) FILTER (WHERE si.tax IS NULL) AS missing_tax_count
@@ -727,7 +726,7 @@ public class ReportQueryService {
                 FROM sale s
                 LEFT JOIN (
                   SELECT si.sale_id,
-                         SUM(si.cost) AS shopfront_cost,
+                         SUM(si.cost * COALESCE(si.quantity, 0)) AS shopfront_cost,
                          COUNT(*) AS line_count,
                          COUNT(*) FILTER (WHERE si.cost IS NULL) AS missing_shopfront_cost_count,
                          SUM(COALESCE(si.cost, pc.landed_cost, pc.average_cost, pc.cost,
@@ -768,7 +767,7 @@ public class ReportQueryService {
                 FROM sale s
                 LEFT JOIN (
                   SELECT si.sale_id,
-                         SUM(si.cost) AS shopfront_cost,
+                         SUM(si.cost * COALESCE(si.quantity, 0)) AS shopfront_cost,
                          COUNT(*) AS line_count,
                          COUNT(*) FILTER (WHERE si.cost IS NULL) AS missing_shopfront_cost_count,
                          SUM(COALESCE(si.cost, pc.landed_cost, pc.average_cost, pc.cost,
