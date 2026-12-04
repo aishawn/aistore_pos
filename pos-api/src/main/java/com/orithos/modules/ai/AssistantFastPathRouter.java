@@ -48,8 +48,8 @@ public final class AssistantFastPathRouter {
             "^(?:(?:sales|revenue|takings|turnover)\\s+(?:for\\s+)?(?:last|past|previous)\\s+\\d+\\s+days?|"
                     + "how much did we (?:make|take|sell)\\s+in the (?:last|past|previous)\\s+\\d+\\s+days?|"
                     + "(?:last|past|previous)\\s+\\d+\\s+days?\\s+(?:sales|revenue|takings|turnover)|"
-                    + "(?:近|最近|过去)\\s*\\d+\\s*天(?:的)?(?:销售额?|营业额|流水)(?:多少|怎么样|如何)?|"
-                    + "(?:近|最近)一(?:周|星期)(?:的)?(?:销售额?|营业额|流水)(?:多少|怎么样|如何)?)[?.!。！？]*$",
+                    + "(?:近|最近|过去)\\s*\\d+\\s*天(?:的)?(?:销售额?|营业额|流水)(?:(?:是|有)?(?:多少|怎么样|如何))?|"
+                    + "(?:近|最近)一(?:周|星期)(?:的)?(?:销售额?|营业额|流水)(?:(?:是|有)?(?:多少|怎么样|如何))?)[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern LAST_WEEK_SALES = Pattern.compile(
             "^(?:(?:sales|revenue|takings|turnover)\\s+(?:for\\s+)?(?:the\\s+)?(?:last|previous)\\s+week|"

@@ -42,6 +42,9 @@ class AssistantFastPathRouterTest {
         assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("昨天销售额").intent());
         assertEquals("report_qty", AssistantFastPathRouter.maybeMatch("units sold past 30 days").intent());
         assertEquals("report_qty", AssistantFastPathRouter.maybeMatch("最近7天销量").intent());
+        assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("最近7天销售额是多少").intent());
+        assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("过去30天的营业额是多少？").intent());
+        assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("最近一周的销售额是多少").intent());
     }
 
     @Test
