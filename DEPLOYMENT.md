@@ -29,6 +29,7 @@ These are the only switches that decide whether an AI capability is live. **`AI_
 | `AI_COMMANDS_ENABLED` | command parsing | `false` | `true` | Whether the assistant may produce an AI command draft at all. |
 | `AI_COMMANDS_EXECUTION_ENABLED` | `app.ai.commands.execution-enabled` | `false` | `false` | Whether a confirmed draft may write (price, product name, customer phone/email). Keep `false` until command writes have their own approval + read-back evidence. |
 | `AI_DECISION_SHADOW_ENABLED` | `app.ai.decision.shadow.enabled` | `true` | not set | Nightly shadow audit rows at 23:55 store time. Never writes purchases or prices. |
+| `AI_RETAIL_SHADOW_ENABLED` + `AI_RETAIL_TENANT_BY_VENDOR` | `app.ai.retail.*` | `false` / empty | not set | Read-only "AI replenishment (shadow)" dashboard card. `GET /api/ai/retail/shadow` only; no LLM call, no approval, no write. The vendor→tenant map (e.g. `55:skr`) is required; an unmapped vendor sees nothing. Reuses `AI_SERVICE_TOKEN`. |
 | `AI_SERVICE_BASE_URL` / `AI_FORECAST_BASE_URL` | gateway/forecast endpoints | `https://ai.orithos.com.au` | set | Where POS calls the AI services. |
 
 Rules for changing them:
@@ -36,6 +37,7 @@ Rules for changing them:
 1. Change the switch **and** the runtime check in the same task; do not flip a switch and then claim the feature works from the code alone.
 2. `AI_FORECAST_ENABLED=true` does not imply forecast-driven ordering. That requires wiring `ForecastService` into `ReplenishmentWorkspaceService` and is a separate, evidence-gated change.
 3. Never enable `AI_COMMANDS_EXECUTION_ENABLED` in production without the command write path's permission, idempotency, and read-back checks in place.
+4. `AI_RETAIL_SHADOW_ENABLED=true` requires `AI_SERVICE_TOKEN` and a tenant that actually has a daily shadow run (currently `skr`). The card is read-only: it never approves, drafts a purchase order, or changes a price, and it does not lift the 28-day inventory gate.
 
 ## Database Cutover Reconciliation (2026-11-12)
 

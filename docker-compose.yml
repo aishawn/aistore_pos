@@ -83,6 +83,11 @@ services:
       AI_FORECAST_READ_TIMEOUT_MS: ${AI_FORECAST_READ_TIMEOUT_MS:-190000}
       AI_FORECAST_MAX_HISTORY_DAYS: ${AI_FORECAST_MAX_HISTORY_DAYS:-365}
       AI_FORECAST_MAX_PRODUCTS: ${AI_FORECAST_MAX_PRODUCTS:-2000}
+      # Read-only AI replenishment shadow card. Off by default; mapping is explicit
+      # per vendor so a store can never read another tenant's shadow data.
+      AI_RETAIL_SHADOW_ENABLED: ${AI_RETAIL_SHADOW_ENABLED:-false}
+      AI_RETAIL_TENANT_BY_VENDOR: ${AI_RETAIL_TENANT_BY_VENDOR:-}
+      AI_RETAIL_STORE_ID: ${AI_RETAIL_STORE_ID:-main}
       AI_REPORT_RO_USER: ${AI_REPORT_RO_USER:-orithos_ai_ro}
       AI_REPORT_RO_PASSWORD: ${AI_REPORT_RO_PASSWORD:-}
       SHOPFRONT_INTEGRATION_ENABLED: ${SHOPFRONT_INTEGRATION_ENABLED:-false}

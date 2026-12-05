@@ -28,6 +28,7 @@ import { useAiAssistant } from "@/lib/ai-assistant";
 import type { SidebarGroupItem, SidebarSubGroup } from "@/lib/sidebar-navigation";
 import { DashboardIntroAnimation } from "./AiTransitionOverlay";
 import { DailyBriefInsight } from "./ai/DailyBriefInsight";
+import { RetailShadowCard } from "./ai/RetailShadowCard";
 const modules = [
   {
     label: "Sell",
@@ -346,6 +347,7 @@ export function OverviewPageContent({
                   </div>
                   {loading && !data ? <div className="ov-insights-loading" aria-busy="true" aria-label="Loading quick insights">{[0, 1].map((item) => <div key={item}><span className="ov-skeleton" /><span><i className="ov-skeleton" /><i className="ov-skeleton" /></span></div>)}</div> : !data && error ? <p className="ov-pulse-pending" role="status">Insights will appear when store data is available.</p> : <ul><DailyBriefInsight />{insights.map((insight) => <li key={insight.href} className={`ov-insight-${insight.tone}`}><Link href={insight.href}><span className="ov-insight-bullet"><ArrowUpRight size={15} /></span><span><strong>{insight.title}</strong><small>{insight.description}</small></span><ArrowRight size={16} /></Link></li>)}</ul>}
                 </section>
+                <RetailShadowCard />
               </aside>
             </div>
             <DashboardAiBar disabled={transitionState !== "idle"} onSend={(question, element) => openAssistant("ai-bar", element, question)} />
