@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import {
@@ -257,6 +258,10 @@ function ReadyBody({
           Recent runs: {runs.slice(0, 4).map((run) => `${formatShadowDate(run.asOf)} · ${run.skusToOrder}`).join("  ·  ")}
         </p>
       ) : null}
+
+      <Link href="/stock/replenishment/ai-shadow" className="ov-shadow-view-all">
+        View all suggestions
+      </Link>
 
       <p className="ov-shadow-note">Shadow mode · no purchase orders or price changes.</p>
     </>

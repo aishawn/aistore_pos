@@ -42,11 +42,32 @@ export type ShadowLine = {
   suggestedUnits: number | null;
   orderValueExGst: string | null;
   daysOfStock: number | null;
+  demandPerDay?: number | null;
   supplierName: string | null;
   confidence: string;
   dataQuality: string;
   issues: string[];
   draftAllowed: boolean;
+  posProductId?: number | null;
+  onHand?: number | null;
+  onOrder?: number | null;
+  leadTimeDays?: number | null;
+};
+
+export type ShadowPricingLine = {
+  skuId: string | null;
+  name: string | null;
+  category: string | null;
+  status: string;
+  currentPriceIncGst: string | null;
+  suggestedPriceIncGst: string | null;
+  deltaIncGst: string | null;
+  currentMargin: string | null;
+  suggestedMargin: string | null;
+  floorPriceIncGst: string | null;
+  targetMargin: string | null;
+  stockUnits: number | null;
+  reasons: string[];
 };
 
 export type ShadowRun = {
@@ -86,6 +107,7 @@ export type ShadowSnapshot = {
       insufficient: number;
       marginsImproved: number;
     };
+    lines: ShadowPricingLine[];
   } | null;
   recentRuns: ShadowRun[];
   warnings: string[];
@@ -166,4 +188,155 @@ export function shadowTone(mode: string | null | undefined): "advisory" | "shado
 
 export function shadowHasNonDraftWarning(snapshot: ShadowSnapshot | null): boolean {
   return Boolean(snapshot?.warnings?.includes(SHADOW_WARNING_NON_DRAFT));
+}
+
+/* -------------------------------------------------------------------------- */
+/* Detail-page helpers (pure, unit-tested)                                     */
+/* -------------------------------------------------------------------------- */
+
+function moneyValue(value: string | number | null | undefined): number {
+  const numeric = typeof value === "number" ? value : Number.parseFloat(value ?? "");
+  return Number.isFinite(numeric) ? numeric : 0;
+}
+
+const RISK_RANK: Record<string, number> = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+
+export type ReplenishmentFilter = {
+  query?: string;
+  risk?: "ALL" | "HIGH" | "MEDIUM" | "LOW";
+  criticalOnly?: boolean;
+};
+
+export type ReplenishmentSort = "risk" | "value" | "days";
+
+export function filterReplenishmentLines(
+  lines: ShadowLine[],
+  filter: ReplenishmentFilter = {},
+): ShadowLine[] {
+  const query = (filter.query ?? "").trim().toLowerCase();
+  const risk = filter.risk ?? "ALL";
+  return lines.filter((line) => {
+    if (risk !== "ALL" && line.risk !== risk) return false;
+    if (filter.criticalOnly && !(line.daysOfStock != null && line.daysOfStock < 7)) return false;
+    if (!query) return true;
+    const haystack = [line.name, line.skuId, line.supplierName]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(query);
+  });
+}
+
+export function sortReplenishmentLines(
+  lines: ShadowLine[],
+  sort: ReplenishmentSort = "risk",
+): ShadowLine[] {
+  return [...lines].sort((a, b) => {
+    if (sort === "value") return moneyValue(b.orderValueExGst) - moneyValue(a.orderValueExGst);
+    if (sort === "days") {
+      return (a.daysOfStock ?? Number.MAX_SAFE_INTEGER) - (b.daysOfStock ?? Number.MAX_SAFE_INTEGER);
+    }
+    const rank = (RISK_RANK[a.risk] ?? 9) - (RISK_RANK[b.risk] ?? 9);
+    if (rank !== 0) return rank;
+    return moneyValue(b.orderValueExGst) - moneyValue(a.orderValueExGst);
+  });
+}
+
+/** Share of total suggested value covered by the first N lines (already sorted by value). */
+export function topValueShare(lines: ShadowLine[], count: number): number {
+  const total = lines.reduce((sum, line) => sum + moneyValue(line.orderValueExGst), 0);
+  if (total <= 0) return 0;
+  const sorted = [...lines].sort(
+    (a, b) => moneyValue(b.orderValueExGst) - moneyValue(a.orderValueExGst),
+  );
+  const top = sorted.slice(0, Math.max(0, count)).reduce((sum, line) => sum + moneyValue(line.orderValueExGst), 0);
+  return Math.round((top / total) * 1000) / 10;
+}
+
+export function filterPricingLines(lines: ShadowPricingLine[], query: string): ShadowPricingLine[] {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return lines;
+  return lines.filter((line) =>
+    [line.name, line.skuId, line.category].filter(Boolean).join(" ").toLowerCase().includes(needle),
+  );
+}
+
+export function formatMargin(fraction: string | number | null | undefined): string {
+  const numeric = typeof fraction === "number" ? fraction : Number.parseFloat(fraction ?? "");
+  if (!Number.isFinite(numeric)) return "—";
+  return `${(numeric * 100).toFixed(1)}%`;
+}
+
+export function formatSignedMoney(value: string | number | null | undefined): string {
+  const numeric = typeof value === "number" ? value : Number.parseFloat(value ?? "");
+  if (!Number.isFinite(numeric)) return "—";
+  const formatted = formatShadowMoney(Math.abs(numeric));
+  if (numeric > 0) return `+${formatted}`;
+  if (numeric < 0) return `-${formatted}`;
+  return formatted;
+}
+
+function toCsv(rows: string[][]): string {
+  return rows
+    .map((row) =>
+      row
+        .map((cell) => {
+          const text = String(cell ?? "");
+          return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+        })
+        .join(","),
+    )
+    .join("\r\n");
+}
+
+function numberCell(value: number | null | undefined): string {
+  return value == null || !Number.isFinite(value) ? "" : String(value);
+}
+
+export function replenishmentCsv(lines: ShadowLine[]): string {
+  const rows: string[][] = [[
+    "SKU", "Product", "Supplier", "On hand", "On order", "Days of stock", "Demand per day",
+    "Suggested units", "Value ex GST", "Risk", "Lead time days", "Issues",
+  ]];
+  for (const line of lines) {
+    rows.push([
+      line.skuId ?? "",
+      line.name ?? "",
+      line.supplierName ?? "",
+      numberCell(line.onHand),
+      numberCell(line.onOrder),
+      numberCell(line.daysOfStock),
+      numberCell(line.demandPerDay),
+      numberCell(line.suggestedUnits),
+      line.orderValueExGst ?? "",
+      line.risk,
+      numberCell(line.leadTimeDays),
+      (line.issues ?? []).map(shadowIssueLabel).join(" | "),
+    ]);
+  }
+  return toCsv(rows);
+}
+
+export function pricingCsv(lines: ShadowPricingLine[]): string {
+  const rows: string[][] = [[
+    "SKU", "Product", "Category", "Current price inc GST", "Suggested price inc GST",
+    "Delta inc GST", "Current margin", "Suggested margin", "Floor price inc GST",
+    "Stock units", "Reasons",
+  ]];
+  for (const line of lines) {
+    rows.push([
+      line.skuId ?? "",
+      line.name ?? "",
+      line.category ?? "",
+      line.currentPriceIncGst ?? "",
+      line.suggestedPriceIncGst ?? "",
+      line.deltaIncGst ?? "",
+      line.currentMargin ?? "",
+      line.suggestedMargin ?? "",
+      line.floorPriceIncGst ?? "",
+      numberCell(line.stockUnits),
+      (line.reasons ?? []).join(" | "),
+    ]);
+  }
+  return toCsv(rows);
 }

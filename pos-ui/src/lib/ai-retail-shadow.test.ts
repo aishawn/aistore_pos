@@ -3,15 +3,23 @@ import { test } from "node:test";
 import {
   SHADOW_WARNING_NON_DRAFT,
   SHADOW_WARNING_READINESS,
+  filterPricingLines,
+  filterReplenishmentLines,
+  formatMargin,
   formatShadowDate,
   formatShadowMoney,
   formatShadowPercent,
   formatShadowUnits,
+  formatSignedMoney,
+  pricingCsv,
+  replenishmentCsv,
   shadowHasNonDraftWarning,
   shadowIssueLabel,
   shadowIssueRows,
   shadowShouldRender,
   shadowTone,
+  sortReplenishmentLines,
+  topValueShare,
   type ShadowSnapshot,
   type ShadowSummary,
 } from "./ai-retail-shadow";
@@ -102,4 +110,90 @@ test("detects the non-draft canary warning", () => {
   assert.equal(shadowHasNonDraftWarning(snapshot({ warnings: [SHADOW_WARNING_NON_DRAFT] })), true);
   assert.equal(shadowHasNonDraftWarning(snapshot({ warnings: [SHADOW_WARNING_READINESS] })), false);
   assert.equal(shadowHasNonDraftWarning(null), false);
+});
+
+const detailLines = [
+  {
+    skuId: "SKU-A", name: "Henschke Shiraz", status: "REORDER", risk: "HIGH",
+    suggestedUnits: 24, orderValueExGst: "2064.48", daysOfStock: 4.67,
+    demandPerDay: 5.1, supplierName: "Supplier A", confidence: "HIGH",
+    dataQuality: "VALID", issues: [], draftAllowed: false, onHand: 3, leadTimeDays: 7,
+  },
+  {
+    skuId: "SKU-B", name: "Gordons Pink 1L", status: "REORDER", risk: "MEDIUM",
+    suggestedUnits: 6, orderValueExGst: "391.74", daysOfStock: 0,
+    demandPerDay: 0.2, supplierName: "Supplier B", confidence: "HIGH",
+    dataQuality: "VALID", issues: ["COST_MISSING"], draftAllowed: false, onHand: 0,
+  },
+  {
+    skuId: "SKU-C", name: "Bond Street Blue", status: "REORDER", risk: "LOW",
+    suggestedUnits: 10, orderValueExGst: "420.80", daysOfStock: 12.6,
+    demandPerDay: 0.8, supplierName: "Supplier C", confidence: "HIGH",
+    dataQuality: "VALID", issues: [], draftAllowed: false, onHand: 11,
+  },
+] satisfies import("./ai-retail-shadow").ShadowLine[];
+
+test("filters replenishment lines by text, risk and criticality", () => {
+  assert.equal(filterReplenishmentLines(detailLines, { query: "gordon" }).length, 1);
+  assert.equal(filterReplenishmentLines(detailLines, { query: "supplier c" }).length, 1);
+  assert.equal(filterReplenishmentLines(detailLines, { risk: "HIGH" }).length, 1);
+  assert.equal(filterReplenishmentLines(detailLines, { criticalOnly: true }).length, 2);
+  assert.equal(filterReplenishmentLines(detailLines).length, 3);
+});
+
+test("sorts replenishment lines by risk, value and days", () => {
+  assert.deepEqual(sortReplenishmentLines(detailLines, "risk").map((line) => line.skuId),
+    ["SKU-A", "SKU-B", "SKU-C"]);
+  assert.deepEqual(sortReplenishmentLines(detailLines, "value").map((line) => line.skuId),
+    ["SKU-A", "SKU-C", "SKU-B"]);
+  assert.deepEqual(sortReplenishmentLines(detailLines, "days").map((line) => line.skuId),
+    ["SKU-B", "SKU-A", "SKU-C"]);
+});
+
+test("reports the top-N value share", () => {
+  assert.equal(topValueShare(detailLines, 1), 71.8);
+  assert.equal(topValueShare(detailLines, 2), 86.4);
+  assert.equal(topValueShare([], 5), 0);
+});
+
+test("formats margins and signed money deltas", () => {
+  assert.equal(formatMargin("0.30"), "30.0%");
+  assert.equal(formatMargin(null), "—");
+  assert.equal(formatSignedMoney("-5.50"), "-$5.50");
+  assert.equal(formatSignedMoney("2.00"), "+$2.00");
+  assert.equal(formatSignedMoney("0"), "$0.00");
+});
+
+test("exports replenishment rows as quoted CSV", () => {
+  const csv = replenishmentCsv(detailLines);
+  const lines = csv.split("\r\n");
+  assert.equal(lines.length, 4);
+  assert.ok(lines[0].startsWith("SKU,Product,Supplier"));
+  assert.ok(lines[1].includes("Henschke Shiraz"));
+  assert.ok(lines[2].includes("Missing cost"));
+});
+
+test("filters pricing lines by text", () => {
+  const rows = [{
+    skuId: "SKU-P1", name: "Penfolds Bin 28", category: "Wine", status: "REVIEW",
+    currentPriceIncGst: "55.00", suggestedPriceIncGst: "49.50", deltaIncGst: "-5.50",
+    currentMargin: "0.30", suggestedMargin: "0.23", floorPriceIncGst: "45.00",
+    targetMargin: "0.25", stockUnits: 12, reasons: ["Slow seller"],
+  }];
+  assert.equal(filterPricingLines(rows, "penf").length, 1);
+  assert.equal(filterPricingLines(rows, "beer").length, 0);
+  assert.equal(filterPricingLines(rows, "  ").length, 1);
+});
+
+test("exports pricing rows as CSV", () => {
+  const csv = pricingCsv([{
+    skuId: "SKU-P1", name: "Penfolds, Bin 28", category: "Wine", status: "REVIEW",
+    currentPriceIncGst: "55.00", suggestedPriceIncGst: "49.50", deltaIncGst: "-5.50",
+    currentMargin: "0.30", suggestedMargin: "0.23", floorPriceIncGst: "45.00",
+    targetMargin: "0.25", stockUnits: 12, reasons: ["Slow seller"],
+  }]);
+  const lines = csv.split("\r\n");
+  assert.equal(lines.length, 2);
+  assert.ok(lines[1].startsWith("SKU-P1"));
+  assert.ok(lines[1].includes('"Penfolds, Bin 28"'));
 });
