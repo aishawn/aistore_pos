@@ -1,0 +1,164 @@
+package com.orithos.modules.ai.retail;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.CompletableFuture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class RetailShadowServiceTest {
+
+    private static final String READINESS = """
+            {"generated_at": "2026-12-04T20:03:32+00:00",
+             "capabilities": {"forecast": {"mode": "ADVISORY"},
+                              "replenishment": {"mode": "SHADOW"},
+                              "pricing": {"mode": "ADVISORY"}},
+             "metrics": {"inventory_days": 10, "cost_coverage": 0.921}}
+            """;
+
+    private static final String RECOMMENDATIONS = """
+            {"recommendations": [
+              {"recommendation_id": "rec_1", "tenant_id": "skr", "store_id": "main",
+               "kind": "replenishment", "status": "DRAFT",
+               "created_at": "2026-12-04T20:03:00+00:00",
+               "payload": {"as_of": "2026-12-04", "mode": "SHADOW",
+                 "summary": {"skus_to_order": 105, "units_to_order": 1914,
+                             "order_value_ex_gst": "11539.71", "urgent": 77},
+                 "lines": []}}
+            ]}
+            """;
+
+    private final RetailShadowClient client = mock(RetailShadowClient.class);
+    private final RetailShadowMapper mapper = new RetailShadowMapper(new ObjectMapper());
+
+    @Test
+    void disabledServiceNeverCallsThePlatform() {
+        RetailShadowDtos.Snapshot snapshot = service(false, "token", "55:skr").snapshot(55, false);
+
+        assertThat(snapshot.enabled()).isFalse();
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_DISABLED);
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void unmappedVendorIsDisabled() {
+        RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(1, false);
+
+        assertThat(snapshot.enabled()).isFalse();
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_DISABLED);
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void missingTokenReportsUnavailableWithoutCalling() {
+        RetailShadowDtos.Snapshot snapshot = service(true, "", "55:skr").snapshot(55, false);
+
+        assertThat(snapshot.enabled()).isTrue();
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_UNAVAILABLE);
+        assertThat(snapshot.message()).isEqualTo("AI retail service is not configured.");
+        verifyNoInteractions(client);
+    }
+
+    @Test
+    void mapsReadyRunAndCachesIt() {
+        givenUpstream(new RetailShadowClient.Upstream(200, READINESS),
+                new RetailShadowClient.Upstream(200, RECOMMENDATIONS));
+        RetailShadowService service = service(true, "token", "55:skr");
+
+        RetailShadowDtos.Snapshot first = service.snapshot(55, false);
+        RetailShadowDtos.Snapshot second = service.snapshot(55, false);
+
+        assertThat(first.state()).isEqualTo(RetailShadowDtos.STATE_READY);
+        assertThat(first.tenantId()).isEqualTo("skr");
+        assertThat(first.replenishment().summary().skusToOrder()).isEqualTo(105);
+        assertThat(first.modeOf("replenishment")).isEqualTo("SHADOW");
+        assertThat(second.replenishment().recommendationId()).isEqualTo("rec_1");
+        verify(client, times(1)).recommendations("token", "skr", "main");
+    }
+
+    @Test
+    void refreshBypassesTheCache() {
+        givenUpstream(new RetailShadowClient.Upstream(200, READINESS),
+                new RetailShadowClient.Upstream(200, RECOMMENDATIONS));
+        RetailShadowService service = service(true, "token", "55:skr");
+
+        service.snapshot(55, false);
+        service.snapshot(55, true);
+
+        verify(client, times(2)).recommendations("token", "skr", "main");
+        verify(client, times(2)).readiness("token", "skr", "main");
+    }
+
+    @Test
+    void notFoundRecommendationsReportNoData() {
+        givenUpstream(new RetailShadowClient.Upstream(200, READINESS),
+                new RetailShadowClient.Upstream(404, "{\"detail\":\"not found\"}"));
+
+        RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, false);
+
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_NO_DATA);
+        assertThat(snapshot.readiness()).isNotEmpty();
+    }
+
+    @Test
+    void platformFailureReportsUnavailable() {
+        givenUpstream(new RetailShadowClient.Upstream(200, READINESS),
+                new RetailShadowClient.Upstream(503, "{}"));
+
+        RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, false);
+
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_UNAVAILABLE);
+        assertThat(snapshot.replenishment()).isNull();
+    }
+
+    @Test
+    void readinessFailureKeepsRecommendations() {
+        givenUpstream(new RetailShadowClient.Upstream(500, "{}"),
+                new RetailShadowClient.Upstream(200, RECOMMENDATIONS));
+
+        RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, false);
+
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_READY);
+        assertThat(snapshot.readiness()).isEmpty();
+        assertThat(snapshot.warnings()).contains(RetailShadowMapper.WARNING_READINESS_UNAVAILABLE);
+    }
+
+    @Test
+    void invalidPayloadReportsUnavailable() {
+        givenUpstream(new RetailShadowClient.Upstream(200, READINESS),
+                new RetailShadowClient.Upstream(200, "not-json"));
+
+        RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, false);
+
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_UNAVAILABLE);
+    }
+
+    @Test
+    void foreignTenantPayloadReportsUnavailable() {
+        givenUpstream(new RetailShadowClient.Upstream(200, READINESS),
+                new RetailShadowClient.Upstream(200, RECOMMENDATIONS.replace(
+                        "\"tenant_id\": \"skr\"", "\"tenant_id\": \"demo\"")));
+
+        RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, false);
+
+        assertThat(snapshot.state()).isEqualTo(RetailShadowDtos.STATE_UNAVAILABLE);
+    }
+
+    private RetailShadowService service(boolean enabled, String token, String tenantMap) {
+        return new RetailShadowService(mapper, client, enabled, token, tenantMap, "main", 60, 300, 5000);
+    }
+
+    private void givenUpstream(RetailShadowClient.Upstream readiness, RetailShadowClient.Upstream recommendations) {
+        when(client.readiness(anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(readiness));
+        when(client.recommendations(anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(recommendations));
+    }
+}

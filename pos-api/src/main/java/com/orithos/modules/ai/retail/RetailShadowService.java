@@ -1,0 +1,188 @@
+package com.orithos.modules.ai.retail;
+
+import com.orithos.modules.ai.retail.RetailShadowDtos.Snapshot;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Read-only bridge between the POS dashboard and the retail platform shadow run.
+ *
+ * <p>Every failure mode is reported as data ({@code DISABLED}/{@code UNAVAILABLE}/
+ * {@code NO_DATA}) so a platform outage can never break the dashboard. The
+ * service never posts, approves, or persists anything.
+ */
+@Service
+public class RetailShadowService {
+
+    private static final Logger log = LoggerFactory.getLogger(RetailShadowService.class);
+    private static final long FAILURE_CACHE_SECONDS = 10L;
+    private static final String EMPTY_RECOMMENDATIONS = "{\"recommendations\":[]}";
+    private static final String NOT_CONFIGURED_MESSAGE = "AI retail service is not configured.";
+
+    private final RetailShadowMapper mapper;
+    private final RetailShadowClient client;
+    private final boolean enabled;
+    private final String serviceToken;
+    private final String storeId;
+    private final Map<Long, String> tenantByVendor;
+    private final long cacheSeconds;
+    private final int maxLines;
+    private final long fetchTimeoutMs;
+    private final Map<String, Cached> cache = new ConcurrentHashMap<>();
+    private final AtomicBoolean tokenWarningLogged = new AtomicBoolean(false);
+
+    public RetailShadowService(
+            RetailShadowMapper mapper,
+            RetailShadowClient client,
+            @Value("${app.ai.retail.enabled:false}") boolean enabled,
+            @Value("${app.ai.retail.service-token:}") String serviceToken,
+            @Value("${app.ai.retail.tenant-by-vendor:}") String tenantByVendor,
+            @Value("${app.ai.retail.store-id:main}") String storeId,
+            @Value("${app.ai.retail.cache-seconds:60}") long cacheSeconds,
+            @Value("${app.ai.retail.max-lines:300}") int maxLines,
+            @Value("${app.ai.retail.fetch-timeout-ms:8000}") long fetchTimeoutMs) {
+        this.mapper = mapper;
+        this.client = client;
+        this.enabled = enabled;
+        this.serviceToken = serviceToken == null ? "" : serviceToken.trim();
+        this.storeId = storeId == null || storeId.isBlank() ? "main" : storeId.trim();
+        this.tenantByVendor = parseTenantMap(tenantByVendor);
+        this.cacheSeconds = Math.max(0L, cacheSeconds);
+        this.maxLines = Math.max(0, maxLines);
+        this.fetchTimeoutMs = Math.max(1000L, fetchTimeoutMs);
+    }
+
+    /**
+     * @param vendorId POS vendor (55 = SKR, 1 = Demo)
+     * @param refresh  bypass the short-lived cache when the user presses refresh
+     */
+    public Snapshot snapshot(long vendorId, boolean refresh) {
+        if (!enabled) {
+            return disabled();
+        }
+        String tenant = tenantByVendor.get(vendorId);
+        if (tenant == null) {
+            return disabled();
+        }
+        if (serviceToken.isBlank()) {
+            if (tokenWarningLogged.compareAndSet(false, true)) {
+                log.warn("retail shadow is enabled but no AI service token is configured; card stays unavailable");
+            }
+            return unavailable(tenant, NOT_CONFIGURED_MESSAGE);
+        }
+
+        String cacheKey = vendorId + "|" + tenant + "|" + storeId;
+        if (!refresh) {
+            Cached cached = cache.get(cacheKey);
+            if (cached != null && cached.expiresAtMillis() > System.currentTimeMillis()) {
+                return cached.snapshot();
+            }
+        }
+
+        long startedAt = System.nanoTime();
+        UpstreamSet upstream = fetch(tenant);
+        Snapshot snapshot = map(tenant, upstream);
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
+
+        long ttl = RetailShadowDtos.STATE_UNAVAILABLE.equals(snapshot.state()) ? FAILURE_CACHE_SECONDS : cacheSeconds;
+        if (ttl > 0) {
+            cache.put(cacheKey, new Cached(snapshot, System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(ttl)));
+        }
+        log.info("retail shadow tenant={} store={} state={} readinessStatus={} recommendationsStatus={} elapsedMs={} runs={}",
+                tenant, storeId, snapshot.state(), upstream.readiness().status(), upstream.recommendations().status(),
+                elapsedMs, snapshot.recentRuns().size());
+        return snapshot;
+    }
+
+    private UpstreamSet fetch(String tenant) {
+        CompletableFuture<RetailShadowClient.Upstream> readiness =
+                client.readiness(serviceToken, tenant, storeId);
+        CompletableFuture<RetailShadowClient.Upstream> recommendations =
+                client.recommendations(serviceToken, tenant, storeId);
+        try {
+            CompletableFuture.allOf(readiness, recommendations).get(fetchTimeoutMs, TimeUnit.MILLISECONDS);
+            return new UpstreamSet(readiness.join(), recommendations.join());
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return new UpstreamSet(RetailShadowClient.Upstream.unavailable(),
+                    RetailShadowClient.Upstream.unavailable());
+        } catch (Exception error) {
+            log.warn("retail shadow fetch did not complete causeType={}", error.getClass().getSimpleName());
+            return new UpstreamSet(RetailShadowClient.Upstream.unavailable(),
+                    RetailShadowClient.Upstream.unavailable());
+        }
+    }
+
+    private Snapshot map(String tenant, UpstreamSet upstream) {
+        RetailShadowClient.Upstream recommendations = upstream.recommendations();
+        String readinessBody = upstream.readiness().ok() ? upstream.readiness().body() : null;
+        try {
+            if (recommendations.notFound()) {
+                return mapper.map(tenant, storeId, readinessBody, EMPTY_RECOMMENDATIONS, maxLines);
+            }
+            if (!recommendations.ok()) {
+                return unavailable(tenant, "AI shadow data is temporarily unavailable.");
+            }
+            return mapper.map(tenant, storeId, readinessBody, recommendations.body(), maxLines);
+        } catch (RetailShadowMapper.RetailShadowMappingException error) {
+            log.warn("retail shadow payload rejected reason={}", error.getMessage());
+            return unavailable(tenant, "AI shadow data could not be read.");
+        } catch (RuntimeException error) {
+            log.warn("retail shadow mapping failed causeType={}", error.getClass().getSimpleName());
+            return unavailable(tenant, "AI shadow data could not be read.");
+        }
+    }
+
+    private Snapshot disabled() {
+        return new Snapshot(false, RetailShadowDtos.STATE_DISABLED, null, null, null, null, null,
+                Map.of(), null, null, null, List.of(), List.of());
+    }
+
+    private Snapshot unavailable(String tenant, String message) {
+        return new Snapshot(true, RetailShadowDtos.STATE_UNAVAILABLE, message, tenant, storeId, null, null,
+                Map.of(), null, null, null, List.of(), List.of());
+    }
+
+    private static Map<Long, String> parseTenantMap(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Map.of();
+        }
+        Map<Long, String> result = new LinkedHashMap<>();
+        for (String pair : raw.split(",")) {
+            String trimmed = pair.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            String[] parts = trimmed.split(":", 2);
+            if (parts.length != 2) {
+                log.warn("ignoring malformed AI_RETAIL_TENANT_BY_VENDOR entry");
+                continue;
+            }
+            try {
+                long vendorId = Long.parseLong(parts[0].trim());
+                String tenant = parts[1].trim();
+                if (!tenant.isEmpty()) {
+                    result.put(vendorId, tenant);
+                }
+            } catch (NumberFormatException error) {
+                log.warn("ignoring AI_RETAIL_TENANT_BY_VENDOR entry with a non-numeric vendor id");
+            }
+        }
+        return Map.copyOf(result);
+    }
+
+    private record UpstreamSet(RetailShadowClient.Upstream readiness,
+                               RetailShadowClient.Upstream recommendations) { }
+
+    private record Cached(Snapshot snapshot, long expiresAtMillis) { }
+}

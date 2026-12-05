@@ -177,6 +177,20 @@ app:
       read-timeout-ms: ${AI_FORECAST_READ_TIMEOUT_MS:190000}
       max-history-days: ${AI_FORECAST_MAX_HISTORY_DAYS:365}
       max-products: ${AI_FORECAST_MAX_PRODUCTS:2000}
+    retail:
+      # Read-only cards fed by the retail platform shadow run (via the AI gateway).
+      # Off by default; vendor -> tenant mapping is explicit so stores never see
+      # another tenant's numbers. No LLM call and no write path.
+      enabled: ${AI_RETAIL_SHADOW_ENABLED:false}
+      base-url: ${AI_SERVICE_BASE_URL:https://ai.orithos.com.au}
+      service-token: ${AI_SERVICE_TOKEN:}
+      tenant-by-vendor: ${AI_RETAIL_TENANT_BY_VENDOR:}
+      store-id: ${AI_RETAIL_STORE_ID:main}
+      connect-timeout-ms: ${AI_RETAIL_CONNECT_TIMEOUT_MS:2000}
+      read-timeout-ms: ${AI_RETAIL_READ_TIMEOUT_MS:6000}
+      fetch-timeout-ms: ${AI_RETAIL_FETCH_TIMEOUT_MS:8000}
+      cache-seconds: ${AI_RETAIL_CACHE_SECONDS:60}
+      max-lines: ${AI_RETAIL_MAX_LINES:300}
     decision:
       replenishment:
         # Explicit policy inputs captured in each immutable snapshot.
