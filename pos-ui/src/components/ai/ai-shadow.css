@@ -1,8 +1,15 @@
 /* Read-only AI suggestions page (shadow run). Scoped to .ai-shadow-* only. */
 
 .ai-shadow-page {
-  min-height: 100%;
-  overflow: auto;
+  /* The app shell's <main> is the workspace canvas and clips overflow
+   * (globals.css `.oh-workspace-main`). A page placed inside it must own its
+   * scrollport: a bounded height plus overflow-y. With only min-height the box
+   * grows with its rows, so neither it nor <main> can scroll and the lower
+   * rows are unreachable. */
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 24px 28px 48px;
   background: var(--oh-surface, #f6f8fb);
   color: var(--oh-text, #1c2430);
@@ -276,7 +283,7 @@
   border: 1px solid var(--oh-border, #dfe5ee);
   border-radius: 16px;
   background: var(--oh-surface-elevated, #fff);
-  overflow: hidden;
+  overflow: auto;
 }
 
 .ai-shadow-table-meta {
