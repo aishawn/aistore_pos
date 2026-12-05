@@ -190,6 +190,39 @@ export function shadowHasNonDraftWarning(snapshot: ShadowSnapshot | null): boole
   return Boolean(snapshot?.warnings?.includes(SHADOW_WARNING_NON_DRAFT));
 }
 
+export type ShadowInsightRow = {
+  detail: string;
+  tone: "shadow" | "muted";
+  warning: boolean;
+};
+
+/**
+ * One-line summary for the Quick insights panel. The dashboard folds AI replenishment into
+ * the insight list instead of spending a whole rail card on it, so this helper owns the
+ * wording. Returns null when there is nothing the owner can act on (disabled, platform
+ * unavailable, or no data at all) — the full page still covers the deep dive.
+ */
+export function shadowInsightRow(snapshot: ShadowSnapshot | null): ShadowInsightRow | null {
+  if (!snapshot || !shadowShouldRender(snapshot)) return null;
+  if (snapshot.state === "DISABLED" || snapshot.state === "UNAVAILABLE") return null;
+  const warning = shadowHasNonDraftWarning(snapshot);
+  if (snapshot.state === "NO_DATA") {
+    return { detail: "No shadow run recorded for this store yet.", tone: "muted", warning };
+  }
+  const summary = snapshot.replenishment?.summary;
+  const asOf = formatShadowDate(snapshot.replenishment?.asOf ?? snapshot.asOf);
+  const suffix = asOf === "—" ? "" : ` · As of ${asOf}`;
+  if (!summary) {
+    return { detail: `No replenishment draft for this run${suffix}.`, tone: "muted", warning };
+  }
+  const detail = [
+    `${formatShadowUnits(summary.skusToOrder)} SKUs`,
+    `${formatShadowUnits(summary.unitsToOrder)} units`,
+    `${formatShadowMoney(summary.orderValueExGst)} ex GST`,
+  ].join(" · ");
+  return { detail: `${detail}${suffix}`, tone: "shadow", warning };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Detail-page helpers (pure, unit-tested)                                     */
 /* -------------------------------------------------------------------------- */

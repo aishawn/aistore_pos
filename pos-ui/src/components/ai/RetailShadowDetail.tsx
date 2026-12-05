@@ -1,17 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, RefreshCw, Sparkles } from "lucide-react";
-import { useAuth } from "@/lib/auth";
+import { AlertTriangle } from "lucide-react";
 import {
   SHADOW_WARNING_NON_DRAFT,
-  fetchRetailShadow,
   formatShadowDate,
   formatShadowMoney,
   formatShadowUnits,
   shadowIssueRows,
-  shadowShouldRender,
   shadowTone,
   type ShadowSnapshot,
 } from "@/lib/ai-retail-shadow";
@@ -23,126 +20,34 @@ const GATE_LABELS: Record<string, string> = {
 };
 
 /**
- * Read-only dashboard card for the retail-platform shadow run. It never offers an
- * approval or a write; it only relays the platform's daily numbers so the owner
- * can watch stability during the observation window.
+ * Read-only body of the AI replenishment shadow run. It is rendered inside the
+ * Quick insights dialog so the dashboard rail keeps a single insight list; it never
+ * offers an approval or a write.
  */
-export function RetailShadowCard() {
-  const { ready, hasPermission } = useAuth();
-  const allowed = ready && hasPermission("stock.replenishment");
-  const [snapshot, setSnapshot] = useState<ShadowSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+export function RetailShadowDetail({
+  snapshot,
+  onRefresh,
+}: {
+  snapshot: ShadowSnapshot | null;
+  onRefresh: () => void;
+}) {
   const [expanded, setExpanded] = useState(false);
-  const mounted = useRef(true);
 
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-
-  const load = useCallback((refresh: boolean) => {
-    if (!allowed) return;
-    setLoading(true);
-    setFailed(false);
-    fetchRetailShadow(refresh)
-      .then((value) => { if (mounted.current) setSnapshot(value); })
-      .catch(() => { if (mounted.current) setFailed(true); })
-      .finally(() => { if (mounted.current) setLoading(false); });
-  }, [allowed]);
-
-  useEffect(() => {
-    if (allowed) load(false);
-  }, [allowed, load]);
-
-  if (!allowed) return null;
   if (!snapshot) {
-    if (loading) return <LoadingCard />;
-    if (failed) {
-      return (
-        <CardFrame loading={false} onRefresh={() => load(true)}>
-          <UnavailableBody message="AI shadow data is temporarily unavailable." onRetry={() => load(true)} />
-        </CardFrame>
-      );
-    }
-    return null;
+    return <UnavailableBody message="AI shadow data is temporarily unavailable." onRetry={onRefresh} />;
   }
-  if (!shadowShouldRender(snapshot)) return null;
   if (snapshot.state === "UNAVAILABLE") {
     return (
-      <CardFrame loading={loading} onRefresh={() => load(true)}>
-        <UnavailableBody message={snapshot.message ?? "AI shadow data is temporarily unavailable."} onRetry={() => load(true)} />
-      </CardFrame>
+      <UnavailableBody
+        message={snapshot.message ?? "AI shadow data is temporarily unavailable."}
+        onRetry={onRefresh}
+      />
     );
   }
   if (snapshot.state === "NO_DATA") {
-    return (
-      <CardFrame loading={loading} onRefresh={() => load(true)}>
-        <NoDataBody snapshot={snapshot} />
-      </CardFrame>
-    );
+    return <NoDataBody snapshot={snapshot} />;
   }
-  return (
-    <CardFrame
-      loading={loading}
-      onRefresh={() => load(true)}
-      meta={`Read-only · As of ${formatShadowDate(snapshot.asOf)}`}
-    >
-      <ReadyBody snapshot={snapshot} expanded={expanded} onToggle={() => setExpanded((value) => !value)} />
-    </CardFrame>
-  );
-}
-
-function CardFrame({
-  loading,
-  onRefresh,
-  meta,
-  children,
-}: {
-  loading: boolean;
-  onRefresh: () => void;
-  meta?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section className="ov-shadow-panel" aria-label="AI replenishment shadow" aria-busy={loading}>
-      <header className="ov-shadow-head">
-        <span className="ov-shadow-icon" aria-hidden="true"><Sparkles size={17} /></span>
-        <div className="ov-shadow-title-group">
-          <h2>AI replenishment <span className="ov-shadow-badge">Shadow</span></h2>
-          <p className="ov-shadow-meta">{meta ?? "Read-only"}</p>
-        </div>
-        <button
-          type="button"
-          className="ov-shadow-refresh"
-          onClick={onRefresh}
-          disabled={loading}
-          aria-label="Refresh AI shadow data"
-        >
-          <RefreshCw size={15} aria-hidden="true" className={loading ? "is-spinning" : undefined} />
-        </button>
-      </header>
-      {children}
-    </section>
-  );
-}
-
-function LoadingCard() {
-  return (
-    <section className="ov-shadow-panel ov-shadow-loading" aria-busy="true" aria-label="Loading AI shadow data">
-      <div className="ov-shadow-head">
-        <span className="ov-shadow-icon" aria-hidden="true"><Sparkles size={17} /></span>
-        <div className="ov-shadow-title-group">
-          <h2>AI replenishment <span className="ov-shadow-badge">Shadow</span></h2>
-          <p className="ov-shadow-meta" role="status">Loading today&apos;s shadow run</p>
-        </div>
-      </div>
-      <div className="ov-shadow-skeleton" aria-hidden="true">
-        <span className="ov-skeleton" />
-        <span className="ov-skeleton" />
-      </div>
-    </section>
-  );
+  return <ReadyBody snapshot={snapshot} expanded={expanded} onToggle={() => setExpanded((value) => !value)} />;
 }
 
 function UnavailableBody({ message, onRetry }: { message: string; onRetry: () => void }) {

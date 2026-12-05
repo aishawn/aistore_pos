@@ -14,6 +14,7 @@ import {
   pricingCsv,
   replenishmentCsv,
   shadowHasNonDraftWarning,
+  shadowInsightRow,
   shadowIssueLabel,
   shadowIssueRows,
   shadowShouldRender,
@@ -110,6 +111,47 @@ test("detects the non-draft canary warning", () => {
   assert.equal(shadowHasNonDraftWarning(snapshot({ warnings: [SHADOW_WARNING_NON_DRAFT] })), true);
   assert.equal(shadowHasNonDraftWarning(snapshot({ warnings: [SHADOW_WARNING_READINESS] })), false);
   assert.equal(shadowHasNonDraftWarning(null), false);
+});
+
+test("summarises the shadow run for the Quick insights row", () => {
+  const replenishment = {
+    recommendationId: "rec-1",
+    status: "DRAFT",
+    asOf: "2026-12-04",
+    mode: "SHADOW",
+    summary,
+    lines: [],
+  };
+  assert.deepEqual(shadowInsightRow(snapshot({ replenishment })), {
+    detail: "105 SKUs · 1,914 units · $11,539.71 ex GST · As of 04 Dec",
+    tone: "shadow",
+    warning: false,
+  });
+  assert.deepEqual(
+    shadowInsightRow(snapshot({ replenishment, warnings: [SHADOW_WARNING_NON_DRAFT] })),
+    {
+      detail: "105 SKUs · 1,914 units · $11,539.71 ex GST · As of 04 Dec",
+      tone: "shadow",
+      warning: true,
+    },
+  );
+});
+
+test("hides or mutes the Quick insights row when there is nothing to act on", () => {
+  assert.equal(shadowInsightRow(null), null);
+  assert.equal(shadowInsightRow(snapshot({ enabled: false, state: "DISABLED" })), null);
+  assert.equal(shadowInsightRow(snapshot({ state: "DISABLED" })), null);
+  assert.equal(shadowInsightRow(snapshot({ state: "UNAVAILABLE", message: "down" })), null);
+  assert.deepEqual(shadowInsightRow(snapshot({ state: "NO_DATA" })), {
+    detail: "No shadow run recorded for this store yet.",
+    tone: "muted",
+    warning: false,
+  });
+  assert.deepEqual(shadowInsightRow(snapshot({ replenishment: null })), {
+    detail: "No replenishment draft for this run · As of 04 Dec.",
+    tone: "muted",
+    warning: false,
+  });
 });
 
 const detailLines = [

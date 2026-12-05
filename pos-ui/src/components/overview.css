@@ -1098,6 +1098,12 @@
 .ov-insight-bullet { display: grid; place-items: center; width: 38px; height: 38px; flex: 0 0 38px; color: var(--brand-orange); background: #fff0e6; border-radius: 12px; }
 .ov-insight-blue .ov-insight-bullet { color: #4b57d8; background: #eeedff; }
 .ov-insight-green .ov-insight-bullet { color: #159a72; background: #e5f7ef; }
+.ov-insight-violet .ov-insight-bullet { color: #6d4fd6; background: #f0ecff; }
+.ov-insight-tier-muted .ov-insight-bullet { color: #68727f; background: #eef2f9; }
+.ov-insights-panel li .ov-insight-warning { color: #a53434; }
+.ov-insights-panel li .ov-shadow-badge { display: inline-flex; align-items: center; vertical-align: middle; margin-left: 2px; }
+.ov-insights-panel li.ov-insight-skeleton { min-height: 58px; padding: 10px 8px; }
+.ov-insights-panel li.ov-insight-skeleton .ov-skeleton { height: 40px; border-radius: 14px; }
 .ov-insights-panel li strong, .ov-insights-panel li small { display: block; overflow-wrap: anywhere; }
 .ov-insights-panel li strong { font-size: 14px; font-weight: 650; }
 .ov-insights-panel li small { margin-top: 3px; color: var(--ov-muted); font-size: 13px; }
@@ -1570,6 +1576,17 @@
   color: var(--brand-info);
   background: var(--brand-info-tint);
 }
+.dark .ov-insight-violet .ov-insight-bullet {
+  color: #b3a1f5;
+  background: #2a2340;
+}
+.dark .ov-insight-tier-muted .ov-insight-bullet {
+  color: var(--brand-muted);
+  background: var(--brand-tint);
+}
+.dark .ov-insights-panel li .ov-insight-warning {
+  color: #f0a9a9;
+}
 .dark .ov-stat-note,
 .dark .ov-pulse-banner small {
   color: var(--brand-muted);
@@ -1979,18 +1996,13 @@
 }
 
 /* ---------------------------------------------------------------------------
- * AI replenishment shadow card (read-only dashboard rail)
+ * AI replenishment shadow detail (read-only Quick insights dialog)
+ * The dashboard rail keeps one insight list; the run opens in a dialog.
  * ------------------------------------------------------------------------- */
-.ov-shadow-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 18px 18px 14px;
-  border: 1px solid #ffffff;
-  border-radius: 24px;
-  background: #ffffffb8;
-  box-shadow: 0 18px 50px #30496d12, inset 0 1px #ffffff;
-  backdrop-filter: blur(16px);
+.ov-shadow-dialog-body {
+  max-height: min(70dvh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .ov-shadow-head { display: flex; align-items: flex-start; gap: 10px; }
 .ov-shadow-icon {
@@ -2014,6 +2026,12 @@
 .ov-shadow-refresh:hover:not(:disabled) { background: #f5f8fd; }
 .ov-shadow-refresh:disabled { opacity: 0.55; cursor: default; }
 .ov-shadow-refresh .is-spinning { animation: ov-shadow-spin 900ms linear infinite; }
+.ov-shadow-close {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: 0 0 36px;
+  border: 1px solid #e2e7ef; border-radius: 10px; background: #fff; color: #5b6577; cursor: pointer;
+}
+.ov-shadow-close:hover { background: #f5f8fd; }
+.ov-shadow-close:focus-visible, .ov-shadow-refresh:focus-visible { outline: 2px solid var(--brand-orange); outline-offset: 2px; }
 @keyframes ov-shadow-spin { to { transform: rotate(360deg); } }
 
 .ov-shadow-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 4px; }
@@ -2079,13 +2097,10 @@
   color: #33488f; font-size: 12px; cursor: pointer;
 }
 .ov-shadow-retry:hover { background: #f5f8fd; }
-.ov-shadow-loading .ov-shadow-skeleton { display: grid; gap: 8px; }
-.ov-shadow-skeleton .ov-skeleton { height: 44px; border-radius: 12px; }
-
-.dark .ov-shadow-panel { border-color: var(--brand-line); background: var(--brand-surface); box-shadow: none; }
 .dark .ov-shadow-badge { background: var(--brand-tint); color: var(--brand-muted); }
 .dark .ov-shadow-stats div { border-color: var(--brand-line); background: var(--brand-tint); }
 .dark .ov-shadow-refresh { border-color: var(--brand-line); background: var(--brand-surface); color: var(--brand-muted); }
+.dark .ov-shadow-close { border-color: var(--brand-line); background: var(--brand-surface); color: var(--brand-muted); }
 .dark .ov-shadow-flags li { background: #2a2218; color: #e3b37a; }
 .dark .ov-shadow-flags li.is-zero { background: var(--brand-tint); color: var(--brand-muted); }
 .dark .ov-shadow-chip-shadow { background: #1e2740; color: #a8b8e8; }
@@ -2100,7 +2115,6 @@
 .dark .ov-shadow-icon { background: #16352a; color: #7fd0ae; }
 
 @media (max-width: 480px) {
-  .ov-shadow-panel { padding: 14px 14px 12px; border-radius: 20px; }
   .ov-shadow-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ov-shadow-stats div:last-child { grid-column: 1 / -1; }
 }
