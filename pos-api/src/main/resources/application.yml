@@ -191,6 +191,8 @@ app:
       fetch-timeout-ms: ${AI_RETAIL_FETCH_TIMEOUT_MS:8000}
       cache-seconds: ${AI_RETAIL_CACHE_SECONDS:60}
       max-lines: ${AI_RETAIL_MAX_LINES:300}
+      # Join POS on-hand / on-order / lead time onto suggestion lines (read-only).
+      pos-enrichment-enabled: ${AI_RETAIL_POS_ENRICHMENT_ENABLED:true}
     decision:
       replenishment:
         # Explicit policy inputs captured in each immutable snapshot.

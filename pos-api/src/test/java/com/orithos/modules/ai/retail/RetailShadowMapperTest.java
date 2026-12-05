@@ -51,6 +51,10 @@ class RetailShadowMapperTest {
         assertThat(pricing.summary().review()).isEqualTo(136);
         assertThat(pricing.summary().hold()).isEqualTo(2157);
         assertThat(pricing.summary().marginsImproved()).isEqualTo(1);
+        assertThat(pricing.lines()).hasSize(1);
+        assertThat(pricing.lines().get(0).skuId()).isEqualTo("SKU-P1");
+        assertThat(pricing.lines().get(0).deltaIncGst()).isEqualTo("-5.50");
+        assertThat(pricing.lines().get(0).reasons()).containsExactly("Slow seller");
 
         assertThat(snapshot.recentRuns()).hasSize(2);
         assertThat(snapshot.recentRuns().get(0).asOf()).isEqualTo("2026-12-04");
@@ -206,7 +210,13 @@ class RetailShadowMapperTest {
                    "payload": {"as_of": "2026-12-04", "mode": "ADVISORY",
                      "summary": {"evaluated": 2293, "review": 136, "hold": 2157,
                                  "insufficient": 0, "margins_improved": 1},
-                     "lines": []}}
+                     "lines": [{"sku_id": "SKU-P1", "name": "Penfolds Bin 28",
+                                "category": "Wine", "status": "REVIEW",
+                                "current_price_inc_gst": "55.00", "suggested_price_inc_gst": "49.50",
+                                "delta_inc_gst": "-5.50", "current_margin": "0.30",
+                                "suggested_margin": "0.23", "floor_price_inc_gst": "45.00",
+                                "target_margin": "0.25", "stock_units": 12,
+                                "reasons": ["Slow seller"]}]}}
                 ]}
                 """;
 

@@ -106,7 +106,7 @@ public class RetailShadowMapper {
         RetailShadowDtos.Metrics metrics = metrics(readiness);
         RetailShadowDtos.Replenishment replenishment =
                 latestReplenishment == null ? null : replenishment(latestReplenishment, maxLines);
-        RetailShadowDtos.Pricing pricing = latestPricing == null ? null : pricing(latestPricing);
+        RetailShadowDtos.Pricing pricing = latestPricing == null ? null : pricing(latestPricing, maxLines);
         List<RetailShadowDtos.Run> recentRuns = recentRuns(replenishmentRuns);
 
         String asOf = replenishment != null ? replenishment.asOf()
@@ -240,16 +240,21 @@ public class RetailShadowMapper {
                     number(line, "suggested_units"),
                     text(line, "order_value_ex_gst"),
                     number(line, "days_of_stock"),
+                    number(line, "demand_per_day"),
                     text(line, "supplier_name"),
                     textOr(line, "confidence", "UNKNOWN"),
                     textOr(line, "data_quality", "UNKNOWN"),
                     strings(line.path("issues")),
-                    line.path("draft_allowed").asBoolean(false)));
+                    line.path("draft_allowed").asBoolean(false),
+                    null,
+                    null,
+                    null,
+                    null));
         }
         return result;
     }
 
-    private RetailShadowDtos.Pricing pricing(JsonNode recommendation) {
+    private RetailShadowDtos.Pricing pricing(JsonNode recommendation, int maxLines) {
         JsonNode payload = recommendation.path("payload");
         JsonNode summary = payload.path("summary");
         return new RetailShadowDtos.Pricing(
@@ -262,7 +267,36 @@ public class RetailShadowMapper {
                         integer(summary, "review"),
                         integer(summary, "hold"),
                         integer(summary, "insufficient"),
-                        integer(summary, "margins_improved")));
+                        integer(summary, "margins_improved")),
+                pricingLines(payload.path("lines"), maxLines));
+    }
+
+    private List<RetailShadowDtos.PricingLine> pricingLines(JsonNode lines, int maxLines) {
+        if (!lines.isArray()) {
+            return List.of();
+        }
+        int limit = Math.max(0, maxLines);
+        List<RetailShadowDtos.PricingLine> result = new ArrayList<>(Math.min(limit, lines.size()));
+        for (JsonNode line : lines) {
+            if (result.size() >= limit) {
+                break;
+            }
+            result.add(new RetailShadowDtos.PricingLine(
+                    text(line, "sku_id"),
+                    text(line, "name"),
+                    text(line, "category"),
+                    textOr(line, "status", "UNKNOWN"),
+                    text(line, "current_price_inc_gst"),
+                    text(line, "suggested_price_inc_gst"),
+                    text(line, "delta_inc_gst"),
+                    text(line, "current_margin"),
+                    text(line, "suggested_margin"),
+                    text(line, "floor_price_inc_gst"),
+                    text(line, "target_margin"),
+                    number(line, "stock_units"),
+                    strings(line.path("reasons"))));
+        }
+        return result;
     }
 
     private List<RetailShadowDtos.Run> recentRuns(Map<String, JsonNode> runsByAsOf) {

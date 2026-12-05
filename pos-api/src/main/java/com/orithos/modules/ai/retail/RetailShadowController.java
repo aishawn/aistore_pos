@@ -35,6 +35,6 @@ public class RetailShadowController {
             @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
         permissions.requirePermission("stock.replenishment");
         TenantContext context = tenantFactory.fromSecurity();
-        return ApiResult.ok(service.snapshot(context.vendorId(), refresh));
+        return ApiResult.ok(service.snapshot(context.vendorId(), context.currentOutletId(), refresh));
     }
 }

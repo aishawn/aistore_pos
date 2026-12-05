@@ -40,6 +40,18 @@ public final class RetailShadowDtos {
         public List<String> capabilityModes() {
             return List.of(modeOf("forecast"), modeOf("replenishment"), modeOf("pricing"));
         }
+
+        /** Replaces the replenishment lines with POS-enriched copies. */
+        public Snapshot withLines(List<Line> replacementLines) {
+            if (replenishment == null) {
+                return this;
+            }
+            Replenishment enriched = new Replenishment(
+                    replenishment.recommendationId(), replenishment.status(), replenishment.asOf(),
+                    replenishment.mode(), replenishment.summary(), replacementLines);
+            return new Snapshot(enabled, state, message, tenantId, storeId, asOf, generatedAt, readiness,
+                    metrics, enriched, pricing, recentRuns, warnings);
+        }
     }
 
     /** One platform capability gate (forecast / replenishment / pricing). */
@@ -84,18 +96,57 @@ public final class RetailShadowDtos {
             Double suggestedUnits,
             String orderValueExGst,
             Double daysOfStock,
+            Double demandPerDay,
             String supplierName,
             String confidence,
             String dataQuality,
             List<String> issues,
-            boolean draftAllowed) { }
+            boolean draftAllowed,
+            Long posProductId,
+            Double onHand,
+            Double onOrder,
+            Integer leadTimeDays) {
+
+        /** Fills the POS-side fields once the ledger lookup has run. */
+        public Line withPos(PosProduct pos) {
+            if (pos == null) {
+                return this;
+            }
+            return new Line(skuId, name, status, risk, suggestedUnits, orderValueExGst, daysOfStock,
+                    demandPerDay, supplierName, confidence, dataQuality, issues, draftAllowed,
+                    pos.posProductId(), pos.onHand(), pos.onOrder(), pos.leadTimeDays());
+        }
+    }
+
+    /** One row of POS ledger data joined onto an AI suggestion by source product id. */
+    public record PosProduct(
+            Long posProductId,
+            Double onHand,
+            Double onOrder,
+            Integer leadTimeDays) { }
 
     public record Pricing(
             String recommendationId,
             String status,
             String asOf,
             String mode,
-            PricingSummary summary) { }
+            PricingSummary summary,
+            List<PricingLine> lines) { }
+
+    public record PricingLine(
+            String skuId,
+            String name,
+            String category,
+            String status,
+            String currentPriceIncGst,
+            String suggestedPriceIncGst,
+            String deltaIncGst,
+            String currentMargin,
+            String suggestedMargin,
+            String floorPriceIncGst,
+            String targetMargin,
+            Double stockUnits,
+            List<String> reasons) { }
 
     public record PricingSummary(
             int evaluated,

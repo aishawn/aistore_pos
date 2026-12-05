@@ -31,7 +31,9 @@ public class RetailShadowService {
 
     private final RetailShadowMapper mapper;
     private final RetailShadowClient client;
+    private final RetailShadowPosLookup posLookup;
     private final boolean enabled;
+    private final boolean posEnrichmentEnabled;
     private final String serviceToken;
     private final String storeId;
     private final Map<Long, String> tenantByVendor;
@@ -44,7 +46,9 @@ public class RetailShadowService {
     public RetailShadowService(
             RetailShadowMapper mapper,
             RetailShadowClient client,
+            RetailShadowPosLookup posLookup,
             @Value("${app.ai.retail.enabled:false}") boolean enabled,
+            @Value("${app.ai.retail.pos-enrichment-enabled:true}") boolean posEnrichmentEnabled,
             @Value("${app.ai.retail.service-token:}") String serviceToken,
             @Value("${app.ai.retail.tenant-by-vendor:}") String tenantByVendor,
             @Value("${app.ai.retail.store-id:main}") String storeId,
@@ -53,7 +57,9 @@ public class RetailShadowService {
             @Value("${app.ai.retail.fetch-timeout-ms:8000}") long fetchTimeoutMs) {
         this.mapper = mapper;
         this.client = client;
+        this.posLookup = posLookup;
         this.enabled = enabled;
+        this.posEnrichmentEnabled = posEnrichmentEnabled;
         this.serviceToken = serviceToken == null ? "" : serviceToken.trim();
         this.storeId = storeId == null || storeId.isBlank() ? "main" : storeId.trim();
         this.tenantByVendor = parseTenantMap(tenantByVendor);
@@ -64,9 +70,10 @@ public class RetailShadowService {
 
     /**
      * @param vendorId POS vendor (55 = SKR, 1 = Demo)
+     * @param outletId current POS outlet, used to enrich lines with on-hand stock
      * @param refresh  bypass the short-lived cache when the user presses refresh
      */
-    public Snapshot snapshot(long vendorId, boolean refresh) {
+    public Snapshot snapshot(long vendorId, Long outletId, boolean refresh) {
         if (!enabled) {
             return disabled();
         }
@@ -81,7 +88,7 @@ public class RetailShadowService {
             return unavailable(tenant, NOT_CONFIGURED_MESSAGE);
         }
 
-        String cacheKey = vendorId + "|" + tenant + "|" + storeId;
+        String cacheKey = vendorId + "|" + tenant + "|" + storeId + "|" + outletId;
         if (!refresh) {
             Cached cached = cache.get(cacheKey);
             if (cached != null && cached.expiresAtMillis() > System.currentTimeMillis()) {
@@ -91,7 +98,7 @@ public class RetailShadowService {
 
         long startedAt = System.nanoTime();
         UpstreamSet upstream = fetch(tenant);
-        Snapshot snapshot = map(tenant, upstream);
+        Snapshot snapshot = enrich(map(tenant, upstream), tenant, outletId);
         long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
 
         long ttl = RetailShadowDtos.STATE_UNAVAILABLE.equals(snapshot.state()) ? FAILURE_CACHE_SECONDS : cacheSeconds;
@@ -140,6 +147,34 @@ public class RetailShadowService {
         } catch (RuntimeException error) {
             log.warn("retail shadow mapping failed causeType={}", error.getClass().getSimpleName());
             return unavailable(tenant, "AI shadow data could not be read.");
+        }
+    }
+
+    /** Adds POS on-hand / on-order / lead time to the replenishment lines. */
+    private Snapshot enrich(Snapshot snapshot, String tenant, Long outletId) {
+        if (!posEnrichmentEnabled || outletId == null
+                || snapshot.replenishment() == null || snapshot.replenishment().lines().isEmpty()) {
+            return snapshot;
+        }
+        try {
+            List<RetailShadowDtos.Line> lines = snapshot.replenishment().lines();
+            List<String> skuIds = lines.stream()
+                    .map(RetailShadowDtos.Line::skuId)
+                    .filter(id -> id != null && !id.isBlank())
+                    .distinct()
+                    .toList();
+            Map<String, RetailShadowDtos.PosProduct> ledger =
+                    posLookup.lookup(outletId, tenant, skuIds);
+            if (ledger.isEmpty()) {
+                return snapshot;
+            }
+            List<RetailShadowDtos.Line> enriched = lines.stream()
+                    .map(line -> line.withPos(ledger.get(line.skuId())))
+                    .toList();
+            return snapshot.withLines(enriched);
+        } catch (RuntimeException error) {
+            log.warn("retail shadow POS enrichment skipped causeType={}", error.getClass().getSimpleName());
+            return snapshot;
         }
     }
 

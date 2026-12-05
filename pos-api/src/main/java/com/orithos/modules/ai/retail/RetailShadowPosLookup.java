@@ -1,0 +1,93 @@
+package com.orithos.modules.ai.retail;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Read-only join of AI suggestion lines onto the POS ledger.
+ *
+ * <p>The retail platform identifies products by the Shopfront source id, so the
+ * mapping table is the only safe join key. Any failure (missing table, missing
+ * column, tenant mismatch) is handled by the caller and simply leaves the POS
+ * columns empty.
+ */
+@Component
+public class RetailShadowPosLookup {
+
+    private static final Logger log = LoggerFactory.getLogger(RetailShadowPosLookup.class);
+
+    private static final String SQL = """
+            SELECT m.source_product_id,
+                   p.id AS pos_product_id,
+                   pi.quantity AS on_hand,
+                   COALESCE(pi.on_order, 0) AS on_order,
+                   chosen.lead_time_days
+            FROM shopfront_product_mapping m
+            JOIN product p ON p.id = m.pos_product_id
+                AND p.outlet_id = ? AND p.deleted_at IS NULL
+            LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = p.outlet_id
+            LEFT JOIN supplier core ON core.id = p.core_supplier_id
+                AND core.outlet_id = p.outlet_id AND core.deleted_at IS NULL
+            LEFT JOIN LATERAL (
+                SELECT COUNT(DISTINCT ps.supplier_id) AS link_count, MIN(ps.supplier_id) AS only_id
+                FROM product_supplier ps
+                JOIN supplier linked ON linked.id = ps.supplier_id
+                    AND linked.outlet_id = ps.outlet_id AND linked.deleted_at IS NULL
+                WHERE ps.product_id = p.id AND ps.outlet_id = p.outlet_id
+            ) links ON TRUE
+            LEFT JOIN supplier chosen ON chosen.id = COALESCE(
+                    core.id, CASE WHEN links.link_count = 1 THEN links.only_id END)
+                AND chosen.outlet_id = p.outlet_id AND chosen.deleted_at IS NULL
+            WHERE m.store_key = ? AND m.status = 'MAPPED'
+              AND m.source_product_id IN (%s)
+            """;
+
+    private final JdbcTemplate jdbc;
+
+    public RetailShadowPosLookup(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public Map<String, RetailShadowDtos.PosProduct> lookup(long outletId, String storeKey, List<String> sourceIds) {
+        if (sourceIds == null || sourceIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(sourceIds.size(), "?"));
+        String sql = SQL.formatted(placeholders);
+        try {
+            return jdbc.query(sql, statement -> {
+                int index = 1;
+                statement.setLong(index++, outletId);
+                statement.setString(index++, storeKey);
+                for (String sourceId : sourceIds) {
+                    statement.setString(index++, sourceId);
+                }
+            }, (java.sql.ResultSet rs) -> {
+                Map<String, RetailShadowDtos.PosProduct> rows = new LinkedHashMap<>();
+                while (rs.next()) {
+                    rows.put(rs.getString("source_product_id"), new RetailShadowDtos.PosProduct(
+                            rs.getObject("pos_product_id", Long.class),
+                            decimal(rs.getBigDecimal("on_hand")),
+                            decimal(rs.getBigDecimal("on_order")),
+                            rs.getObject("lead_time_days", Integer.class)));
+                }
+                return rows;
+            });
+        } catch (RuntimeException error) {
+            log.warn("retail shadow POS enrichment skipped causeType={}", error.getClass().getSimpleName());
+            return Map.of();
+        }
+    }
+
+    private static Double decimal(BigDecimal value) {
+        return value == null ? null : value.doubleValue();
+    }
+}
