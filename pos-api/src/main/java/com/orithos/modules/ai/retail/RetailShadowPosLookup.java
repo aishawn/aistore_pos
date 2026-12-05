@@ -29,7 +29,8 @@ public class RetailShadowPosLookup {
                    p.id AS pos_product_id,
                    pi.quantity AS on_hand,
                    COALESCE(pi.on_order, 0) AS on_order,
-                   chosen.lead_time_days
+                   chosen.lead_time_days,
+                   chosen.name AS supplier_name
             FROM shopfront_product_mapping m
             JOIN product p ON p.id = m.pos_product_id
                 AND p.outlet_id = ? AND p.deleted_at IS NULL
@@ -77,7 +78,8 @@ public class RetailShadowPosLookup {
                             rs.getObject("pos_product_id", Long.class),
                             decimal(rs.getBigDecimal("on_hand")),
                             decimal(rs.getBigDecimal("on_order")),
-                            rs.getObject("lead_time_days", Integer.class)));
+                            rs.getObject("lead_time_days", Integer.class),
+                            rs.getString("supplier_name")));
                 }
                 return rows;
             });

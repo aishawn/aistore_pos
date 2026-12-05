@@ -105,7 +105,8 @@ public final class RetailShadowDtos {
             Long posProductId,
             Double onHand,
             Double onOrder,
-            Integer leadTimeDays) {
+            Integer leadTimeDays,
+            String posSupplierName) {
 
         /** Fills the POS-side fields once the ledger lookup has run. */
         public Line withPos(PosProduct pos) {
@@ -114,7 +115,7 @@ public final class RetailShadowDtos {
             }
             return new Line(skuId, name, status, risk, suggestedUnits, orderValueExGst, daysOfStock,
                     demandPerDay, supplierName, confidence, dataQuality, issues, draftAllowed,
-                    pos.posProductId(), pos.onHand(), pos.onOrder(), pos.leadTimeDays());
+                    pos.posProductId(), pos.onHand(), pos.onOrder(), pos.leadTimeDays(), pos.supplierName());
         }
     }
 
@@ -123,7 +124,8 @@ public final class RetailShadowDtos {
             Long posProductId,
             Double onHand,
             Double onOrder,
-            Integer leadTimeDays) { }
+            Integer leadTimeDays,
+            String supplierName) { }
 
     public record Pricing(
             String recommendationId,

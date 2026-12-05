@@ -165,7 +165,7 @@ class RetailShadowServiceTest {
         givenUpstream(new RetailShadowClient.Upstream(200, READINESS),
                 new RetailShadowClient.Upstream(200, RECOMMENDATIONS));
         when(posLookup.lookup(anyLong(), anyString(), anyList())).thenReturn(Map.of(
-                "SKU-1", new RetailShadowDtos.PosProduct(42L, 3.0, 1.0, 7)));
+                "SKU-1", new RetailShadowDtos.PosProduct(42L, 3.0, 1.0, 7, "Metcash")));
 
         RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, 87L, true);
 
@@ -174,6 +174,7 @@ class RetailShadowServiceTest {
         assertThat(line.onHand()).isEqualTo(3.0);
         assertThat(line.onOrder()).isEqualTo(1.0);
         assertThat(line.leadTimeDays()).isEqualTo(7);
+        assertThat(line.posSupplierName()).isEqualTo("Metcash");
     }
 
     private RetailShadowService service(boolean enabled, String token, String tenantMap) {

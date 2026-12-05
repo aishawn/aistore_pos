@@ -249,6 +249,7 @@ public class RetailShadowMapper {
                     null,
                     null,
                     null,
+                    null,
                     null));
         }
         return result;
