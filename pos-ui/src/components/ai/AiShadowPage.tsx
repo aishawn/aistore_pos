@@ -18,6 +18,7 @@ import {
   shadowIssueLabel,
   shadowIssueRows,
   sortReplenishmentLines,
+  supplierDisplay,
   topValueShare,
   type ShadowLine,
   type ShadowPricingLine,
@@ -46,6 +47,7 @@ export function AiShadowPage() {
   const [query, setQuery] = useState("");
   const [risk, setRisk] = useState<RiskFilter>("ALL");
   const [criticalOnly, setCriticalOnly] = useState(false);
+  const [actionableOnly, setActionableOnly] = useState(true);
   const [sort, setSort] = useState<SortKey>("risk");
 
   const load = useCallback((refresh: boolean) => {
@@ -67,15 +69,16 @@ export function AiShadowPage() {
 
   const visibleLines = useMemo(
     () => sortReplenishmentLines(
-      filterReplenishmentLines(replenishmentLines, { query, risk, criticalOnly }),
+      filterReplenishmentLines(replenishmentLines, { query, risk, criticalOnly, actionableOnly }),
       sort,
     ),
-    [replenishmentLines, query, risk, criticalOnly, sort],
+    [replenishmentLines, query, risk, criticalOnly, actionableOnly, sort],
   );
   const visiblePricing = useMemo(
     () => filterPricingLines(pricingLines, query),
     [pricingLines, query],
   );
+  const skippedCount = replenishmentLines.filter((line) => !((line.suggestedUnits ?? 0) > 0)).length;
 
   if (!ready) {
     return <p className="ai-shadow-status">Loading…</p>;
@@ -194,6 +197,14 @@ export function AiShadowPage() {
                   />
                   Under 7 days only
                 </label>
+                <label className="ai-shadow-check">
+                  <input
+                    type="checkbox"
+                    checked={actionableOnly}
+                    onChange={(event) => setActionableOnly(event.target.checked)}
+                  />
+                  Actionable only
+                </label>
                 <select
                   value={sort}
                   onChange={(event) => setSort(event.target.value as SortKey)}
@@ -222,7 +233,15 @@ export function AiShadowPage() {
           </div>
 
           {tab === "replenishment" ? (
-            <ReplenishmentTable lines={visibleLines} total={replenishmentLines.length} />
+            <>
+              {actionableOnly && skippedCount > 0 ? (
+                <p className="ai-shadow-skip-note">
+                  {skippedCount} rows need data (missing supplier or cost) and are hidden. Untick
+                  &ldquo;Actionable only&rdquo; to review them.
+                </p>
+              ) : null}
+              <ReplenishmentTable lines={visibleLines} total={replenishmentLines.length} />
+            </>
           ) : (
             <PricingTable lines={visiblePricing} total={pricingLines.length} />
           )}
@@ -320,7 +339,7 @@ function ReplenishmentTable({ lines, total }: { lines: ShadowLine[]; total: numb
               <td className="is-num">{formatShadowUnits(line.suggestedUnits)}</td>
               <td className="is-num">{formatShadowMoney(line.orderValueExGst)}</td>
               <td>
-                <span>{line.supplierName ?? "—"}</span>
+                <span>{supplierDisplay(line)}</span>
                 {line.leadTimeDays != null ? <span className="ai-shadow-sku">{line.leadTimeDays} day lead</span> : null}
               </td>
               <td><RiskBadge risk={line.risk} /></td>

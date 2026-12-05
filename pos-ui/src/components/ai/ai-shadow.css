@@ -294,6 +294,15 @@
   font-size: 12px;
 }
 
+.ai-shadow-skip-note {
+  margin: 0 0 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #fff8ec;
+  color: #7a5414;
+  font-size: 12.5px;
+}
+
 .ai-shadow-table {
   width: 100%;
   border-collapse: collapse;

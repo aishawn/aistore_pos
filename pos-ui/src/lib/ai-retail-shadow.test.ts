@@ -20,6 +20,7 @@ import {
   shadowShouldRender,
   shadowTone,
   sortReplenishmentLines,
+  supplierDisplay,
   topValueShare,
   type ShadowSnapshot,
   type ShadowSummary,
@@ -181,6 +182,27 @@ test("filters replenishment lines by text, risk and criticality", () => {
   assert.equal(filterReplenishmentLines(detailLines, { risk: "HIGH" }).length, 1);
   assert.equal(filterReplenishmentLines(detailLines, { criticalOnly: true }).length, 2);
   assert.equal(filterReplenishmentLines(detailLines).length, 3);
+});
+
+test("hides zero-unit data-gap rows unless explicitly requested", () => {
+  const withGap = [
+    ...detailLines,
+    {
+      skuId: "SKU-GAP", name: "Open Sale", status: "NO_SUPPLIER", risk: "HIGH",
+      suggestedUnits: 0, orderValueExGst: "0.00", daysOfStock: 0, supplierName: null,
+      confidence: "LOW", dataQuality: "VALID", issues: ["SUPPLIER_MISSING", "COST_MISSING"],
+      draftAllowed: false, onHand: 0,
+    },
+  ] satisfies import("./ai-retail-shadow").ShadowLine[];
+  assert.equal(filterReplenishmentLines(withGap).length, 3);
+  assert.equal(filterReplenishmentLines(withGap, { actionableOnly: false }).length, 4);
+});
+
+test("renders supplier names, not platform codes", () => {
+  assert.equal(supplierDisplay({ supplierName: "11ef4e3faa78c99eabf80676c6aaa385", posSupplierName: "Metcash" }), "Metcash");
+  assert.equal(supplierDisplay({ supplierName: "511967" }), "511967");
+  assert.equal(supplierDisplay({ supplierName: "11ef4e3faa78c99eabf80676c6aaa385" }), "Unmapped supplier");
+  assert.equal(supplierDisplay({ supplierName: null }), "Unmapped supplier");
 });
 
 test("sorts replenishment lines by risk, value and days", () => {

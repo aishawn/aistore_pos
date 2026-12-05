@@ -52,6 +52,7 @@ export type ShadowLine = {
   onHand?: number | null;
   onOrder?: number | null;
   leadTimeDays?: number | null;
+  posSupplierName?: string | null;
 };
 
 export type ShadowPricingLine = {
@@ -238,9 +239,20 @@ export type ReplenishmentFilter = {
   query?: string;
   risk?: "ALL" | "HIGH" | "MEDIUM" | "LOW";
   criticalOnly?: boolean;
+  actionableOnly?: boolean;
 };
 
 export type ReplenishmentSort = "risk" | "value" | "days";
+
+/** The retail platform stores supplier codes, not names; POS resolves the real name. */
+export function supplierDisplay(line: Pick<ShadowLine, "posSupplierName" | "supplierName">): string {
+  const name = (line.posSupplierName ?? "").trim();
+  if (name) return name;
+  const fallback = (line.supplierName ?? "").trim();
+  if (!fallback) return "Unmapped supplier";
+  // A raw source id (32 hex chars) is not a usable supplier name.
+  return /^[0-9a-f]{32}$/i.test(fallback) ? "Unmapped supplier" : fallback;
+}
 
 export function filterReplenishmentLines(
   lines: ShadowLine[],
@@ -249,10 +261,11 @@ export function filterReplenishmentLines(
   const query = (filter.query ?? "").trim().toLowerCase();
   const risk = filter.risk ?? "ALL";
   return lines.filter((line) => {
+    if (filter.actionableOnly !== false && !((line.suggestedUnits ?? 0) > 0)) return false;
     if (risk !== "ALL" && line.risk !== risk) return false;
     if (filter.criticalOnly && !(line.daysOfStock != null && line.daysOfStock < 7)) return false;
     if (!query) return true;
-    const haystack = [line.name, line.skuId, line.supplierName]
+    const haystack = [line.name, line.skuId, supplierDisplay(line)]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
@@ -335,7 +348,7 @@ export function replenishmentCsv(lines: ShadowLine[]): string {
     rows.push([
       line.skuId ?? "",
       line.name ?? "",
-      line.supplierName ?? "",
+      supplierDisplay(line),
       numberCell(line.onHand),
       numberCell(line.onOrder),
       numberCell(line.daysOfStock),
