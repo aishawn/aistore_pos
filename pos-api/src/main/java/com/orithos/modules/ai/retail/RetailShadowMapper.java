@@ -250,7 +250,8 @@ public class RetailShadowMapper {
                     null,
                     null,
                     null,
-                    null));
+                    null,
+                    text(line, "supplier_id")));
         }
         return result;
     }

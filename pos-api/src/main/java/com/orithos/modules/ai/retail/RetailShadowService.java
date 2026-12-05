@@ -165,11 +165,20 @@ public class RetailShadowService {
                     .toList();
             Map<String, RetailShadowDtos.PosProduct> ledger =
                     posLookup.lookup(outletId, tenant, skuIds);
-            if (ledger.isEmpty()) {
+            List<String> supplierIds = lines.stream()
+                    .map(RetailShadowDtos.Line::supplierId)
+                    .filter(id -> id != null && !id.isBlank())
+                    .distinct()
+                    .toList();
+            Map<String, String> supplierNames = posLookup.supplierNames(tenant, supplierIds);
+            if (ledger.isEmpty() && supplierNames.isEmpty()) {
                 return snapshot;
             }
             List<RetailShadowDtos.Line> enriched = lines.stream()
-                    .map(line -> line.withPos(ledger.get(line.skuId())))
+                    .map(line -> {
+                        String resolvedName = line.supplierId() == null ? null : supplierNames.get(line.supplierId());
+                        return line.withPos(ledger.get(line.skuId())).withResolvedSupplierName(resolvedName);
+                    })
                     .toList();
             return snapshot.withLines(enriched);
         } catch (RuntimeException error) {

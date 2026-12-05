@@ -51,6 +51,12 @@ public class RetailShadowPosLookup {
               AND m.source_product_id IN (%s)
             """;
 
+    private static final String SUPPLIER_SQL = """
+            SELECT source_id, name
+            FROM shopfront_supplier
+            WHERE store_key = ? AND source_id IN (%s)
+            """;
+
     private final JdbcTemplate jdbc;
 
     public RetailShadowPosLookup(JdbcTemplate jdbc) {
@@ -91,5 +97,34 @@ public class RetailShadowPosLookup {
 
     private static Double decimal(BigDecimal value) {
         return value == null ? null : value.doubleValue();
+    }
+
+    /** Human supplier names for the platform's supplier source ids. */
+    public Map<String, String> supplierNames(String storeKey, List<String> supplierIds) {
+        if (supplierIds == null || supplierIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(supplierIds.size(), "?"));
+        try {
+            return jdbc.query(SUPPLIER_SQL.formatted(placeholders), statement -> {
+                statement.setString(1, storeKey);
+                int index = 2;
+                for (String supplierId : supplierIds) {
+                    statement.setString(index++, supplierId);
+                }
+            }, (java.sql.ResultSet rs) -> {
+                Map<String, String> names = new LinkedHashMap<>();
+                while (rs.next()) {
+                    String name = rs.getString("name");
+                    if (name != null && !name.isBlank()) {
+                        names.put(rs.getString("source_id"), name);
+                    }
+                }
+                return names;
+            });
+        } catch (RuntimeException error) {
+            log.warn("retail shadow supplier-name lookup skipped causeType={}", error.getClass().getSimpleName());
+            return Map.of();
+        }
     }
 }

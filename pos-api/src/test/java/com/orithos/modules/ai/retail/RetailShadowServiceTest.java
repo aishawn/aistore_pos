@@ -37,7 +37,7 @@ class RetailShadowServiceTest {
                              "order_value_ex_gst": "11539.71", "urgent": 77},
                  "lines": [{"sku_id": "SKU-1", "name": "Henschke Shiraz", "status": "REORDER",
                             "risk": "HIGH", "suggested_units": 24, "order_value_ex_gst": "168.00",
-                            "days_of_stock": 3.2, "supplier_name": "Supplier A",
+                            "days_of_stock": 3.2, "supplier_id": "SUP-1", "supplier_name": "SUP-1",
                             "confidence": "HIGH", "data_quality": "VALID", "issues": [],
                             "draft_allowed": false}]}}
             ]}
@@ -166,6 +166,7 @@ class RetailShadowServiceTest {
                 new RetailShadowClient.Upstream(200, RECOMMENDATIONS));
         when(posLookup.lookup(anyLong(), anyString(), anyList())).thenReturn(Map.of(
                 "SKU-1", new RetailShadowDtos.PosProduct(42L, 3.0, 1.0, 7, "Metcash")));
+        when(posLookup.supplierNames(anyString(), anyList())).thenReturn(Map.of("SUP-1", "Metcash (Shopfront)"));
 
         RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, 87L, true);
 
@@ -174,7 +175,7 @@ class RetailShadowServiceTest {
         assertThat(line.onHand()).isEqualTo(3.0);
         assertThat(line.onOrder()).isEqualTo(1.0);
         assertThat(line.leadTimeDays()).isEqualTo(7);
-        assertThat(line.posSupplierName()).isEqualTo("Metcash");
+        assertThat(line.posSupplierName()).isEqualTo("Metcash (Shopfront)");
     }
 
     private RetailShadowService service(boolean enabled, String token, String tenantMap) {
