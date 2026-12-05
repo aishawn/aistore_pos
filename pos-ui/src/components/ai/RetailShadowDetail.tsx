@@ -83,7 +83,11 @@ function ReadyBody({
   const replenishment = snapshot.replenishment;
   const pricing = snapshot.pricing;
   const summary = replenishment?.summary;
-  const lines = useMemo(() => replenishment?.lines ?? [], [replenishment]);
+  const lines = useMemo(
+    () => (replenishment?.lines ?? []).filter((line) => (line.suggestedUnits ?? 0) > 0),
+    [replenishment],
+  );
+  const dataGapRows = (replenishment?.lines.length ?? 0) - lines.length;
   const issueRows = useMemo(() => shadowIssueRows(summary), [summary]);
   const warnings = snapshot.warnings ?? [];
   const runs = snapshot.recentRuns ?? [];
@@ -149,6 +153,11 @@ function ReadyBody({
               </li>
             ))}
           </ul>
+          {dataGapRows > 0 ? (
+            <p className="ov-shadow-runs">
+              {dataGapRows} row{dataGapRows === 1 ? "" : "s"} need data (missing supplier or cost) and are hidden here.
+            </p>
+          ) : null}
         </div>
       ) : null}
 

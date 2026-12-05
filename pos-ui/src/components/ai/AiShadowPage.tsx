@@ -64,8 +64,14 @@ export function AiShadowPage() {
     if (allowed) load(false);
   }, [allowed, load]);
 
-  const replenishmentLines = snapshot?.replenishment?.lines ?? [];
-  const pricingLines = snapshot?.pricing?.lines ?? [];
+  const replenishmentLines = useMemo(
+    () => snapshot?.replenishment?.lines ?? [],
+    [snapshot],
+  );
+  const pricingLines = useMemo(
+    () => snapshot?.pricing?.lines ?? [],
+    [snapshot],
+  );
 
   const visibleLines = useMemo(
     () => sortReplenishmentLines(
