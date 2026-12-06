@@ -196,6 +196,30 @@
   font-size: 12px;
 }
 
+.ai-shadow-gate {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ai-shadow-gate.is-ok {
+  background: #e5f7ef;
+  color: #146e52;
+}
+
+.ai-shadow-gate.is-warn {
+  background: #fff8ec;
+  color: #7a5414;
+}
+
+.ai-shadow-gate.is-blocked {
+  background: #fdecec;
+  color: #a53434;
+}
+
 .ai-shadow-tabs {
   display: flex;
   gap: 6px;

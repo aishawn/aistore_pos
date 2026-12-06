@@ -3,6 +3,8 @@ import { test } from "node:test";
 import {
   SHADOW_WARNING_NON_DRAFT,
   SHADOW_WARNING_READINESS,
+  dataGateLabel,
+  dataGateTone,
   filterPricingLines,
   filterReplenishmentLines,
   formatMargin,
@@ -219,6 +221,19 @@ test("reports the top-N value share", () => {
   assert.equal(topValueShare(detailLines, 1), 71.8);
   assert.equal(topValueShare(detailLines, 2), 86.4);
   assert.equal(topValueShare([], 5), 0);
+});
+
+test("summarises the 28-day data gate", () => {
+  const gate = {
+    status: "PENDING", inventoryDays: 11, requiredDays: 28, daysRemaining: 17,
+    expectedCompletionDate: "2026-12-22", latestSnapshotDate: "2026-12-05",
+    expectedBusinessDate: "2026-12-05", warnings: [],
+  };
+  assert.equal(dataGateLabel(gate), "Data gate 11/28 days · completes 22 Dec · pending");
+  assert.equal(dataGateLabel(null), "");
+  assert.equal(dataGateTone("OK"), "ok");
+  assert.equal(dataGateTone("PENDING"), "warn");
+  assert.equal(dataGateTone("BLOCKED"), "blocked");
 });
 
 test("formats margins and signed money deltas", () => {

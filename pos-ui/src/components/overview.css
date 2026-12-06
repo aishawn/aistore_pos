@@ -2128,3 +2128,17 @@
 }
 .ov-shadow-view-all:hover { text-decoration: underline; }
 .dark .ov-shadow-view-all { color: #a8b8e8; }
+
+.ov-shadow-gate-line {
+  margin: 2px 0 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.ov-shadow-gate-line.is-ok { background: #e5f7ef; color: #146e52; }
+.ov-shadow-gate-line.is-warn { background: #fff8ec; color: #7a5414; }
+.ov-shadow-gate-line.is-blocked { background: #fdecec; color: #a53434; }
+.dark .ov-shadow-gate-line.is-ok { background: #16352a; color: #7fd0ae; }
+.dark .ov-shadow-gate-line.is-warn { background: #2a2218; color: #e3b37a; }
+.dark .ov-shadow-gate-line.is-blocked { background: #3a1f1f; color: #f0a9a9; }

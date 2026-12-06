@@ -5,6 +5,8 @@ import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import {
   SHADOW_WARNING_NON_DRAFT,
+  dataGateLabel,
+  dataGateTone,
   formatShadowDate,
   formatShadowMoney,
   formatShadowUnits,
@@ -131,6 +133,12 @@ function ReadyBody({
       )}
 
       <GateChips snapshot={snapshot} />
+
+      {snapshot.dataGate ? (
+        <p className={`ov-shadow-gate-line is-${dataGateTone(snapshot.dataGate.status)}`}>
+          {dataGateLabel(snapshot.dataGate)}
+        </p>
+      ) : null}
 
       {lines.length > 0 ? (
         <div className="ov-shadow-lines">

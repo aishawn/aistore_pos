@@ -8,6 +8,8 @@ import {
   fetchRetailShadow,
   filterPricingLines,
   filterReplenishmentLines,
+  dataGateLabel,
+  dataGateTone,
   formatMargin,
   formatShadowDate,
   formatShadowMoney,
@@ -299,6 +301,11 @@ function SummaryStrip({ snapshot }: { snapshot: ShadowSnapshot }) {
           </li>
         ))}
       </ul>
+      {snapshot.dataGate ? (
+        <p className={`ai-shadow-gate is-${dataGateTone(snapshot.dataGate.status)}`}>
+          {dataGateLabel(snapshot.dataGate)}
+        </p>
+      ) : null}
       {snapshot.warnings?.length ? (
         <p className="ai-shadow-warning" role="alert">
           <AlertTriangle size={14} aria-hidden="true" />

@@ -78,6 +78,17 @@ export type ShadowRun = {
   orderValueExGst: string | null;
 };
 
+export type ShadowDataGate = {
+  status: string;
+  inventoryDays: number | null;
+  requiredDays: number | null;
+  daysRemaining: number | null;
+  expectedCompletionDate: string | null;
+  latestSnapshotDate: string | null;
+  expectedBusinessDate: string | null;
+  warnings: string[];
+};
+
 export type ShadowSnapshot = {
   enabled: boolean;
   state: ShadowState;
@@ -112,6 +123,7 @@ export type ShadowSnapshot = {
   } | null;
   recentRuns: ShadowRun[];
   warnings: string[];
+  dataGate?: ShadowDataGate | null;
 };
 
 export const SHADOW_WARNING_NON_DRAFT = "NON_DRAFT_RECOMMENDATION";
@@ -189,6 +201,27 @@ export function shadowTone(mode: string | null | undefined): "advisory" | "shado
 
 export function shadowHasNonDraftWarning(snapshot: ShadowSnapshot | null): boolean {
   return Boolean(snapshot?.warnings?.includes(SHADOW_WARNING_NON_DRAFT));
+}
+
+/** One-line summary of the 28-day data gate for cards and detail views. */
+export function dataGateLabel(gate: ShadowDataGate | null | undefined): string {
+  if (!gate) return "";
+  const days = gate.inventoryDays ?? 0;
+  const required = gate.requiredDays ?? 28;
+  const parts = [`Data gate ${days}/${required} days`];
+  if (gate.expectedCompletionDate) {
+    parts.push(`completes ${formatShadowDate(gate.expectedCompletionDate)}`);
+  }
+  if (gate.status && gate.status !== "OK") {
+    parts.push(gate.status.toLowerCase());
+  }
+  return parts.join(" · ");
+}
+
+export function dataGateTone(status: string | null | undefined): "ok" | "warn" | "blocked" {
+  if (status === "OK") return "ok";
+  if (status === "BLOCKED") return "blocked";
+  return "warn";
 }
 
 export type ShadowInsightRow = {
