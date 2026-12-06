@@ -103,6 +103,7 @@ test("labels issue codes for humans", () => {
 
 test("maps admission modes to tones", () => {
   assert.equal(shadowTone("ADVISORY"), "advisory");
+  assert.equal(shadowTone("CERTIFIED"), "advisory");
   assert.equal(shadowTone("SHADOW"), "shadow");
   assert.equal(shadowTone("BLOCKED"), "blocked");
   assert.equal(shadowTone(null), "blocked");

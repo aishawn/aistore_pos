@@ -183,7 +183,7 @@ export function shadowIssueLabel(code: string): string {
 export function shadowTone(mode: string | null | undefined): "advisory" | "shadow" | "blocked" {
   if (!mode) return "blocked";
   if (mode === "BLOCKED") return "blocked";
-  if (mode === "ADVISORY") return "advisory";
+  if (mode === "CERTIFIED" || mode === "ADVISORY") return "advisory";
   return "shadow";
 }
 
