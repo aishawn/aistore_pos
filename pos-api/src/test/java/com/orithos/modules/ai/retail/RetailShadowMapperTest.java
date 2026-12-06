@@ -77,6 +77,20 @@ class RetailShadowMapperTest {
         assertThat(snapshot.metrics().inventoryRequiredDays()).isEqualTo(28.0);
         assertThat(snapshot.metrics().costCoverage()).isEqualTo(0.921);
         assertThat(snapshot.metrics().forecastableSkus()).isEqualTo(1234);
+        assertThat(snapshot.dataGate()).isNotNull();
+        assertThat(snapshot.dataGate().status()).isEqualTo("PENDING");
+        assertThat(snapshot.dataGate().inventoryDays()).isEqualTo(11);
+        assertThat(snapshot.dataGate().daysRemaining()).isEqualTo(17);
+        assertThat(snapshot.dataGate().expectedCompletionDate()).isEqualTo("2026-12-22");
+        assertThat(snapshot.dataGate().warnings()).containsExactly("11/28 inventory days");
+    }
+
+    @Test
+    void missingDataGateIsNull() {
+        RetailShadowDtos.Snapshot snapshot = mapper.map(
+                "skr", "main", "{}", RecommendationsJson.VALID, 300);
+
+        assertThat(snapshot.dataGate()).isNull();
     }
 
     @Test
@@ -159,7 +173,11 @@ class RetailShadowMapperTest {
                   "metrics": {"products": 11523, "inventory_days": 10, "cost_coverage": 0.921,
                               "supplier_coverage": 0.987, "lead_time_coverage": 0.971,
                               "price_coverage": 0.997, "forecastable_skus": 1234,
-                              "snapshot_age_hours": 12.5}
+                              "snapshot_age_hours": 12.5},
+                  "data_gate": {"status": "PENDING", "inventoryDays": 11, "requiredDays": 28,
+                                "daysRemaining": 17, "expectedCompletionDate": "2026-12-22",
+                                "latestSnapshotDate": "2026-12-05", "expectedBusinessDate": "2026-12-05",
+                                "warnings": ["11/28 inventory days"]}
                 }
                 """;
 

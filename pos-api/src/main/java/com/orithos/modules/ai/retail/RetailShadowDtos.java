@@ -29,7 +29,8 @@ public final class RetailShadowDtos {
             Replenishment replenishment,
             Pricing pricing,
             List<Run> recentRuns,
-            List<String> warnings) {
+            List<String> warnings,
+            DataGate dataGate) {
 
         public String modeOf(String capability) {
             Capability value = readiness == null ? null : readiness.get(capability);
@@ -50,9 +51,20 @@ public final class RetailShadowDtos {
                     replenishment.recommendationId(), replenishment.status(), replenishment.asOf(),
                     replenishment.mode(), replenishment.summary(), replacementLines);
             return new Snapshot(enabled, state, message, tenantId, storeId, asOf, generatedAt, readiness,
-                    metrics, enriched, pricing, recentRuns, warnings);
+                    metrics, enriched, pricing, recentRuns, warnings, dataGate);
         }
     }
+
+    /** Daily monitor for the 28-day inventory chain and run integrity. */
+    public record DataGate(
+            String status,
+            Integer inventoryDays,
+            Integer requiredDays,
+            Integer daysRemaining,
+            String expectedCompletionDate,
+            String latestSnapshotDate,
+            String expectedBusinessDate,
+            List<String> warnings) { }
 
     /** One platform capability gate (forecast / replenishment / pricing). */
     public record Capability(String status, String mode, double score, List<String> blockers) { }

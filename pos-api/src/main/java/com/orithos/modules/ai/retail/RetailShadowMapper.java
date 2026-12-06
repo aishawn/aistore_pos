@@ -131,7 +131,32 @@ public class RetailShadowMapper {
                 replenishment,
                 pricing,
                 recentRuns,
-                List.copyOf(new LinkedHashSet<>(warnings)));
+                List.copyOf(new LinkedHashSet<>(warnings)),
+                dataGate(readiness));
+    }
+
+    private RetailShadowDtos.DataGate dataGate(JsonNode readiness) {
+        if (readiness == null) {
+            return null;
+        }
+        JsonNode gate = readiness.path("data_gate");
+        if (gate.isMissingNode() || gate.isNull() || !gate.isObject()) {
+            return null;
+        }
+        return new RetailShadowDtos.DataGate(
+                text(gate, "status"),
+                nullableInteger(gate, "inventoryDays"),
+                nullableInteger(gate, "requiredDays"),
+                nullableInteger(gate, "daysRemaining"),
+                text(gate, "expectedCompletionDate"),
+                text(gate, "latestSnapshotDate"),
+                text(gate, "expectedBusinessDate"),
+                strings(gate.path("warnings")));
+    }
+
+    private static Integer nullableInteger(JsonNode node, String field) {
+        Double value = number(node, field);
+        return value == null ? null : (int) Math.round(value);
     }
 
     private void requireSameScope(JsonNode item, String tenantId, String storeId)

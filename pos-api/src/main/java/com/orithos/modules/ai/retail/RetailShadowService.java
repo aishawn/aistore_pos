@@ -189,12 +189,12 @@ public class RetailShadowService {
 
     private Snapshot disabled() {
         return new Snapshot(false, RetailShadowDtos.STATE_DISABLED, null, null, null, null, null,
-                Map.of(), null, null, null, List.of(), List.of());
+                Map.of(), null, null, null, List.of(), List.of(), null);
     }
 
     private Snapshot unavailable(String tenant, String message) {
         return new Snapshot(true, RetailShadowDtos.STATE_UNAVAILABLE, message, tenant, storeId, null, null,
-                Map.of(), null, null, null, List.of(), List.of());
+                Map.of(), null, null, null, List.of(), List.of(), null);
     }
 
     private static Map<Long, String> parseTenantMap(String raw) {
