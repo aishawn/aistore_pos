@@ -31,11 +31,13 @@ import {
   type CompetitorPriceSourceStatus,
 } from "@/lib/competitor-prices";
 import {
+  countShadowEligible,
   gapBand,
   matchesOverviewFilters,
   overviewCsv,
   quoteAgeDays,
   referenceTierFor,
+  shadowEligibility,
   sortOverviewItems,
   type OverviewFilterId,
   type OverviewSortId,
@@ -53,6 +55,7 @@ const FILTERS: { id: OverviewFilterId; label: string }[] = [
   { id: "all", label: "All products" },
   { id: "gap", label: "Gap over 10%" },
   { id: "review", label: "Needs review" },
+  { id: "auto", label: "Auto-eligible" },
   { id: "noprice", label: "No prices" },
 ];
 
@@ -226,6 +229,14 @@ function ItemDetail({
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--oh-muted)]">
                       {reviewPill(quote.reviewStatus)}
                       <span>{observedLabel(quote.observedAt, timezone, now)}</span>
+                      {shadowEligibility(item, quote).eligible && (
+                        <span
+                          className="inline-flex rounded-full bg-[var(--oh-tile-blue-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-blue-text)]"
+                          title="Shadow rule: confidence ≥95%, standard price, same case pack"
+                        >
+                          Auto-eligible
+                        </span>
+                      )}
                     </span>
                   </td>
                   <td className="max-w-[220px] px-2 py-2">
@@ -369,6 +380,10 @@ export function CompetitorPricesPage() {
   const timezone = data?.timezone ?? "Australia/Melbourne";
   const now = (data?.asOfEpochSeconds ?? 0) * 1000;
   const summary = data?.summary;
+  const shadowCount = countShadowEligible(items);
+  const blockedSources = data?.sources.filter(
+    (source) => source.lastRunStatus === "BLOCKED" || source.lastRunStatus === "FAILED",
+  ) ?? [];
 
   const baseRows = useMemo(
     () => items.filter((item) => matchesOverviewFilters(item, { filter: "all", query, sourceKey })),
@@ -378,6 +393,7 @@ export function CompetitorPricesPage() {
     all: baseRows.length,
     gap: baseRows.filter((item) => item.comparison.gapPct != null && item.comparison.gapPct > 0.1).length,
     review: baseRows.filter((item) => item.quotes.some((quote) => quote.reviewStatus === "PENDING_REVIEW")).length,
+    auto: baseRows.filter((item) => item.quotes.some((quote) => shadowEligibility(item, quote).eligible)).length,
     noprice: baseRows.filter((item) => item.comparison.sources.length === 0).length,
   }), [baseRows]);
 
@@ -512,6 +528,7 @@ export function CompetitorPricesPage() {
               <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--oh-text)]">{whole.format(summary?.quotes ?? 0)}</p>
               <p className="text-[11px] text-[var(--oh-text-secondary)]">
                 {whole.format(summary?.verifiedQuotes ?? 0)} verified · {whole.format(summary?.pendingQuotes ?? 0)} pending
+                {shadowCount > 0 ? ` · ${whole.format(shadowCount)} auto-eligible` : ""}
               </p>
             </div>
             <div className="bg-[var(--oh-surface-elevated)] px-4 py-3">
@@ -567,6 +584,26 @@ export function CompetitorPricesPage() {
                 );
               })}
             </section>
+          )}
+
+          {blockedSources.length > 0 && (
+            <div role="status" className="flex items-start gap-2 rounded-xl border border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)] px-4 py-3 text-sm text-[var(--oh-tile-orange-text)]">
+              <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                {blockedSources.map((source) => source.name).join(", ")} is not completing a daily run.
+                Check the store/region settings or remove it from the collector source order.
+              </span>
+            </div>
+          )}
+
+          {shadowCount > 0 && (
+            <div role="status" className="flex items-start gap-2 rounded-xl border border-[var(--oh-tile-blue-border)] bg-[var(--oh-tile-blue-bg)] px-4 py-3 text-sm text-[var(--oh-tile-blue-text)]">
+              <ShieldCheck size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                <span className="font-semibold tabular-nums">{shadowCount}</span> pending quote{shadowCount === 1 ? "" : "s"} meet the
+                shadow auto-verification rule: confidence ≥95%, standard price, and the same case pack. Shadow mode only — nothing is approved automatically.
+              </span>
+            </div>
           )}
 
           {error && (

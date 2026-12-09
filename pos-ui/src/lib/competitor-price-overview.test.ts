@@ -9,6 +9,7 @@ import {
   pendingQuoteIds,
   quoteAgeDays,
   referenceTierFor,
+  shadowEligibility,
   sortOverviewItems,
 } from "./competitor-price-overview.ts";
 
@@ -141,6 +142,25 @@ test("finds the reference tier and pending quote ids", () => {
   const row = item();
   assert.equal(referenceTierFor(row)?.quantity, 24);
   assert.deepEqual(pendingQuoteIds(row), [91]);
+});
+
+test("shadow eligibility requires confidence, a standard price, and the case pack", () => {
+  const row = item();
+  const pending = row.quotes[0];
+  assert.equal(shadowEligibility(row, pending).eligible, true);
+
+  const lowConfidence = shadowEligibility(row, { ...pending, matchConfidence: 0.9 });
+  assert.equal(lowConfidence.eligible, false);
+  assert.deepEqual(lowConfidence.reasons, ["LOW_CONFIDENCE"]);
+
+  const promotion = shadowEligibility(row, { ...pending, priceType: "MEMBER" });
+  assert.equal(promotion.eligible, false);
+  assert.deepEqual(promotion.reasons, ["PROMOTION"]);
+
+  const wrongPack = shadowEligibility(row, { ...pending, packSize: 6 });
+  assert.equal(wrongPack.eligible, false);
+  assert.deepEqual(wrongPack.reasons, ["PACK_MISMATCH"]);
+  assert.equal(matchesOverviewFilters(row, { filter: "auto", query: "", sourceKey: "all" }), true);
 });
 
 test("exports one CSV row per matched source and escapes quotes", () => {

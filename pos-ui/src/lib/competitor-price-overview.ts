@@ -1,9 +1,43 @@
-import type { CompetitorPriceItem, CompetitorReferenceTier } from "./competitor-prices";
+import type { CompetitorPriceItem, CompetitorPriceQuote, CompetitorReferenceTier } from "./competitor-prices";
 
-export type OverviewFilterId = "all" | "gap" | "review" | "noprice";
+export type OverviewFilterId = "all" | "gap" | "review" | "auto" | "noprice";
 export type OverviewSortId = "sales" | "gap" | "name";
 
 const DAY_MS = 86_400_000;
+
+export type ShadowEligibility = {
+  eligible: boolean;
+  reasons: string[];
+};
+
+/**
+ * Shadow rule for a future high-confidence auto-verification. It never changes a
+ * review state; the page only shows which pending quotes would qualify.
+ */
+export function shadowEligibility(item: CompetitorPriceItem, quote: CompetitorPriceQuote): ShadowEligibility {
+  if (quote.reviewStatus !== "PENDING_REVIEW") {
+    return { eligible: false, reasons: ["NOT_PENDING"] };
+  }
+  const reasons: string[] = [];
+  if (quote.matchConfidence == null || quote.matchConfidence < 0.95) reasons.push("LOW_CONFIDENCE");
+  if (quote.priceType !== "STANDARD") reasons.push("PROMOTION");
+  const quantity = item.comparison.ourQuantity > 0 ? item.comparison.ourQuantity : 1;
+  const packMatches = quantity <= 1.01
+    ? quote.packSize === 1
+    : quote.packSize / quantity >= 0.75 && quote.packSize / quantity <= 1.25;
+  if (!packMatches) reasons.push("PACK_MISMATCH");
+  if (item.volumeMl != null && quote.volumeMl != null && item.volumeMl !== quote.volumeMl) {
+    reasons.push("VOLUME_MISMATCH");
+  }
+  return { eligible: reasons.length === 0, reasons };
+}
+
+export function countShadowEligible(items: CompetitorPriceItem[]): number {
+  return items.reduce(
+    (total, item) => total + item.quotes.filter((quote) => shadowEligibility(item, quote).eligible).length,
+    0,
+  );
+}
 
 export function quoteAgeDays(observedAt: string, now = Date.now()): number {
   const parsed = Date.parse(observedAt);
@@ -40,6 +74,9 @@ export function matchesOverviewFilters(
   }
   if (options.filter === "review") {
     return item.quotes.some((quote) => quote.reviewStatus === "PENDING_REVIEW");
+  }
+  if (options.filter === "auto") {
+    return item.quotes.some((quote) => shadowEligibility(item, quote).eligible);
   }
   if (options.filter === "noprice") return item.comparison.sources.length === 0;
   return true;

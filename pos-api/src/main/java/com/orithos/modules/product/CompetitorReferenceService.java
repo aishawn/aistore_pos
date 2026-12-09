@@ -89,19 +89,22 @@ public class CompetitorReferenceService {
                 .filter(o -> packMatches(o.getPackSize(), tier.quantity()))
                 .toList();
 
-        Map<String, CompetitorPriceObservation> cheapestPerSource = new LinkedHashMap<>();
+        Map<String, CompetitorPriceObservation> latestPerSource = new LinkedHashMap<>();
         for (CompetitorPriceObservation observation : tierMatched) {
             if (observation.getUnitPrice() == null || observation.getUnitPrice().signum() <= 0) continue;
             if (!"PER_LITRE".equalsIgnoreCase(observation.getUnitPriceBasis())) continue;
             String key = observation.getSourceKey();
             if (key == null || key.isBlank()) key = "source-" + observation.getSourceId();
-            CompetitorPriceObservation current = cheapestPerSource.get(key);
-            if (current == null || observation.getUnitPrice().compareTo(current.getUnitPrice()) < 0) {
-                cheapestPerSource.put(key, observation);
+            CompetitorPriceObservation current = latestPerSource.get(key);
+            if (current == null
+                    || observation.getObservedAt().isAfter(current.getObservedAt())
+                    || (observation.getObservedAt().isEqual(current.getObservedAt())
+                        && observation.getUnitPrice().compareTo(current.getUnitPrice()) < 0)) {
+                latestPerSource.put(key, observation);
             }
         }
 
-        List<CompetitorPricingPolicy.SourcePrice> sources = cheapestPerSource.entrySet().stream()
+        List<CompetitorPricingPolicy.SourcePrice> sources = latestPerSource.entrySet().stream()
                 .map(entry -> new CompetitorPricingPolicy.SourcePrice(
                         entry.getKey(), entry.getValue().getUnitPrice().doubleValue(),
                         entry.getValue().getPackSize()))
@@ -125,7 +128,7 @@ public class CompetitorReferenceService {
         tierView.put("referencePerLitre", round4(decision.referencePerLitre()));
         tierView.put("sourceCount", decision.sourceCount());
         tierView.put("reasons", reasons);
-        tierView.put("sources", cheapestPerSource.entrySet().stream().map(entry -> {
+        tierView.put("sources", latestPerSource.entrySet().stream().map(entry -> {
             CompetitorPriceObservation observation = entry.getValue();
             Map<String, Object> source = new LinkedHashMap<>();
             source.put("sourceKey", entry.getKey());
