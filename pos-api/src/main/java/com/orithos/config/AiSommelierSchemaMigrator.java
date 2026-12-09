@@ -27,7 +27,9 @@ public class AiSommelierSchemaMigrator implements CommandLineRunner {
     @Override
     public void run(String... args) {
         try {
-            if (tableExists("product_wine_profile") && tableExists("ai_sommelier_feedback")) {
+            if (tableExists("product_wine_profile")
+                    && tableExists("ai_sommelier_feedback")
+                    && tableExists("wine_abv_evidence")) {
                 return;
             }
             log.info("Applying AI Sommelier schema migration...");
