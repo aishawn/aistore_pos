@@ -188,7 +188,7 @@ function ItemDetail({
           </p>
         </div>
         <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-left text-sm">
+          <table className="w-full min-w-[720px] border-collapse text-left text-sm">
             <thead>
               <tr className="text-[11px] uppercase tracking-wide text-[var(--oh-muted)]">
                 {isAdmin && <th className="w-9 px-2 py-2"><span className="sr-only">Select</span></th>}
@@ -199,8 +199,6 @@ function ItemDetail({
                 <th className="px-2 py-2 text-right">Per unit</th>
                 <th className="px-2 py-2 text-right">Per litre</th>
                 <th className="px-2 py-2">Type</th>
-                <th className="px-2 py-2">Observed</th>
-                <th className="px-2 py-2">Review</th>
                 <th className="px-2 py-2"><span className="sr-only">Evidence</span></th>
               </tr>
             </thead>
@@ -220,7 +218,13 @@ function ItemDetail({
                       ) : null}
                     </td>
                   )}
-                  <td className="px-2 py-2 font-medium text-[var(--oh-text)]">{quote.sourceName}</td>
+                  <td className="px-2 py-2">
+                    <span className="block font-medium text-[var(--oh-text)]">{quote.sourceName}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--oh-muted)]">
+                      {reviewPill(quote.reviewStatus)}
+                      <span>{observedLabel(quote.observedAt, timezone, now)}</span>
+                    </span>
+                  </td>
                   <td className="max-w-[220px] px-2 py-2">
                     <span className="block truncate text-[var(--oh-text-secondary)]" title={quote.competitorProductName}>
                       {quote.competitorProductName}
@@ -235,8 +239,6 @@ function ItemDetail({
                     {quote.perLitre == null ? "—" : `${moneyExact.format(quote.perLitre)}/L`}
                   </td>
                   <td className="whitespace-nowrap px-2 py-2 text-xs text-[var(--oh-text-secondary)]">{quote.priceType.toLowerCase()}</td>
-                  <td className="whitespace-nowrap px-2 py-2 text-xs text-[var(--oh-text-secondary)]">{observedLabel(quote.observedAt, timezone, now)}</td>
-                  <td className="whitespace-nowrap px-2 py-2">{reviewPill(quote.reviewStatus)}</td>
                   <td className="px-2 py-2">
                     <a
                       href={quote.sourceUrl}
@@ -510,7 +512,7 @@ export function CompetitorPricesPage() {
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Sources reporting</p>
               <p className="mt-1 text-2xl font-bold tabular-nums text-[var(--oh-text)]">{whole.format(summary?.sourcesReporting ?? 0)}<span className="text-base font-semibold text-[var(--oh-muted)]"> / {whole.format(data?.sources.length ?? 0)}</span></p>
               <p className="text-[11px] text-[var(--oh-text-secondary)]">
-                {summary?.dmBelowCost ? `${summary.dmBelowCost} with Dan Murphy&apos;s below cost` : "Dan Murphy's weight 0.40"}
+                {summary?.dmBelowCost ? `${summary.dmBelowCost} with Dan Murphy's below cost` : "Dan Murphy's weight 0.40"}
               </p>
             </div>
             <div className="bg-[var(--oh-surface-elevated)] px-4 py-3">
