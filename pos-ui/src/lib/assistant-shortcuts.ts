@@ -89,7 +89,7 @@ const QUICK_ACTION_REGISTRY: Record<string, AssistantShortcut> = {
     quickActionKey: "Recommend a red wine under $30",
     canonicalQuestion: "Recommend a red wine under $30",
     mode: "assistant_fast",
-    fallbackHref: "/sommelier",
+    fallbackHref: "/recommend?kind=wine",
   },
   "Something in stock for a BBQ under $20": {
     id: "qa_bbq",
@@ -97,7 +97,7 @@ const QUICK_ACTION_REGISTRY: Record<string, AssistantShortcut> = {
     quickActionKey: "Something in stock for a BBQ under $20",
     canonicalQuestion: "Something in stock for a BBQ under $20",
     mode: "assistant_fast",
-    fallbackHref: "/recommend/grocery",
+    fallbackHref: "/recommend?kind=grocery",
   },
   Products: {
     id: "qa_products",

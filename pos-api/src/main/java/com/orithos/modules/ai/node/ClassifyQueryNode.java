@@ -407,11 +407,11 @@ public class ClassifyQueryNode implements NodeAction {
                 question, lastIntent, result.slots(), lastSlots);
         String summary = result.summary();
         AssistantCard assistantCard = null;
-        if ("/recommend/grocery".equals(route)) {
+        if ("/recommend/grocery".equals(route) || "/sommelier".equals(route)) {
             WorkflowChatResult workflowResult = workflowChatResult(route, question);
             summary = workflowResult.answer();
             assistantCard = workflowResult.card();
-        } else if ("/sommelier".equals(route) || "/stock/replenishment".equals(route)
+        } else if ("/stock/replenishment".equals(route)
                 || "/stock/capped-pricing".equals(route) || "/stock/price-suggestions".equals(route)) {
             summary = workflowChatSummary(route, question);
         }
@@ -464,6 +464,13 @@ public class ClassifyQueryNode implements NodeAction {
             GroceryChatBrief brief = groceryChatBrief.getIfAvailable();
             if (brief != null) {
                 GroceryChatBrief.Brief result = brief.result(question, AssistantTenantContext.get());
+                return new WorkflowChatResult(result.answer(), result.card());
+            }
+        }
+        if ("/sommelier".equals(route) && sommelierChatBrief != null) {
+            SommelierChatBrief brief = sommelierChatBrief.getIfAvailable();
+            if (brief != null) {
+                SommelierChatBrief.Brief result = brief.result(question, AssistantTenantContext.get());
                 return new WorkflowChatResult(result.answer(), result.card());
             }
         }

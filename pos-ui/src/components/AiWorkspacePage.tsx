@@ -7,10 +7,11 @@ import {
   Camera,
   ClipboardCheck,
   MessageCircle,
+  Package,
   PackageSearch,
   ScanLine,
   ShoppingCart,
-  Sparkles,
+  Wine,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 
@@ -32,12 +33,20 @@ const customerTasks: AiTask[] = [
     permission: "ai.assistant",
   },
   {
-    href: "/recommend",
-    icon: Sparkles,
-    title: "Recommend a product",
+    href: "/recommend?kind=wine",
+    icon: Wine,
+    title: "Recommend wine",
     description:
-      "Match a customer with in-stock wine, grocery, beer, snacks, or soft drinks.",
-    permission: "ai.recommend",
+      "Ask taste, budget, food, or occasion — then pick three in-stock bottles at different prices.",
+    permission: ["ai.recommend", "ai.sommelier"],
+  },
+  {
+    href: "/recommend?kind=grocery",
+    icon: Package,
+    title: "Recommend beer, spirits & snacks",
+    description:
+      "Ask category and budget — then pick three in-stock options at different prices.",
+    permission: ["ai.recommend", "ai.grocery"],
   },
   {
     href: "/ai/identify",

@@ -50,9 +50,22 @@ export function assistantCardTitle(type: string, fallback: string, chinese: bool
 }
 
 export function assistantCardCtaLabel(cta: AssistantCardCta, chinese: boolean): string {
-  if (!chinese) return cta.label;
   const pathname = cta.href.split(/[?#]/, 1)[0];
+  // The recommendation workspace is one page with two tabs; name the tab the
+  // card actually opens instead of a generic "Open recommendations".
+  if (pathname === "/recommend") {
+    const kind = recommendKindFromHref(cta.href);
+    if (kind === "wine") return chinese ? "打开葡萄酒推荐" : "Open wine recommendations";
+    if (kind === "grocery") return chinese ? "打开商品推荐" : "Open grocery recommendations";
+  }
+  if (!chinese) return cta.label;
   return workflowLabelsZh[pathname] ?? "打开页面";
+}
+
+function recommendKindFromHref(href: string): string | null {
+  const queryStart = href.indexOf("?");
+  if (queryStart < 0) return null;
+  return new URLSearchParams(href.slice(queryStart + 1)).get("kind");
 }
 
 const workflowLabels: Record<string, string> = {

@@ -1433,7 +1433,7 @@ export function SellAiPanel({
       "Customer insights": { href: "/customers", note: "Opened customer insights." },
       "Stock recommendations": { href: "/stock/replenishment", note: "Opened stock recommendations." },
       "Price optimisation": { href: "/stock/price-suggestions", note: "Opened price suggestions." },
-      "Find a wine": { href: "/sommelier", note: "Opened wine recommendations." },
+      "Find a wine": { href: "/recommend?kind=wine", note: "Opened wine recommendations." },
     };
     const destination = destinations[label];
     if (!destination || busy || busyRef.current) return;

@@ -1,7 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { SommelierFindPage } from "@/components/sommelier/SommelierFindPage";
-
-export default function Page() {
-  return <SommelierFindPage />;
+/** The old 6-step wine wizard is gone; its bookmark lands on the wine workspace. */
+export default function SommelierFindRedirect() {
+  redirect("/recommend?kind=wine");
 }

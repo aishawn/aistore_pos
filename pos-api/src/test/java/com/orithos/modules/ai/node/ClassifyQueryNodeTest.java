@@ -1207,7 +1207,12 @@ class ClassifyQueryNodeTest {
         ObjectProvider<SommelierChatBrief> sommelierProvider = mock(ObjectProvider.class);
         SommelierChatBrief brief = mock(SommelierChatBrief.class);
         when(sommelierProvider.getIfAvailable()).thenReturn(brief);
-        when(brief.brief(anyString(), org.mockito.ArgumentMatchers.isNull())).thenReturn("Matched wines");
+        com.orithos.modules.ai.dto.AssistantCard wineCard = new com.orithos.modules.ai.dto.AssistantCard(
+                "sommelier", "Wine recommendations", "In-stock wines", List.of(), "catalogue",
+                "2026-12-09T00:00:00Z", null, "ready", "Open the full result",
+                "/recommend?kind=wine&type=red", null, false);
+        when(brief.result(anyString(), org.mockito.ArgumentMatchers.isNull()))
+                .thenReturn(new SommelierChatBrief.Brief("Matched wines", wineCard));
         ClassifyQueryNode node = new ClassifyQueryNode(
                 chatClient, config, sanitizer, properties, null, sommelierProvider);
 
@@ -1220,9 +1225,12 @@ class ClassifyQueryNodeTest {
             assertEquals("navigate", result.get("intent"), question);
             assertEquals("/sommelier", result.get("ui_route"), question);
             assertEquals("Matched wines", result.get("intent_summary"), question);
+            assertEquals(wineCard, result.get("assistant_card"), question);
         }
 
         verify(sommelierProvider, org.mockito.Mockito.times(2)).getIfAvailable();
+        verify(brief, org.mockito.Mockito.times(2))
+                .result(anyString(), org.mockito.ArgumentMatchers.isNull());
         verifyNoInteractions(chatClient, config, sanitizer, properties);
     }
 

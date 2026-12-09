@@ -96,6 +96,12 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
     label: "Orithos AI",
     icon: "sommelier",
     items: [
+      {
+        label: "Recommend",
+        href: "/recommend",
+        anyPermissions: ["ai.recommend", "ai.sommelier", "ai.grocery"],
+        hint: "Find in-stock wine or grocery for a customer, then add it to the cart",
+      },
       { label: "AI Workspace", href: "/ai", anyPermissions: ["ai.assistant", "ai.recommend", "ai.sommelier", "ai.grocery", "ai.price_suggestions"] },
       { label: "AI Assistant", href: "/assistant", permission: "ai.assistant" },
     ],

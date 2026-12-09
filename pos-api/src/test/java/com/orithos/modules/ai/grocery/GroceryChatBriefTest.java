@@ -44,7 +44,8 @@ class GroceryChatBriefTest {
         assertEquals("ready", result.card().status());
         assertEquals("catalogue", result.card().source());
         assertEquals(11L, result.card().items().getFirst().get("productId"));
-        assertEquals("/recommend/grocery", result.card().cta().route());
+        // The CTA carries the parsed question into the workspace result.
+        assertEquals("/recommend?kind=grocery&cat=beer&max=20", result.card().cta().route());
     }
 
     @Test

@@ -40,7 +40,7 @@ class SommelierChatBriefTest {
         assertTrue(text.contains("Here are in-stock picks (red) under A$30.00:"));
         assertTrue(text.contains("\n• Great Value — PIZZINI SANGIOVESE SHIRAZ 750M — A$19.99 (AUD, GST included)"));
         assertTrue(text.contains("\n• Best Match — RARE PENNY SHIRAZ — A$13.63 (AUD, GST included)"));
-        assertTrue(text.contains("\n\nTap below to open the full wine assistant."));
+        assertTrue(text.contains("\n\nOpen the full result to see every pick with stock and price."));
         assertFalse(text.contains("R2 TEST"));
         assertFalse(text.contains("[R2-"));
         assertFalse(text.contains("19.9909"));
@@ -57,7 +57,7 @@ class SommelierChatBriefTest {
 
         assertTrue(text.contains("为你推荐以下有库存的酒款（红葡萄酒），预算不超过 A$30.00："));
         assertTrue(text.contains("\n• 优选 — RARE PENNY SHIRAZ — A$13.63（澳元，含 GST）"));
-        assertTrue(text.contains("打开品鉴推荐页面查看全部酒款。"));
+        assertTrue(text.contains("打开完整结果查看全部酒款。"));
         assertFalse(text.contains("R2 TEST"));
     }
 
@@ -173,6 +173,23 @@ class SommelierChatBriefTest {
         assertTrue(english.contains("only covers wine"));
 
         verify(service, times(0)).recommend(any(), any());
+    }
+
+    @Test
+    void cardCarriesTheParsedRequestIntoTheWorkspaceResult() {
+        SommelierService service = mock(SommelierService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        when(service.recommend(any(), any())).thenReturn(new RecommendResponse(
+                null, List.of(card("Best Match", "Local Shiraz", "18.00")), null));
+
+        SommelierChatBrief.Brief result = new SommelierChatBrief(service).result(
+                "Recommend a red wine under $30", tenant);
+
+        assertEquals("ready", result.card().status());
+        assertEquals("sommelier", result.card().type());
+        assertEquals("/recommend?kind=wine&type=red&max=30", result.card().cta().route());
+        assertFalse(result.card().items().isEmpty());
+        assertEquals(1L, result.card().items().getFirst().get("productId"));
     }
 
     private static RecommendCard card(String badge, String name, String price) {

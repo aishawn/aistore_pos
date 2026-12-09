@@ -32,17 +32,18 @@ public class GroceryChatBrief {
 
     public Brief result(String question, TenantContext tenant) {
         boolean chinese = question != null && question.matches("(?s).*[\\u3400-\\u9fff].*");
+        GroceryRecommendRequest request = fromQuestion(question);
         if (tenant == null) {
             String answer = chinese ? "请先登录门店账号，才能查询商品推荐。" : "Sign in to a store before requesting recommendations.";
-            return new Brief(answer, makeCard(answer, question, "unavailable", List.of(), answer, false));
+            return new Brief(answer, makeCard(answer, question, request, "unavailable", List.of(), answer, false));
         }
         try {
-            GroceryRecommendResponse response = service.recommend(fromQuestion(question), tenant);
+            GroceryRecommendResponse response = service.recommend(request, tenant);
             if (response.recommendations().isEmpty()) {
                 String answer = chinese
                         ? "目前没有符合条件且有库存的商品，请调整品类或预算后重试。打开商品推荐页面继续筛选。"
-                        : "No matching in-stock items. Try another category or widen the budget. Open grocery recommendations to adjust your preferences.";
-                return new Brief(answer, makeCard(answer, question, "empty", List.of(),
+                        : "No matching in-stock items. Try another category or widen the budget. Open the result to adjust your preferences.";
+                return new Brief(answer, makeCard(answer, question, request, "empty", List.of(),
                         chinese ? "目前没有符合条件且有库存的商品。" : "No matching in-stock items.", false));
             }
             StringBuilder answer = new StringBuilder(chinese ? "以下是本店有库存的商品推荐：\n" : "In-stock picks from this store:\n");
@@ -58,7 +59,8 @@ public class GroceryChatBrief {
                             .append(card.promotionEndsAt());
                 }
                 String packaging = card.saleQuantity().compareTo(java.math.BigDecimal.ONE) > 0
-                        ? (chinese ? " / 每包 " : " / pack of ") + card.saleQuantity().stripTrailingZeros().toPlainString()
+                        ? (chinese ? "（" + card.saleQuantity().stripTrailingZeros().toPlainString() + " 件此价）"
+                                : " (" + card.saleQuantity().stripTrailingZeros().toPlainString() + " for this price)")
                         : "";
                 answer.append(packaging);
                 Map<String, Object> item = new LinkedHashMap<>();
@@ -75,8 +77,8 @@ public class GroceryChatBrief {
                         + " — A$" + AssistantDisplayText.money(card.sellPrice()) + " (AUD, GST included)" + packaging);
                 items.add(item);
             }
-            answer.append(chinese ? "\n\n打开商品推荐页面查看完整结果。" : "\n\nOpen grocery recommendations to see the full results.");
-            return new Brief(answer.toString(), makeCard(answer.toString(), question, "ready", items, null, false));
+            answer.append(chinese ? "\n\n打开完整结果查看。" : "\n\nOpen the full result to see the same picks with prices and stock.");
+            return new Brief(answer.toString(), makeCard(answer.toString(), question, request, "ready", items, null, false));
         } catch (BusinessException e) {
             String answer = e.getCode() == 40300
                     ? chinese ? "当前账号没有权限查询商品推荐，请联系管理员检查门店权限。"
@@ -85,11 +87,11 @@ public class GroceryChatBrief {
                             ? chinese ? "请先登录并确认账号已绑定门店，然后重试商品推荐。"
                                     : "Sign in and confirm your account is linked to a store before retrying recommendations."
                             : unavailableAnswer(chinese);
-            return new Brief(answer, makeCard(answer, question, "unavailable", List.of(), answer,
+            return new Brief(answer, makeCard(answer, question, request, "unavailable", List.of(), answer,
                     e.getCode() != 40300 && e.getCode() != 40000));
         } catch (Exception e) {
             String answer = unavailableAnswer(chinese);
-            return new Brief(answer, makeCard(answer, question, "unavailable", List.of(), answer, true));
+            return new Brief(answer, makeCard(answer, question, request, "unavailable", List.of(), answer, true));
         }
     }
 
@@ -99,17 +101,36 @@ public class GroceryChatBrief {
                 : "Product recommendations are unavailable right now. Retry or open grocery recommendations.";
     }
 
-    private static AssistantCard makeCard(String answer, String question, String status,
-                                          List<Map<String, Object>> items, String reason, boolean retryable) {
+    private static AssistantCard makeCard(String answer, String question, GroceryRecommendRequest request,
+                                          String status, List<Map<String, Object>> items, String reason,
+                                          boolean retryable) {
         boolean chinese = question != null && question.matches("(?s).*[\\u3400-\\u9fff].*");
         String title = chinese ? "商品推荐" : "Grocery recommendations";
-        String ctaLabel = chinese ? "打开商品推荐" : "Open grocery recommendations";
+        String ctaLabel = chinese ? "查看完整结果" : "Open the full result";
+        String href = recommendHref(request);
         String summary = "ready".equals(status)
                 ? chinese ? "本店有库存的推荐商品。" : "In-stock products from this store."
                 : "empty".equals(status) ? reason : answer;
         return new AssistantCard("recommend", title, summary, items, "catalogue", Instant.now().toString(), reason,
-                status, ctaLabel, "/recommend/grocery", new AssistantCardCta(ctaLabel, "/recommend/grocery"),
-                retryable);
+                status, ctaLabel, href, new AssistantCardCta(ctaLabel, href), retryable);
+    }
+
+    /**
+     * Carries the parsed question into the workspace so the CTA opens the same
+     * result instead of an empty form the cashier has to answer again.
+     */
+    static String recommendHref(GroceryRecommendRequest request) {
+        StringBuilder href = new StringBuilder("/recommend?kind=grocery");
+        if (request != null && request.category() != null && !"not_sure".equals(request.category())) {
+            href.append("&cat=").append(request.category());
+        }
+        if (request != null && request.budgetMin() != null) {
+            href.append("&min=").append(request.budgetMin().stripTrailingZeros().toPlainString());
+        }
+        if (request != null && request.budgetMax() != null) {
+            href.append("&max=").append(request.budgetMax().stripTrailingZeros().toPlainString());
+        }
+        return href.toString();
     }
 
     public record Brief(String answer, AssistantCard card) {}

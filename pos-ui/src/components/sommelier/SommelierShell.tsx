@@ -1,8 +1,13 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Wine } from "lucide-react";
+import { RecommendPageHeader } from "@/components/recommend/RecommendPageHeader";
+
+/**
+ * Shared frame for the wine tool pages (catalogue, knowledge profiles, label
+ * identify, bottle detail). The old centred title band duplicated the store
+ * chrome; the app's page-header convention is used instead and the wine tab of
+ * the recommendation workspace is always one click away.
+ */
 export function SommelierShell({
   children,
   title,
@@ -12,37 +17,16 @@ export function SommelierShell({
   title?: string;
   subtitle?: string;
 }) {
-  const pathname = usePathname();
-  const hubHref = "/recommend";
-  const onHome = pathname === "/sommelier";
-
   return (
-    <div className="oh-workspace-main flex h-full min-h-0 flex-col text-[var(--oh-text)]">
-      <header className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-4 sm:px-6">
-        <div className="mx-auto flex max-w-3xl items-start justify-between gap-3">
-          <div>
-            {!onHome && (
-              <Link
-                href={hubHref}
-                className="mb-2 inline-flex text-[13px] font-semibold text-[var(--oh-primary)]"
-              >
-                Recommend · Wine
-              </Link>
-            )}
-            <div className="flex items-center gap-2">
-              <Wine size={21} strokeWidth={1.8} className="text-[var(--oh-primary)]" />
-              <h1 className="text-[20px] font-semibold tracking-tight sm:text-[24px]">
-                {title ?? "Wine · Recommend"}
-              </h1>
-            </div>
-            {subtitle ? (
-              <p className="mt-1 max-w-xl text-[14px] leading-5 text-[var(--oh-muted)]">{subtitle}</p>
-            ) : null}
-          </div>
-        </div>
-      </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-7">{children}</div>
+    <div className="flex h-full min-h-0 flex-col overflow-y-auto">
+      <div className="mx-auto w-full max-w-5xl p-4 md:p-6">
+        <RecommendPageHeader
+          eyebrow="Wine tools"
+          title={title ?? "Wine recommendations"}
+          subtitle={subtitle}
+          back={{ href: "/recommend?kind=wine", label: "Recommend · Wine" }}
+        />
+        <div className="mt-5">{children}</div>
       </div>
     </div>
   );

@@ -2,7 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useOptionalSellScreen } from "@/lib/sell-screen";
+import { formatMoney, promotionEndLabel } from "@/lib/format-money";
 import type { SommelierRecommendCard } from "@/lib/api";
+
+// Backwards-compatible exports for existing wine detail / identify imports.
+export { formatMoney, promotionEndLabel };
 
 const AROMA_ICON: Record<string, string> = {
   Plum: "🍓",
@@ -16,16 +20,6 @@ const AROMA_ICON: Record<string, string> = {
   Floral: "🌸",
   Earth: "🌿",
 };
-
-export function formatMoney(n: number | null | undefined) {
-  const v = Number(n ?? 0);
-  return `$${v.toFixed(2).replace(/\.00$/, "")}`;
-}
-
-export function promotionEndLabel(endsAt: string | null | undefined, status: string | null | undefined) {
-  if (endsAt) return `Offer ends ${endsAt}`;
-  return status === "NO_END_DATE" ? "No end date listed by Shopfront" : "Promotion end date unverified";
-}
 
 export function WineCard({
   card,
@@ -48,7 +42,7 @@ export function WineCard({
   }
 
   return (
-    <article className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
+    <article className="min-w-0 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[13px] font-semibold text-[var(--oh-primary)]">{card.badge}</p>
@@ -65,8 +59,11 @@ export function WineCard({
             </p>
           ) : null}
         </div>
-        <div className="rounded-full bg-blue-50 px-2.5 py-1 text-[13px] font-semibold text-blue-800">
-          Match {card.matchPct}%
+        <div
+          className="rounded-full bg-blue-50 px-2.5 py-1 text-[13px] font-semibold text-blue-800"
+          title="Taste, body, food pairing and catalogue availability"
+        >
+          Profile match {card.matchPct}%
         </div>
       </div>
 

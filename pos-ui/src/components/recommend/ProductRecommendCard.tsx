@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import type { GroceryRecommendCard } from "@/lib/api";
-import { formatMoney } from "@/components/sommelier/WineCard";
+import { useRouter } from "next/navigation";
+import { useOptionalSellScreen } from "@/lib/sell-screen";
+import { formatMoney, promotionEndLabel } from "@/lib/format-money";
+import type { GroceryRecommendCard as GroceryCard } from "@/lib/api";
 
 const CATEGORY_LABEL: Record<string, string> = {
   beer: "Beer",
@@ -10,27 +12,54 @@ const CATEGORY_LABEL: Record<string, string> = {
   soft_drinks: "Soft drinks",
   snacks: "Snacks",
   other: "Other",
+  not_sure: "In stock",
 };
 
-export function ProductRecommendCard({ card }: { card: GroceryRecommendCard }) {
+/**
+ * Grocery recommendation card.
+ *
+ * The price shown is the price point the API returned for this candidate. When
+ * it is a multi-unit price point, the card says "N for A$X" and does not offer
+ * a one-tap add: the till settles the multi-buy, and the UI must not divide the
+ * server price into an invented unit price.
+ */
+export function ProductRecommendCard({ card }: { card: GroceryCard }) {
+  const sell = useOptionalSellScreen();
+  const router = useRouter();
   const saleQuantity = Number(card.saleQuantity ?? 1);
-  const isPack = saleQuantity > 1;
+  const isMultiBuy = saleQuantity > 1;
+  const canAdd = sell != null && !isMultiBuy;
+
+  function addToCart() {
+    if (!sell) return;
+    sell.addProduct({
+      id: String(card.productId),
+      name: card.name,
+      unitPrice: Number(card.sellPrice),
+      caseQuantity: card.caseQuantity && card.caseQuantity > 0 ? Number(card.caseQuantity) : undefined,
+    });
+    router.push("/");
+  }
 
   return (
-    <article className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
+    <article className="flex min-w-0 flex-col rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
       <div className="flex items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-[13px] font-semibold text-[var(--oh-primary)]">{card.badge}</p>
           <p className="mt-1 text-[26px] font-semibold leading-none text-[var(--oh-text)]">
-            A${formatMoney(card.sellPrice).slice(1)}
+            {formatMoney(card.sellPrice)}
           </p>
-          {card.promotionName && <p className="mt-1 text-sm font-medium text-emerald-700">{card.promotionName}</p>}
-          {card.promotionEndsAt && <p className="text-xs text-[var(--oh-muted)]">Offer ends {card.promotionEndsAt}</p>}
-          <p className="text-xs text-[var(--oh-muted)]">AUD · GST included</p>
-          {isPack && <p className="mt-1 text-sm text-[var(--oh-muted)]">Per pack of {saleQuantity}</p>}
-        </div>
-        <div className="rounded-full bg-blue-50 px-2.5 py-1 text-[13px] font-semibold text-blue-800">
-          Match {card.matchPct}%
+          <p className="mt-1 text-[12px] text-[var(--oh-muted)]">
+            {isMultiBuy ? `${saleQuantity} for this price` : "Per unit"} · AUD · GST included
+          </p>
+          {card.promotionName ? (
+            <p className="mt-1 text-[13px] font-medium text-emerald-700">{card.promotionName}</p>
+          ) : null}
+          {card.promotionName ? (
+            <p className="text-[12px] text-[var(--oh-muted)]">
+              {promotionEndLabel(card.promotionEndsAt, null)}
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -39,15 +68,35 @@ export function ProductRecommendCard({ card }: { card: GroceryRecommendCard }) {
         {(card.category ? CATEGORY_LABEL[card.category] : null) ?? card.category ?? "In stock"}
       </p>
 
-      <p className="mt-3 text-[14px] leading-6 text-[var(--oh-text-secondary)]">{card.reason}</p>
+      <p className="mt-3 flex-1 text-[14px] leading-6 text-[var(--oh-text-secondary)]">{card.reason}</p>
 
-      <div className="mt-4">
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        {canAdd ? (
+          <button
+            type="button"
+            onClick={addToCart}
+            className="min-h-11 rounded-lg bg-[var(--oh-primary)] px-3 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          >
+            Add to cart
+          </button>
+        ) : null}
         <Link
           href={`/products/${card.productId}/view`}
-          className="inline-flex min-h-11 w-full items-center justify-center rounded-lg bg-[var(--oh-primary)] px-3 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[var(--oh-primary-hover)]"
-        >View product</Link>
+          className={`inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--oh-border)] px-3 py-2.5 text-[14px] font-semibold text-[var(--oh-text)] transition hover:bg-slate-50 ${
+            canAdd ? "" : "sm:col-span-2"
+          }`}
+        >
+          View product
+        </Link>
       </div>
-      <p className="mt-2 text-[13px] text-[var(--oh-muted)]">In stock: {card.stockQuantity} {isPack ? "packs" : "units"}</p>
+      {isMultiBuy ? (
+        <p className="mt-2 text-[12px] leading-4 text-[var(--oh-muted)]">
+          Multi-buy price point · add at the register
+        </p>
+      ) : null}
+      <p className="mt-2 text-[13px] text-[var(--oh-muted)]">
+        In stock: {card.stockQuantity} unit{Number(card.stockQuantity) === 1 ? "" : "s"}
+      </p>
     </article>
   );
 }

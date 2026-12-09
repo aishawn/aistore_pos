@@ -1626,8 +1626,8 @@ export interface SommelierWine {
   promotionEndDateStatus?: "VERIFIED_END_DATE" | "NO_END_DATE" | "UNVERIFIED" | null;
 }
 
-export function sommelierRecommend(profile: SommelierProfilePayload) {
-  return api.post<SommelierRecommendResponse>("/api/ai/sommelier/recommend", profile);
+export function sommelierRecommend(profile: SommelierProfilePayload, opts?: { signal?: AbortSignal }) {
+  return api.post<SommelierRecommendResponse>("/api/ai/sommelier/recommend", profile, opts);
 }
 
 export interface GroceryRecommendPayload {
@@ -1660,8 +1660,8 @@ export interface GroceryRecommendResponse {
   emptyReason: string | null;
 }
 
-export function groceryRecommend(profile: GroceryRecommendPayload) {
-  return api.post<GroceryRecommendResponse>("/api/ai/recommend/grocery", profile);
+export function groceryRecommend(profile: GroceryRecommendPayload, opts?: { signal?: AbortSignal }) {
+  return api.post<GroceryRecommendResponse>("/api/ai/recommend/grocery", profile, opts);
 }
 
 export function sommelierIdentify(q: string) {

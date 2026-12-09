@@ -43,9 +43,10 @@ const NO_STORE_PAGES = new Set([
   "/stock/price-suggestions",
   "/stock/competitor-prices",
   "/settings/company/date-time",
+  "/recommend",
 ]);
 
-const NO_STORE_PAGE_PREFIXES = ["/platform/stores/", "/reports/closures/"];
+const NO_STORE_PAGE_PREFIXES = ["/platform/stores/", "/reports/closures/", "/recommend/"];
 
 /** Routes that must stay reachable without a session. */
 const PUBLIC_PREFIXES = [
