@@ -91,6 +91,8 @@ class WorkflowRouteRouterTest {
         assertRoute("Suggest a price for Shiraz", "/stock/price-suggestions");
         assertRoute("哪些商品价格不对", "/stock/price-suggestions");
         assertRoute("A port to go with cheese", "/sommelier");
+        assertRoute("Something to go with seafood", "/sommelier");
+        assertRoute("Something for a cheese platter", "/sommelier");
         assertRoute("Do you sell whisky?", "/sommelier");
         assertRoute("有白酒吗", "/sommelier");
         assertRoute("Show me the POs", "/orders");

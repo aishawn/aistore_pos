@@ -68,6 +68,9 @@ public final class WorkflowRouteRouter {
                     + "|\\b(?:dry|sweet|light|full[- ]?bodied|fruity|oaky|smooth|soft|big|low[- ]?tannin"
                     + "|not too sweet|easy[- ]drinking|crisp|fresh)\\s+(?:red|white|rose|ros[eé])\\b"
                     + "|\\bsomething (?:light|fresh|crisp)\\b|\\b(?:nice|good|decent) drop\\b"
+                    + "|\\b(?:something|anything|what|which)\\b.{0,30}\\b(?:go(?:es)? with|for|with"
+                    + "|pair(?:s|ing)? with|serve with)\\b.{0,20}\\b(?:steak|lamb|seafood|fish|chicken"
+                    + "|pasta|pizza|cheese|spicy|asian|bbq|dessert)\\b"
                     + "|\\b(?:something|bottle|drop|gift|present)\\b.{0,40}\\b(?:missus|wife|husband|partner|mum|mom|boss|colleague|friend)\\b"
                     + "|(?:低度数|无酒精|低酒精|脱醇).{0,8}酒|(?:想喝|喝什么|喝点|来一瓶|来瓶|买一瓶|选一瓶).{0,6}酒",
             Pattern.CASE_INSENSITIVE);
