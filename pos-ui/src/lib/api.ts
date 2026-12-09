@@ -1926,3 +1926,52 @@ export function sommelierAsk(productId: number, question: string) {
 export function sommelierFeedback(productId: number, reaction: "liked" | "rejected" | "bought", profile?: SommelierProfilePayload) {
   return api.post<void>("/api/ai/sommelier/feedback", { productId, reaction, profile });
 }
+
+export interface WineCatalogueRow {
+  productId: number;
+  name: string;
+  brandName: string | null;
+  categoryName: string | null;
+  wineType: string | null;
+  varietal: string | null;
+  region: string | null;
+  vintage: string | null;
+  abv: number | null;
+  dryness: number | null;
+  body: number | null;
+  tannin: number | null;
+  oak: number | null;
+  fruitiness: number | null;
+  foodTags: string[];
+  profileSource: string | null;
+  inferred: boolean;
+  inStock: boolean;
+  price: number | null;
+  updatedOn: string | null;
+}
+
+export interface WineCatalogueSummary {
+  wineLike: number;
+  withProfile: number;
+  curated: number;
+  withAbv: number;
+  withOrigin: number;
+  genericOnly: number;
+}
+
+export interface WineCatalogueResponse {
+  items: WineCatalogueRow[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: WineCatalogueSummary;
+}
+
+export function sommelierCatalogue(params: {
+  q?: string;
+  missing?: string | null;
+  limit?: number;
+  offset?: number;
+}) {
+  return api.get<WineCatalogueResponse>("/api/ai/sommelier/catalogue", params);
+}

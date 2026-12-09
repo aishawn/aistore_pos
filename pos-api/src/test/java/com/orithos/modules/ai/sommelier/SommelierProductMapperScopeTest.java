@@ -31,12 +31,36 @@ class SommelierProductMapperScopeTest {
         assertScoped(configuration, "listCatalog", missingOutlet);
     }
 
-    private static void assertScoped(Configuration configuration, String statement, Map<String, Object> parameters) {
-        String sql = configuration.getMappedStatement(NAMESPACE + statement)
+    @Test
+    void catalogueBrowseAndSummaryStayInsideTheOutlet() throws Exception {
+        Configuration configuration = new Configuration();
+        try (var input = Resources.getResourceAsStream(RESOURCE)) {
+            new XMLMapperBuilder(input, configuration, RESOURCE, configuration.getSqlFragments()).parse();
+        }
+
+        String list = sql(configuration, "listCatalogue",
+                Map.of("outletId", 87L, "q", "Prosecco", "missing", "abv", "limit", 50, "offset", 0));
+        assertTrue(list.contains("p.outlet_id = ?"), "catalogue browse must stay inside the outlet");
+        assertTrue(list.contains("p.name ilike concat("), "search must be bound, never concatenated into SQL");
+        assertTrue(list.contains("coalesce(wp.abv, p.abv) is null"), "missing-ABV filter must be applied");
+
+        String count = sql(configuration, "countCatalogue", Map.of("outletId", 87L));
+        assertTrue(count.contains("p.outlet_id = ?"), "catalogue count must stay inside the outlet");
+
+        String summary = sql(configuration, "catalogueSummary", Map.of("outletId", 87L));
+        assertTrue(summary.contains("p.outlet_id = ?"), "coverage summary must stay inside the outlet");
+    }
+
+    private static String sql(Configuration configuration, String statement, Map<String, Object> parameters) {
+        return configuration.getMappedStatement(NAMESPACE + statement)
                 .getBoundSql(parameters)
                 .getSql()
                 .replaceAll("\\s+", " ")
                 .toLowerCase();
+    }
+
+    private static void assertScoped(Configuration configuration, String statement, Map<String, Object> parameters) {
+        String sql = sql(configuration, statement, parameters);
         assertTrue(sql.contains("and p.outlet_id = ?"), statement + " must not return another outlet's products");
         assertTrue(sql.contains("and pp.outlet_id = ?"), statement + " must price from the current outlet");
     }

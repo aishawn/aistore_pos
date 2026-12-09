@@ -64,7 +64,11 @@
       varietal regex is used instead of a list of exact name fragments.
     -->
     <sql id="wineLike">
-        AND (
+        AND <include refid="wineLikePredicate"/>
+    </sql>
+
+    <sql id="wineLikePredicate">
+        (
             LOWER(COALESCE(f.name, '')) LIKE '%wine%'
             OR LOWER(COALESCE(c.name, '')) LIKE '%wine%'
             OR LOWER(p.name) LIKE '%wine%'
@@ -72,6 +76,100 @@
             OR wp.product_id IS NOT NULL
         )
     </sql>
+
+    <sql id="catalogueWhere">
+        p.outlet_id = #{outletId}
+        AND p.status = 'ACTIVE'
+        AND p.deleted_at IS NULL
+        AND <include refid="wineLikePredicate"/>
+        <if test="q != null and q != ''">
+            AND (
+                p.name ILIKE CONCAT('%', #{q}, '%')
+                OR COALESCE(b.name, '') ILIKE CONCAT('%', #{q}, '%')
+                OR COALESCE(c.name, '') ILIKE CONCAT('%', #{q}, '%')
+                OR COALESCE(wp.varietal, '') ILIKE CONCAT('%', #{q}, '%')
+                OR COALESCE(wp.region, '') ILIKE CONCAT('%', #{q}, '%')
+                OR EXISTS (
+                    SELECT 1 FROM product_barcode pb
+                    WHERE pb.product_id = p.id
+                      AND pb.code ILIKE CONCAT('%', #{q}, '%')
+                )
+            )
+        </if>
+        <if test="'abv'.equals(missing)">AND COALESCE(wp.abv, p.abv) IS NULL</if>
+        <if test="'region'.equals(missing)">AND COALESCE(wp.region, p.region) IS NULL</if>
+        <if test="'vintage'.equals(missing)">AND NULLIF(BTRIM(COALESCE(wp.vintage, p.vintage)), '') IS NULL</if>
+        <if test="'varietal'.equals(missing)">
+            AND (wp.varietal IS NULL OR wp.varietal IN
+                 ('Red Wine', 'White Wine', 'Rosé', 'Sparkling', 'Champagne', 'Fortified',
+                  'Orange Wine', 'Skin Contact', 'Port', 'Sherry'))
+        </if>
+        <if test="'profile'.equals(missing)">AND wp.product_id IS NULL</if>
+    </sql>
+
+    <select id="listCatalogue" resultType="com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper$CatalogueRow">
+        SELECT p.id,
+               p.name,
+               b.name AS brand_name,
+               c.name AS category_name,
+               wp.wine_type,
+               wp.varietal,
+               COALESCE(wp.region, p.region) AS region,
+               COALESCE(wp.vintage, p.vintage) AS vintage,
+               COALESCE(wp.abv, p.abv) AS abv,
+               wp.dryness,
+               wp.body,
+               wp.tannin,
+               wp.oak,
+               wp.fruitiness,
+               wp.food_tags,
+               wp.source AS profile_source,
+               TO_CHAR(wp.updated_at, 'YYYY-MM-DD') AS updated_on,
+               (SELECT pp.price FROM product_price pp
+                 WHERE pp.product_id = p.id AND pp.outlet_id = #{outletId}
+                 ORDER BY pp.quantity LIMIT 1) AS price,
+               COALESCE((SELECT SUM(pi.quantity) FROM product_inventory pi
+                          WHERE pi.product_id = p.id AND pi.outlet_id = #{outletId}), 0) AS stock_quantity,
+               p.track_inventory
+        FROM product p
+        LEFT JOIN category c ON c.id = p.category_id
+        LEFT JOIN family f ON f.id = p.family_id
+        LEFT JOIN brand b ON b.id = p.brand_id
+        LEFT JOIN product_wine_profile wp ON wp.product_id = p.id
+        WHERE <include refid="catalogueWhere"/>
+        ORDER BY p.name ASC, p.id ASC
+        LIMIT #{limit} OFFSET #{offset}
+    </select>
+
+    <select id="countCatalogue" resultType="int">
+        SELECT COUNT(*)
+        FROM product p
+        LEFT JOIN category c ON c.id = p.category_id
+        LEFT JOIN family f ON f.id = p.family_id
+        LEFT JOIN brand b ON b.id = p.brand_id
+        LEFT JOIN product_wine_profile wp ON wp.product_id = p.id
+        WHERE <include refid="catalogueWhere"/>
+    </select>
+
+    <select id="catalogueSummary" resultType="com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper$SummaryRow">
+        SELECT COUNT(*) AS wine_like,
+               COUNT(wp.product_id) AS with_profile,
+               COUNT(*) FILTER (WHERE wp.source = 'curated') AS curated,
+               COUNT(*) FILTER (WHERE COALESCE(wp.abv, p.abv) IS NOT NULL) AS with_abv,
+               COUNT(*) FILTER (WHERE COALESCE(wp.region, p.region) IS NOT NULL
+                                  OR NULLIF(BTRIM(COALESCE(wp.vintage, p.vintage)), '') IS NOT NULL) AS with_origin,
+               COUNT(*) FILTER (WHERE wp.varietal IS NULL OR wp.varietal IN
+                     ('Red Wine', 'White Wine', 'Rosé', 'Sparkling', 'Champagne', 'Fortified',
+                      'Orange Wine', 'Skin Contact', 'Port', 'Sherry')) AS generic_only
+        FROM product p
+        LEFT JOIN category c ON c.id = p.category_id
+        LEFT JOIN family f ON f.id = p.family_id
+        LEFT JOIN product_wine_profile wp ON wp.product_id = p.id
+        WHERE p.outlet_id = #{outletId}
+          AND p.status = 'ACTIVE'
+          AND p.deleted_at IS NULL
+          AND <include refid="wineLikePredicate"/>
+    </select>
 
     <select id="listCatalog" resultType="com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper$CatalogRow">
         <include refid="catalogSelect"/>

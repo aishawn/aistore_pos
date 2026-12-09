@@ -17,6 +17,22 @@ public interface SommelierProductMapper {
 
     CatalogRow findById(@Param("id") Long id, @Param("outletId") Long outletId);
 
+    /**
+     * Operator-facing catalogue browse. {@code missing} is one of
+     * {@code abv|region|vintage|varietal|profile} and only narrows the result set.
+     */
+    List<CatalogueRow> listCatalogue(@Param("outletId") Long outletId,
+                                     @Param("q") String q,
+                                     @Param("missing") String missing,
+                                     @Param("limit") int limit,
+                                     @Param("offset") int offset);
+
+    int countCatalogue(@Param("outletId") Long outletId,
+                       @Param("q") String q,
+                       @Param("missing") String missing);
+
+    SummaryRow catalogueSummary(@Param("outletId") Long outletId);
+
     @Insert("""
             INSERT INTO ai_sommelier_feedback
               (outlet_id, user_id, product_id, reaction, profile_json)
@@ -27,6 +43,40 @@ public interface SommelierProductMapper {
                        @Param("productId") Long productId,
                        @Param("reaction") String reaction,
                        @Param("profileJson") String profileJson);
+
+    @Data
+    class CatalogueRow {
+        private Long id;
+        private String name;
+        private String brandName;
+        private String categoryName;
+        private String wineType;
+        private String varietal;
+        private String region;
+        private String vintage;
+        private Double abv;
+        private Double dryness;
+        private Double body;
+        private Double tannin;
+        private Double oak;
+        private Double fruitiness;
+        private String foodTags;
+        private String profileSource;
+        private String updatedOn;
+        private java.math.BigDecimal price;
+        private java.math.BigDecimal stockQuantity;
+        private Boolean trackInventory;
+    }
+
+    @Data
+    class SummaryRow {
+        private Long wineLike;
+        private Long withProfile;
+        private Long curated;
+        private Long withAbv;
+        private Long withOrigin;
+        private Long genericOnly;
+    }
 
     @Data
     class CatalogRow {
