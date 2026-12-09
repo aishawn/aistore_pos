@@ -69,7 +69,7 @@ function shortSourceName(name: string): string {
 }
 
 function sourceState(source: CompetitorPriceSourceStatus): { label: string; tone: string } {
-  if (source.accessMode !== "AUTOMATION_ALLOWED") {
+  if (source.accessMode === "UNREVIEWED" || source.accessMode === "BLOCKED") {
     return { label: "Not approved", tone: "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]" };
   }
   if (!source.enabled) {
@@ -77,6 +77,9 @@ function sourceState(source: CompetitorPriceSourceStatus): { label: string; tone
   }
   if (source.lastRunStatus === "BLOCKED" || source.lastRunStatus === "FAILED") {
     return { label: "Blocked", tone: "bg-[var(--oh-tile-red-bg)] text-[var(--oh-tile-red-text)]" };
+  }
+  if (source.accessMode === "MANUAL_ONLY") {
+    return { label: "Manual only", tone: "bg-[var(--oh-tile-blue-bg)] text-[var(--oh-tile-blue-text)]" };
   }
   if (source.observationCount > 0) {
     return { label: "Reporting", tone: "bg-[var(--oh-tile-green-bg)] text-[var(--oh-tile-green-text)]" };
@@ -459,6 +462,9 @@ export function CompetitorPricesPage() {
               Daily shelf prices from Dan Murphy&apos;s, BWS, Liquorland and First Choice, matched to your 28-day sellers.
               Dan Murphy&apos;s carries a separate 0.40 weight in the market reference. Read-only — nothing here changes a shelf price.
             </p>
+            <p className="mt-1 max-w-3xl text-xs text-[var(--oh-muted)]">
+              Captured region and time are shown on each source card — check they match this store before acting on a gap.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -547,10 +553,12 @@ export function CompetitorPricesPage() {
                     <p className="mt-1 text-xs text-[var(--oh-muted)]">
                       {source.lastRunDate
                         ? <>Last run {source.lastRunDate} <span className="font-semibold">{source.lastRunStatus?.toLowerCase()}</span> · {whole.format(source.lastRunInserted)} saved</>
-                        : "No collection run yet"}
+                        : source.lastObservedAt
+                          ? <>Last capture {formatStoreDateTime(source.lastObservedAt, timezone, { dateStyle: "medium", timeStyle: "short" })}</>
+                          : "No capture yet"}
                     </p>
                     {source.lastRunError && <p className="mt-1 break-words text-[11px] text-[var(--oh-tile-red-text)]">{source.lastRunError}</p>}
-                    {source.accessMode !== "AUTOMATION_ALLOWED" && (
+                    {(source.accessMode === "UNREVIEWED" || source.accessMode === "BLOCKED") && (
                       <p className="mt-2 text-[11px] text-[var(--oh-tile-orange-text)]">
                         Approve this source in Price suggestions → Competitor price sources before the collector can run.
                       </p>
