@@ -89,6 +89,34 @@ def read_source_registry(path: Path) -> dict[str, dict[str, str]]:
     return registry
 
 
+def _robots_path_allowed(parsed_url, source_record: dict[str, str]) -> bool:
+    target = parsed_url.path or "/"
+    if parsed_url.query:
+        target += "?" + parsed_url.query
+    rules: list[tuple[int, bool]] = []
+
+    for field, allowed in (("robots_disallowed_paths", False), ("robots_allowed_paths", True)):
+        for raw_rule in (source_record.get(field) or "").split(";"):
+            rule = raw_rule.strip()
+            if rule and target.startswith(rule):
+                rules.append((len(rule), allowed))
+
+    for raw_rule in (source_record.get("robots_disallowed_patterns") or "").split(";"):
+        rule = raw_rule.strip()
+        if not rule:
+            continue
+        terminal = rule.endswith("$")
+        pattern = rule[:-1] if terminal else rule
+        regex = re.escape(pattern).replace(r"\*", ".*")
+        if re.match("^" + regex + ("$" if terminal else ""), target):
+            rules.append((len(rule.replace("*", "").replace("$", "")), False))
+
+    if not rules:
+        return source_record.get("robots_status", "").lower() in {"allowed", "path_allowed"}
+    longest = max(length for length, _ in rules)
+    return any(allowed for length, allowed in rules if length == longest)
+
+
 def validate_row(row: dict[str, str], source_registry: dict[str, dict[str, str]] | None = None,
                  collection_mode: str = "manual") -> dict:
     if collection_mode not in {"manual", "automated"}:
@@ -143,8 +171,10 @@ def validate_row(row: dict[str, str], source_registry: dict[str, dict[str, str]]
             raise CandidateValidationError(f"source registry classifies {host} as {source_record.get('source_type')!r}")
         if source_record.get("terms_status", "").lower() == "denied":
             raise CandidateValidationError(f"source terms prohibit collection from {host}")
+        if not _robots_path_allowed(parsed_url, source_record):
+            raise CandidateValidationError(f"robots.txt disallows this path on {host}")
         if collection_mode == "automated":
-            if source_record.get("robots_status", "").lower() != "allowed":
+            if source_record.get("robots_status", "").lower() not in {"allowed", "path_allowed"}:
                 raise CandidateValidationError(f"robots policy is not approved for {host}")
             if source_record.get("terms_status", "").lower() != "allowed":
                 raise CandidateValidationError(f"terms of service are not approved for {host}")

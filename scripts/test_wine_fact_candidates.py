@@ -79,7 +79,8 @@ class WineFactCandidateTests(unittest.TestCase):
         ), self.registry({
             "world.openfoodfacts.org": {
                 "source_type": "open_food_facts",
-                "robots_status": "disallowed",
+                "robots_status": "path_allowed",
+                "robots_disallowed_paths": "/api;/cgi;/facets",
                 "terms_status": "unknown",
                 "automated_status": "manual_only",
                 "reviewed_at": "2026-12-10",
@@ -103,13 +104,61 @@ class WineFactCandidateTests(unittest.TestCase):
             ), self.registry({
                 "world.openfoodfacts.org": {
                     "source_type": "open_food_facts",
-                    "robots_status": "disallowed",
+                    "robots_status": "path_allowed",
                     "terms_status": "unknown",
                     "automated_status": "manual_only",
+                    "robots_disallowed_paths": "/api;/cgi;/facets",
+                    "robots_allowed_paths": "/cgi/product_image.pl;/cgi/opensearch.pl",
                     "reviewed_at": "2026-12-10",
                     "license_basis": "ODbL-1.0",
                 }
             }), collection_mode="automated")
+
+    def test_open_food_facts_robots_disallowed_path_is_rejected_in_manual_mode_too(self):
+        with self.assertRaises(module.CandidateValidationError):
+            module.validate_row(self.row(
+                fact_key="barcode",
+                value="9300605094567",
+                source_type="open_food_facts",
+                source_name="Open Food Facts API",
+                source_url="https://world.openfoodfacts.org/cgi/search.pl?search_terms=wine",
+                vintage="",
+                license_basis="ODbL-1.0",
+            ), self.registry({
+                "world.openfoodfacts.org": {
+                    "source_type": "open_food_facts",
+                    "robots_status": "path_allowed",
+                    "terms_status": "allowed",
+                    "automated_status": "manual_only",
+                    "robots_disallowed_paths": "/api;/cgi;/facets",
+                    "reviewed_at": "2026-12-10",
+                    "license_basis": "ODbL-1.0",
+                }
+            }), collection_mode="manual")
+
+    def test_robots_longer_allow_rule_overrides_broader_disallow(self):
+        candidate = module.validate_row(self.row(
+            fact_key="barcode",
+            value="9300605094567",
+            source_type="open_food_facts",
+            source_name="Open Food Facts permitted endpoint",
+            source_url="https://world.openfoodfacts.org/cgi/opensearch.pl?q=wine",
+            vintage="",
+            license_basis="ODbL-1.0",
+        ), self.registry({
+            "world.openfoodfacts.org": {
+                "source_type": "open_food_facts",
+                "robots_status": "path_allowed",
+                "terms_status": "allowed",
+                "automated_status": "manual_only",
+                "robots_disallowed_paths": "/api;/cgi;/facets",
+                "robots_allowed_paths": "/cgi/opensearch.pl",
+                "reviewed_at": "2026-12-10",
+                "license_basis": "ODbL-1.0",
+            }
+        }))
+
+        self.assertEqual(candidate["source_type"], "open_food_facts")
 
     def test_inferred_name_fields_are_explicitly_marked_inferred(self):
         candidate = module.validate_row(self.row(
