@@ -170,7 +170,7 @@ public class CompetitorPriceOverviewService {
             double price = rs.getDouble("price");
             if (quantity <= 0 || price <= 0) return;
             byProduct.computeIfAbsent(productId, key -> new LinkedHashMap<>())
-                    .putIfAbsent(round4(quantity), new Tier(quantity, price, round4(price / quantity)));
+                    .putIfAbsent(round4(quantity), new Tier(quantity, price, round4(price * quantity)));
         }, args.toArray());
         Map<Long, List<Tier>> result = new LinkedHashMap<>();
         byProduct.forEach((productId, tiers) -> result.put(productId, new ArrayList<>(tiers.values())));
@@ -338,7 +338,7 @@ public class CompetitorPriceOverviewService {
         Tier ourTier = chooseOurTier(tiers, product.caseQuantity());
         double ourQuantity = ourTier == null ? 1 : ourTier.quantity();
         double ourUnitPrice = ourTier == null ? 0 : ourTier.unitPrice();
-        double ourPackPrice = ourTier == null ? 0 : ourTier.price();
+        double ourPackPrice = ourTier == null ? 0 : ourTier.packPrice();
 
         Map<String, Quote> bestBySource = new LinkedHashMap<>();
         for (Quote quote : quotes) {
@@ -449,7 +449,7 @@ public class CompetitorPriceOverviewService {
                           String notes, String egressIp) {
     }
 
-    public record Tier(double quantity, double price, double unitPrice) {
+    public record Tier(double quantity, double unitPrice, double packPrice) {
     }
 
     public record Quote(long id, long productId, long sourceId, String sourceKey, String sourceName,

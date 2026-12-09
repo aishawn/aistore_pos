@@ -24,8 +24,8 @@ function item(overrides: Partial<CompetitorPriceItem> & { name?: string } = {}):
     units28d: 120,
     unitCost: 2.4,
     tiers: [
-      { quantity: 1, price: 5.99, unitPrice: 5.99 },
-      { quantity: 24, price: 79.99, unitPrice: 3.3329 },
+      { quantity: 1, unitPrice: 5.99, packPrice: 5.99 },
+      { quantity: 24, unitPrice: 3.3329, packPrice: 79.99 },
     ],
     comparison: {
       ourQuantity: 24,

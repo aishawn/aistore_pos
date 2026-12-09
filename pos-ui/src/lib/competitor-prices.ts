@@ -100,8 +100,10 @@ export type CompetitorReference = {
 
 export type CompetitorPriceTier = {
   quantity: number;
-  price: number;
+  /** GST-inclusive price per single unit at this quantity tier. */
   unitPrice: number;
+  /** Tier price multiplied by quantity. */
+  packPrice: number;
 };
 
 export type CompetitorPriceQuote = {

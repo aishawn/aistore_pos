@@ -268,8 +268,10 @@ function ItemDetail({
                   {tier.quantity <= 1.01 ? "Single" : `${tier.quantity} pack`}
                 </dt>
                 <dd className="tabular-nums text-[var(--oh-text)]">
-                  {moneyExact.format(tier.price)}
-                  <span className="ml-1 text-xs text-[var(--oh-muted)]">({moneyExact.format(tier.unitPrice)}/u)</span>
+                  {moneyExact.format(tier.unitPrice)}/u
+                  {tier.quantity > 1.01 && (
+                    <span className="ml-1 text-xs text-[var(--oh-muted)]">({moneyExact.format(tier.packPrice)} pack)</span>
+                  )}
                 </dd>
               </div>
             ))}
@@ -529,8 +531,10 @@ export function CompetitorPricesPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h2 className="truncate text-sm font-semibold text-[var(--oh-text)]" title={source.name}>{source.name}</h2>
-                        <p className="mt-0.5 truncate text-xs text-[var(--oh-muted)]" title={source.baseUrl}>
-                          {source.postcode ? `${source.postcode} · ${source.fulfillment?.toLowerCase()}` : "No outlet region set"} · every {source.refreshDays}d
+                        <p className="mt-0.5 truncate text-xs text-[var(--oh-muted)]" title={`${source.baseUrl} · refresh every ${source.refreshDays} days`}>
+                          {source.postcode
+                            ? `${source.postcode} · ${source.fulfillment?.toLowerCase()} · ${source.refreshDays}d`
+                            : `No region · every ${source.refreshDays}d`}
                         </p>
                       </div>
                       <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", state.tone)}>{state.label}</span>
@@ -704,10 +708,10 @@ export function CompetitorPricesPage() {
                                 </button>
                               </td>
                               <td className="px-2 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{whole.format(item.units28d)}</td>
-                              <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums text-[var(--oh-text)]">{single ? moneyExact.format(single.price) : "—"}</td>
+                              <td className="whitespace-nowrap px-2 py-3 text-right tabular-nums text-[var(--oh-text)]">{single ? moneyExact.format(single.unitPrice) : "—"}</td>
                               <td className="whitespace-nowrap px-2 py-3 text-right">
                                 <span className="tabular-nums font-semibold text-[var(--oh-text)]">{item.comparison.ourUnitPrice > 0 ? moneyExact.format(item.comparison.ourUnitPrice) : "—"}</span>
-                                <span className="block text-[11px] tabular-nums text-[var(--oh-muted)]">/u · {item.comparison.ourQuantity} pack</span>
+                                <span className="block text-[11px] tabular-nums text-[var(--oh-muted)]">/u · {moneyExact.format(item.comparison.ourPackPrice)} pack</span>
                               </td>
                               {data?.sources.map((source) => (
                                 <td key={source.id} className="px-2 py-3 text-right">
@@ -760,7 +764,7 @@ export function CompetitorPricesPage() {
                               {item.volumeMl ? `${item.volumeMl}mL` : "Volume not set"} · {whole.format(item.units28d)} sold (28d)
                             </span>
                             <span className="mt-1 block text-xs text-[var(--oh-text-secondary)]">
-                              Ours {single ? moneyExact.format(single.price) : "—"} · case {moneyExact.format(item.comparison.ourUnitPrice)}/u
+                              Ours {single ? moneyExact.format(single.unitPrice) : "—"} · case {moneyExact.format(item.comparison.ourUnitPrice)}/u
                             </span>
                           </span>
                           <span className="flex shrink-0 flex-col items-end gap-1">

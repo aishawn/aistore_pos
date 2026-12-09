@@ -100,8 +100,8 @@ function fixed(value: number | null | undefined, digits = 2): string {
 export function overviewCsv(items: CompetitorPriceItem[]): string {
   const headers = [
     "Product", "Volume (mL)", "Units (28d)", "Our single", "Our case quantity", "Our case unit",
-    "Source", "Pack size", "Pack price", "Unit price", "Per litre", "Gap %", "Observed (UTC)",
-    "Review", "Source URL",
+    "Our case pack", "Source", "Pack size", "Pack price", "Unit price", "Per litre", "Gap %",
+    "Observed (UTC)", "Review", "Source URL",
   ];
   const rows: (string | number | null)[][] = [];
   for (const item of items) {
@@ -110,9 +110,10 @@ export function overviewCsv(items: CompetitorPriceItem[]): string {
       item.name,
       item.volumeMl ?? "",
       item.units28d,
-      single ? fixed(single.price) : "",
+      single ? fixed(single.unitPrice) : "",
       item.comparison.ourQuantity,
       fixed(item.comparison.ourUnitPrice),
+      fixed(item.comparison.ourPackPrice),
     ];
     if (item.comparison.sources.length === 0) {
       rows.push([...base, "", "", "", "", "", "", "", "", ""]);
