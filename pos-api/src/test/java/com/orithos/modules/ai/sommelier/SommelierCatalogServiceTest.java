@@ -137,6 +137,9 @@ class SommelierCatalogServiceTest {
 
         service.listWines(1L);
         service.listWines(1L);
+        TenantContext tenant = new TenantContext(42L, 7L, 1L, List.of(1L), Set.of());
+        service.listWines(tenant);
+        service.listWines(tenant);
 
         verify(mapper, org.mockito.Mockito.times(1)).listCatalog(1L);
     }

@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /**
  * Builds a short in-chat wine recommendation summary so navigate intents can
@@ -18,6 +19,11 @@ import java.util.Locale;
 @Component
 @ConditionalOnProperty(name = "app.ai.enabled", havingValue = "true")
 public class SommelierChatBrief {
+
+    /** A varietal prior must not be reported as the customer's stated taste. */
+    private static final Pattern EXPLICIT_TASTE = Pattern.compile(
+            "\\b(?:dry|sweet|off[- ]dry|not too sweet|less sweet|semi[- ]sweet)\\b|干|甜",
+            Pattern.CASE_INSENSITIVE);
 
     private final SommelierService sommelierService;
 
@@ -57,7 +63,8 @@ public class SommelierChatBrief {
                 sb.append(chinese ? "，预算不超过 A$" : " under A$")
                         .append(AssistantDisplayText.money(request.budgetMax()));
             }
-            if (request.dryness() != null) {
+            boolean explicitTaste = EXPLICIT_TASTE.matcher(question).find();
+            if (request.dryness() != null && explicitTaste) {
                 sb.append(chinese
                         ? (request.dryness() >= 0.7 ? "，口味偏好：少甜/偏干" : "，口味偏好：偏甜")
                         : (request.dryness() >= 0.7 ? ", taste preference: less sweet/drier" : ", taste preference: sweeter"));
@@ -87,7 +94,7 @@ public class SommelierChatBrief {
                     }
                 }
             }
-            if (request.dryness() != null && inferredStyle) {
+            if (request.dryness() != null && explicitTaste && inferredStyle) {
                 sb.append(chinese
                         ? "\n\n部分酒款的干甜度资料为推断值，请查看详情确认。"
                         : "\n\nSome dryness details are inferred; check the bottle details to confirm.");
@@ -131,8 +138,12 @@ public class SommelierChatBrief {
 
     private static String wineBadgeLabel(String badge) {
         return switch (badge.toLowerCase(Locale.ROOT)) {
-            case "great value", "best value" -> "高性价比";
+            case "great value", "best value", "lowest price" -> "高性价比";
             case "best match", "top pick" -> "优选";
+            case "premium", "premium choice", "higher price" -> "升级之选";
+            case "similar, cheaper" -> "相似更便宜";
+            case "upgrade" -> "升级款";
+            case "mid-range" -> "中档";
             default -> "推荐";
         };
     }

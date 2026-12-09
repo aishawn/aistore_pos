@@ -58,7 +58,7 @@ public class SommelierCatalogService {
 
     public List<WineCandidate> listWines(TenantContext tenant) {
         Long outletId = tenant == null ? null : tenant.requireOutletId();
-        return toCandidates(mapper.listCatalog(outletId), true);
+        return listWines(outletId);
     }
 
     public List<WineCandidate> search(Long outletId, String q) {
