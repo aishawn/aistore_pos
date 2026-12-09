@@ -55,30 +55,18 @@
           AND p.outlet_id = #{outletId}
     </sql>
 
+    <!--
+      Candidate pre-filter. Deliberately generous: the Java lexicon then drops
+      beer/spirits/food and weight-packaged rows. Keyword matching alone missed
+      wines sold under a brand name (e.g. "Penfolds Bin 389"), which is why the
+      varietal regex is used instead of a list of exact name fragments.
+    -->
     <sql id="wineLike">
         AND (
-LOWER(COALESCE(f.name, '')) LIKE '%wine%'
-OR LOWER(COALESCE(c.name, '')) LIKE '%wine%'
+            LOWER(COALESCE(f.name, '')) LIKE '%wine%'
+            OR LOWER(COALESCE(c.name, '')) LIKE '%wine%'
             OR LOWER(p.name) LIKE '%wine%'
-            OR LOWER(p.name) LIKE '%shiraz%'
-            OR LOWER(p.name) LIKE '%syrah%'
-            OR LOWER(p.name) LIKE '%cabernet%'
-            OR LOWER(p.name) LIKE '%pinot%'
-            OR LOWER(p.name) LIKE '%chardonnay%'
-            OR LOWER(p.name) LIKE '%merlot%'
-            OR LOWER(p.name) LIKE '%sauvignon%'
-            OR LOWER(p.name) LIKE '%prosecco%'
-            OR LOWER(p.name) LIKE '%champagne%'
-            OR LOWER(p.name) LIKE '%riesling%'
-            OR LOWER(p.name) LIKE '%malbec%'
-            OR LOWER(p.name) LIKE '%grenache%'
-            OR LOWER(p.name) LIKE '%tempranillo%'
-            OR LOWER(p.name) LIKE '%moscato%'
-            OR LOWER(p.name) LIKE '%sparkling%'
-            OR LOWER(p.name) LIKE '%brut%'
-            OR LOWER(p.name) LIKE '%rosé%'
-            OR LOWER(p.name) LIKE '% rose%'
-            OR LOWER(p.name) LIKE 'rose %'
+            OR p.name ~* '(shiraz|syrah|cabernet|pinot|chardonnay|merlot|sauvignon|prosecco|champagne|riesling|malbec|grenache|tempranillo|moscato|sparkling|brut|rose|ros[eé]|sangiovese|semillon|vermentino|gruner|albarino|nebbiolo|viognier|gamay|primitivo|zinfandel|barbera|touriga|cava|cremant|mourvedre|mataro)'
             OR wp.product_id IS NOT NULL
         )
     </sql>
@@ -86,8 +74,11 @@ OR LOWER(COALESCE(c.name, '')) LIKE '%wine%'
     <select id="listCatalog" resultType="com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper$CatalogRow">
         <include refid="catalogSelect"/>
         <include refid="wineLike"/>
+        <!-- 2,294 wine-like rows exist for outlet 87 (2026-12-09 audit). The cap
+             only exists to bound a runaway catalogue; keep it well above that so
+             the alphabetical order cannot silently exclude part of the range. -->
         ORDER BY p.name ASC, p.id ASC
-        LIMIT 800
+        LIMIT 4000
     </select>
 
     <select id="searchCatalog" resultType="com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper$CatalogRow">
