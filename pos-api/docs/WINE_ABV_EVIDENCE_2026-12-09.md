@@ -1,5 +1,7 @@
 # ABV 逐条取证记录 — 2026-12-09
 
+> **历史记录，流程已于 2026-12-10 废止。** 本记录中的 10 条证据含 BWS / Dan Murphy's 零售页面，违反当前明确的来源排除规则；其中 5 个 ABV 曾写入 `product_wine_profile`。不要再用本页的旧 verifier 规则或 SQL 回放这些值。新证据只能进入 `wine_fact_candidate`，并保持 `pending`，见 [WINE_FACT_STAGING_2026-12-10.md](WINE_FACT_STAGING_2026-12-10.md)。这次实施未修改生产 ABV；现存 5 个值需单独做只读核对与处置决策。
+
 **规则（本次执行采用）**：只采信酒庄官网 / 进口商（agent、专营酒类机构）页面；同一商品至少 2 条来源；所有来源度数差异 ≤ 0.2%；**任何冲突即跳过，不做平均**；每条都保留来源 URL 与取证日期。
 **执行工具**：[wine-abv-verify.py](../../scripts/wine-abv-verify.py)（纯规则、不连库）、[wine_abv_evidence](../../pos-api/src/main/resources/db/migration_ai_sommelier.sql) 证据表。
 

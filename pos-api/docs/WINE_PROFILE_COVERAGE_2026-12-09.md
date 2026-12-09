@@ -1,5 +1,7 @@
 # 酒类画像覆盖率审计（只读）— 2026-12-09
 
+> **快照说明：**本报告在同日后续 ABV 回填前执行，后续曾向 5 个商品写入 ABV；这些旧值的来源组包含当前明确排除的零售商。请不要把下文“with ABV = 0”当作当前线上状态。该历史写入尚未在本次候选层改造中处置，见 [ABV 逐条取证历史记录](WINE_ABV_EVIDENCE_2026-12-09.md) 与 [新候选层](WINE_FACT_STAGING_2026-12-10.md)。
+
 **环境**：Dokploy 上的 live POS 账本（`45.63.26.89:5432`，db `postgres`，PostgreSQL 18.7）。
 **方式**：只读会话（`set_session(readonly=True)`），无业务写入，未读取客户/支付数据。
 **脚本**：[audit-wine-profile-coverage.sql](../../scripts/audit-wine-profile-coverage.sql)（本机无 psql，用 [audit-wine-profile-coverage.py](../../scripts/audit-wine-profile-coverage.py) 执行同一份 SQL）。

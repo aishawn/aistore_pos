@@ -29,7 +29,9 @@ public class AiSommelierSchemaMigrator implements CommandLineRunner {
         try {
             if (tableExists("product_wine_profile")
                     && tableExists("ai_sommelier_feedback")
-                    && tableExists("wine_abv_evidence")) {
+                    && tableExists("wine_abv_evidence")
+                    && tableExists("wine_fact_candidate")
+                    && viewExists("wine_fact_candidate_review")) {
                 return;
             }
             log.info("Applying AI Sommelier schema migration...");
@@ -46,6 +48,13 @@ public class AiSommelierSchemaMigrator implements CommandLineRunner {
     private boolean tableExists(String table) throws Exception {
         try (Connection conn = dataSource.getConnection();
              ResultSet rs = conn.getMetaData().getTables(conn.getCatalog(), null, table, new String[]{"TABLE"})) {
+            return rs.next();
+        }
+    }
+
+    private boolean viewExists(String view) throws Exception {
+        try (Connection conn = dataSource.getConnection();
+             ResultSet rs = conn.getMetaData().getTables(conn.getCatalog(), null, view, new String[]{"VIEW"})) {
             return rs.next();
         }
     }

@@ -1,0 +1,3 @@
+host,source_type,robots_status,terms_status,automated_status,reviewed_at,license_basis,review_note
+shop.debortoli.com.au,producer,allowed,unknown,manual_only,2026-12-10,,"robots.txt allows ordinary product paths; product page returned an anti-automation challenge during this review; site terms could not be verified"
+world.openfoodfacts.org,open_food_facts,path_allowed,allowed,manual_only,2026-12-10,ODbL-1.0,"product pages under /product/ are robots-allowed and manually reviewed; robots.txt disallows /api and /cgi; no automated collection is approved"
