@@ -21,17 +21,20 @@ const CATEGORY_LABEL: Record<string, string> = {
  * The price shown is the price point the API returned for this candidate. When
  * it is a multi-unit price point, the card says "N for A$X" and does not offer
  * a one-tap add: the till settles the multi-buy, and the UI must not divide the
- * server price into an invented unit price.
+ * server price into an invented unit price. Out-of-stock candidates stay
+ * visible for reference and never offer an add.
  */
 export function ProductRecommendCard({ card }: { card: GroceryCard }) {
   const sell = useOptionalSellScreen();
   const router = useRouter();
   const saleQuantity = Number(card.saleQuantity ?? 1);
   const isMultiBuy = saleQuantity > 1;
-  const canAdd = sell != null && !isMultiBuy;
+  const outOfStock = Number(card.stockQuantity ?? 0) <= 0;
+  const canAdd = sell != null && !isMultiBuy && !outOfStock;
+  const badge = outOfStock ? "Out of stock" : card.badge;
 
   function addToCart() {
-    if (!sell) return;
+    if (!sell || outOfStock) return;
     sell.addProduct({
       id: String(card.productId),
       name: card.name,
@@ -42,10 +45,12 @@ export function ProductRecommendCard({ card }: { card: GroceryCard }) {
   }
 
   return (
-    <article className="flex min-w-0 flex-col rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
+    <article className="flex h-full min-w-0 flex-col rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-[13px] font-semibold text-[var(--oh-primary)]">{card.badge}</p>
+          <p className={`text-[13px] font-semibold ${outOfStock ? "text-amber-800" : "text-[var(--oh-primary)]"}`}>
+            {badge}
+          </p>
           <p className="mt-1 text-[26px] font-semibold leading-none text-[var(--oh-text)]">
             {formatMoney(card.sellPrice)}
           </p>
@@ -70,7 +75,7 @@ export function ProductRecommendCard({ card }: { card: GroceryCard }) {
 
       <p className="mt-3 flex-1 text-[14px] leading-6 text-[var(--oh-text-secondary)]">{card.reason}</p>
 
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+      <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
         {canAdd ? (
           <button
             type="button"
@@ -89,13 +94,15 @@ export function ProductRecommendCard({ card }: { card: GroceryCard }) {
           View product
         </Link>
       </div>
-      {isMultiBuy ? (
+      {isMultiBuy && !outOfStock ? (
         <p className="mt-2 text-[12px] leading-4 text-[var(--oh-muted)]">
           Multi-buy price point · add at the register
         </p>
       ) : null}
       <p className="mt-2 text-[13px] text-[var(--oh-muted)]">
-        In stock: {card.stockQuantity} unit{Number(card.stockQuantity) === 1 ? "" : "s"}
+        {outOfStock
+          ? "Out of stock at this store"
+          : `In stock: ${card.stockQuantity} unit${Number(card.stockQuantity) === 1 ? "" : "s"}`}
       </p>
     </article>
   );

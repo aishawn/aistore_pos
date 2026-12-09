@@ -1,14 +1,10 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { Suspense } from "react";
-import { WineKnowledgeProfilesPage } from "@/components/sommelier/WineKnowledgeProfilesPage";
-
-// The page reads ?q= to pre-fill the product search, so the client tree that
-// calls useSearchParams must sit inside a Suspense boundary.
-export default function Page() {
-  return (
-    <Suspense fallback={null}>
-      <WineKnowledgeProfilesPage />
-    </Suspense>
-  );
+/**
+ * Wine knowledge had its own page and a separate submit/review flow that
+ * depended on the store's external wine-knowledge service. The catalogue is now
+ * the single wine data page; this route only keeps old links working.
+ */
+export default function WineKnowledgeRedirect() {
+  redirect("/sommelier/catalogue");
 }

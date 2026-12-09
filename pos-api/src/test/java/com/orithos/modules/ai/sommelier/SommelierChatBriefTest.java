@@ -37,7 +37,7 @@ class SommelierChatBriefTest {
 
         String text = new SommelierChatBrief(service).brief("Recommend a red wine under $30", tenant);
 
-        assertTrue(text.contains("Here are in-stock picks (red) under A$30.00:"));
+        assertTrue(text.contains("Here are wine picks (red) under A$30.00; out-of-stock items are marked:"));
         assertTrue(text.contains("\n• Great Value — PIZZINI SANGIOVESE SHIRAZ 750M — A$19.99 (AUD, GST included)"));
         assertTrue(text.contains("\n• Best Match — RARE PENNY SHIRAZ — A$13.63 (AUD, GST included)"));
         assertTrue(text.contains("\n\nOpen the full result to see every pick with stock and price."));
@@ -55,7 +55,7 @@ class SommelierChatBriefTest {
 
         String text = new SommelierChatBrief(service).brief("推荐一款 30 元以内的红酒", tenant);
 
-        assertTrue(text.contains("为你推荐以下有库存的酒款（红葡萄酒），预算不超过 A$30.00："));
+        assertTrue(text.contains("为你推荐以下酒款（红葡萄酒），预算不超过 A$30.00（缺货商品已标注）："));
         assertTrue(text.contains("\n• 优选 — RARE PENNY SHIRAZ — A$13.63（澳元，含 GST）"));
         assertTrue(text.contains("打开完整结果查看全部酒款。"));
         assertFalse(text.contains("R2 TEST"));
@@ -190,6 +190,25 @@ class SommelierChatBriefTest {
         assertEquals("/recommend?kind=wine&type=red&max=30", result.card().cta().route());
         assertFalse(result.card().items().isEmpty());
         assertEquals(1L, result.card().items().getFirst().get("productId"));
+    }
+
+    @Test
+    void marksOutOfStockPicksInsteadOfSellingThem() {
+        SommelierService service = mock(SommelierService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        RecommendCard zeroStock = new RecommendCard(
+                7L, "Sold Out Shiraz", "out_of_stock", "Out of stock",
+                new BigDecimal("22.00"), new BigDecimal("22.00"), false, BigDecimal.ZERO, null,
+                70, 50, 50, 50, 50, 70, "red", null, null, null, List.of(), List.of(), List.of(),
+                null, null, null, false, null, "UNVERIFIED");
+        when(service.recommend(any(), any())).thenReturn(new RecommendResponse(null, List.of(zeroStock), null));
+
+        String english = new SommelierChatBrief(service).brief("Recommend a red wine", tenant);
+        String chinese = new SommelierChatBrief(service).brief("推荐一款红酒", tenant);
+
+        assertTrue(english.contains("Sold Out Shiraz"));
+        assertTrue(english.contains("(out of stock)"));
+        assertTrue(chinese.contains("缺货"));
     }
 
     private static RecommendCard card(String badge, String name, String price) {

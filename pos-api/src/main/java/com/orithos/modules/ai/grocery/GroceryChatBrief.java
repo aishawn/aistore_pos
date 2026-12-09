@@ -46,7 +46,9 @@ public class GroceryChatBrief {
                 return new Brief(answer, makeCard(answer, question, request, "empty", List.of(),
                         chinese ? "目前没有符合条件且有库存的商品。" : "No matching in-stock items.", false));
             }
-            StringBuilder answer = new StringBuilder(chinese ? "以下是本店有库存的商品推荐：\n" : "In-stock picks from this store:\n");
+            StringBuilder answer = new StringBuilder(chinese
+                    ? "以下是本店商品推荐（缺货已标注）：\n"
+                    : "Product picks from this store (out-of-stock items are marked):\n");
             List<Map<String, Object>> items = new ArrayList<>();
             for (GroceryRecommendCard card : response.recommendations()) {
                 answer.append("\n• ").append(card.badge()).append(" — ")
@@ -63,6 +65,10 @@ public class GroceryChatBrief {
                                 : " (" + card.saleQuantity().stripTrailingZeros().toPlainString() + " for this price)")
                         : "";
                 answer.append(packaging);
+                String outOfStock = card.stockQuantity() != null && card.stockQuantity().signum() <= 0
+                        ? (chinese ? "（缺货）" : " (out of stock)")
+                        : "";
+                answer.append(outOfStock);
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("productId", card.productId());
                 item.put("name", AssistantDisplayText.productName(card.name()));
@@ -74,7 +80,8 @@ public class GroceryChatBrief {
                 item.put("promotionName", card.promotionName());
                 item.put("promotionEndsAt", card.promotionEndsAt());
                 item.put("label", card.badge() + " — " + AssistantDisplayText.productName(card.name())
-                        + " — A$" + AssistantDisplayText.money(card.sellPrice()) + " (AUD, GST included)" + packaging);
+                        + " — A$" + AssistantDisplayText.money(card.sellPrice()) + " (AUD, GST included)"
+                        + packaging + outOfStock);
                 items.add(item);
             }
             answer.append(chinese ? "\n\n打开完整结果查看。" : "\n\nOpen the full result to see the same picks with prices and stock.");

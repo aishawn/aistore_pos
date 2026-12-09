@@ -30,8 +30,12 @@ export function WineCard({
 }) {
   const sell = useOptionalSellScreen();
   const router = useRouter();
+  const stock = Number(card.stockQuantity ?? 0);
+  const outOfStock = stock <= 0;
+  const badge = outOfStock ? "Out of stock" : card.badge;
 
   function addToCart() {
+    if (outOfStock) return;
     sell?.addProduct({
       id: String(card.productId),
       name: card.name,
@@ -42,10 +46,12 @@ export function WineCard({
   }
 
   return (
-    <article className="min-w-0 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
+    <article className="flex h-full min-w-0 flex-col rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-[13px] font-semibold text-[var(--oh-primary)]">{card.badge}</p>
+        <div className="min-w-0">
+          <p className={`text-[13px] font-semibold ${outOfStock ? "text-amber-800" : "text-[var(--oh-primary)]"}`}>
+            {badge}
+          </p>
           <p className="mt-1 text-[26px] font-semibold leading-none text-[var(--oh-text)]">A${formatMoney(card.sellPrice).slice(1)}</p>
           <p className="mt-1 text-xs text-[var(--oh-muted)]">Per unit · AUD · GST included</p>
           {card.onPromotion ? (
@@ -60,7 +66,7 @@ export function WineCard({
           ) : null}
         </div>
         <div
-          className="rounded-full bg-blue-50 px-2.5 py-1 text-[13px] font-semibold text-blue-800"
+          className="shrink-0 rounded-full bg-blue-50 px-2.5 py-1 text-[13px] font-semibold text-blue-800"
           title="Taste, body, food pairing and catalogue availability"
         >
           Profile match {card.matchPct}%
@@ -95,25 +101,30 @@ export function WineCard({
 
       <p className="mt-3 text-[14px] leading-6 text-[var(--oh-text-secondary)]">{card.pitch}</p>
 
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <button
-          type="button"
-          onClick={addToCart}
-          className="min-h-11 rounded-lg bg-[var(--oh-primary)] px-3 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[var(--oh-primary-hover)]"
-        >
-          Add to cart
-        </button>
+      <div className={`mt-auto grid gap-2 pt-4 ${outOfStock ? "" : "grid-cols-2"}`}>
+        {outOfStock ? null : (
+          <button
+            type="button"
+            onClick={addToCart}
+            className="min-h-11 rounded-lg bg-[var(--oh-primary)] px-3 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[var(--oh-primary-hover)]"
+          >
+            Add to cart
+          </button>
+        )}
         <button
           type="button"
           onClick={() => (onHelp ? onHelp() : router.push(`/sommelier/wine/${card.productId}`))}
           className="min-h-11 rounded-lg border border-[var(--oh-border)] px-3 py-2.5 text-[14px] font-semibold text-[var(--oh-text)] transition hover:bg-slate-50"
         >
-          Help me sell
+          {outOfStock ? "View details" : "Help me sell"}
         </button>
       </div>
       <p className="mt-2 text-[13px] text-[var(--oh-muted)]">
-        In stock: {card.stockQuantity} units
-        {Number(card.caseQuantity) > 1 ? ` · Case pack: ${Number(card.caseQuantity).toLocaleString("en-AU")} units` : ""}
+        {outOfStock
+          ? "Out of stock at this store"
+          : `In stock: ${card.stockQuantity} units${
+              Number(card.caseQuantity) > 1 ? ` · Case pack: ${Number(card.caseQuantity).toLocaleString("en-AU")} units` : ""
+            }`}
       </p>
     </article>
   );

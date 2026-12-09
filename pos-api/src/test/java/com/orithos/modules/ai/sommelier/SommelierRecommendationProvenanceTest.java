@@ -198,6 +198,31 @@ class SommelierRecommendationProvenanceTest {
     }
 
     @Test
+    void fillsTheShortfallWithLabelledOutOfStockBottles() {
+        SommelierCatalogService catalog = mock(SommelierCatalogService.class);
+        WinePitchService pitch = mock(WinePitchService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of());
+        WineCandidate inStock = candidate(15L, "In Stock Shiraz", "20.00", "5");
+        WineCandidate soldOutFirst = candidate(16L, "Sold Out Shiraz", "25.00", "0");
+        WineCandidate soldOutSecond = candidate(17L, "Sold Out Reserve", "30.00", "0");
+        when(catalog.listWines(tenant)).thenReturn(List.of(inStock, soldOutFirst, soldOutSecond));
+        when(pitch.template(any(), any(), eq("card"))).thenReturn("A suitable wine.");
+        SommelierService service = new SommelierService(
+                catalog, pitch, mock(SommelierProductMapper.class), new ObjectMapper());
+
+        var recommendations = service.recommend(
+                new com.orithos.modules.ai.sommelier.dto.RecommendRequest(
+                        "red", null, new BigDecimal("40"), null, null, null, null, null, List.of(), null),
+                tenant).recommendations();
+
+        assertEquals(3, recommendations.size());
+        assertEquals(15L, recommendations.getFirst().productId());
+        assertEquals("Out of stock", recommendations.get(1).badge());
+        assertEquals(0, recommendations.get(1).stockQuantity().signum());
+        assertEquals("Out of stock", recommendations.get(2).badge());
+    }
+
+    @Test
     void recommendationResponseExposesWhenWineProfileWasInferred() throws Exception {
         assertProfileInferred(true);
     }
@@ -205,6 +230,12 @@ class SommelierRecommendationProvenanceTest {
     @Test
     void recommendationResponseExposesWhenWineProfileIsStored() throws Exception {
         assertProfileInferred(false);
+    }
+
+    private static WineCandidate candidate(long productId, String name, String price, String stock) {
+        return new WineCandidate(productId, name, null, null, "Wine", null, null,
+                new BigDecimal(price), new BigDecimal(price), false, new BigDecimal(stock), true,
+                BigDecimal.ONE, WineProfile.empty("red"));
     }
 
     private void assertProfileInferred(boolean inferred) throws Exception {

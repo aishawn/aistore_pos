@@ -1,7 +1,6 @@
 "use client";
 
 import type { RefObject } from "react";
-import Link from "next/link";
 import { ProductRecommendCard } from "@/components/recommend/ProductRecommendCard";
 import { WineCard } from "@/components/sommelier/WineCard";
 import type { GroceryRecommendCard, SommelierRecommendCard } from "@/lib/api";
@@ -26,7 +25,6 @@ export function RecommendResults({
   knowledge,
   announcement,
   broadenLabel,
-  askHref,
   headingRef,
   onRetry,
   onBroaden,
@@ -42,7 +40,6 @@ export function RecommendResults({
   knowledge: { verified: number } | null;
   announcement: string;
   broadenLabel: string;
-  askHref: string | null;
   headingRef: RefObject<HTMLHeadingElement | null>;
   onRetry: () => void;
   onBroaden: () => void;
@@ -50,8 +47,13 @@ export function RecommendResults({
 }) {
   const cards = kind === "wine" ? wineCards : groceryCards;
   const count = cards.length;
-  const showCards = status === "ready" && count > 0;
-  const showSkeleton = status === "loading" && (kind === "wine" ? wineCards.length : groceryCards.length) === 0;
+  // Keep the previous picks visible while the next profile loads; they are only
+  // presented as the answer once the response for the current URL has arrived.
+  const showCards = count > 0 && (status === "ready" || status === "loading");
+  const showSkeleton = status === "loading" && count === 0;
+  const outOfStock = kind === "wine"
+    ? wineCards.filter((card) => Number(card.stockQuantity ?? 0) <= 0).length
+    : groceryCards.filter((card) => Number(card.stockQuantity ?? 0) <= 0).length;
 
   return (
     <section aria-busy={status === "loading"} className="@container min-w-0">
@@ -77,7 +79,7 @@ export function RecommendResults({
         ) : null}
       </div>
 
-      {knowledge && showCards ? (
+      {knowledge && showCards && status === "ready" ? (
         <p className="mt-3 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] font-medium text-emerald-900">
           Ranked with approved wine knowledge · {knowledge.verified} verified{" "}
           {knowledge.verified === 1 ? "profile" : "profiles"}
@@ -111,23 +113,20 @@ export function RecommendResults({
         </div>
       ) : null}
 
-      {status === "idle" && !failure ? (
-        <div className="mt-3 rounded-xl border border-dashed border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
-          <p className="text-[14px] font-medium text-[var(--oh-text)]">
-            Pick a {kind === "wine" ? "type or a budget" : "category or a budget"} to see in-stock picks.
-          </p>
-          <p className="mt-1 text-[13px] leading-5 text-[var(--oh-muted)]">
-            Or start from a suggestion above. Results only include what this store can sell today.
-          </p>
-          {askHref ? (
-            <Link
-              href={askHref}
-              className="mt-3 inline-flex min-h-9 items-center text-[13px] font-semibold text-[var(--oh-primary)] hover:underline"
-            >
-              Ask Orithos AI instead
-            </Link>
-          ) : null}
-        </div>
+      {showCards && status === "ready" && outOfStock > 0 ? (
+        <p
+          className={`mt-3 rounded-lg border px-3 py-2 text-[13px] leading-5 ${
+            outOfStock === count
+              ? "border-amber-200 bg-amber-50 text-amber-950"
+              : "border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text-secondary)]"
+          }`}
+        >
+          {outOfStock === count
+            ? "Nothing is in stock for this search. These options are out of stock — check with the customer before offering them."
+            : outOfStock === 1
+              ? "1 of these picks is out of stock and cannot be added to the cart."
+              : `${outOfStock} of these picks are out of stock and cannot be added to the cart.`}
+        </p>
       ) : null}
 
       {showSkeleton ? (
@@ -144,10 +143,10 @@ export function RecommendResults({
       {status === "ready" && count === 0 && !failure ? (
         <div className="mt-3 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
           <p className="text-[14px] font-medium text-[var(--oh-text)]">
-            {emptyReason ?? "No matching in-stock items."}
+            {emptyReason ?? "No matching items."}
           </p>
           <p className="mt-1 text-[13px] leading-5 text-[var(--oh-muted)]">
-            Nothing is suggested outside this store&apos;s stock.
+            Nothing is suggested outside this store&apos;s catalogue.
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
             <button
@@ -169,7 +168,11 @@ export function RecommendResults({
       ) : null}
 
       {showCards ? (
-        <div className="mt-3 grid gap-4 @xl:grid-cols-2 @5xl:grid-cols-3">
+        <div
+          className={`mt-3 grid gap-4 @xl:grid-cols-2 @5xl:grid-cols-3 ${
+            status === "loading" ? "opacity-60 transition-opacity" : ""
+          }`}
+        >
           {kind === "wine"
             ? wineCards.map((card) => <WineCard key={card.productId} card={card} />)
             : groceryCards.map((card) => <ProductRecommendCard key={card.productId} card={card} />)}

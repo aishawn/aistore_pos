@@ -85,7 +85,12 @@ export function RecommendWorkspacePage() {
   const mountedKeyRef = useRef(key);
   const bootstrappedRef = useRef(false);
 
-  const actionable = ready && kindAllowed && isActionable(state);
+  // Recommendations load immediately, including the unfiltered landing: an
+  // empty page until the cashier picks something is not a useful start.
+  const canFetch = ready && kindAllowed;
+  const hasFilters = isActionable(state);
+  // Only a link that arrived with filters pulls the reader into the results.
+  const initialHadFiltersRef = useRef(hasFilters);
 
   // Last-used tab is a convenience only: an explicit ?kind= always wins.
   useEffect(() => {
@@ -112,9 +117,9 @@ export function RecommendWorkspacePage() {
   }, []);
 
   useEffect(() => {
-    // A bare page never calls the API: nothing is answered until the cashier
-    // actually picks something. Stale results are hidden by displayStatus.
-    if (!actionable) return;
+    // Nothing is requested before the reader has access; stale results are
+    // hidden by displayStatus.
+    if (!canFetch) return;
 
     const controller = new AbortController();
     let cancelled = false;
@@ -159,12 +164,14 @@ export function RecommendWorkspacePage() {
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [key, state, actionable, retryTick]);
+  }, [key, state, canFetch, retryTick]);
 
-  // Landing straight on a result (chat CTA / shared link) puts the reader in it.
+  // Landing straight on a filtered result (chat CTA / shared link) puts the
+  // reader in it; a plain visit keeps the normal page reading order.
   useEffect(() => {
     if (status !== "ready") return;
     if (focusedInitialRef.current) return;
+    if (!initialHadFiltersRef.current) return;
     if (mountedKeyRef.current !== key) return;
     focusedInitialRef.current = true;
     headingRef.current?.focus();
@@ -224,12 +231,18 @@ export function RecommendWorkspacePage() {
     navigate(widenedState ?? clearFilters(state));
   }, [navigate, state, widenedState]);
 
-  const summary = isActionable(state) ? recommendSummary(state) : "";
+  // The unfiltered landing answers with the store's default picks, so it still
+  // needs a readable description of what was asked for.
+  const summary = hasFilters
+    ? recommendSummary(state)
+    : state.kind === "wine"
+      ? "Any style · in stock first"
+      : "Any category · in stock first";
 
   // A URL change is an immediate, visible request; never show the previous
   // profile's results (or its error) as if they answered the new one.
   const stale = resultKey !== key;
-  const displayStatus: RecommendStatus = !actionable ? "idle" : stale ? "loading" : status;
+  const displayStatus: RecommendStatus = !canFetch ? "idle" : stale ? "loading" : status;
   const displayFailure = stale ? null : failure;
 
   return (
@@ -237,13 +250,10 @@ export function RecommendWorkspacePage() {
       <div className="mx-auto w-full max-w-[1440px] p-4 pb-24 md:p-6 md:pb-24">
         <RecommendPageHeader
           title="Recommend"
-          subtitle="Find what this customer wants from this store's stock — then add it to the cart."
+          subtitle="Find what the customer wants from this store's stock on hand. Out-of-stock options are marked, not sold."
         >
           {state.kind === "wine" && kindAllowed ? (
             <nav aria-label="Wine tools" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] font-semibold">
-              <Link href="/sommelier/profiles" className="text-[var(--oh-primary)] hover:underline">
-                Wine knowledge
-              </Link>
               <Link href="/sommelier/catalogue" className="text-[var(--oh-primary)] hover:underline">
                 Wine catalogue
               </Link>
@@ -355,7 +365,6 @@ export function RecommendWorkspacePage() {
                       knowledge={knowledge}
                       announcement={announcement}
                       broadenLabel={broadenLabel}
-                      askHref={aiEnabled === false ? null : "/assistant"}
                       headingRef={headingRef}
                       onRetry={() => setRetryTick((tick) => tick + 1)}
                       onBroaden={handleBroaden}
@@ -373,8 +382,8 @@ export function RecommendWorkspacePage() {
 }
 
 function announcementFor(count: number, summary: string): string {
-  if (count === 0) return `No in-stock picks for ${summary || "these filters"}.`;
-  return `${count} in-stock ${count === 1 ? "pick" : "picks"} for ${summary}.`;
+  if (count === 0) return `No matching picks for ${summary}.`;
+  return `${count} ${count === 1 ? "pick" : "picks"} for ${summary}.`;
 }
 
 function isAbortError(error: unknown): boolean {

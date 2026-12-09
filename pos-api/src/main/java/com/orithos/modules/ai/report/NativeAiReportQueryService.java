@@ -228,7 +228,7 @@ public class NativeAiReportQueryService {
     }
 
     public ProductCatalogResult listRecommendationProducts(TenantContext tenant) {
-        String error = validateCatalogTenant(tenant);
+        String error = validateRecommendationTenant(tenant);
         if (error != null) return ProductCatalogResult.fail(error);
         long now = currentTimeMillis.getAsLong();
         catalogCache.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis() <= now);
@@ -240,14 +240,18 @@ public class NativeAiReportQueryService {
 
         CachedCatalog loaded = catalogCache.computeIfAbsent(key, ignored -> {
             try {
+                // Stock is selected, not required: recommendations prefer what the
+                // store can sell today and mark anything it cannot. In-stock rows
+                // sort first so the row limit never hides a sellable product.
                 List<Map<String, Object>> rows = dataSources.jdbc(tenant.requireOutletId()).queryForList("""
                         SELECT p.id, p.name, p.list_price, p.list_price AS sell_price,
-                               p.sale_quantity, i.quantity, COALESCE(p.category_name, '') AS category
+                               p.sale_quantity, COALESCE(i.quantity, 0) AS quantity,
+                               COALESCE(p.category_name, '') AS category
                         FROM ai_rpt_product p
-                        JOIN ai_rpt_inventory i ON i.product_id = p.id AND i.outlet_id = p.outlet_id
+                        LEFT JOIN ai_rpt_inventory i ON i.product_id = p.id AND i.outlet_id = p.outlet_id
                         WHERE p.outlet_id = ? AND p.status = 'ACTIVE'
-                          AND p.list_price > 0 AND p.sale_quantity > 0 AND i.quantity >= p.sale_quantity
-                        ORDER BY p.name, p.id
+                          AND p.list_price > 0 AND p.sale_quantity > 0
+                        ORDER BY (COALESCE(i.quantity, 0) >= p.sale_quantity) DESC, p.name, p.id
                         LIMIT ?
                         """, tenant.requireOutletId(), MAX_CATALOG_ROWS);
                 ProductCatalogResult result = ProductCatalogResult.ok(List.copyOf(rows));
@@ -295,6 +299,13 @@ public class NativeAiReportQueryService {
         if (tenant == null) return "NO_STORE";
         if (tenant.requireOutletId() == null) return "NO_OUTLET";
         return tenant.canQueryReport() ? null : "NO_PERMISSION";
+    }
+
+    /** Recommendations need the selling entitlement, not only report access. */
+    private static String validateRecommendationTenant(TenantContext tenant) {
+        if (tenant == null) return "NO_STORE";
+        if (tenant.requireOutletId() == null) return "NO_OUTLET";
+        return tenant.canQueryReport() || tenant.canRecommendProducts() ? null : "NO_PERMISSION";
     }
 
     private static String stringValue(Object value) {

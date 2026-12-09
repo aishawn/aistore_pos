@@ -55,15 +55,23 @@ public class GroceryRecommendService {
             BigDecimal sell = applicableOffer == null ? salePrice(row.get("sell_price"), saleQuantity)
                     : applicableOffer.total().setScale(2, RoundingMode.HALF_UP);
             BigDecimal quantity = decimal(row.get("quantity")).divideToIntegralValue(saleQuantity).stripTrailingZeros();
-            if (quantity.compareTo(BigDecimal.ZERO) <= 0) continue;
+            if (quantity.signum() < 0) continue;
             BigDecimal min = profile.budgetMin();
             BigDecimal max = profile.budgetMax();
             if (min != null && sell.compareTo(min) < 0 || max != null && sell.compareTo(max) > 0) continue;
 
             long id = row.get("id") instanceof Number n ? n.longValue() : 0L;
             if (id <= 0 || name.isBlank()) continue;
-            String badge = "not_sure".equals(profile.category()) ? "In-stock pick" : label(category);
-            String reason = reason(category, sell, profile, applicableOffer);
+            // Stock decides the order and the label, not whether the product can
+            // be shown: an out-of-stock bottle is still a useful answer to
+            // "what should I put in front of this customer".
+            boolean inStock = quantity.signum() > 0;
+            String badge = inStock
+                    ? ("not_sure".equals(profile.category()) ? "In-stock pick" : label(category))
+                    : "Out of stock";
+            String reason = inStock
+                    ? reason(category, sell, profile, applicableOffer)
+                    : outOfStockReason(category, sell);
             candidates.add(new GroceryRecommendCard(id, name, "", badge, category,
                     listPrice, sell, quantity, saleQuantity, null,
                     100, reason, applicableOffer == null ? null : applicableOffer.name(),
@@ -73,12 +81,26 @@ public class GroceryRecommendService {
 
         if (candidates.isEmpty()) {
             return new GroceryRecommendResponse(profile, List.of(),
-                    "No matching in-stock items. Try another category or widen the budget.");
+                    "No matching items. Try another category or widen the budget.");
         }
         candidates.sort(Comparator.comparing(GroceryRecommendCard::sellPrice)
                 .thenComparing(GroceryRecommendCard::name, String.CASE_INSENSITIVE_ORDER)
                 .thenComparingLong(GroceryRecommendCard::productId));
-        List<GroceryRecommendCard> picks = pickPriceBands(candidates);
+
+        List<GroceryRecommendCard> inStock = candidates.stream()
+                .filter(card -> card.stockQuantity().signum() > 0).toList();
+        List<GroceryRecommendCard> outOfStock = candidates.stream()
+                .filter(card -> card.stockQuantity().signum() <= 0).toList();
+        List<GroceryRecommendCard> picks = new ArrayList<>(pickPriceBands(inStock));
+        // Keep the three-card shape when the store cannot fill it, but never
+        // label an unavailable product like a sellable pick.
+        for (GroceryRecommendCard fallback : outOfStock) {
+            if (picks.size() >= 3) break;
+            picks.add(new GroceryRecommendCard(fallback.productId(), fallback.name(), "out_of_stock", "Out of stock",
+                    fallback.category(), fallback.listPrice(), fallback.sellPrice(), fallback.stockQuantity(),
+                    fallback.saleQuantity(), fallback.caseQuantity(), fallback.matchPct(), fallback.reason(),
+                    fallback.promotionName(), fallback.promotionEndsAt()));
+        }
         return new GroceryRecommendResponse(profile, List.copyOf(picks), null);
     }
 
@@ -145,6 +167,11 @@ public class GroceryRecommendService {
         String promotion = offer == null ? "" : " Shopfront offer: " + offer.name() + ".";
         return label(category) + " with positive available stock at A$" + price.stripTrailingZeros().toPlainString()
                 + " (AUD, GST-inclusive)" + budget + "." + promotion;
+    }
+
+    private static String outOfStockReason(String category, BigDecimal price) {
+        return label(category) + " at A$" + price.stripTrailingZeros().toPlainString()
+                + " (AUD, GST-inclusive) is out of stock at this store. Show it for reference, not as a sale today.";
     }
 
     private static ShopfrontProductOfferService.Offer applicableOffer(

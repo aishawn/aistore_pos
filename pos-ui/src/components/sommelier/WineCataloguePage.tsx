@@ -320,12 +320,6 @@ function CatalogueItem({ row }: { row: WineCatalogueRow }) {
       <div className="mt-2 flex items-center justify-between gap-3 text-[12px]">
         <span className="text-[var(--oh-muted)]">{row.updatedOn ? `Profile updated ${row.updatedOn}` : "Not profiled yet"}</span>
         <span className="flex shrink-0 items-center gap-3">
-          <Link
-            href={`/sommelier/profiles?q=${encodeURIComponent(row.name)}`}
-            className="font-medium text-[var(--oh-muted)] underline"
-          >
-            Add details
-          </Link>
           <Link href={`/sommelier/wine/${row.productId}`} className="font-semibold text-[var(--oh-primary)]">
             Details →
           </Link>

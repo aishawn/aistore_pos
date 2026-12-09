@@ -75,7 +75,7 @@ public class SommelierChatBrief {
                 return new Brief(answer, makeCard(question, "empty", List.of(), answer,
                         recommendHref(request), false));
             }
-            StringBuilder sb = new StringBuilder(chinese ? "为你推荐以下有库存的酒款" : "Here are in-stock picks");
+            StringBuilder sb = new StringBuilder(chinese ? "为你推荐以下酒款" : "Here are wine picks");
             if (request.wineType() != null && !request.wineType().isBlank()) {
                 sb.append(chinese ? "（" : " (").append(chinese ? wineTypeLabel(request.wineType()) : request.wineType())
                         .append(chinese ? '）' : ')');
@@ -90,7 +90,7 @@ public class SommelierChatBrief {
                         ? (request.dryness() >= 0.7 ? "，口味偏好：少甜/偏干" : "，口味偏好：偏甜")
                         : (request.dryness() >= 0.7 ? ", taste preference: less sweet/drier" : ", taste preference: sweeter"));
             }
-            sb.append(chinese ? "：\n" : ":\n");
+            sb.append(chinese ? "（缺货商品已标注）：\n" : "; out-of-stock items are marked:\n");
             int n = Math.min(3, response.recommendations().size());
             boolean inferredStyle = false;
             List<Map<String, Object>> items = new ArrayList<>();
@@ -115,6 +115,10 @@ public class SommelierChatBrief {
                         }
                     }
                 }
+                String outOfStock = card.stockQuantity() != null && card.stockQuantity().signum() <= 0
+                        ? (chinese ? "（缺货）" : " (out of stock)")
+                        : "";
+                if (!outOfStock.isEmpty()) sb.append(outOfStock);
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("productId", card.productId());
                 item.put("name", name);
@@ -124,7 +128,8 @@ public class SommelierChatBrief {
                 item.put("matchPct", card.matchPct());
                 item.put("wineType", card.wineType());
                 item.put("varietal", card.varietal());
-                item.put("label", badge + " — " + name + (price == null ? "" : " — A$" + AssistantDisplayText.money(price)));
+                item.put("label", badge + " — " + name + (price == null ? "" : " — A$" + AssistantDisplayText.money(price))
+                        + outOfStock);
                 items.add(item);
             }
             if (request.dryness() != null && explicitTaste && inferredStyle) {
@@ -237,6 +242,7 @@ public class SommelierChatBrief {
             case "similar, cheaper" -> "相似更便宜";
             case "upgrade" -> "升级款";
             case "mid-range" -> "中档";
+            case "out of stock" -> "缺货";
             default -> "推荐";
         };
     }

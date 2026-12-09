@@ -16,9 +16,21 @@ public record TenantContext(
     public static final long DEFAULT_VENDOR_ID = 1L;
     public static final String PERM_QUERY = "perm:ai.report.query";
     public static final String PERM_COST = "perm:ai.report.cost";
+    public static final String PERM_RECOMMEND = "perm:ai.recommend";
+    public static final String PERM_GROCERY = "perm:ai.grocery";
+    public static final String PERM_SOMMELIER = "perm:ai.sommelier";
 
     public boolean canQueryReport() {
         return has(PERM_QUERY) || has("ROLE_ADMIN");
+    }
+
+    /**
+     * Product recommendations are a selling workflow, not a report. A role that
+     * may recommend products can read the store's sellable catalogue without
+     * also holding the report-query permission.
+     */
+    public boolean canRecommendProducts() {
+        return has(PERM_RECOMMEND) || has(PERM_GROCERY) || has(PERM_SOMMELIER) || has("ROLE_ADMIN");
     }
 
     public boolean canQueryCost() {

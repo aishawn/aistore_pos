@@ -104,6 +104,13 @@ public class SommelierService {
             }
         }
         if (scored.isEmpty()) {
+            // Nothing sellable matches. Still answer with the matching bottles the
+            // store has run out of, clearly labelled, instead of an empty page.
+            List<RecommendCard> outOfStockOnly = new ArrayList<>();
+            fillOutOfStock(outOfStockOnly, wines, profile, tenant);
+            if (!outOfStockOnly.isEmpty()) {
+                return new RecommendResponse(profile, List.copyOf(outOfStockOnly), null, knowledgeBased, verifiedProfileCount);
+            }
             String reason;
             if (wines.isEmpty()) {
                 reason = "No wine products are in this store's catalogue yet.";
@@ -119,7 +126,26 @@ public class SommelierService {
         addCard(cards, pick.goodValue(), "good", "Great Value", profile, pick, tenant);
         addCard(cards, pick.bestMatch(), "best", "Best Match", profile, pick, tenant);
         addCard(cards, pick.premium(), "premium", "Premium Choice", profile, pick, tenant);
+        fillOutOfStock(cards, wines, profile, tenant);
         return new RecommendResponse(profile, List.copyOf(cards), null, knowledgeBased, verifiedProfileCount);
+    }
+
+    /**
+     * Fills the three-card answer with out-of-stock bottles that match the same
+     * filters. They keep their own "Out of stock" badge, so a cheaper or
+     * better-scoring unavailable bottle never displaces a sellable pick.
+     */
+    private void fillOutOfStock(List<RecommendCard> cards, List<WineCandidate> wines,
+                                CustomerWineProfile profile, TenantContext tenant) {
+        if (cards.size() >= 3) return;
+        for (WineMatcher.ScoredWine scored : matcher.matchOutOfStock(wines, profile)) {
+            if (cards.size() >= 3) break;
+            boolean alreadyPicked = cards.stream()
+                    .anyMatch(card -> card.productId().equals(scored.wine().productId()));
+            if (alreadyPicked) continue;
+            addCard(cards, scored, "out_of_stock", "Out of stock", profile,
+                    new WineMatcher.TierPick(null, null, null), tenant);
+        }
     }
 
     private record KnowledgeRanking(List<WineMatcher.ScoredWine> items, int verifiedProfileCount) {}

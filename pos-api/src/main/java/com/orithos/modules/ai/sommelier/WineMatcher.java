@@ -67,6 +67,22 @@ public final class WineMatcher {
         return scored;
     }
 
+    /**
+     * The same type / budget / ABV filters applied to bottles the store cannot
+     * sell today. Used only to fill or replace picks, always labelled as out of
+     * stock by the caller; it never promotes an unavailable bottle to a tier.
+     */
+    public List<ScoredWine> matchOutOfStock(List<WineCandidate> inventory, CustomerWineProfile profile) {
+        List<ScoredWine> scored = new ArrayList<>();
+        for (WineCandidate wine : hardFilter(inventory, profile, false)) {
+            if (wine.inStock()) continue;
+            scored.add(score(wine, profile));
+        }
+        scored.sort(Comparator.comparingDouble(ScoredWine::match).reversed()
+                .thenComparing(s -> s.wine().effectivePrice()));
+        return scored;
+    }
+
     public TierPick pickThree(List<ScoredWine> scored) {
         if (scored == null || scored.isEmpty()) {
             return new TierPick(null, null, null);
@@ -129,10 +145,14 @@ public final class WineMatcher {
     }
 
     List<WineCandidate> hardFilter(List<WineCandidate> inventory, CustomerWineProfile profile) {
+        return hardFilter(inventory, profile, true);
+    }
+
+    List<WineCandidate> hardFilter(List<WineCandidate> inventory, CustomerWineProfile profile, boolean requireStock) {
         List<WineCandidate> out = new ArrayList<>();
         for (WineCandidate wine : inventory) {
             if (wine == null || wine.productId() == null) continue;
-            if (!wine.inStock()) continue;
+            if (requireStock && !wine.inStock()) continue;
             if (profile.hasTypeFilter()) {
                 String type = wine.profile() != null ? wine.profile().wineType() : null;
                 if (type == null || !compatibleType(profile.wineType(), type)) continue;

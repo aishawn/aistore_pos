@@ -15,6 +15,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -73,8 +74,12 @@ class GroceryRecommendServiceTest {
         incompletePack.put("sale_quantity", new BigDecimal("10"));
         when(reports.listRecommendationProducts(tenant)).thenReturn(catalog(pack, incompletePack));
 
-        assertEquals(List.of(), service.recommend(
-                new GroceryRecommendRequest("beer", null, new BigDecimal("34.98"), null), tenant).recommendations());
+        var outOfStockOnly = service.recommend(
+                new GroceryRecommendRequest("beer", null, new BigDecimal("34.98"), null), tenant).recommendations();
+        assertEquals(List.of(2L), outOfStockOnly.stream().map(GroceryRecommendCard::productId).toList());
+        assertEquals("Out of stock", outOfStockOnly.getFirst().badge());
+        assertEquals(0, outOfStockOnly.getFirst().stockQuantity().signum());
+
         var card = service.recommend(
                 new GroceryRecommendRequest("beer", null, new BigDecimal("34.99"), null), tenant).recommendations().getFirst();
         assertEquals(new BigDecimal("34.99"), card.sellPrice());
@@ -131,15 +136,30 @@ class GroceryRecommendServiceTest {
     }
 
     @Test
-    void returnsAnExplicitEmptyResultWhenNoInStockItemsMatch() {
+    void returnsMatchingOutOfStockItemsLabelledInsteadOfAnEmptyResult() {
         when(reports.listRecommendationProducts(tenant)).thenReturn(catalog(
                 row(1, "House Lager", "Beer", "12.00", "0")));
 
         GroceryRecommendResponse response = service.recommend(
                 new GroceryRecommendRequest("beer", null, null, null), tenant);
 
+        assertEquals(List.of(1L), response.recommendations().stream().map(GroceryRecommendCard::productId).toList());
+        assertEquals("Out of stock", response.recommendations().getFirst().badge());
+        assertEquals(0, response.recommendations().getFirst().stockQuantity().signum());
+        assertTrue(response.recommendations().getFirst().reason().contains("out of stock"));
+        assertEquals(null, response.emptyReason());
+    }
+
+    @Test
+    void returnsAnExplicitEmptyResultWhenTheCategoryHasNoItems() {
+        when(reports.listRecommendationProducts(tenant)).thenReturn(catalog(
+                row(1, "House Shiraz", "Wine", "20.00", "6")));
+
+        GroceryRecommendResponse response = service.recommend(
+                new GroceryRecommendRequest("beer", null, null, null), tenant);
+
         assertEquals(List.of(), response.recommendations());
-        assertEquals("No matching in-stock items. Try another category or widen the budget.", response.emptyReason());
+        assertEquals("No matching items. Try another category or widen the budget.", response.emptyReason());
     }
 
     @Test

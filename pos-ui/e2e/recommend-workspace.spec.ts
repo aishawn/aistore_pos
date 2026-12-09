@@ -3,10 +3,11 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 /**
  * Recommendation workspace regression guard.
  *
- * Pins the merged page: a preset reaches real results in one tap, the URL carries
- * the profile (so Back undoes a filter instead of leaving the page), and an AI
- * chat CTA deep-link lands on the same result. The API is mocked; no store data
- * is read.
+ * Pins the merged page: the landing page already answers with the store's picks,
+ * a preset refines them, the URL carries the profile (so Back undoes a filter
+ * instead of leaving the page), out-of-stock options are marked and never
+ * addable, and an AI chat CTA deep-link lands on the same result. The API is
+ * mocked; no store data is read.
  */
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -17,7 +18,14 @@ const wineCards = [
   wineCard(103, "Red Three", "Premium Choice", 34, 78),
 ];
 
-function wineCard(productId: number, name: string, badge: string, sellPrice: number, matchPct: number) {
+function wineCard(
+  productId: number,
+  name: string,
+  badge: string,
+  sellPrice: number,
+  matchPct: number,
+  stockQuantity = 12,
+) {
   return {
     productId,
     name,
@@ -26,7 +34,7 @@ function wineCard(productId: number, name: string, badge: string, sellPrice: num
     listPrice: sellPrice,
     sellPrice,
     onPromotion: false,
-    stockQuantity: 12,
+    stockQuantity,
     caseQuantity: 6,
     matchPct,
     drynessPct: 78,
@@ -50,7 +58,14 @@ function wineCard(productId: number, name: string, badge: string, sellPrice: num
   };
 }
 
-function groceryCard(productId: number, name: string, badge: string, sellPrice: number, saleQuantity = 1) {
+function groceryCard(
+  productId: number,
+  name: string,
+  badge: string,
+  sellPrice: number,
+  saleQuantity = 1,
+  stockQuantity = 24,
+) {
   return {
     productId,
     name,
@@ -59,7 +74,7 @@ function groceryCard(productId: number, name: string, badge: string, sellPrice: 
     category: "beer",
     listPrice: sellPrice,
     sellPrice,
-    stockQuantity: 24,
+    stockQuantity,
     saleQuantity,
     caseQuantity: 6,
     matchPct: 100,
@@ -69,7 +84,16 @@ function groceryCard(productId: number, name: string, badge: string, sellPrice: 
   };
 }
 
-async function mockSession(page: Page, options: { aiEnabled?: boolean; groceryStatus?: number; groceryCode?: number } = {}) {
+async function mockSession(
+  page: Page,
+  options: {
+    aiEnabled?: boolean;
+    groceryStatus?: number;
+    groceryCode?: number;
+    groceryOutOfStock?: boolean;
+    wineOutOfStock?: boolean;
+  } = {},
+) {
   await page.addInitScript(() => {
     localStorage.setItem("sf_user", JSON.stringify({
       id: "e2e-recommend",
@@ -119,7 +143,9 @@ async function mockSession(page: Page, options: { aiEnabled?: boolean; grocerySt
     wineRequests.push(body);
     const cards = body.wineType === "white"
       ? [wineCard(201, "White One", "Great Value", 16, 88), wineCard(202, "White Two", "Best Match", 22, 90), wineCard(203, "White Three", "Premium Choice", 31, 74)]
-      : wineCards;
+      : options.wineOutOfStock
+        ? [wineCards[0], wineCards[1], wineCard(104, "Sold Out Shiraz", "Premium Choice", 45, 60, 0)]
+        : wineCards;
     await route.fulfill({
       status: 200,
       json: {
@@ -147,11 +173,13 @@ async function mockSession(page: Page, options: { aiEnabled?: boolean; grocerySt
         message: "ok",
         data: {
           profile: body,
-          recommendations: [
-            groceryCard(301, "Lager Can 375ml", "Lowest price", 4.5),
-            groceryCard(302, "Craft Pale Ale", "Mid-range", 9.9),
-            groceryCard(303, "Dozen Lager Carton", "Higher price", 27, 12),
-          ],
+          recommendations: options.groceryOutOfStock
+            ? [groceryCard(302, "Craft Pale Ale", "Mid-range", 9.9), groceryCard(304, "Sold Out Stout", "Out of stock", 12, 1, 0)]
+            : [
+                groceryCard(301, "Lager Can 375ml", "Lowest price", 4.5),
+                groceryCard(302, "Craft Pale Ale", "Mid-range", 9.9),
+                groceryCard(303, "Dozen Lager Carton", "Higher price", 27, 12),
+              ],
           emptyReason: null,
         },
       },
@@ -161,19 +189,59 @@ async function mockSession(page: Page, options: { aiEnabled?: boolean; grocerySt
   return { wineRequests, groceryRequests };
 }
 
-test("a preset reaches in-stock picks in one tap and the URL carries the profile", async ({ page }) => {
+test("the landing page already answers with this store's picks", async ({ page }) => {
+  const { wineRequests } = await mockSession(page);
+  await page.goto("/recommend");
+
+  await expect(page.getByRole("heading", { name: "3 picks" })).toBeVisible();
+  expect(wineRequests).toHaveLength(1);
+  expect(wineRequests[0]).toEqual({
+    wineType: "not_sure",
+    budgetMin: null,
+    budgetMax: null,
+    dryness: null,
+    body: null,
+    food: [],
+    occasion: null,
+  });
+  await expect(page.getByText("For Any style · in stock first", { exact: true })).toBeVisible();
+});
+
+test("a preset refines the landing picks and the URL carries the profile", async ({ page }) => {
   const { wineRequests } = await mockSession(page);
   await page.goto("/recommend");
 
   await expect(page.getByRole("heading", { level: 1, name: "Recommend" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "3 picks" })).toBeVisible();
   await page.getByRole("button", { name: "Red under A$25" }).click();
 
-  await expect(page.getByRole("heading", { name: "3 picks" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Red Two" })).toBeVisible();
   await expect(page).toHaveURL(/\/recommend\?kind=wine&type=red&max=25$/);
-  expect(wineRequests).toHaveLength(1);
-  expect(wineRequests[0]).toMatchObject({ wineType: "red", budgetMax: 25, dryness: null, body: null });
+  await expect(page.getByRole("heading", { name: "Red Two" })).toBeVisible();
   await expect(page.getByText("For Red · under A$25", { exact: true })).toBeVisible();
+  expect(wineRequests).toHaveLength(2);
+  expect(wineRequests[1]).toMatchObject({ wineType: "red", budgetMax: 25, dryness: null, body: null });
+});
+
+test("out-of-stock picks stay visible, are labelled, and cannot be added", async ({ page }) => {
+  await mockSession(page, { groceryOutOfStock: true, wineOutOfStock: true });
+
+  await page.goto("/recommend?kind=grocery&cat=beer");
+  await expect(page.getByRole("heading", { name: "2 picks" })).toBeVisible();
+  await expect(page.getByText(/1 of these picks is out of stock/)).toBeVisible();
+  const soldOut = page.locator("article", { hasText: "Sold Out Stout" });
+  await expect(soldOut.getByRole("button", { name: "Add to cart" })).toHaveCount(0);
+  await expect(soldOut.getByText("Out of stock at this store").first()).toBeVisible();
+
+  await page.goto("/recommend?kind=wine&type=red&max=25");
+  const wineSoldOut = page.locator("article", { hasText: "Sold Out Shiraz" });
+  await expect(wineSoldOut.getByRole("button", { name: "Add to cart" })).toHaveCount(0);
+  await expect(wineSoldOut.getByRole("button", { name: "View details" })).toBeVisible();
+});
+
+test("the wine knowledge route now lands on the single catalogue page", async ({ page }) => {
+  await mockSession(page);
+  await page.goto("/sommelier/profiles");
+  await expect(page).toHaveURL(/\/sommelier\/catalogue$/);
 });
 
 test("changing a filter pushes one history entry and Back restores the previous result", async ({ page }) => {
