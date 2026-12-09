@@ -4,6 +4,7 @@
 - 门店：Cellarbrations at St Kilda Road（SKR，outlet 87，Australia/Melbourne）
 - 被测入口：<https://skr.orithos.com.au/> 的 Orithos AI 助手，以及 `/sommelier/find` 引导页
 - 复测版本：`c5e95202ce1a1f728f379026dbe53601d06f3bf2`（运行时；前后端 build `2026-12-09T13:03:02Z`）。73 条全量在 `5793f7a0` 上执行；`c5e95202` 只改了 Tarango 的 `spicy` 标签，辣味问题已单独复测。之后的提交仅为报告/测试修复，不改变推荐逻辑。
+- 最终部署核对：`6d5c4af3`（build `2026-12-09T13:09:15Z`，含助手 landing 与测试/报告）；在该版本冒烟复测 white under $20 与 spicy 均通过。
 - 修复前版本：`da207933ef534829e872ad5e4ffbc74d8dfb377d`（build `2026-12-09T10:31:00Z`）
 - 测试集：`pos-api/src/test/resources/sommelier/customer-question-set.json`（73 条，中英双语）
 - 证据：本机 `_evidence/sommelier-qa-20261209/`（逐条 JSON、分析结果、截图；含门店商品数据，未提交）
