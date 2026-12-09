@@ -140,7 +140,7 @@ export function ManagerDailyBriefPanel({ responseLanguage, fullWidth = false, em
       {error && <p role="alert" className="mt-3 flex items-start gap-2 text-sm text-rose-700"><CircleAlert size={16} className="mt-0.5 shrink-0" />{error}</p>}
       {brief && brief.cards.length === 0 && !loading && <p className="mt-4 text-sm text-[var(--oh-muted)]">{chinese ? "目前没有发现需要核对的库存或商品资料异常。" : "No inventory or catalogue exceptions need review right now."}</p>}
 
-      {groups.length > 0 && <ul aria-label={chinese ? "问题类别" : "Issue categories"} className="mt-3 grid gap-3 sm:grid-cols-2">
+      {groups.length > 0 && <ul aria-label={chinese ? "问题类别" : "Issue categories"} className="mt-4 grid gap-3 sm:grid-cols-2">
         {groups.map((group) => <li key={group.type}><BriefGroupCard group={group} chinese={chinese} onOpen={() => setSelectedGroupType(group.type)} /></li>)}
       </ul>}
 
@@ -173,16 +173,16 @@ function BriefGroupCard({ group, chinese, onOpen }: { group: AiManagerDailyBrief
     ? (chinese ? `${productCount} 个商品需要核对` : `${productCount} ${productCount === 1 ? "product" : "products"} need review`)
     : (chinese ? first.summaryZh : first.summaryEn);
 
-  return <button type="button" onClick={onOpen} aria-haspopup="dialog" className="group flex min-h-[112px] w-full items-center justify-between gap-4 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/75 p-4 text-left transition hover:border-[var(--oh-primary)]/50 hover:bg-[var(--oh-surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]">
+  return <button type="button" onClick={onOpen} aria-haspopup="dialog" className="group flex h-full w-full items-start justify-between gap-4 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 text-left shadow-[0_1px_2px_rgba(15,23,42,.04)] transition hover:-translate-y-0.5 hover:border-[var(--oh-primary)]/45 hover:shadow-[0_10px_24px_rgba(20,34,57,.10)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] focus-visible:ring-offset-2">
     <span className="min-w-0 flex-1">
       <span className="flex items-center gap-2">
         <span className="truncate text-sm font-semibold text-[var(--oh-text)]">{title}</span>
         <span className="shrink-0 rounded-full bg-[var(--oh-orange-light)] px-2 py-0.5 text-xs font-semibold text-[var(--oh-primary)]">{group.cards.length}</span>
       </span>
-      <span className="mt-2 block text-sm text-[var(--oh-text-secondary)]">{summary}</span>
+      <span className="mt-2 block text-[13px] leading-5 text-[var(--oh-text-secondary)]">{summary}</span>
       {first.productName && <span title={first.productName} className="mt-1 block truncate text-xs text-[var(--oh-muted)]">{chinese ? "例如：" : "Example: "}{first.productName}</span>}
     </span>
-    <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--oh-primary)]">{chinese ? "查看" : "View"}<ChevronRight size={17} className="text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" /></span>
+    <span className="mt-0.5 flex shrink-0 items-center gap-1 text-xs font-medium text-[var(--oh-primary)]">{chinese ? "查看" : "View"}<ChevronRight size={16} className="text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" /></span>
   </button>;
 }
 
@@ -204,7 +204,7 @@ function BriefDetailsDialog({ group, brief, chinese, feedback, error, closeButto
       <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--oh-border)] px-5 py-4 sm:px-6">
         <div>
           <h2 id="brief-dialog-title" className="text-lg font-semibold text-[var(--oh-text)]">{title}</h2>
-          <p className="mt-1 text-sm text-[var(--oh-muted)]">{group.cards.length} {chinese ? "项 · " : group.cards.length === 1 ? "item · " : "items · "}{brief.businessDate}</p>
+          <p className="mt-1 text-sm text-[var(--oh-muted)]">{group.cards.length} {chinese ? "项 · " : group.cards.length === 1 ? "item · " : "items · "}{formatBriefDate(brief.businessDate, chinese)}</p>
         </div>
         <button ref={closeButtonRef} type="button" aria-label={chinese ? "关闭详情" : "Close details"} onClick={onClose} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"><X size={18} /></button>
       </header>

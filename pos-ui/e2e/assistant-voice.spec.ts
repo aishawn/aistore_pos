@@ -96,13 +96,13 @@ test("daily brief groups matching issues and opens their details in a modal", as
   }));
 
   await page.goto("/assistant");
-  const categories = page.getByRole("list", { name: "Issue categories" });
-  await expect(categories.getByRole("listitem")).toHaveCount(2);
-  const negativeStock = categories.getByRole("button", { name: /Negative stock/ });
-  await expect(negativeStock).toContainText("2");
-  await expect(negativeStock).toContainText("Product One");
-  await expect(negativeStock).toContainText("2 products need review");
-  await expect(negativeStock).not.toContainText("Product Two");
+
+  // The landing keeps the brief in a header chip; the category list lives in its dialog so the
+  // hero and quick actions are never pushed under the composer.
+  const chip = page.getByRole("button", { name: /^Daily store brief\./ });
+  await expect(chip).toContainText("3 items to review");
+  await expect(chip).toContainText("2 categories");
+  await expect(page.getByRole("list", { name: "Issue categories" })).toHaveCount(0);
 
   const firstWorkflow = page.getByRole("button", { name: /Check stock levels/ });
   await expect(firstWorkflow).toBeVisible();
@@ -111,6 +111,17 @@ test("daily brief groups matching issues and opens their details in a modal", as
   expect(workflowBox).not.toBeNull();
   expect(composerBox).not.toBeNull();
   expect((workflowBox?.y ?? 0) + (workflowBox?.height ?? 0)).toBeLessThanOrEqual(composerBox?.y ?? 0);
+
+  await chip.click();
+  const panel = page.getByRole("dialog", { name: "Daily store brief" });
+  await expect(panel).toBeVisible();
+  const categories = panel.getByRole("list", { name: "Issue categories" });
+  await expect(categories.getByRole("listitem")).toHaveCount(2);
+  const negativeStock = categories.getByRole("button", { name: /Negative stock/ });
+  await expect(negativeStock).toContainText("2");
+  await expect(negativeStock).toContainText("Product One");
+  await expect(negativeStock).toContainText("2 products need review");
+  await expect(negativeStock).not.toContainText("Product Two");
   await negativeStock.click();
 
   const details = page.getByRole("dialog", { name: "Negative stock" });
@@ -119,6 +130,10 @@ test("daily brief groups matching issues and opens their details in a modal", as
   await expect(details.getByRole("button", { name: "Resolved" })).toHaveCount(2);
   await page.keyboard.press("Escape");
   await expect(details).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(chip).toBeFocused();
 });
 
 test("voice input stays editable and only queries after manual confirmation", async ({ page }) => {
