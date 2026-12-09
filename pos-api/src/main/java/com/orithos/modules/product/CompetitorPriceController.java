@@ -32,15 +32,18 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.DateTimeException;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/competition-prices")
 public class CompetitorPriceController {
     private final CompetitorPriceMapper mapper;
+    private final CompetitorReferenceService referenceService;
 
-    public CompetitorPriceController(CompetitorPriceMapper mapper) {
+    public CompetitorPriceController(CompetitorPriceMapper mapper, CompetitorReferenceService referenceService) {
         this.mapper = mapper;
+        this.referenceService = referenceService;
     }
 
     @GetMapping("/sources")
@@ -68,13 +71,13 @@ public class CompetitorPriceController {
             throw new BusinessException(40410, "Competitor source not found.");
         }
         String mode = body.accessMode();
-        if (!List.of("UNREVIEWED", "MANUAL_ONLY", "BLOCKED").contains(mode)) {
-            throw new BusinessException(40000, "Only UNREVIEWED, MANUAL_ONLY, or BLOCKED can be set.");
+        if (!List.of("UNREVIEWED", "MANUAL_ONLY", "AUTOMATION_ALLOWED", "BLOCKED").contains(mode)) {
+            throw new BusinessException(40000, "Only UNREVIEWED, MANUAL_ONLY, AUTOMATION_ALLOWED, or BLOCKED can be set.");
         }
         String termsUrl = null;
-        if ("MANUAL_ONLY".equals(mode)) {
+        if ("MANUAL_ONLY".equals(mode) || "AUTOMATION_ALLOWED".equals(mode)) {
             if (!body.confirmedReview()) {
-                throw new BusinessException(40000, "Confirm that the source terms permit manual commercial price collection and storage.");
+                throw new BusinessException(40000, "Confirm that the source terms permit price collection, storage, and this capture method.");
             }
             if (isBlank(body.reviewSummary()) || isBlank(body.permittedFields())
                     || isBlank(body.retentionTerms()) || isBlank(body.rateLimitTerms())) {
@@ -251,6 +254,62 @@ public class CompetitorPriceController {
         return ApiResult.ok();
     }
 
+    @GetMapping("/reference")
+    public ApiResult<List<Map<String, Object>>> reference(@RequestParam String productIds) {
+        Scope scope = requireScope();
+        List<Long> ids;
+        try {
+            ids = java.util.Arrays.stream(productIds.split(","))
+                    .map(String::trim).filter(value -> !value.isEmpty()).map(Long::valueOf).distinct().toList();
+        } catch (RuntimeException ex) {
+            throw new BusinessException(40000, "productIds must be a comma-separated list of product IDs.");
+        }
+        if (ids.isEmpty() || ids.size() > 100) return ApiResult.ok(List.of());
+        return ApiResult.ok(referenceService.forProducts(scope.vendorId(), scope.outletId(), ids));
+    }
+
+    /**
+     * Bulk approval for the daily review queue. Each row still needs two independent
+     * PASS facets, and the reviewer may never be the row's creator.
+     */
+    @PostMapping("/observations/bulk-review")
+    @Transactional
+    public ApiResult<Map<String, Object>> bulkReview(@Valid @RequestBody BulkReviewRequest body) {
+        Scope scope = requireScope();
+        AdminAccess.requireAdmin();
+        Long reviewerId = CurrentUser.id();
+        if (reviewerId == null) throw new BusinessException(40100, "Authenticated user is required.");
+        List<Long> ids = body.ids().stream().filter(java.util.Objects::nonNull).distinct().toList();
+        if (ids.isEmpty()) return ApiResult.ok(Map.of("reviewed", 0, "skipped", 0));
+        if (ids.size() > 200) throw new BusinessException(40000, "At most 200 observations can be reviewed at once.");
+        String note = body.note() == null || body.note().isBlank()
+                ? "Bulk approved high-confidence automated capture" : body.note().trim();
+        int reviewed = 0;
+        int skipped = 0;
+        for (Long id : ids) {
+            List<Long> creators = mapper.pendingCreators(id, scope.vendorId(), scope.outletId());
+            if (creators.isEmpty()) {
+                skipped++;
+                continue;
+            }
+            Long creator = creators.get(0);
+            if (creator != null && creator.equals(reviewerId)) {
+                skipped++;
+                continue;
+            }
+            int updated = mapper.review(id, scope.vendorId(), scope.outletId(), reviewerId,
+                    "VERIFIED", "PASS", "PASS", note);
+            if (updated == 0) {
+                skipped++;
+                continue;
+            }
+            mapper.insertReviewAudit(id, scope.vendorId(), scope.outletId(), reviewerId,
+                    "PASS", "PASS", note, null);
+            reviewed++;
+        }
+        return ApiResult.ok(Map.of("reviewed", reviewed, "skipped", skipped));
+    }
+
     private static Scope requireScope() {
         Long vendorId = CurrentUser.vendorId();
         Long outletId = CurrentUser.outletId();
@@ -351,6 +410,10 @@ public class CompetitorPriceController {
             @NotBlank @Pattern(regexp = "PASS|FAIL") String priceStatus,
             @Size(max = 1024) String matchNote,
             @Size(max = 1024) String priceNote) {}
+
+    public record BulkReviewRequest(
+            @NotNull @Size(min = 1, max = 200) List<@Positive Long> ids,
+            @Size(max = 1024) String note) {}
 
     public record SuggestionInteractionRequest(
             @NotNull @Positive Long productId,

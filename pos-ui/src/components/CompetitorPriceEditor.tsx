@@ -4,6 +4,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import { AlertCircle, Check, ExternalLink, LoaderCircle, Plus, X } from "lucide-react";
 import {
   addCompetitorObservation,
+  bulkReviewCompetitorObservations,
   reviewCompetitorObservation,
   type CompetitorObservation,
   type CompetitorSource,
@@ -127,8 +128,7 @@ export function CompetitorPriceEditor({
     }
   }
 
-  async function review(id: number) {
-    setBusy(true);
+  async function review(id: number) {    setBusy(true);
     setError(null);
     try {
       await reviewCompetitorObservation(id, {
@@ -143,19 +143,50 @@ export function CompetitorPriceEditor({
     } finally { setBusy(false); }
   }
 
+  async function approveHighConfidence() {
+    const ids = observations
+      .filter((item) => item.reviewStatus === "PENDING_REVIEW" && (item.matchConfidence ?? 0) >= 0.95)
+      .map((item) => item.id);
+    if (!ids.length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await bulkReviewCompetitorObservations(ids, "Bulk approved: automated capture, confidence >= 0.95");
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not bulk approve observations.");
+    } finally { setBusy(false); }
+  }
+
+  const pendingHighConfidence = observations.filter(
+    (item) => item.reviewStatus === "PENDING_REVIEW" && (item.matchConfidence ?? 0) >= 0.95,
+  ).length;
+
   return (
     <div className="mt-3 border-t border-[var(--oh-border)] pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold text-[var(--oh-text-secondary)]">Competitor prices</p>
-        <button type="button" onClick={() => {
-          if (!open) {
-            setObservedAt(localDateTimeValue(storeTimezone));
-            void loadCurrentUser();
-          }
-          setOpen((value) => !value);
-        }} aria-expanded={open} className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--oh-border)] px-2.5 text-xs font-semibold text-[var(--oh-text)]">
-          {open ? <X size={14} /> : <Plus size={14} />} {open ? "Close" : "Record / review"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {pendingHighConfidence > 0 && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void approveHighConfidence()}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-green-300 bg-white px-2.5 text-xs font-semibold text-green-800 disabled:opacity-50"
+            >
+              <Check size={14} /> Approve {pendingHighConfidence} high-confidence
+            </button>
+          )}
+          <button type="button" onClick={() => {
+            if (!open) {
+              setObservedAt(localDateTimeValue(storeTimezone));
+              void loadCurrentUser();
+            }
+            setOpen((value) => !value);
+          }} aria-expanded={open} className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--oh-border)] px-2.5 text-xs font-semibold text-[var(--oh-text)]">
+            {open ? <X size={14} /> : <Plus size={14} />} {open ? "Close" : "Record / review"}
+          </button>
+        </div>
       </div>
       {observations.filter((item) => item.reviewStatus === "VERIFIED").length ? (
         <ul className="mt-2 space-y-1.5">

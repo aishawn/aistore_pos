@@ -45,6 +45,7 @@ public class TenantMatchFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
         String path = request.getRequestURI();
         return path.startsWith("/api/public/")
+                || path.startsWith("/api/competition-prices/automation/")
                 || path.startsWith("/api/auth/login")
                 || path.startsWith("/api/auth/refresh")
                 || path.startsWith("/api/auth/forgot-password")

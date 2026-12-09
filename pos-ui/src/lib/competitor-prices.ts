@@ -60,6 +60,44 @@ export type CompetitorObservationInput = Omit<CompetitorObservation,
   "id" | "competitor" | "sourceType" | "captureMethod" | "reviewStatus" | "matchReviewStatus" | "priceReviewStatus"
   | "verifiedAt" | "createdBy" | "reviewNote" | "unitPrice" | "unitPriceBasis">;
 
+export type CompetitorReferenceSource = {
+  sourceKey: string;
+  competitor: string;
+  competitorProductName: string;
+  packSize: number;
+  packPrice: number;
+  perLitre: number;
+  observedAt: string | null;
+  sourceUrl: string;
+  isDanMurphys: boolean;
+};
+
+export type CompetitorReferenceTier = {
+  quantity: number;
+  ourUnitPrice: number;
+  packPrice: number;
+  status: "OK" | "NO_DATA" | "STALE" | "REVIEW_PURCHASE" | "PROMOTION_LOCK";
+  action: "HOLD" | "RAISE" | "LOWER";
+  suggestedUnitPrice: number | null;
+  gapPct: number | null;
+  referenceUnitPrice: number;
+  referencePerLitre: number;
+  sourceCount: number;
+  reasons: string[];
+  sources: CompetitorReferenceSource[];
+};
+
+export type CompetitorReference = {
+  productId: number;
+  name: string;
+  volumeMl: number | null;
+  unitCost: number | null;
+  gstFactor: number;
+  latestObservedAt: string | null;
+  observationCount: number;
+  tiers: CompetitorReferenceTier[];
+};
+
 export function getCompetitorSources() {
   return api.get<CompetitorSource[]>("/api/competition-prices/sources");
 }
@@ -73,7 +111,7 @@ export function configureCompetitorSource(sourceId: number, input: Pick<Competit
 }
 
 export function configureCompetitorSourcePermission(sourceId: number, input: {
-  accessMode: "UNREVIEWED" | "MANUAL_ONLY" | "BLOCKED";
+  accessMode: "UNREVIEWED" | "MANUAL_ONLY" | "AUTOMATION_ALLOWED" | "BLOCKED";
   termsUrl?: string | null;
   reviewSummary?: string;
   permittedFields?: string;
@@ -103,6 +141,20 @@ export function reviewCompetitorObservation(id: number, input: {
   priceNote: string | null;
 }) {
   return api.post<void>(`/api/competition-prices/observations/${id}/review`, input);
+}
+
+export function getCompetitorReference(productIds: number[]) {
+  if (!productIds.length) return Promise.resolve([] as CompetitorReference[]);
+  return api.get<CompetitorReference[]>("/api/competition-prices/reference", {
+    productIds: productIds.join(","),
+  });
+}
+
+export function bulkReviewCompetitorObservations(ids: number[], note?: string | null) {
+  return api.post<{ reviewed: number; skipped: number }>("/api/competition-prices/observations/bulk-review", {
+    ids,
+    note: note ?? null,
+  });
 }
 
 export function logPriceSuggestionInteraction(input: {

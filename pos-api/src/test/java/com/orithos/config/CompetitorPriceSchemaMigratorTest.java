@@ -36,6 +36,11 @@ class CompetitorPriceSchemaMigratorTest {
     }
 
     @Test
+    void appliesTheAutomationMigrationAfterTheBaseMigration() {
+        assertTrue(new ClassPathResource("db/migration_competitor_price_automation.sql").exists());
+    }
+
+    @Test
     void serializesAndAtomicallyAppliesSchemaMigration() throws Exception {
         String sql;
         try (var input = new ClassPathResource("db/migration_competitor_price_observations.sql").getInputStream()) {

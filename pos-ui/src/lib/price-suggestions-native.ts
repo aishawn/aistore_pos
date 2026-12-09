@@ -1,6 +1,11 @@
 import { api, ApiError, type Page } from "@/lib/api";
 import { netMargin, simpleTaxTotals, suggestedListPrice, type SuggestionTax } from "@/lib/price-suggestion-math";
-import { getCompetitorObservations, type CompetitorObservation } from "@/lib/competitor-prices";
+import {
+  getCompetitorObservations,
+  getCompetitorReference,
+  type CompetitorObservation,
+  type CompetitorReference,
+} from "@/lib/competitor-prices";
 
 export type SuggestionStatus = "ok" | "raise" | "review_stock" | "review_cost" | "review_tax" | "missing_cost" | "fixed_price" | "unsaleable";
 
@@ -28,6 +33,7 @@ export type PriceSuggestionProduct = {
   currentListPrice?: number | null;
   suggestedListPrice?: number | null;
   competitorPrices: CompetitorObservation[];
+  market: CompetitorReference | null;
 };
 
 export function canBulkEditPriceSuggestion(product: Pick<PriceSuggestionProduct, "status">) {
@@ -124,6 +130,7 @@ export function buildSuggestion(product: ProductRow, marginTarget: number, taxRa
     currentListPrice: shelf,
     suggestedListPrice: null,
     competitorPrices: [],
+    market: null,
   };
   if (shelf == null || shelf <= 0) {
     return { ...base, status: "unsaleable", reason: "No GST-inclusive shelf price is configured in Orithos." };
@@ -219,9 +226,12 @@ export async function fetchPriceSuggestions(
       fetchReviewPage(offset, search),
     ]);
     const observations = await getCompetitorObservations(products.items.map((product) => Number(product.id)), true);
+    const references = await getCompetitorReference(products.items.map((product) => Number(product.id)))
+      .catch(() => [] as CompetitorReference[]);
     const items = products.items.map((product) => ({
       ...buildSuggestion(product, marginTarget, taxRates),
       competitorPrices: observations.filter((observation) => observation.productId === Number(product.id)),
+      market: references.find((reference) => reference.productId === Number(product.id)) ?? null,
     }));
     const loaded = offset + products.items.length;
     const nextOffset = loaded < products.total ? loaded : null;

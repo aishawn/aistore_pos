@@ -40,6 +40,7 @@ public class CompetitorPriceSchemaMigrator implements CommandLineRunner {
         populator.setContinueOnError(false);
         populator.setSeparator(";");
         populator.addScript(new ClassPathResource("db/migration_competitor_price_observations.sql"));
+        populator.addScript(new ClassPathResource("db/migration_competitor_price_automation.sql"));
         DatabasePopulatorUtils.execute(populator, target);
     }
 }

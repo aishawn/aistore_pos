@@ -66,7 +66,7 @@ export function CompetitorSourcesPanel() {
     }
   }
 
-  async function reviewPermission(source: CompetitorSource, accessMode: "UNREVIEWED" | "MANUAL_ONLY" | "BLOCKED") {
+  async function reviewPermission(source: CompetitorSource, accessMode: "UNREVIEWED" | "MANUAL_ONLY" | "AUTOMATION_ALLOWED" | "BLOCKED") {
     setSavingId(source.id);
     setError(null);
     try {
@@ -102,7 +102,7 @@ export function CompetitorSourcesPanel() {
       <div className="flex items-center justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold text-[var(--oh-text)]">Competitor price sources</h2>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">Target review cadence: weekly. Price collection is currently manual.</p>
+          <p className="mt-1 text-xs text-[var(--oh-muted)]">Daily automated collection for approved sources; manual entry always available.</p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading} aria-label="Refresh competitor sources" title="Refresh competitor sources" className="grid size-10 shrink-0 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text)] disabled:opacity-50">
           {loading ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
@@ -119,7 +119,8 @@ export function CompetitorSourcesPanel() {
                   <span className="font-semibold">{source.sourceType === "MANUFACTURER" ? "Manufacturer" : "Retailer"}</span>
                   {" · "}{source.accessMode === "UNREVIEWED" ? "Permission not reviewed; collection and display disabled" :
                     source.accessMode === "BLOCKED" ? "Collection and display blocked" :
-                    source.accessMode === "MANUAL_ONLY" ? "Approved for manual collection only" : source.accessMode}
+                    source.accessMode === "MANUAL_ONLY" ? "Approved for manual collection only" :
+                    source.accessMode === "AUTOMATION_ALLOWED" ? "Approved for daily automated capture (review still required)" : source.accessMode}
                 </p>
                 {source.termsUrl && <a href={source.termsUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-[var(--oh-primary)] underline">Reviewed terms</a>}
               </div>
@@ -158,9 +159,10 @@ export function CompetitorSourcesPanel() {
                 <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
                   <label className="flex min-h-9 items-center gap-2 text-xs text-[var(--oh-text-secondary)]">
                     <input type="checkbox" checked={confirmedSources[source.id] ?? false} onChange={(event) => setConfirmedSources((current) => ({ ...current, [source.id]: event.target.checked }))} className="size-4 accent-[var(--oh-primary)]" />
-                    Terms permit manual commercial collection and storage
+                    Terms permit commercial collection and storage (manual and automated)
                   </label>
                   <button type="button" disabled={savingId === source.id || !(termsUrls[source.id] ?? source.termsUrl) || !confirmedSources[source.id] || !(reviewSummaries[source.id] ?? source.reviewSummary)?.trim() || !(permittedFields[source.id] ?? source.permittedFields)?.trim() || !(retentionTerms[source.id] ?? source.retentionTerms)?.trim() || !(rateLimits[source.id] ?? source.rateLimitTerms)?.trim()} onClick={() => void reviewPermission(source, "MANUAL_ONLY")} className="min-h-9 rounded-md border border-[var(--oh-border)] px-2 text-xs font-semibold disabled:opacity-50">Approve manual</button>
+                  <button type="button" disabled={savingId === source.id || !(termsUrls[source.id] ?? source.termsUrl) || !confirmedSources[source.id] || !(reviewSummaries[source.id] ?? source.reviewSummary)?.trim() || !(permittedFields[source.id] ?? source.permittedFields)?.trim() || !(retentionTerms[source.id] ?? source.retentionTerms)?.trim() || !(rateLimits[source.id] ?? source.rateLimitTerms)?.trim()} onClick={() => void reviewPermission(source, "AUTOMATION_ALLOWED")} className="min-h-9 rounded-md border border-[var(--oh-primary)] px-2 text-xs font-semibold text-[var(--oh-primary)] disabled:opacity-50">Approve automation</button>
                   <button type="button" disabled={savingId === source.id} onClick={() => void reviewPermission(source, "BLOCKED")} className="min-h-9 rounded-md border border-red-200 px-2 text-xs font-semibold text-red-800 disabled:opacity-50">Block</button>
                   {source.accessMode !== "UNREVIEWED" && <button type="button" disabled={savingId === source.id} onClick={() => void reviewPermission(source, "UNREVIEWED")} className="min-h-9 rounded-md border border-[var(--oh-border)] px-2 text-xs font-semibold disabled:opacity-50">Revoke approval</button>}
                 </div>

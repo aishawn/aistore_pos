@@ -576,6 +576,9 @@ export function OdooPriceSuggestionsPage() {
                       const expanded = expandedId === product.id;
                       const verified = product.competitorPrices.filter((item) => item.reviewStatus === "VERIFIED").length;
                       const showBadge = product.status !== "raise" && product.status !== "ok";
+                      const marketTier = product.market?.tiers.find((tier) => tier.quantity === 1)
+                        ?? product.market?.tiers[0] ?? null;
+                      const marketGap = marketTier?.gapPct ?? null;
                       return (
                         <Fragment key={product.id}>
                           <tr className={cn("border-b border-[var(--oh-border)] align-middle transition-colors hover:bg-[var(--oh-paper)]", expanded && "bg-[var(--oh-paper)]")}>
@@ -610,6 +613,29 @@ export function OdooPriceSuggestionsPage() {
                                   <>
                                     <span aria-hidden="true">·</span>
                                     <span className="font-medium text-[var(--oh-text-secondary)]">{verified} competitor ref{verified === 1 ? "" : "s"}</span>
+                                  </>
+                                )}
+                                {marketTier && marketTier.referenceUnitPrice > 0 && marketGap != null && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span
+                                      className={cn(
+                                        "font-medium",
+                                        marketGap > 0.15 ? "text-[var(--oh-tile-orange-text)]"
+                                          : marketGap < -0.15 ? "text-green-700" : "text-[var(--oh-text-secondary)]",
+                                      )}
+                                      title={marketTier.reasons.join(", ")}
+                                    >
+                                      Market {money.format(marketTier.referenceUnitPrice)}
+                                      {" "}{marketGap >= 0 ? "+" : ""}{(marketGap * 100).toFixed(0)}%
+                                      {marketTier.sourceCount < 2 ? " (thin)" : ""}
+                                    </span>
+                                  </>
+                                )}
+                                {marketTier?.status === "REVIEW_PURCHASE" && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-semibold text-[var(--oh-tile-orange-text)]">DM below cost</span>
                                   </>
                                 )}
                               </div>

@@ -52,7 +52,7 @@ class CompetitorPriceMapperContractTest {
         assertTrue(select.contains("vp.terms_url IS NOT NULL"));
         assertTrue(select.contains("vp.terms_reviewed_at IS NOT NULL"));
         assertTrue(select.contains("vp.terms_reviewed_by IS NOT NULL"));
-        assertTrue(select.contains("vp.access_mode = 'MANUAL_ONLY'"));
+        assertTrue(select.contains("vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')"));
         assertTrue(select.contains("o.price_tax_basis = 'INCLUDES_GST'"));
         assertTrue(select.contains("o.evidence_url IS NOT NULL"));
         assertTrue(select.contains("o.promotion_ends_at IS NULL OR o.promotion_ends_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')"));
@@ -94,9 +94,9 @@ class CompetitorPriceMapperContractTest {
         assertTrue(permissionWrite.contains("INSERT INTO vendor_competitor_source_permission_audit"));
         assertTrue(permissionWrite.contains("FROM saved"));
         assertTrue(capture.contains("vp.vendor_id = #{vendorId}"));
-        assertTrue(capture.contains("vp.access_mode = 'MANUAL_ONLY'"));
+        assertTrue(capture.contains("vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')"));
         assertTrue(display.contains("vp.vendor_id = o.vendor_id"));
-        assertTrue(display.contains("vp.access_mode = 'MANUAL_ONLY'"));
+        assertTrue(display.contains("vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')"));
     }
 
     @Test

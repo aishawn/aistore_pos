@@ -21,7 +21,7 @@ public interface CompetitorPriceMapper {
                    vp.terms_url AS termsUrl, vp.terms_reviewed_at AS termsReviewedAt,
                    vp.review_summary AS reviewSummary, vp.permitted_fields AS permittedFields,
                    vp.retention_terms AS retentionTerms, vp.rate_limit_terms AS rateLimitTerms,
-                   (COALESCE(c.enabled, 0) = 1 AND vp.access_mode = 'MANUAL_ONLY'
+                   (COALESCE(c.enabled, 0) = 1 AND vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')
                     AND vp.terms_url IS NOT NULL AND vp.terms_reviewed_at IS NOT NULL
                     AND vp.terms_reviewed_by IS NOT NULL) AS enabled,
                    c.postcode, c.fulfillment, COALESCE(c.refresh_days, 7) AS refreshDays
@@ -44,14 +44,14 @@ public interface CompetitorPriceMapper {
               (vendor_id, source_id, access_mode, terms_url, terms_reviewed_at, terms_reviewed_by,
                review_summary, permitted_fields, retention_terms, rate_limit_terms, updated_at)
             SELECT #{vendorId}, s.id, #{accessMode}, #{termsUrl},
-                   CASE WHEN #{accessMode} = 'MANUAL_ONLY' THEN CURRENT_TIMESTAMP AT TIME ZONE 'UTC' ELSE NULL END,
-                   CASE WHEN #{accessMode} = 'MANUAL_ONLY' THEN #{reviewerId} ELSE NULL END,
+                   CASE WHEN #{accessMode} IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED') THEN CURRENT_TIMESTAMP AT TIME ZONE 'UTC' ELSE NULL END,
+                   CASE WHEN #{accessMode} IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED') THEN #{reviewerId} ELSE NULL END,
                    #{reviewSummary}, #{permittedFields}, #{retentionTerms}, #{rateLimitTerms},
                    CURRENT_TIMESTAMP
             FROM competitor_price_source s
             WHERE s.id = #{sourceId} AND s.enabled = 1
               AND (s.vendor_id IS NULL OR s.vendor_id = #{vendorId})
-              AND (#{accessMode} <> 'MANUAL_ONLY' OR CAST(#{termsUrl} AS VARCHAR) IS NOT NULL)
+              AND (#{accessMode} NOT IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED') OR CAST(#{termsUrl} AS VARCHAR) IS NOT NULL)
             ON CONFLICT (vendor_id, source_id) DO UPDATE SET
               access_mode = EXCLUDED.access_mode, terms_url = EXCLUDED.terms_url,
               terms_reviewed_at = EXCLUDED.terms_reviewed_at,
@@ -91,7 +91,7 @@ public interface CompetitorPriceMapper {
               AND (#{enabled} = FALSE OR EXISTS (
                 SELECT 1 FROM competitor_price_source s
                 JOIN vendor_competitor_source_permission vp ON vp.source_id = s.id AND vp.vendor_id = #{vendorId}
-                WHERE s.id = #{sourceId} AND s.enabled = 1 AND vp.access_mode = 'MANUAL_ONLY'
+                WHERE s.id = #{sourceId} AND s.enabled = 1 AND vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')
                   AND vp.terms_url IS NOT NULL AND vp.terms_reviewed_at IS NOT NULL AND vp.terms_reviewed_by IS NOT NULL
               ))
             ON CONFLICT (outlet_id, source_id) DO UPDATE SET
@@ -166,7 +166,7 @@ public interface CompetitorPriceMapper {
             WHERE EXISTS (
               SELECT 1 FROM vendor_competitor_source_permission vp
               WHERE vp.vendor_id = #{vendorId} AND vp.source_id = #{observation.sourceId}
-                AND vp.access_mode = 'MANUAL_ONLY' AND vp.terms_url IS NOT NULL
+                AND vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED') AND vp.terms_url IS NOT NULL
                 AND vp.terms_reviewed_at IS NOT NULL AND vp.terms_reviewed_by IS NOT NULL
             )
             """)
@@ -177,8 +177,8 @@ public interface CompetitorPriceMapper {
 
     @Select("""
             <script>
-            SELECT o.id, o.product_id AS productId, o.source_id AS sourceId, s.name AS competitor,
-                   s.source_type AS sourceType,
+            SELECT o.id, o.product_id AS productId, o.source_id AS sourceId, s.source_key AS sourceKey,
+                   s.name AS competitor, s.source_type AS sourceType,
                    o.competitor_product_name AS competitorProductName, o.barcode, o.volume_ml AS volumeMl,
                    o.vintage, o.pack_size AS packSize, o.price_type AS priceType,
                    o.price_tax_basis AS priceTaxBasis, o.observed_price AS observedPrice,
@@ -197,7 +197,7 @@ public interface CompetitorPriceMapper {
               AND c.vendor_id = o.vendor_id AND c.outlet_id = o.outlet_id
               AND c.enabled = 1 AND c.postcode = o.postcode AND c.fulfillment = o.fulfillment
             WHERE o.vendor_id = #{vendorId} AND o.outlet_id = #{outletId}
-              AND vp.access_mode = 'MANUAL_ONLY'
+              AND vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')
               AND vp.terms_url IS NOT NULL AND vp.terms_reviewed_at IS NOT NULL AND vp.terms_reviewed_by IS NOT NULL
               AND o.price_tax_basis = 'INCLUDES_GST'
               AND o.observed_timezone &lt;&gt; 'UNKNOWN'
@@ -234,6 +234,14 @@ public interface CompetitorPriceMapper {
 
     @Select("SELECT created_by FROM competitor_price_observation WHERE id = #{id} AND vendor_id = #{vendorId} AND outlet_id = #{outletId}")
     Long observationCreator(@Param("id") Long id, @Param("vendorId") Long vendorId, @Param("outletId") Long outletId);
+
+    @Select("""
+            SELECT created_by FROM competitor_price_observation
+            WHERE id = #{id} AND vendor_id = #{vendorId} AND outlet_id = #{outletId}
+              AND review_status = 'PENDING_REVIEW'
+            """)
+    List<Long> pendingCreators(@Param("id") Long id, @Param("vendorId") Long vendorId,
+                               @Param("outletId") Long outletId);
 
     @Update("""
             UPDATE competitor_price_observation

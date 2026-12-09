@@ -10,6 +10,7 @@ public class CompetitorPriceObservation {
     private Long id;
     private Long productId;
     private Long sourceId;
+    private String sourceKey;
     private String competitor;
     private String sourceType;
     private String competitorProductName;
