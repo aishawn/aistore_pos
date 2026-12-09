@@ -263,7 +263,7 @@ public class CompetitorPriceOverviewService {
                 LEFT JOIN outlet_competitor_source c
                   ON c.source_id = s.id AND c.vendor_id = ? AND c.outlet_id = ?
                 LEFT JOIN LATERAL (
-                    SELECT count(*) AS total,
+                    SELECT count(*) FILTER (WHERE o.review_status IN ('VERIFIED', 'PENDING_REVIEW')) AS total,
                            count(*) FILTER (WHERE o.review_status = 'VERIFIED') AS verified,
                            count(*) FILTER (WHERE o.review_status = 'PENDING_REVIEW') AS pending,
                            max(o.observed_at) AS last_observed_at
