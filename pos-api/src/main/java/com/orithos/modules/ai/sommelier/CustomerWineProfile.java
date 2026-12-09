@@ -38,11 +38,12 @@ public record CustomerWineProfile(
     }
 
     /**
-     * A "no alcohol" request must not be answered from products whose ABV is
-     * unknown: claiming 0% without evidence is a safety problem, not a ranking
-     * problem.
+     * Any ABV ceiling needs recorded evidence. A "no alcohol" claim is the
+     * strongest case, but a low-alcohol request must not be answered with a
+     * bottle whose strength is unknown either — the customer would be told the
+     * pick is low-alcohol when the store has not verified it.
      */
     public boolean requiresKnownAbv() {
-        return abvMax != null && abvMax < 1.0;
+        return abvMax != null;
     }
 }

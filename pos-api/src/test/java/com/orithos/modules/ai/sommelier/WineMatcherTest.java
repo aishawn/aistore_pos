@@ -142,14 +142,14 @@ class WineMatcherTest {
     }
 
     @Test
-    void abvFilterDropsKnownHighAlcoholAndRequiresEvidenceForNoAlcohol() {
+    void abvCeilingsRequireRecordedStrengthForEveryLimit() {
         WineCandidate strong = withAbv(wine(90, "Strong Shiraz", "red", "20.00", 8), 14.5);
         WineCandidate light = withAbv(wine(91, "Light Shiraz", "red", "20.00", 8), 8.0);
         WineCandidate unknown = wine(92, "Unknown Shiraz", "red", "20.00", 8);
 
         CustomerWineProfile lowAlcohol = new CustomerWineProfile(
                 "red", null, null, null, null, null, null, null, List.of(), null, 9.0);
-        assertEquals(List.of(91L, 92L), matcher.hardFilter(List.of(strong, light, unknown), lowAlcohol).stream()
+        assertEquals(List.of(91L), matcher.hardFilter(List.of(strong, light, unknown), lowAlcohol).stream()
                 .map(WineCandidate::productId).toList());
 
         CustomerWineProfile noAlcohol = new CustomerWineProfile(

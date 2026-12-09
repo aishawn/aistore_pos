@@ -158,8 +158,8 @@ public final class WineMatcher {
         if (profile.abvMax() == null) return true;
         Double abv = wine.abv();
         if (abv == null) {
-            // A no/low-alcohol request is never answered from a product with
-            // unknown ABV; other ABV filters only drop known offenders.
+            // Any ABV ceiling is answered only from recorded ABV; an unknown
+            // bottle must not be presented as low-alcohol.
             return !profile.requiresKnownAbv();
         }
         return abv <= profile.abvMax();
