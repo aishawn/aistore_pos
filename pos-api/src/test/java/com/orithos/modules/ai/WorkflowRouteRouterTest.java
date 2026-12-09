@@ -122,6 +122,7 @@ class WorkflowRouteRouterTest {
         assertRoute("Can you suggest something in stock for steak?", "/sommelier");
         assertRoute("What should I serve with lamb?", "/sommelier");
         assertRoute("牛排配什么酒", "/sommelier");
+        assertRoute("烧烤配什么酒", "/sommelier");
         assertRoute("红酒配牛排", "/sommelier");
         assertRoute("白葡萄酒配海鲜", "/sommelier");
         assertRoute("晚餐喝什么酒", "/sommelier");

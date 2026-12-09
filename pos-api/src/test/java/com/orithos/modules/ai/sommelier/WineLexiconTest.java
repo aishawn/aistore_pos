@@ -138,7 +138,14 @@ class WineLexiconTest {
         assertEquals("Shiraz",
                 WineLexicon.infer("RED HILL HEATHCOTE SHIRZ 750ML", "WINE", "WINE", null).varietal());
 
-        WineProfile unknown = WineLexicon.infer("BROWN BROS TARRANGO 750ML", "WINE", "WINE", null);
+        // The catalogue spells the Brown Brothers sweet red "TARRANGO" (two Rs).
+        WineProfile tarango = WineLexicon.infer("BROWN BROS TARRANGO 750ML", "WINE", "WINE", null);
+        assertEquals("red", tarango.wineType());
+        assertEquals("Tarango", tarango.varietal());
+        assertEquals(0.25, tarango.dryness());
+        assertTrue(tarango.foodTags().contains("dessert"));
+
+        WineProfile unknown = WineLexicon.infer("BROWN BROS MYSTERY 750ML", "WINE", "WINE", null);
         assertNull(unknown.wineType());
         assertNull(unknown.dryness());
         assertTrue(unknown.foodTags().isEmpty());

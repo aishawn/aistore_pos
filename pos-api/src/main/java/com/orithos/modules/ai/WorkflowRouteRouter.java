@@ -45,7 +45,7 @@ public final class WorkflowRouteRouter {
                     + "烧烤.*(?:推荐|配)|(?:推荐|找).*(?:啤酒|零食)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern WINE_KEYWORD = Pattern.compile(
-            "\\bwine\\b|pairing|shiraz|chardonnay|葡萄酒|红酒|白酒|香槟|配餐|配牛排|配海鲜",
+            "\\bwine\\b|pairing|shiraz|chardonnay|葡萄酒|红酒|白酒|香槟|配餐|配牛排|配海鲜|配.*酒|什么酒",
             Pattern.CASE_INSENSITIVE);
     /**
      * Any product word that unambiguously belongs to the wine aisle. A customer

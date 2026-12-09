@@ -270,7 +270,7 @@ public final class WineLexicon {
             // Brown Brothers Tarango is a sweet red, not a generic dry red. Without
             // this style entry "sweet red" returned dry Cabernet and the generic
             // fallback classified it as a full-bodied steak wine.
-            v("tarango", "red", "Tarango", 0.25, 0.55, 0.85, 0.10, 0.25,
+            v("tarrango", "red", "Tarango", 0.25, 0.55, 0.85, 0.10, 0.25,
                     List.of("Red Berry", "Sweet Spice"),
                     List.of("Sweet", "Medium", "Fruity"),
                     List.of("dessert", "spicy", "party"),
@@ -680,6 +680,7 @@ public final class WineLexicon {
             Map.entry("nebb", "nebbiolo"),
             Map.entry("docetto", "dolcetto"),
             Map.entry("dolc", "dolcetto"),
+            Map.entry("tarango", "tarrango"),
             Map.entry("viog", "viognier"),
             Map.entry("sem", "semillon"),
             Map.entry("ssb", "semillon sauvignon"),
@@ -712,8 +713,42 @@ public final class WineLexicon {
      * Returns null when the text names no known varietal. Callers must treat the
      * numbers as an inferred style target, never as verified product facts.
      */
+    /**
+     * Chinese varietal names are common in customer questions but the product
+     * names are English. Map the question term onto the same varietal style prior
+     * so "推荐一款西拉" ranks Shiraz rather than a generic red.
+     */
+    private static final Map<String, String> CJK_VARIETAL_ALIASES = Map.ofEntries(
+            Map.entry("西拉", "shiraz"),
+            Map.entry("设拉子", "shiraz"),
+            Map.entry("赤霞珠", "cabernet"),
+            Map.entry("梅洛", "merlot"),
+            Map.entry("黑皮诺", "pinot noir"),
+            Map.entry("霞多丽", "chardonnay"),
+            Map.entry("长相思", "sauvignon blanc"),
+            Map.entry("雷司令", "riesling"),
+            Map.entry("莫斯卡托", "moscato"),
+            Map.entry("马尔贝克", "malbec"),
+            Map.entry("歌海娜", "grenache"),
+            Map.entry("丹魄", "tempranillo"),
+            Map.entry("桑娇维塞", "sangiovese"),
+            Map.entry("赛美蓉", "semillon"),
+            Map.entry("维欧尼", "viognier"),
+            Map.entry("佳美", "gamay"),
+            Map.entry("仙粉黛", "zinfandel"),
+            Map.entry("波特", "port"));
+
+    static String cjkVarietalAlias(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        for (Map.Entry<String, String> entry : CJK_VARIETAL_ALIASES.entrySet()) {
+            if (raw.contains(entry.getKey())) return entry.getValue();
+        }
+        return null;
+    }
+
     public static WineProfile varietalProfile(String raw) {
-        Varietal hit = matchVarietal(raw);
+        String alias = cjkVarietalAlias(raw);
+        Varietal hit = matchVarietal(alias == null ? raw : alias);
         if (hit == null) return null;
         return new WineProfile(
                 hit.wineType,
