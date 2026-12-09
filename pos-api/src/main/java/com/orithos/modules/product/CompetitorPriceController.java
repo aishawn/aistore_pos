@@ -390,7 +390,7 @@ public class CompetitorPriceController {
             @NotBlank String baseUrl) {}
 
     public record SourcePermissionRequest(
-            @NotBlank @Pattern(regexp = "UNREVIEWED|MANUAL_ONLY|BLOCKED") String accessMode,
+            @NotBlank @Pattern(regexp = "UNREVIEWED|MANUAL_ONLY|AUTOMATION_ALLOWED|BLOCKED") String accessMode,
             String termsUrl,
             String reviewSummary,
             String permittedFields,
