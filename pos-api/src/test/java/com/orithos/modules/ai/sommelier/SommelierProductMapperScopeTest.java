@@ -39,13 +39,17 @@ class SommelierProductMapperScopeTest {
         }
 
         String list = sql(configuration, "listCatalogue",
-                Map.of("outletId", 87L, "q", "Prosecco", "missing", "abv", "limit", 50, "offset", 0));
+                Map.of("outletId", 87L, "q", "Prosecco", "missing", "abv", "source", "curated",
+                        "limit", 50, "offset", 0));
         assertTrue(list.contains("p.outlet_id = ?"), "catalogue browse must stay inside the outlet");
         assertTrue(list.contains("p.name ilike concat("), "search must be bound, never concatenated into SQL");
         assertTrue(list.contains("coalesce(wp.abv, p.abv) is null"), "missing-ABV filter must be applied");
+        assertTrue(list.contains("wp.source = 'curated'"), "curated filter must be applied");
 
-        String count = sql(configuration, "countCatalogue", Map.of("outletId", 87L));
+        String count = sql(configuration, "countCatalogue",
+                Map.of("outletId", 87L, "missing", "", "source", "parsed"));
         assertTrue(count.contains("p.outlet_id = ?"), "catalogue count must stay inside the outlet");
+        assertTrue(count.contains("wp.source <> 'curated'"), "parsed filter must exclude curated rows");
 
         String summary = sql(configuration, "catalogueSummary", Map.of("outletId", 87L));
         assertTrue(summary.contains("p.outlet_id = ?"), "coverage summary must stay inside the outlet");

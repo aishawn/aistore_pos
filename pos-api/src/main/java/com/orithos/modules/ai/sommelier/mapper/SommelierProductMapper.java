@@ -19,17 +19,20 @@ public interface SommelierProductMapper {
 
     /**
      * Operator-facing catalogue browse. {@code missing} is one of
-     * {@code abv|region|vintage|varietal|profile} and only narrows the result set.
+     * {@code abv|region|vintage|varietal|profile} and {@code source} is one of
+     * {@code curated|parsed|none}; both only narrow the result set.
      */
     List<CatalogueRow> listCatalogue(@Param("outletId") Long outletId,
                                      @Param("q") String q,
                                      @Param("missing") String missing,
+                                     @Param("source") String source,
                                      @Param("limit") int limit,
                                      @Param("offset") int offset);
 
     int countCatalogue(@Param("outletId") Long outletId,
                        @Param("q") String q,
-                       @Param("missing") String missing);
+                       @Param("missing") String missing,
+                       @Param("source") String source);
 
     SummaryRow catalogueSummary(@Param("outletId") Long outletId);
 

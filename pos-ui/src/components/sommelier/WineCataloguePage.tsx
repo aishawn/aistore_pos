@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Search } from "lucide-react";
+import { AlertCircle, Download, Search } from "lucide-react";
 import { SommelierShell } from "@/components/sommelier/SommelierShell";
 import {
   apiFailureMessage,
+  downloadWineCatalogueCsv,
   sommelierCatalogue,
   type WineCatalogueResponse,
   type WineCatalogueRow,
@@ -20,9 +21,17 @@ const FILTERS = [
   { id: "vintage", label: "Missing vintage" },
   { id: "varietal", label: "Generic only" },
   { id: "profile", label: "No profile" },
+  { id: "source:curated", label: "Curated only" },
+  { id: "source:parsed", label: "Parsed only" },
 ] as const;
 
 type FilterId = (typeof FILTERS)[number]["id"];
+
+/** Chips map to either a missing-field filter or a profile-source filter. */
+function filterParams(id: FilterId): { missing?: string; source?: string } {
+  if (id.startsWith("source:")) return { source: id.slice("source:".length) };
+  return id ? { missing: id } : {};
+}
 
 const GENERIC_VARIETALS = new Set([
   "Red Wine",
@@ -51,6 +60,7 @@ export function WineCataloguePage() {
   const [filter, setFilter] = useState<FilterId>("");
   const [data, setData] = useState<WineCatalogueResponse>(EMPTY);
   const [busy, setBusy] = useState(true);
+  const [exporting, setExporting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef(0);
 
@@ -62,7 +72,7 @@ export function WineCataloguePage() {
       try {
         const response = await sommelierCatalogue({
           q: nextQuery.trim() || undefined,
-          missing: nextFilter || undefined,
+          ...filterParams(nextFilter),
           limit: PAGE_SIZE,
           offset,
         });
@@ -97,6 +107,29 @@ export function WineCataloguePage() {
   function submit(event: React.FormEvent) {
     event.preventDefault();
     setSubmitted(query);
+  }
+
+  async function exportCsv() {
+    setExporting(true);
+    setError(null);
+    try {
+      const blob = await downloadWineCatalogueCsv({
+        q: submitted.trim() || undefined,
+        ...filterParams(filter),
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `wine-catalogue-${filter ? filter.replace(":", "-") : "all"}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(apiFailureMessage(e, "Could not export the CSV.", "Please sign in again."));
+    } finally {
+      setExporting(false);
+    }
   }
 
   return (
@@ -165,11 +198,23 @@ export function WineCataloguePage() {
           </div>
         ) : null}
 
-        <p className="text-[13px] text-[var(--oh-muted)]" role="status">
-          {busy && data.items.length === 0
-            ? "Loading wines…"
-            : `${data.total.toLocaleString()} matching wine${data.total === 1 ? "" : "s"}`}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[13px] text-[var(--oh-muted)]" role="status">
+            {busy && data.items.length === 0
+              ? "Loading wines…"
+              : `${data.total.toLocaleString()} matching wine${data.total === 1 ? "" : "s"}`}
+          </p>
+          <button
+            type="button"
+            onClick={() => void exportCsv()}
+            disabled={busy || exporting || data.total === 0}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-[13px] font-medium text-[var(--oh-text)] disabled:opacity-50"
+            title="Download the filtered rows as CSV"
+          >
+            <Download size={15} />
+            {exporting ? "Exporting…" : "Export CSV"}
+          </button>
+        </div>
 
         <ul className="grid gap-3">
           {data.items.map((row) => (
@@ -272,11 +317,19 @@ function CatalogueItem({ row }: { row: WineCatalogueRow }) {
         </p>
       ) : null}
 
-      <div className="mt-2 flex items-center justify-between text-[12px]">
+      <div className="mt-2 flex items-center justify-between gap-3 text-[12px]">
         <span className="text-[var(--oh-muted)]">{row.updatedOn ? `Profile updated ${row.updatedOn}` : "Not profiled yet"}</span>
-        <Link href={`/sommelier/wine/${row.productId}`} className="font-semibold text-[var(--oh-primary)]">
-          Details →
-        </Link>
+        <span className="flex shrink-0 items-center gap-3">
+          <Link
+            href={`/sommelier/profiles?q=${encodeURIComponent(row.name)}`}
+            className="font-medium text-[var(--oh-muted)] underline"
+          >
+            Add details
+          </Link>
+          <Link href={`/sommelier/wine/${row.productId}`} className="font-semibold text-[var(--oh-primary)]">
+            Details →
+          </Link>
+        </span>
       </div>
     </article>
   );

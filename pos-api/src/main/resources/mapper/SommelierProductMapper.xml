@@ -105,6 +105,9 @@
                   'Orange Wine', 'Skin Contact', 'Port', 'Sherry'))
         </if>
         <if test="'profile'.equals(missing)">AND wp.product_id IS NULL</if>
+        <if test="'curated'.equals(source)">AND wp.source = 'curated'</if>
+        <if test="'parsed'.equals(source)">AND wp.source IS NOT NULL AND wp.source &lt;&gt; 'curated'</if>
+        <if test="'none'.equals(source)">AND wp.product_id IS NULL</if>
     </sql>
 
     <select id="listCatalogue" resultType="com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper$CatalogueRow">

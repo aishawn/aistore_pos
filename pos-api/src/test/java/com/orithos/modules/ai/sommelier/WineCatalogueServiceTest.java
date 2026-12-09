@@ -17,9 +17,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,8 +47,8 @@ class WineCatalogueServiceTest {
         row.setPrice(new BigDecimal("7.50"));
         row.setStockQuantity(BigDecimal.ONE);
         row.setTrackInventory(true);
-        when(mapper.listCatalogue(87L, null, null, 50, 0)).thenReturn(List.of(row));
-        when(mapper.countCatalogue(87L, null, null)).thenReturn(1);
+        when(mapper.listCatalogue(87L, null, null, null, 50, 0)).thenReturn(List.of(row));
+        when(mapper.countCatalogue(87L, null, null, null)).thenReturn(1);
         SummaryRow summary = new SummaryRow();
         summary.setWineLike(2294L);
         summary.setWithProfile(1663L);
@@ -55,7 +58,7 @@ class WineCatalogueServiceTest {
         summary.setGenericOnly(631L);
         when(mapper.catalogueSummary(87L)).thenReturn(summary);
 
-        WineCatalogueResponse response = service.browse(tenant, null, null, 0, 0);
+        WineCatalogueResponse response = service.browse(tenant, null, null, null, 0, 0);
 
         assertEquals(1, response.total());
         assertEquals(50, response.limit());
@@ -76,10 +79,10 @@ class WineCatalogueServiceTest {
         row.setName("House Shiraz");
         row.setProfileSource("curated");
         row.setTrackInventory(false);
-        when(mapper.listCatalogue(eq(87L), isNull(), eq("abv"), eq(200), eq(0))).thenReturn(List.of(row));
-        when(mapper.countCatalogue(87L, null, "abv")).thenReturn(1);
+        when(mapper.listCatalogue(eq(87L), isNull(), eq("abv"), eq("curated"), eq(200), eq(0))).thenReturn(List.of(row));
+        when(mapper.countCatalogue(87L, null, "abv", "curated")).thenReturn(1);
 
-        WineCatalogueResponse response = service.browse(tenant, "   ", "ABV", 999, -5);
+        WineCatalogueResponse response = service.browse(tenant, "   ", "ABV", " CURATED ", 999, -5);
 
         assertFalse(response.items().getFirst().inferred());
         assertTrue(response.items().getFirst().inStock());
@@ -88,23 +91,54 @@ class WineCatalogueServiceTest {
     }
 
     @Test
-    void unsupportedMissingFilterIsRejectedBeforeQuerying() {
-        assertThrows(BusinessException.class, () -> service.browse(tenant, null, "colour", 50, 0));
-        verify(mapper, org.mockito.Mockito.never()).listCatalogue(
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyInt(),
-                org.mockito.ArgumentMatchers.anyInt());
+    void unsupportedFiltersAreRejectedBeforeQuerying() {
+        assertThrows(BusinessException.class, () -> service.browse(tenant, null, "colour", null, 50, 0));
+        assertThrows(BusinessException.class, () -> service.browse(tenant, null, null, "guessed", 50, 0));
+        assertThrows(BusinessException.class, () -> service.exportCsv(tenant, null, "nope", null));
+        verify(mapper, never()).listCatalogue(any(), any(), any(), any(), anyInt(), anyInt());
     }
 
     @Test
     void missingSummaryFallsBackToZeroes() {
-        when(mapper.listCatalogue(87L, null, null, 50, 0)).thenReturn(List.of());
-        when(mapper.countCatalogue(87L, null, null)).thenReturn(0);
+        when(mapper.listCatalogue(87L, null, null, null, 50, 0)).thenReturn(List.of());
+        when(mapper.countCatalogue(87L, null, null, null)).thenReturn(0);
         when(mapper.catalogueSummary(87L)).thenReturn(null);
 
-        WineCatalogueResponse response = service.browse(tenant, null, null, 50, 0);
+        WineCatalogueResponse response = service.browse(tenant, null, null, null, 50, 0);
 
         assertEquals(new WineCatalogueResponse.WineCatalogueSummary(0, 0, 0, 0, 0, 0), response.summary());
         assertTrue(response.items().isEmpty());
+    }
+
+    @Test
+    void exportWritesAQuotedChecklistForTheSameFilters() {
+        CatalogueRow row = new CatalogueRow();
+        row.setId(523L);
+        row.setName("YELLOWTAIL, \"RESERVE\" SHIRAZ 187ML");
+        row.setWineType("red");
+        row.setVarietal("Shiraz");
+        row.setAbv(13.5);
+        row.setDryness(0.85);
+        row.setFoodTags("[\"steak\",\"lamb\"]");
+        row.setProfileSource("parsed");
+        row.setUpdatedOn("2026-12-09");
+        row.setPrice(new BigDecimal("6.50"));
+        row.setStockQuantity(BigDecimal.ZERO);
+        row.setTrackInventory(true);
+        when(mapper.listCatalogue(87L, null, "abv", "parsed", WineCatalogueService.EXPORT_LIMIT, 0))
+                .thenReturn(List.of(row));
+
+        String csv = service.exportCsv(tenant, null, "abv", "parsed");
+
+        String[] lines = csv.split("\n");
+        assertEquals(2, lines.length);
+        assertTrue(lines[0].startsWith("product_id,name,brand,category,wine_type"));
+        assertTrue(lines[1].startsWith("523,\"YELLOWTAIL, \"\"RESERVE\"\" SHIRAZ 187ML\","));
+        assertTrue(lines[1].contains(",Shiraz,"));
+        assertTrue(lines[1].contains(",13.5,"));
+        assertTrue(lines[1].contains(",steak|lamb,"));
+        assertTrue(lines[1].contains(",parsed,"));
+        assertTrue(lines[1].contains(",no,"), "out-of-stock rows must be flagged");
+        assertTrue(lines[1].endsWith(",2026-12-09"));
     }
 }

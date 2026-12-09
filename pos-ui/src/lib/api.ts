@@ -1970,8 +1970,25 @@ export interface WineCatalogueResponse {
 export function sommelierCatalogue(params: {
   q?: string;
   missing?: string | null;
+  source?: string | null;
   limit?: number;
   offset?: number;
 }) {
   return api.get<WineCatalogueResponse>("/api/ai/sommelier/catalogue", params);
+}
+
+/** Same filters as the catalogue page, as a CSV checklist for filling gaps. */
+export async function downloadWineCatalogueCsv(params: {
+  q?: string;
+  missing?: string | null;
+  source?: string | null;
+}): Promise<Blob> {
+  const response = await fetch(buildUrl("/api/ai/sommelier/catalogue/export", params), {
+    credentials: "same-origin",
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    throw new Error(`CSV export failed (${response.status})`);
+  }
+  return response.blob();
 }

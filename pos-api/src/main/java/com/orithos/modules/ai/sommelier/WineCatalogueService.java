@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -24,8 +25,16 @@ public class WineCatalogueService {
 
     public static final int DEFAULT_LIMIT = 50;
     public static final int MAX_LIMIT = 200;
+    /** Bounds a CSV export so one request cannot pull the whole catalogue. */
+    public static final int EXPORT_LIMIT = 5000;
 
     static final Set<String> MISSING_FILTERS = Set.of("abv", "region", "vintage", "varietal", "profile");
+    static final Set<String> SOURCE_FILTERS = Set.of("curated", "parsed", "none");
+
+    static final String CSV_HEADER = String.join(",",
+            "product_id", "name", "brand", "category", "wine_type", "varietal", "region", "vintage", "abv",
+            "dryness", "body", "tannin", "oak", "fruitiness", "food_tags", "profile_source",
+            "in_stock", "price", "updated_on");
 
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {};
 
@@ -37,22 +46,63 @@ public class WineCatalogueService {
         this.objectMapper = objectMapper;
     }
 
-    public WineCatalogueResponse browse(TenantContext tenant, String q, String missing, int limit, int offset) {
+    public WineCatalogueResponse browse(TenantContext tenant, String q, String missing, String source,
+                                        int limit, int offset) {
         Long outletId = tenant == null ? null : tenant.requireOutletId();
-        String query = q == null || q.isBlank() ? null : q.trim();
-        String filter = missing == null || missing.isBlank() ? null : missing.trim().toLowerCase();
-        if (filter != null && !MISSING_FILTERS.contains(filter)) {
-            throw new BusinessException(40000, "Unsupported missing filter");
-        }
+        String query = blankToNull(q);
+        String missingFilter = normalizeFilter(missing, MISSING_FILTERS, "Unsupported missing filter");
+        String sourceFilter = normalizeFilter(source, SOURCE_FILTERS, "Unsupported source filter");
         int safeLimit = Math.max(1, Math.min(limit <= 0 ? DEFAULT_LIMIT : limit, MAX_LIMIT));
         int safeOffset = Math.max(0, offset);
 
-        List<WineCatalogueRow> rows = mapper.listCatalogue(outletId, query, filter, safeLimit, safeOffset)
+        List<WineCatalogueRow> rows = mapper
+                .listCatalogue(outletId, query, missingFilter, sourceFilter, safeLimit, safeOffset)
                 .stream()
                 .map(this::toRow)
                 .toList();
-        int total = mapper.countCatalogue(outletId, query, filter);
+        int total = mapper.countCatalogue(outletId, query, missingFilter, sourceFilter);
         return new WineCatalogueResponse(rows, total, safeLimit, safeOffset, summary(mapper.catalogueSummary(outletId)));
+    }
+
+    /**
+     * Same filters as {@link #browse}, but as a spreadsheet-ready checklist for
+     * filling gaps (for example "every wine missing ABV").
+     */
+    public String exportCsv(TenantContext tenant, String q, String missing, String source) {
+        Long outletId = tenant == null ? null : tenant.requireOutletId();
+        String query = blankToNull(q);
+        String missingFilter = normalizeFilter(missing, MISSING_FILTERS, "Unsupported missing filter");
+        String sourceFilter = normalizeFilter(source, SOURCE_FILTERS, "Unsupported source filter");
+        List<WineCatalogueRow> rows = mapper
+                .listCatalogue(outletId, query, missingFilter, sourceFilter, EXPORT_LIMIT, 0)
+                .stream()
+                .map(this::toRow)
+                .toList();
+        StringBuilder csv = new StringBuilder(CSV_HEADER).append('\n');
+        for (WineCatalogueRow row : rows) {
+            csv.append(String.join(",",
+                    String.valueOf(row.productId()),
+                    cell(row.name()),
+                    cell(row.brandName()),
+                    cell(row.categoryName()),
+                    cell(row.wineType()),
+                    cell(row.varietal()),
+                    cell(row.region()),
+                    cell(row.vintage()),
+                    number(row.abv()),
+                    number(row.dryness()),
+                    number(row.body()),
+                    number(row.tannin()),
+                    number(row.oak()),
+                    number(row.fruitiness()),
+                    cell(String.join("|", row.foodTags())),
+                    cell(row.profileSource()),
+                    row.inStock() ? "yes" : "no",
+                    row.price() == null ? "" : row.price().toPlainString(),
+                    cell(row.updatedOn())
+            )).append('\n');
+        }
+        return csv.toString();
     }
 
     private WineCatalogueRow toRow(CatalogueRow row) {
@@ -82,6 +132,33 @@ public class WineCatalogueService {
                 row.getPrice(),
                 row.getUpdatedOn()
         );
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    private static String normalizeFilter(String value, Set<String> allowed, String message) {
+        String filter = blankToNull(value);
+        if (filter == null) return null;
+        filter = filter.toLowerCase(Locale.ROOT);
+        if (!allowed.contains(filter)) {
+            throw new BusinessException(40000, message);
+        }
+        return filter;
+    }
+
+    /** Quotes a CSV cell only when needed; doubles embedded quotes. */
+    private static String cell(String value) {
+        if (value == null || value.isEmpty()) return "";
+        if (value.indexOf(',') < 0 && value.indexOf('"') < 0 && value.indexOf('\n') < 0 && value.indexOf('\r') < 0) {
+            return value;
+        }
+        return '"' + value.replace("\"", "\"\"") + '"';
+    }
+
+    private static String number(Double value) {
+        return value == null ? "" : String.format(Locale.ROOT, "%.4f", value).replaceAll("0+$", "").replaceAll("\\.$", "");
     }
 
     private static WineCatalogueResponse.WineCatalogueSummary summary(SummaryRow row) {

@@ -39,6 +39,25 @@
 - **ABV 是硬缺口**：无酒精、低醇、以及"这款多少度"的事实问答都卡在这里。优先给动销 top-50 补 ABV。
 - **反馈闭环无数据**：`/sommelier` 的 like/bought 按钮要么没被使用，要么没接到真实用户流量；在做学习排序前先确认埋点是否真的上报。
 
+## 如何查看（门店页面）
+
+登录后打开 `/sommelier/catalogue`（或从 `/sommelier` 首页进入）：
+
+- 顶部汇总：酒款数、有画像的数量与覆盖率、有 ABV、已策展
+- 搜索：名称、品牌、品类、品种、产区、条码
+- 筛选：缺 ABV / 缺产区 / 缺年份 / 只有通用画像 / 无画像 / 仅策展 / 仅解析
+- 每张卡片的 Missing 徽标列出缺口；**Add details** 跳到策展页并自动搜索该商品
+- **Export CSV** 导出当前筛选结果，作为补资料清单
+
+接口（只读、按 outlet 隔离）：
+
+```
+GET /api/ai/sommelier/catalogue?q=&missing=abv|region|vintage|varietal|profile&source=curated|parsed|none&limit=&offset=
+GET /api/ai/sommelier/catalogue/export?q=&missing=&source=
+```
+
+2026-12-09 复核：`all 2,294 / parsed 1,663 / curated 0 / none 631`。
+
 ## 复现
 
 ```powershell

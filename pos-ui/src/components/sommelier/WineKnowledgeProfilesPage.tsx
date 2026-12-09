@@ -1,6 +1,8 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Check, Search, X } from "lucide-react";
 import { SommelierShell } from "@/components/sommelier/SommelierShell";
 import {
@@ -31,6 +33,28 @@ export function WineKnowledgeProfilesPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const searchParams = useSearchParams();
+  const seededQuery = searchParams.get("q")?.trim() ?? "";
+  const seeded = useRef(false);
+
+  const runSearch = useCallback(async (term: string) => {
+    const value = term.trim();
+    if (!value) return;
+    setError(null);
+    setBusy(true);
+    try {
+      setProducts(await searchWineProfileProducts(value));
+    } catch (e) {
+      setError(apiFailureMessage(e, "Could not search this store's products.", "Please sign in again."));
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  async function searchProducts(event: FormEvent) {
+    event.preventDefault();
+    await runSearch(query);
+  }
 
   async function refresh(nextStatus = status) {
     const response = await listWineKnowledgeProfiles(nextStatus);
@@ -43,18 +67,14 @@ export function WineKnowledgeProfilesPage() {
       .catch((e) => setError(apiFailureMessage(e, "Could not load wine profiles.", "Please sign in again.")));
   }, []);
 
-  async function searchProducts(event: FormEvent) {
-    event.preventDefault();
-    setError(null);
-    setBusy(true);
-    try {
-      setProducts(await searchWineProfileProducts(query.trim()));
-    } catch (e) {
-      setError(apiFailureMessage(e, "Could not search this store's products.", "Please sign in again."));
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Arriving from the catalogue with ?q=<bottle>: search that product once so the
+  // operator lands on the row they came to fix.
+  useEffect(() => {
+    if (!seededQuery || seeded.current) return;
+    seeded.current = true;
+    const timer = setTimeout(() => void runSearch(seededQuery), 120);
+    return () => clearTimeout(timer);
+  }, [seededQuery, runSearch]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -111,6 +131,11 @@ export function WineKnowledgeProfilesPage() {
   return (
     <SommelierShell title="Wine knowledge" subtitle="Submit sourced wine facts and review profiles for this store catalogue.">
       <div className="space-y-6">
+        <p className="text-[13px]">
+          <Link href="/sommelier/catalogue" className="font-semibold text-[var(--oh-primary)]">
+            ← Wine catalogue
+          </Link>
+        </p>
         <section className="border-b border-[var(--oh-border)] pb-6">
           <h2 className="text-[16px] font-semibold">Add a wine profile</h2>
           <form onSubmit={searchProducts} className="mt-3 flex gap-2">
