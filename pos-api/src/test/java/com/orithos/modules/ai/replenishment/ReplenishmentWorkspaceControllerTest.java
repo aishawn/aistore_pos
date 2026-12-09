@@ -65,8 +65,16 @@ class ReplenishmentWorkspaceControllerTest {
         var zones = mock(com.orithos.common.BusinessTimezoneService.class);
         var connection = mock(java.sql.Connection.class);
         var statement = mock(java.sql.PreparedStatement.class);
-        var today = java.time.LocalDate.now(java.time.ZoneId.of("Australia/Melbourne"));
-        when(zones.zoneForVendor(1L)).thenReturn(java.time.ZoneId.of("Australia/Melbourne"));
+        var zone = java.time.ZoneId.of("Australia/Melbourne");
+        var today = java.time.LocalDate.now(zone);
+        // The service does not expect today's snapshot before 23:45 local time.
+        // Anchor the fixture to the same cut-off so the test is not flaky when
+        // the build runs in the last 15 minutes of the Melbourne day.
+        var expectedThrough = java.time.LocalTime.now(zone).isBefore(java.time.LocalTime.of(23, 45))
+                ? today.minusDays(1) : today;
+        var firstDate = expectedThrough.minusDays(2);
+        var latestDate = expectedThrough;
+        when(zones.zoneForVendor(1L)).thenReturn(zone);
         when(connection.prepareStatement(anyString())).thenReturn(statement);
         when(jdbc.query(org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.PreparedStatementCreator.class),
                 org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.RowMapper.class)))
@@ -77,9 +85,9 @@ class ReplenishmentWorkspaceControllerTest {
                 });
         when(jdbc.queryForList(anyString(), org.mockito.ArgumentMatchers.any(Object[].class)))
                 .thenReturn(List.of(
-                        java.util.Map.of("business_date", java.sql.Date.valueOf(today.minusDays(3)),
+                        java.util.Map.of("business_date", java.sql.Date.valueOf(firstDate),
                                 "expected_products", 10, "capture_status", "COMPLETE"),
-                        java.util.Map.of("business_date", java.sql.Date.valueOf(today.minusDays(1)),
+                        java.util.Map.of("business_date", java.sql.Date.valueOf(latestDate),
                                 "expected_products", 10, "capture_status", "PARTIAL")));
 
         var plan = new ReplenishmentWorkspaceService(jdbc, "false", zones)
@@ -89,8 +97,8 @@ class ReplenishmentWorkspaceControllerTest {
         org.junit.jupiter.api.Assertions.assertEquals(2, history.observedDays());
         org.junit.jupiter.api.Assertions.assertEquals(1, history.gapDays());
         org.junit.jupiter.api.Assertions.assertEquals(1, history.invalidSnapshots());
-        org.junit.jupiter.api.Assertions.assertEquals(today.minusDays(3), history.firstBusinessDate());
-        org.junit.jupiter.api.Assertions.assertEquals(today.minusDays(1), history.latestBusinessDate());
+        org.junit.jupiter.api.Assertions.assertEquals(firstDate, history.firstBusinessDate());
+        org.junit.jupiter.api.Assertions.assertEquals(latestDate, history.latestBusinessDate());
     }
 
     @Test
