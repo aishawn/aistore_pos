@@ -261,7 +261,9 @@ public interface CompetitorPriceMapper {
             INSERT INTO competitor_price_observation_review
               (observation_id, vendor_id, outlet_id, reviewed_by, overall_status,
                match_status, price_status, match_note, price_note, reviewed_at)
-            VALUES (#{id}, #{vendorId}, #{outletId}, #{userId}, #{status},
+            VALUES (#{id}, #{vendorId}, #{outletId}, #{userId},
+                    CASE WHEN #{matchStatus} = 'PASS' AND #{priceStatus} = 'PASS'
+                         THEN 'VERIFIED' ELSE 'REJECTED' END,
                     #{matchStatus}, #{priceStatus}, #{matchNote}, #{priceNote}, CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
             """)
     int insertReviewAudit(@Param("id") Long id, @Param("vendorId") Long vendorId, @Param("outletId") Long outletId,

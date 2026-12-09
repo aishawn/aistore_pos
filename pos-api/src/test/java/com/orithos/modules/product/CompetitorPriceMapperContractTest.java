@@ -134,4 +134,17 @@ class CompetitorPriceMapperContractTest {
         assertTrue(sql.contains("CASE WHEN #{enabled} THEN 1 ELSE 0 END"));
         assertTrue(sql.contains("NOT #{enabled}"));
     }
+
+    @Test
+    void reviewAuditDerivesTheOverallStatusFromTheTwoFacets() throws Exception {
+        String sql = String.join(" ", CompetitorPriceMapper.class
+                .getMethod("insertReviewAudit", Long.class, Long.class, Long.class, Long.class,
+                        String.class, String.class, String.class, String.class)
+                .getAnnotation(Insert.class).value());
+
+        // The method has no #{status} parameter; deriving it avoids a BindingException.
+        assertTrue(sql.contains("CASE WHEN #{matchStatus} = 'PASS' AND #{priceStatus} = 'PASS'"));
+        assertTrue(sql.contains("THEN 'VERIFIED' ELSE 'REJECTED' END"));
+        assertFalse(sql.contains("#{status}"));
+    }
 }
