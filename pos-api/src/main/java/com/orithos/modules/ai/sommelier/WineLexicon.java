@@ -3,6 +3,7 @@ package com.orithos.modules.ai.sommelier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
@@ -614,8 +615,70 @@ public final class WineLexicon {
                 lower = lower.replace(pair[0], pair[1]);
             }
         }
-        return NON_LETTER.matcher(lower).replaceAll(" ").trim();
+        String spaced = NON_LETTER.matcher(lower).replaceAll(" ").trim();
+        return expandAbbreviations(spaced);
     }
+
+    /**
+     * Australian POS product names abbreviate heavily ("BLK CLAY SHZ 750ML",
+     * "DE BORTOLI S/HIL SSB", "WHT ADML P/GRI"). Without expansion the lexicon sees
+     * no varietal at all and falls back to a generic per-type profile.
+     *
+     * <p>Only whole tokens are rewritten, and only when the token is a known
+     * abbreviation, so brand words are left alone. Multi-word pairs are matched
+     * before single tokens (for example "p gris" before "gris").
+     */
+    static String expandAbbreviations(String spaced) {
+        if (spaced.isEmpty()) return spaced;
+        String expanded = spaced;
+        expanded = expanded.replaceAll("\\bp\\s+grigio\\b", "pinot grigio");
+        expanded = expanded.replaceAll("\\bp\\s+gris\\b", "pinot gris");
+        expanded = expanded.replaceAll("\\bp\\s+gri\\w*", "pinot grigio");
+        expanded = expanded.replaceAll("\\bp\\s+noir\\b", "pinot noir");
+        expanded = expanded.replaceAll("\\bp\\s+blanc\\b", "pinot blanc");
+        expanded = expanded.replaceAll("\\bs\\s+blanc\\b", "sauvignon blanc");
+        expanded = expanded.replaceAll("\\bcab\\s+sauv\\w*", "cabernet sauvignon");
+        expanded = expanded.replaceAll("\\bcab\\s+merl\\w*", "cabernet merlot");
+        expanded = expanded.replaceAll("\\bshiraz\\s+cab\\w*", "shiraz cabernet");
+
+        String[] tokens = expanded.split(" ", -1);
+        boolean changed = false;
+        for (int i = 0; i < tokens.length; i++) {
+            String replacement = TOKEN_EXPANSIONS.get(tokens[i]);
+            if (replacement != null) {
+                tokens[i] = replacement;
+                changed = true;
+            }
+        }
+        return changed ? String.join(" ", tokens) : expanded;
+    }
+
+    private static final Map<String, String> TOKEN_EXPANSIONS = Map.ofEntries(
+            Map.entry("shz", "shiraz"),
+            Map.entry("srz", "shiraz"),
+            Map.entry("chd", "chardonnay"),
+            Map.entry("chard", "chardonnay"),
+            Map.entry("cab", "cabernet"),
+            Map.entry("sauv", "sauvignon"),
+            Map.entry("merl", "merlot"),
+            Map.entry("mosc", "moscato"),
+            Map.entry("ries", "riesling"),
+            Map.entry("malb", "malbec"),
+            Map.entry("gren", "grenache"),
+            Map.entry("tmpr", "tempranillo"),
+            Map.entry("sang", "sangiovese"),
+            Map.entry("nebb", "nebbiolo"),
+            Map.entry("viog", "viognier"),
+            Map.entry("sem", "semillon"),
+            Map.entry("ssb", "semillon sauvignon"),
+            Map.entry("verd", "verdelho"),
+            Map.entry("spk", "sparkling"),
+            Map.entry("spark", "sparkling"),
+            Map.entry("champ", "champagne"),
+            Map.entry("pros", "prosecco"),
+            Map.entry("gris", "pinot gris"),
+            Map.entry("grigio", "pinot grigio")
+    );
 
     private static boolean containsAny(String blob, String... keys) {
         for (String k : keys) {

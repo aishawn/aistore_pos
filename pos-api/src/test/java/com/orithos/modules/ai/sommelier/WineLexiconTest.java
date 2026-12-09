@@ -110,6 +110,30 @@ class WineLexiconTest {
     }
 
     @Test
+    void abbreviatedPosNamesStillResolveToVarietals() {
+        // Real SKR catalogue names: without expansion these all fall back to a
+        // generic per-type profile.
+        assertEquals("Shiraz", WineLexicon.infer("ST HALLETT BLK CLAY SHZ 750ML", "WINE", "WINE", null).varietal());
+        assertEquals("Chardonnay", WineLexicon.infer("HARDYS VR CHARDONNAY 1L", "WINE", "WINE", null).varietal());
+        assertEquals("Chardonnay", WineLexicon.infer("W/BLASS RED LBL CHARD 750ML", "WINE", "WINE", null).varietal());
+        assertEquals("Cabernet Sauvignon",
+                WineLexicon.infer("19 CRIMES CAB SAUV 750ML", "WINE", "WINE", null).varietal());
+        assertEquals("Semillon Sauvignon Blanc",
+                WineLexicon.infer("DE BORTOLI S/HIL SSB 750ML", "WINE", "WINE", null).varietal());
+        assertEquals("Pinot Grigio",
+                WineLexicon.infer("RED HILL EST P/GRIGIO 750ML", "WINE", "WINE", null).varietal());
+        assertEquals("sparkling", WineLexicon.infer("19 CRIMES SNOOP GOLD SPK 750ML", "WINE", "WINE", null).wineType());
+    }
+
+    @Test
+    void expansionDoesNotRewriteNormalWords() {
+        assertEquals("", WineLexicon.normalize("  "));
+        // "P" and "S" alone, without an abbreviation partner, must stay untouched.
+        assertEquals("p s 750ml", WineLexicon.normalize("P & S 750ml"));
+        assertEquals("la bossa shiraz 750ml", WineLexicon.normalize("LA BOSSA SHIRAZ 750ML"));
+    }
+
+    @Test
     void varietalStylePriorFeedsQuestionParsing() {
         WineProfile shiraz = WineLexicon.varietalProfile("Do you have a Shiraz?");
         assertNotNull(shiraz);
