@@ -69,7 +69,7 @@ class CompetitorPriceMapperContractTest {
 
         assertTrue(sourceMode.contains("COALESCE(vp.access_mode, 'UNREVIEWED')"));
         assertTrue(sourceMode.contains("vp.vendor_id = #{vendorId}"));
-        assertTrue(savePreference.contains("#{enabled} = FALSE OR EXISTS"));
+        assertTrue(savePreference.contains("NOT #{enabled} OR EXISTS"));
         assertTrue(savePreference.contains("terms_reviewed_at IS NOT NULL"));
         assertTrue(savePreference.contains("terms_reviewed_by IS NOT NULL"));
     }
@@ -121,5 +121,17 @@ class CompetitorPriceMapperContractTest {
                 .getAnnotation(Select.class).value());
 
         assertDoesNotThrow(() -> new XMLLanguageDriver().createSqlSource(new Configuration(), script, java.util.Map.class));
+    }
+
+    @Test
+    void preferenceWritesTheSmallintEnabledFlagFromABoolean() throws Exception {
+        String sql = String.join(" ", CompetitorPriceMapper.class
+                .getMethod("savePreference", Long.class, Long.class, Long.class, String.class, String.class,
+                        boolean.class, int.class)
+                .getAnnotation(Insert.class).value());
+
+        // outlet_competitor_source.enabled is SMALLINT; a raw boolean bind fails at runtime.
+        assertTrue(sql.contains("CASE WHEN #{enabled} THEN 1 ELSE 0 END"));
+        assertTrue(sql.contains("NOT #{enabled}"));
     }
 }

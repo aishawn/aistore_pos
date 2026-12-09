@@ -86,9 +86,10 @@ public interface CompetitorPriceMapper {
     @Insert("""
             INSERT INTO outlet_competitor_source
               (vendor_id, outlet_id, source_id, postcode, fulfillment, enabled, refresh_days, updated_at)
-            SELECT #{vendorId}, #{outletId}, #{sourceId}, #{postcode}, #{fulfillment}, #{enabled}, #{refreshDays}, CURRENT_TIMESTAMP
+            SELECT #{vendorId}, #{outletId}, #{sourceId}, #{postcode}, #{fulfillment},
+                   CASE WHEN #{enabled} THEN 1 ELSE 0 END, #{refreshDays}, CURRENT_TIMESTAMP
             WHERE EXISTS (SELECT 1 FROM outlet WHERE id = #{outletId} AND vendor_id = #{vendorId} AND deleted_at IS NULL)
-              AND (#{enabled} = FALSE OR EXISTS (
+              AND (NOT #{enabled} OR EXISTS (
                 SELECT 1 FROM competitor_price_source s
                 JOIN vendor_competitor_source_permission vp ON vp.source_id = s.id AND vp.vendor_id = #{vendorId}
                 WHERE s.id = #{sourceId} AND s.enabled = 1 AND vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')
