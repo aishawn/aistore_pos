@@ -1,9 +1,14 @@
 import type { CompetitorPriceItem, CompetitorPriceQuote, CompetitorReferenceTier } from "./competitor-prices";
 
-export type OverviewFilterId = "all" | "gap" | "review" | "auto" | "noprice";
-export type OverviewSortId = "sales" | "gap" | "name";
+export type OverviewFilterId = "all" | "gap" | "under" | "review" | "auto" | "noprice";
+export type OverviewSortId = "sales" | "gap" | "gapAsc" | "name";
 
 const DAY_MS = 86_400_000;
+
+/** A gap inside ±5% counts as level with the market. */
+export const GAP_DEAD_BAND_PCT = 0.05;
+/** Flag threshold behind the Above/Below market filters and the red/blue chips. */
+export const GAP_FLAG_PCT = 0.1;
 
 export type ShadowEligibility = {
   eligible: boolean;
@@ -54,9 +59,25 @@ export function isStaleQuote(observedAt: string, now = Date.now(), staleDays = 1
 /** Positive gap means our shelf price is above the cheapest matched competitor pack. */
 export function gapBand(gapPct: number | null | undefined): "above" | "below" | "close" | "none" {
   if (gapPct == null || !Number.isFinite(gapPct)) return "none";
-  if (gapPct > 0.05) return "above";
-  if (gapPct < -0.05) return "below";
+  if (gapPct > GAP_DEAD_BAND_PCT) return "above";
+  if (gapPct < -GAP_DEAD_BAND_PCT) return "below";
   return "close";
+}
+
+export type GapSeverity = "risk" | "watch" | "level" | "opportunity";
+
+/**
+ * One severity scale for the chip colour, the headline counts and the filters.
+ * The flag tones start at `GAP_FLAG_PCT`, so a red or blue chip always lands in
+ * the matching Above/Below market filter instead of contradicting it.
+ */
+export function gapSeverity(gapPct: number | null | undefined): GapSeverity | "none" {
+  if (gapPct == null || !Number.isFinite(gapPct)) return "none";
+  if (gapPct >= GAP_FLAG_PCT) return "risk";
+  if (gapPct >= GAP_DEAD_BAND_PCT) return "watch";
+  if (gapPct <= -GAP_FLAG_PCT) return "opportunity";
+  if (gapPct <= -GAP_DEAD_BAND_PCT) return "watch";
+  return "level";
 }
 
 export function matchesOverviewFilters(
@@ -70,7 +91,10 @@ export function matchesOverviewFilters(
     return false;
   }
   if (options.filter === "gap") {
-    return item.comparison.gapPct != null && item.comparison.gapPct > 0.1;
+    return gapSeverity(item.comparison.gapPct) === "risk";
+  }
+  if (options.filter === "under") {
+    return gapSeverity(item.comparison.gapPct) === "opportunity";
   }
   if (options.filter === "review") {
     return item.quotes.some((quote) => quote.reviewStatus === "PENDING_REVIEW");
@@ -88,14 +112,15 @@ export function sortOverviewItems(items: CompetitorPriceItem[], sort: OverviewSo
     copy.sort((a, b) => a.name.localeCompare(b.name));
     return copy;
   }
-  if (sort === "gap") {
+  if (sort === "gap" || sort === "gapAsc") {
+    const direction = sort === "gap" ? -1 : 1;
     copy.sort((a, b) => {
       const left = a.comparison.gapPct;
       const right = b.comparison.gapPct;
       if (left == null && right == null) return b.units28d - a.units28d;
       if (left == null) return 1;
       if (right == null) return -1;
-      return right - left;
+      return left === right ? b.units28d - a.units28d : direction * (left - right);
     });
     return copy;
   }

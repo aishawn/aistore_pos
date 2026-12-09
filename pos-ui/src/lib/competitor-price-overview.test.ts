@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { CompetitorPriceItem } from "./competitor-prices.ts";
 import {
+  GAP_FLAG_PCT,
   gapBand,
+  gapSeverity,
   isStaleQuote,
   matchesOverviewFilters,
   overviewCsv,
@@ -113,6 +115,36 @@ test("bands the shelf-price gap around a five percent dead band", () => {
   assert.equal(gapBand(null), "none");
 });
 
+test("ranks the gap on the same threshold the filters use", () => {
+  assert.equal(gapSeverity(0.2), "risk");
+  assert.equal(gapSeverity(GAP_FLAG_PCT), "risk");
+  assert.equal(gapSeverity(0.07), "watch");
+  assert.equal(gapSeverity(0.02), "level");
+  assert.equal(gapSeverity(-0.02), "level");
+  assert.equal(gapSeverity(-0.07), "watch");
+  assert.equal(gapSeverity(-GAP_FLAG_PCT), "opportunity");
+  assert.equal(gapSeverity(null), "none");
+});
+
+test("keeps a flagged gap inside the matching filter", () => {
+  // A red chip must never sit outside the filter named after the same threshold.
+  for (const gapPct of [0.1, 0.159, 0.31]) {
+    const row = item({ comparison: { ...item().comparison, gapPct } });
+    assert.equal(gapSeverity(gapPct), "risk");
+    assert.equal(matchesOverviewFilters(row, { filter: "gap", query: "", sourceKey: "all" }), true);
+  }
+  for (const gapPct of [0.09, 0.05, 0.01, -0.01, -0.09]) {
+    const row = item({ comparison: { ...item().comparison, gapPct } });
+    assert.equal(matchesOverviewFilters(row, { filter: "gap", query: "", sourceKey: "all" }), false);
+    assert.equal(matchesOverviewFilters(row, { filter: "under", query: "", sourceKey: "all" }), false);
+  }
+  for (const gapPct of [-0.1, -0.18]) {
+    const row = item({ comparison: { ...item().comparison, gapPct } });
+    assert.equal(gapSeverity(gapPct), "opportunity");
+    assert.equal(matchesOverviewFilters(row, { filter: "under", query: "", sourceKey: "all" }), true);
+  }
+});
+
 test("filters by source, review state, gap and search text", () => {
   const row = item();
   assert.equal(matchesOverviewFilters(row, { filter: "all", query: "", sourceKey: "all" }), true);
@@ -134,6 +166,15 @@ test("sorts by sales, largest gap first, and name", () => {
     ["Zed", "Alpha"]);
   assert.deepEqual(sortOverviewItems([highSalesNoGap, lowSalesWideGap], "gap").map((row) => row.name),
     ["Alpha", "Zed"]);
+  assert.deepEqual(sortOverviewItems([highSalesNoGap, lowSalesWideGap], "gapAsc").map((row) => row.name),
+    ["Alpha", "Zed"]);
+
+  const deepBelow = item({ name: "Beta", units28d: 20 });
+  deepBelow.comparison = { ...deepBelow.comparison, gapPct: -0.3 };
+  assert.deepEqual(sortOverviewItems([lowSalesWideGap, deepBelow], "gap").map((row) => row.name),
+    ["Alpha", "Beta"]);
+  assert.deepEqual(sortOverviewItems([lowSalesWideGap, deepBelow], "gapAsc").map((row) => row.name),
+    ["Beta", "Alpha"]);
   assert.deepEqual(sortOverviewItems([highSalesNoGap, lowSalesWideGap], "name").map((row) => row.name),
     ["Alpha", "Zed"]);
 });
