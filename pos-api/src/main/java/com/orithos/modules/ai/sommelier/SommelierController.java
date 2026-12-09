@@ -9,7 +9,6 @@ import com.orithos.modules.ai.sommelier.dto.AskRequest;
 import com.orithos.modules.ai.sommelier.dto.AskResponse;
 import com.orithos.modules.ai.sommelier.dto.FeedbackRequest;
 import com.orithos.modules.ai.sommelier.dto.IdentifyImageResponse;
-import com.orithos.modules.ai.sommelier.dto.IdentifyResponse;
 import com.orithos.modules.ai.sommelier.dto.PitchRequest;
 import com.orithos.modules.ai.sommelier.dto.PitchResponse;
 import com.orithos.modules.ai.sommelier.dto.RecommendRequest;
@@ -69,11 +68,6 @@ public class SommelierController {
     public ApiResult<RecommendResponse> recommend(@Valid @RequestBody RecommendRequest request) {
         var tenant = tenantContextFactory.fromSecurity();
         return ApiResult.ok(sommelierService.recommend(request, tenant));
-    }
-
-    @GetMapping("/identify")
-    public ApiResult<IdentifyResponse> identify(@RequestParam String q) {
-        return ApiResult.ok(sommelierService.identify(q, tenantContextFactory.fromSecurity()));
     }
 
     @PostMapping(value = "/identify-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

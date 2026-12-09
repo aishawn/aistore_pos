@@ -4,7 +4,6 @@ import Link from "next/link";
 import {
   ArrowRight,
   BarChart3,
-  Camera,
   ClipboardCheck,
   MessageCircle,
   Package,
@@ -53,16 +52,8 @@ const customerTasks: AiTask[] = [
     icon: ScanLine,
     title: "Identify a product",
     description:
-      "Search any wine, grocery, drink, or household product by name or barcode.",
+      "Search any wine, grocery, drink, or household product by name or barcode, or photograph a wine label.",
     permission: "ai.recommend",
-  },
-  {
-    href: "/sommelier/identify",
-    icon: Camera,
-    title: "Scan a wine label",
-    description:
-      "Photograph a wine label and match it to this store's catalogue.",
-    permission: "ai.sommelier",
   },
 ];
 

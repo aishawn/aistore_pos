@@ -3,10 +3,10 @@
 import { RecommendPageHeader } from "@/components/recommend/RecommendPageHeader";
 
 /**
- * Shared frame for the wine tool pages (catalogue, knowledge profiles, label
- * identify, bottle detail). The old centred title band duplicated the store
- * chrome; the app's page-header convention is used instead and the wine tab of
- * the recommendation workspace is always one click away.
+ * Shared frame for the wine tool pages (catalogue, bottle detail). The old
+ * centred title band duplicated the store chrome; the app's page-header
+ * convention is used instead and the wine tab of the recommendation workspace is
+ * always one click away.
  */
 export function SommelierShell({
   children,

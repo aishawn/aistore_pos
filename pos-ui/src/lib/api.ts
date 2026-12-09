@@ -1606,10 +1606,6 @@ export function groceryRecommend(profile: GroceryRecommendPayload, opts?: { sign
   return api.post<GroceryRecommendResponse>("/api/ai/recommend/grocery", profile, opts);
 }
 
-export function sommelierIdentify(q: string) {
-  return api.get<{ items: SommelierWine[] }>("/api/ai/sommelier/identify", { q });
-}
-
 export interface SommelierIdentifyImageResponse {
   extractedName: string | null;
   brand: string | null;

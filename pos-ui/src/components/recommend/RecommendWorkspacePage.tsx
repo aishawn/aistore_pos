@@ -257,7 +257,7 @@ export function RecommendWorkspacePage() {
               <Link href="/sommelier/catalogue" className="text-[var(--oh-primary)] hover:underline">
                 Wine catalogue
               </Link>
-              <Link href="/sommelier/identify" className="text-[var(--oh-primary)] hover:underline">
+              <Link href="/ai/identify" className="text-[var(--oh-primary)] hover:underline">
                 Identify a label
               </Link>
             </nav>

@@ -8,7 +8,6 @@ import com.orithos.modules.ai.sommelier.dto.AskRequest;
 import com.orithos.modules.ai.sommelier.dto.AskResponse;
 import com.orithos.modules.ai.sommelier.dto.FeedbackRequest;
 import com.orithos.modules.ai.sommelier.dto.IdentifyImageResponse;
-import com.orithos.modules.ai.sommelier.dto.IdentifyResponse;
 import com.orithos.modules.ai.sommelier.dto.PitchRequest;
 import com.orithos.modules.ai.sommelier.dto.PitchResponse;
 import com.orithos.modules.ai.sommelier.dto.RecommendCard;
@@ -249,15 +248,6 @@ public class SommelierService {
 
     private static Number number(Object value) {
         return value instanceof Number number ? number : null;
-    }
-
-    public IdentifyResponse identify(String q, TenantContext tenant) {
-        List<WineCandidate> hits = applySingleBottleOffers(catalog.search(tenant, q), tenant);
-        List<WineAssistantResponse> items = new ArrayList<>();
-        for (WineCandidate wine : hits) {
-            items.add(toAssistant(wine, null, true, tenant));
-        }
-        return new IdentifyResponse(List.copyOf(items));
     }
 
     public IdentifyImageResponse identifyFromLabel(WineLabelRead read, TenantContext tenant) {
