@@ -104,9 +104,14 @@ public class SommelierService {
             }
         }
         if (scored.isEmpty()) {
-            String reason = wines.isEmpty()
-                    ? "No wine products are in this store's catalogue yet."
-                    : "Nothing in stock matches that type and budget. Try widening the price range.";
+            String reason;
+            if (wines.isEmpty()) {
+                reason = "No wine products are in this store's catalogue yet.";
+            } else if (profile.abvMax() != null) {
+                reason = "No in-stock wine in this ABV range. Products often have no ABV recorded yet.";
+            } else {
+                reason = "Nothing in stock matches that type and budget. Try widening the price range.";
+            }
             return new RecommendResponse(profile, List.of(), reason, knowledgeBased, verifiedProfileCount);
         }
         WineMatcher.TierPick pick = matcher.pickThree(scored);
@@ -124,7 +129,7 @@ public class SommelierService {
             BigDecimal price = wine.effectivePrice();
             return (profile.budgetMin() == null || price.compareTo(profile.budgetMin()) >= 0)
                     && (profile.budgetMax() == null || price.compareTo(profile.budgetMax()) <= 0);
-        }).toList();
+        }).filter(wine -> WineMatcher.abvAllowed(wine, profile)).toList();
     }
 
     private Map<String, Object> knowledgePreferences(CustomerWineProfile profile) {
@@ -195,7 +200,7 @@ public class SommelierService {
                 oak, tannin, aroma, palate, food, finish, inferred);
         return new WineCandidate(wine.productId(), wine.name(), wine.description(), wine.image(), wine.categoryName(),
                 wine.familyName(), wine.brandName(), wine.listPrice(), wine.sellPrice(), wine.onPromotion(),
-                wine.stockQuantity(), wine.trackInventory(), wine.caseQuantity(), profile, wine.gtin());
+                wine.stockQuantity(), wine.trackInventory(), wine.caseQuantity(), profile, wine.gtin(), wine.abv());
     }
 
     private static String claimString(Map<?, ?> claims, String field, String fallback) {
@@ -485,7 +490,8 @@ public class SommelierService {
         if (offerPrice.compareTo(currentSellPrice) >= 0) return wine;
         return new WineCandidate(wine.productId(), wine.name(), wine.description(), wine.image(),
                 wine.categoryName(), wine.familyName(), wine.brandName(), wine.listPrice(), offerPrice, true,
-                wine.stockQuantity(), wine.trackInventory(), wine.caseQuantity(), wine.profile(), wine.gtin());
+                wine.stockQuantity(), wine.trackInventory(), wine.caseQuantity(), wine.profile(), wine.gtin(),
+                wine.abv());
     }
 
     private WineCandidate requireWine(Long id, TenantContext tenant) {
@@ -510,7 +516,8 @@ public class SommelierService {
                 request.oak(),
                 request.tannin(),
                 WineLexicon.canonicalFood(request.food()),
-                request.occasion()
+                request.occasion(),
+                request.abvMax()
         );
     }
 }

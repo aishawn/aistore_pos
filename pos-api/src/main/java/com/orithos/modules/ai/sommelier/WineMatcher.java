@@ -131,9 +131,25 @@ public final class WineMatcher {
                 if (min != null && price.compareTo(min) < 0) continue;
                 if (max != null && price.compareTo(max) > 0) continue;
             }
+            if (profile.abvMax() != null && !abvAllowed(wine, profile)) continue;
             out.add(wine);
         }
         return out;
+    }
+
+    /**
+     * ABV gate shared by the local matcher and the optional knowledge service so
+     * both paths drop the same products.
+     */
+    static boolean abvAllowed(WineCandidate wine, CustomerWineProfile profile) {
+        if (profile.abvMax() == null) return true;
+        Double abv = wine.abv();
+        if (abv == null) {
+            // A no/low-alcohol request is never answered from a product with
+            // unknown ABV; other ABV filters only drop known offenders.
+            return !profile.requiresKnownAbv();
+        }
+        return abv <= profile.abvMax();
     }
 
     ScoredWine score(WineCandidate wine, CustomerWineProfile profile) {

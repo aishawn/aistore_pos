@@ -160,6 +160,21 @@ class SommelierChatBriefTest {
         assertTrue(text.contains("重试"));
     }
 
+    @Test
+    void ambiguousChineseSpiritQuestionAsksInsteadOfRecommending() {
+        SommelierService service = mock(SommelierService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+
+        String chinese = new SommelierChatBrief(service).brief("有白酒吗", tenant);
+        assertTrue(chinese.contains("白葡萄酒"));
+        assertTrue(chinese.contains("白酒"));
+
+        String english = new SommelierChatBrief(service).brief("Do you sell baijiu?", tenant);
+        assertTrue(english.contains("only covers wine"));
+
+        verify(service, times(0)).recommend(any(), any());
+    }
+
     private static RecommendCard card(String badge, String name, String price) {
         return card(badge, name, price, false, null);
     }

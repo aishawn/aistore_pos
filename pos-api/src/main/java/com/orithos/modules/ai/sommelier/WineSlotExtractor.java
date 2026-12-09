@@ -65,6 +65,27 @@ public final class WineSlotExtractor {
     private static final Pattern FRUITY = Pattern.compile(
             "\\bfruity\\b|\\bfruit[- ]forward\\b|果香|果味", Pattern.CASE_INSENSITIVE);
 
+    private static final Pattern NO_ALCOHOL = Pattern.compile(
+            "\\bno[- ]?alcohol\\b|\\balcohol[- ]free\\b|\\bnon[- ]?alco\\w*\\b|\\bzero[- ]?alcohol\\b"
+                    + "|\\b0(?:\\.0)?\\s*%|无酒精|不含酒精|零酒精|无醇|脱醇",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern LOW_ALCOHOL = Pattern.compile(
+            "\\blow[- ]?alcohol\\b|\\blight(?:er)? alcohol\\b|\\bmid[- ]?strength\\b|低酒精|低度数|度数低|酒精度低",
+            Pattern.CASE_INSENSITIVE);
+    /** "under 10%", "低于 5 度", "max 12 abv". The unit keeps it apart from "$10". */
+    private static final Pattern ABV_LIMIT = Pattern.compile(
+            "(?:低于|不超过|under|below|less than|max(?:imum)?)\\s*(\\d+(?:\\.\\d+)?)\\s*(?:%|度|abv)",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern SPIRITS = Pattern.compile(
+            "茅台|五粮液|二锅头|汾酒|泸州老窖|酱香|浓香|清香|烈酒"
+                    + "|\\bbaijiu\\b|\\bwhisk(?:y|ey)\\b|\\bvodka\\b|\\brum\\b|\\bgin\\b"
+                    + "|\\btequila\\b|\\bbrandy\\b|\\bcognac\\b|\\bscotch\\b|\\bbourbon\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern WINE_CONTEXT = Pattern.compile(
+            "葡萄|wine|干白|长相思|霞多丽|sauvignon|chardonnay|riesling|雷司令|品丽珠|梅洛",
+            Pattern.CASE_INSENSITIVE);
+
     private static final List<Map.Entry<String, Pattern>> FOOD_PAIRINGS = List.of(
             food("steak", "\\b(?:steak|beef)\\b|牛排|牛肉|和牛"),
             food("seafood", "\\b(?:seafood|prawns?|shrimp|oysters?|crab|mussels?)\\b|海鲜|虾|生蚝|蟹|贝"),
@@ -120,6 +141,19 @@ public final class WineSlotExtractor {
         }
         Double fruitiness = FRUITY.matcher(q).find() ? 0.8 : null;
 
+        Double abvMax = null;
+        if (NO_ALCOHOL.matcher(q).find()) {
+            abvMax = 0.5;
+        } else if (LOW_ALCOHOL.matcher(q).find()) {
+            abvMax = 9.0;
+        } else {
+            Matcher abv = ABV_LIMIT.matcher(q);
+            if (abv.find()) {
+                BigDecimal limit = decimal(abv.group(1));
+                if (limit != null) abvMax = limit.doubleValue();
+            }
+        }
+
         WineProfile prior = WineLexicon.varietalProfile(q);
         if (prior != null) {
             if (wineType == null) wineType = prior.wineType();
@@ -167,7 +201,37 @@ public final class WineSlotExtractor {
         }
 
         return new RecommendRequest(
-                wineType, budgetMin, budgetMax, dryness, body, fruitiness, oak, tannin, List.copyOf(food), occasion);
+                wineType, budgetMin, budgetMax, dryness, body, fruitiness, oak, tannin, List.copyOf(food),
+                occasion, abvMax);
+    }
+
+    /** Extraction result plus the one question the assistant must ask first, if any. */
+    public record Interpretation(RecommendRequest request, WineClarification clarification) {
+        public boolean needsClarification() {
+            return clarification != null;
+        }
+    }
+
+    public static Interpretation interpret(String question) {
+        return new Interpretation(extract(question), clarify(question));
+    }
+
+    /**
+     * Returns a clarifying question when the wording would otherwise force a
+     * wrong silent choice. No session state is needed: the customer's reply
+     * arrives as a normal, self-contained follow-up question.
+     */
+    static WineClarification clarify(String question) {
+        String q = question == null ? "" : question;
+        if (q.isBlank()) return null;
+        boolean wineContext = WINE_CONTEXT.matcher(q).find();
+        if (q.contains("白酒") && !wineContext) {
+            return WineClarification.baijiuOrWhiteWine();
+        }
+        if (!wineContext && SPIRITS.matcher(q).find()) {
+            return WineClarification.spiritsNotSupported();
+        }
+        return null;
     }
 
     private static String wineType(String question) {

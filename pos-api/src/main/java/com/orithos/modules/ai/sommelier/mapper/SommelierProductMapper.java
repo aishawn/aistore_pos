@@ -35,6 +35,7 @@ public interface SommelierProductMapper {
         private String barcode;
         private String description;
         private String image;
+        private Double productAbv;
         private String productRegion;
         private String productVintage;
         private String categoryName;

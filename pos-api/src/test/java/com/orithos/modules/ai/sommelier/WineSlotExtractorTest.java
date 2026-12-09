@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -97,6 +98,39 @@ class WineSlotExtractorTest {
         assertEquals("party", WineSlotExtractor.extract("聚会用，想要容易入口的起泡酒").occasion());
         assertEquals("special occasion", WineSlotExtractor.extract("A premium bottle for a special dinner").occasion());
         assertEquals("date night", WineSlotExtractor.extract("约会喝点什么好").occasion());
+    }
+
+    @Test
+    void abvFiltersAreParsed() {
+        assertEquals(0.5, WineSlotExtractor.extract("有没有无酒精的红酒").abvMax());
+        assertEquals(0.5, WineSlotExtractor.extract("alcohol free red wine").abvMax());
+        assertEquals(9.0, WineSlotExtractor.extract("低酒精的白葡萄酒").abvMax());
+        assertEquals(10.0, WineSlotExtractor.extract("红葡萄酒，低于10度").abvMax());
+        assertEquals(12.0, WineSlotExtractor.extract("anything under 12% abv").abvMax());
+        assertNull(WineSlotExtractor.extract("推荐一款红酒").abvMax());
+        // "$10" is a budget, never an ABV limit.
+        assertEquals(new BigDecimal("10"), WineSlotExtractor.extract("红酒 under $10").budgetMax());
+        assertNull(WineSlotExtractor.extract("红酒 under $10").abvMax());
+    }
+
+    @Test
+    void ambiguousWordingAsksBeforeChoosing() {
+        var ambiguous = WineSlotExtractor.interpret("有白酒吗");
+        assertTrue(ambiguous.needsClarification());
+        assertEquals("BAIJIU_OR_WHITE_WINE", ambiguous.clarification().code());
+        assertNull(ambiguous.request().wineType());
+
+        var resolved = WineSlotExtractor.interpret("白葡萄酒有吗");
+        assertFalse(resolved.needsClarification());
+        assertEquals("white", resolved.request().wineType());
+
+        var spirit = WineSlotExtractor.interpret("有茅台吗");
+        assertTrue(spirit.needsClarification());
+        assertEquals("SPIRITS_NOT_SUPPORTED", spirit.clarification().code());
+        assertTrue(spirit.clarification().text(true).contains("只覆盖葡萄酒"));
+
+        assertFalse(WineSlotExtractor.interpret("红酒配牛排").needsClarification());
+        assertFalse(WineSlotExtractor.interpret("推荐一款葡萄酒").needsClarification());
     }
 
     @Test

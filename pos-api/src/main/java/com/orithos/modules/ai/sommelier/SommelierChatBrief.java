@@ -31,7 +31,11 @@ public class SommelierChatBrief {
             return unavailableMessage(question);
         }
         try {
-            RecommendRequest request = fromQuestion(question);
+            WineSlotExtractor.Interpretation interpretation = WineSlotExtractor.interpret(question);
+            if (interpretation.needsClarification()) {
+                return interpretation.clarification().text(chinese);
+            }
+            RecommendRequest request = interpretation.request();
             RecommendResponse response = sommelierService.recommend(request, tenant);
             if (response.emptyReason() != null && !response.emptyReason().isBlank()
                     && (response.recommendations() == null || response.recommendations().isEmpty())) {

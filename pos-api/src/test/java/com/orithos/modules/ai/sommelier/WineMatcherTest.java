@@ -141,6 +141,31 @@ class WineMatcherTest {
         assertTrue(pick.goodValue().wine().effectivePrice().compareTo(pick.premium().wine().effectivePrice()) <= 0);
     }
 
+    @Test
+    void abvFilterDropsKnownHighAlcoholAndRequiresEvidenceForNoAlcohol() {
+        WineCandidate strong = withAbv(wine(90, "Strong Shiraz", "red", "20.00", 8), 14.5);
+        WineCandidate light = withAbv(wine(91, "Light Shiraz", "red", "20.00", 8), 8.0);
+        WineCandidate unknown = wine(92, "Unknown Shiraz", "red", "20.00", 8);
+
+        CustomerWineProfile lowAlcohol = new CustomerWineProfile(
+                "red", null, null, null, null, null, null, null, List.of(), null, 9.0);
+        assertEquals(List.of(91L, 92L), matcher.hardFilter(List.of(strong, light, unknown), lowAlcohol).stream()
+                .map(WineCandidate::productId).toList());
+
+        CustomerWineProfile noAlcohol = new CustomerWineProfile(
+                "red", null, null, null, null, null, null, null, List.of(), null, 0.5);
+        assertTrue(matcher.hardFilter(List.of(strong, light, unknown), noAlcohol).isEmpty());
+        assertTrue(matcher.hardFilter(List.of(unknown), noAlcohol).isEmpty(),
+                "0% claims must not be made from products without recorded ABV");
+    }
+
+    private static WineCandidate withAbv(WineCandidate wine, double abv) {
+        return new WineCandidate(wine.productId(), wine.name(), wine.description(), wine.image(),
+                wine.categoryName(), wine.familyName(), wine.brandName(), wine.listPrice(), wine.sellPrice(),
+                wine.onPromotion(), wine.stockQuantity(), wine.trackInventory(), wine.caseQuantity(),
+                wine.profile(), wine.gtin(), abv);
+    }
+
     private static WineCandidate named(long id, String name, String price, int stock) {
         WineProfile profile = WineLexicon.infer(name, "Wine", "Wine", null);
         BigDecimal p = new BigDecimal(price);

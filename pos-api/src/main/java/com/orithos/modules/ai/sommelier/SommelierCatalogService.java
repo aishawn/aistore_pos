@@ -102,7 +102,8 @@ public class SommelierCatalogService {
                 track,
                 row.getCaseQuantity() == null ? BigDecimal.ONE : row.getCaseQuantity(),
                 profile,
-                row.getBarcode()
+                row.getBarcode(),
+                row.getProductAbv()
         );
     }
 

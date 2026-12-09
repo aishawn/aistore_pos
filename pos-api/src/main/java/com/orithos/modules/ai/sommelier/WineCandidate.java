@@ -17,14 +17,23 @@ public record WineCandidate(
         boolean trackInventory,
         BigDecimal caseQuantity,
         WineProfile profile,
-        String gtin
+        String gtin,
+        Double abv
 ) {
     public WineCandidate(Long productId, String name, String description, String image, String categoryName,
                          String familyName, String brandName, BigDecimal listPrice, BigDecimal sellPrice,
                          boolean onPromotion, BigDecimal stockQuantity, boolean trackInventory,
                          BigDecimal caseQuantity, WineProfile profile) {
         this(productId, name, description, image, categoryName, familyName, brandName, listPrice, sellPrice,
-                onPromotion, stockQuantity, trackInventory, caseQuantity, profile, null);
+                onPromotion, stockQuantity, trackInventory, caseQuantity, profile, null, null);
+    }
+
+    public WineCandidate(Long productId, String name, String description, String image, String categoryName,
+                         String familyName, String brandName, BigDecimal listPrice, BigDecimal sellPrice,
+                         boolean onPromotion, BigDecimal stockQuantity, boolean trackInventory,
+                         BigDecimal caseQuantity, WineProfile profile, String gtin) {
+        this(productId, name, description, image, categoryName, familyName, brandName, listPrice, sellPrice,
+                onPromotion, stockQuantity, trackInventory, caseQuantity, profile, gtin, null);
     }
 
     public BigDecimal effectivePrice() {

@@ -1,0 +1,268 @@
+[
+  {
+    "id": "pairing-steak-zh",
+    "category": "pairing",
+    "locale": "zh",
+    "question": "红酒配牛排",
+    "expect": {"wineType": "red", "food": ["steak"], "occasion": "steak dinner"}
+  },
+  {
+    "id": "pairing-steak-en",
+    "category": "pairing",
+    "locale": "en",
+    "question": "What wine goes with steak?",
+    "expect": {"wineType": null, "food": ["steak"], "occasion": "steak dinner"}
+  },
+  {
+    "id": "pairing-lamb-body-zh",
+    "category": "pairing",
+    "locale": "zh",
+    "question": "配羊排的红酒，酒体要饱满",
+    "expect": {"wineType": "red", "food": ["lamb"], "body": 0.85}
+  },
+  {
+    "id": "pairing-seafood-zh",
+    "category": "pairing",
+    "locale": "zh",
+    "question": "白葡萄酒配海鲜",
+    "expect": {"wineType": "white", "food": ["seafood"]}
+  },
+  {
+    "id": "pairing-cheese-platter-en",
+    "category": "pairing",
+    "locale": "en",
+    "question": "Something for a cheese platter with low oak",
+    "expect": {"food": ["cheese"], "oak": 0.2}
+  },
+  {
+    "id": "pairing-asian-zh",
+    "category": "pairing",
+    "locale": "zh",
+    "question": "适合亚洲菜、不要太重橡木味的酒",
+    "expect": {"food": ["asian"], "oak": 0.2}
+  },
+  {
+    "id": "pairing-bbq-zh",
+    "category": "pairing",
+    "locale": "zh",
+    "question": "烧烤配什么酒",
+    "expect": {"food": ["bbq"]}
+  },
+  {
+    "id": "pairing-dessert-en",
+    "category": "pairing",
+    "locale": "en",
+    "question": "Something sweet to pair with dessert",
+    "expect": {"food": ["dessert"], "dryness": 0.25}
+  },
+  {
+    "id": "type-red-zh",
+    "category": "type",
+    "locale": "zh",
+    "question": "推荐一款红酒",
+    "expect": {"wineType": "red"}
+  },
+  {
+    "id": "type-white-zh",
+    "category": "type",
+    "locale": "zh",
+    "question": "推荐白葡萄酒",
+    "expect": {"wineType": "white"}
+  },
+  {
+    "id": "type-sparkling-zh",
+    "category": "type",
+    "locale": "zh",
+    "question": "推荐起泡酒",
+    "expect": {"wineType": "sparkling"}
+  },
+  {
+    "id": "type-rose-en",
+    "category": "type",
+    "locale": "en",
+    "question": "A dry rosé for a summer lunch",
+    "expect": {"wineType": "rose", "dryness": 0.8}
+  },
+  {
+    "id": "type-fortified-zh",
+    "category": "type",
+    "locale": "zh",
+    "question": "有什么波特酒",
+    "expect": {"wineType": "fortified"}
+  },
+  {
+    "id": "budget-cap-en",
+    "category": "budget",
+    "locale": "en",
+    "question": "Recommend a red wine under $30",
+    "expect": {"wineType": "red", "budgetMax": 30}
+  },
+  {
+    "id": "budget-cap-zh",
+    "category": "budget",
+    "locale": "zh",
+    "question": "预算50澳元以内",
+    "expect": {"budgetMax": 50}
+  },
+  {
+    "id": "budget-range-zh",
+    "category": "budget",
+    "locale": "zh",
+    "question": "预算$20到$40的红酒",
+    "expect": {"wineType": "red", "budgetMin": 20, "budgetMax": 40}
+  },
+  {
+    "id": "budget-zero-edge",
+    "category": "budget",
+    "locale": "en",
+    "question": "under $0",
+    "expect": {"budgetMax": 0}
+  },
+  {
+    "id": "taste-light-body-en",
+    "category": "type",
+    "locale": "en",
+    "question": "Something light under 25 dollars",
+    "expect": {"body": 0.3, "budgetMax": 25}
+  },
+  {
+    "id": "taste-low-tannin-zh",
+    "category": "type",
+    "locale": "zh",
+    "question": "低单宁的红酒",
+    "expect": {"wineType": "red", "tannin": 0.2}
+  },
+  {
+    "id": "taste-oaky-chardonnay-en",
+    "category": "type",
+    "locale": "en",
+    "question": "an oaky chardonnay",
+    "expect": {"wineType": "white", "oak": 0.8}
+  },
+  {
+    "id": "taste-fruity-zh",
+    "category": "type",
+    "locale": "zh",
+    "question": "果香明显的红酒",
+    "expect": {"wineType": "red", "fruitiness": 0.8}
+  },
+  {
+    "id": "taste-sweet-zh",
+    "category": "type",
+    "locale": "zh",
+    "question": "偏甜的酒",
+    "expect": {"dryness": 0.25}
+  },
+  {
+    "id": "taste-dry-en",
+    "category": "type",
+    "locale": "en",
+    "question": "not too sweet under $50",
+    "expect": {"dryness": 0.8, "budgetMax": 50}
+  },
+  {
+    "id": "occasion-party-zh",
+    "category": "occasion",
+    "locale": "zh",
+    "question": "聚会用，想要容易入口的起泡酒",
+    "expect": {"wineType": "sparkling", "occasion": "party"}
+  },
+  {
+    "id": "occasion-gift-zh",
+    "category": "occasion",
+    "locale": "zh",
+    "question": "给朋友送礼，预算$50到$100，最好有气泡",
+    "expect": {"wineType": "sparkling", "occasion": "gift", "budgetMin": 50, "budgetMax": 100}
+  },
+  {
+    "id": "occasion-special-en",
+    "category": "occasion",
+    "locale": "en",
+    "question": "A premium bottle for a special dinner",
+    "expect": {"occasion": "special occasion"}
+  },
+  {
+    "id": "occasion-date-zh",
+    "category": "occasion",
+    "locale": "zh",
+    "question": "约会喝点什么好",
+    "expect": {"occasion": "date night"}
+  },
+  {
+    "id": "varietal-shiraz-en",
+    "category": "varietal",
+    "locale": "en",
+    "question": "Do you have a Shiraz?",
+    "expect": {"wineType": "red", "body": 0.9, "dryness": 0.85}
+  },
+  {
+    "id": "varietal-gruner-zh",
+    "category": "varietal",
+    "locale": "zh",
+    "question": "推荐 grüner veltliner",
+    "expect": {"wineType": "white", "body": 0.4}
+  },
+  {
+    "id": "abv-none-zh",
+    "category": "abv",
+    "locale": "zh",
+    "question": "有没有无酒精的红酒",
+    "expect": {"wineType": "red", "abvMax": 0.5}
+  },
+  {
+    "id": "abv-low-en",
+    "category": "abv",
+    "locale": "en",
+    "question": "low alcohol white wine",
+    "expect": {"wineType": "white", "abvMax": 9.0}
+  },
+  {
+    "id": "abv-limit-zh",
+    "category": "abv",
+    "locale": "zh",
+    "question": "红酒，低于10度",
+    "expect": {"wineType": "red", "abvMax": 10.0}
+  },
+  {
+    "id": "abv-not-a-budget-zh",
+    "category": "abv",
+    "locale": "zh",
+    "question": "红酒 under $10",
+    "expect": {"budgetMax": 10, "abvMax": null}
+  },
+  {
+    "id": "clarify-baijiu-zh",
+    "category": "clarification",
+    "locale": "zh",
+    "question": "有白酒吗",
+    "expect": {"clarification": "BAIJIU_OR_WHITE_WINE", "wineType": null}
+  },
+  {
+    "id": "clarify-spirits-en",
+    "category": "clarification",
+    "locale": "en",
+    "question": "Do you sell whisky?",
+    "expect": {"clarification": "SPIRITS_NOT_SUPPORTED"}
+  },
+  {
+    "id": "clarify-resolved-zh",
+    "category": "clarification",
+    "locale": "zh",
+    "question": "白葡萄酒有吗",
+    "expect": {"clarification": null, "wineType": "white"}
+  },
+  {
+    "id": "neutral-wine-zh",
+    "category": "neutral",
+    "locale": "zh",
+    "question": "推荐一款葡萄酒",
+    "expect": {"wineType": null, "food": [], "occasion": null, "abvMax": null}
+  },
+  {
+    "id": "empty-question",
+    "category": "neutral",
+    "locale": "en",
+    "question": "",
+    "expect": {"wineType": null, "food": [], "clarification": null}
+  }
+]
