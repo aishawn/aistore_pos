@@ -273,7 +273,7 @@ public final class WineLexicon {
             v("tarrango", "red", "Tarango", 0.25, 0.55, 0.85, 0.10, 0.25,
                     List.of("Red Berry", "Sweet Spice"),
                     List.of("Sweet", "Medium", "Fruity"),
-                    List.of("dessert", "spicy", "party"),
+                    List.of("dessert", "party"),
                     "Sweet, fruity finish"),
             v("lagrein", "red", "Lagrein", 0.80, 0.75, 0.65, 0.35, 0.60,
                     List.of("Dark Berry", "Violet"),
