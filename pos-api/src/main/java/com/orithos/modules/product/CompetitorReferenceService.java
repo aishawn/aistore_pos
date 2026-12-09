@@ -136,7 +136,7 @@ public class CompetitorReferenceService {
             source.put("perLitre", observation.getUnitPrice());
             source.put("observedAt", observation.getObservedAt());
             source.put("sourceUrl", observation.getSourceUrl());
-            source.put("isDanMurphys", "danmurphys".equals(entry.getKey()));
+            source.put("isDanMurphys", CompetitorPricingPolicy.isDanMurphys(entry.getKey()));
             return source;
         }).toList());
         return tierView;

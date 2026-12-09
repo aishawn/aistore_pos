@@ -40,10 +40,27 @@ import java.util.UUID;
 public class CompetitorPriceController {
     private final CompetitorPriceMapper mapper;
     private final CompetitorReferenceService referenceService;
+    private final CompetitorPriceOverviewService overviewService;
 
-    public CompetitorPriceController(CompetitorPriceMapper mapper, CompetitorReferenceService referenceService) {
+    public CompetitorPriceController(CompetitorPriceMapper mapper, CompetitorReferenceService referenceService,
+                                     CompetitorPriceOverviewService overviewService) {
         this.mapper = mapper;
         this.referenceService = referenceService;
+        this.overviewService = overviewService;
+    }
+
+    /**
+     * Store-wide competitor price view for the admin page: watchlist products, every
+     * in-window quote, the matched case-tier comparison, and recent collection runs.
+     */
+    @GetMapping("/overview")
+    public ApiResult<CompetitorPriceOverviewService.Overview> overview(
+            @RequestParam(defaultValue = "40") int topN,
+            @RequestParam(defaultValue = "30") int days,
+            @RequestParam(defaultValue = "true") boolean includePending) {
+        Scope scope = requireScope();
+        AdminAccess.requireAdmin();
+        return ApiResult.ok(overviewService.overview(scope.vendorId(), scope.outletId(), topN, days, includePending));
     }
 
     @GetMapping("/sources")

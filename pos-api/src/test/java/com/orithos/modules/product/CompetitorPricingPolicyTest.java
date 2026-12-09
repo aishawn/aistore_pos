@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,5 +95,24 @@ class CompetitorPricingPolicyTest {
         assertEquals("OK", decision.status());
         assertEquals("HOLD", decision.action());
         assertNull(decision.suggestedUnitPrice());
+    }
+
+    @Test
+    void recognisesTheSeededDanMurphysSourceKey() {
+        assertTrue(CompetitorPricingPolicy.isDanMurphys("dan-murphys"));
+        assertTrue(CompetitorPricingPolicy.isDanMurphys("DanMurphys"));
+        assertFalse(CompetitorPricingPolicy.isDanMurphys("bws"));
+    }
+
+    @Test
+    void appliesTheDedicatedDanMurphysWeightToTheSeededKey() {
+        // 20/L * 0.40 + 10/L * 0.20 over 0.60 = 16.667/L. Without the DM weight it is 15/L.
+        var decision = CompetitorPricingPolicy.evaluate(1, 5.99, 2.00, 375,
+                List.of(new CompetitorPricingPolicy.SourcePrice("dan-murphys", 20.0, 24),
+                        new CompetitorPricingPolicy.SourcePrice("liquorland", 10.0, 24)),
+                NOW - 3600, NOW, false, CONFIG);
+
+        assertEquals(16.6667, decision.referencePerLitre(), 0.01);
+        assertEquals("OK", decision.status());
     }
 }

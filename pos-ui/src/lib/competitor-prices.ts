@@ -98,6 +98,147 @@ export type CompetitorReference = {
   tiers: CompetitorReferenceTier[];
 };
 
+export type CompetitorPriceTier = {
+  quantity: number;
+  price: number;
+  unitPrice: number;
+};
+
+export type CompetitorPriceQuote = {
+  id: number;
+  productId: number;
+  sourceId: number;
+  sourceKey: string;
+  sourceName: string;
+  sourceType: "MANUFACTURER" | "RETAILER";
+  competitorProductName: string;
+  barcode: string | null;
+  volumeMl: number | null;
+  packSize: number;
+  priceType: "STANDARD" | "PROMOTION" | "MULTIBUY" | "MEMBER" | "CLEARANCE";
+  observedPrice: number;
+  memberPrice: number | null;
+  unitPrice: number | null;
+  unitPriceBasis: "PER_UNIT" | "PER_LITRE";
+  perLitre: number | null;
+  observedAt: string;
+  reviewStatus: "PENDING_REVIEW" | "VERIFIED" | "REJECTED";
+  matchMethod: string;
+  matchConfidence: number | null;
+  sourceUrl: string;
+  evidenceUrl: string | null;
+  postcode: string;
+  fulfillment: string;
+  runId: number | null;
+  priceTaxBasis: string;
+};
+
+export type CompetitorSourcePrice = {
+  sourceKey: string;
+  sourceName: string;
+  packSize: number;
+  packPrice: number;
+  unitPrice: number;
+  perLitre: number | null;
+  observedAt: string;
+  reviewStatus: "PENDING_REVIEW" | "VERIFIED" | "REJECTED";
+  priceType: string;
+  sourceUrl: string;
+  competitorProductName: string;
+  gapPct: number | null;
+};
+
+export type CompetitorPriceComparison = {
+  ourQuantity: number;
+  ourUnitPrice: number;
+  ourPackPrice: number;
+  lowestSource: string | null;
+  lowestUnitPrice: number | null;
+  gapPct: number | null;
+  dmUnitPrice: number | null;
+  dmBelowCost: boolean;
+  sources: CompetitorSourcePrice[];
+};
+
+export type CompetitorPriceItem = {
+  productId: number;
+  name: string;
+  volumeMl: number | null;
+  abv: number | null;
+  vintage: string | null;
+  caseQuantity: number;
+  units28d: number;
+  unitCost: number | null;
+  tiers: CompetitorPriceTier[];
+  comparison: CompetitorPriceComparison;
+  quotes: CompetitorPriceQuote[];
+  reference: CompetitorReferenceTier[];
+};
+
+export type CompetitorPriceSourceStatus = {
+  id: number;
+  sourceKey: string;
+  name: string;
+  sourceType: "MANUFACTURER" | "RETAILER";
+  baseUrl: string;
+  accessMode: "UNREVIEWED" | "MANUAL_ONLY" | "AUTOMATION_ALLOWED" | "LICENSED_FEED" | "BLOCKED";
+  enabled: boolean;
+  postcode: string | null;
+  fulfillment: string | null;
+  refreshDays: number;
+  observationCount: number;
+  verifiedCount: number;
+  pendingCount: number;
+  lastObservedAt: string | null;
+  lastRunDate: string | null;
+  lastRunStatus: "RUNNING" | "OK" | "PARTIAL" | "BLOCKED" | "FAILED" | null;
+  lastRunInserted: number;
+  lastRunError: string | null;
+};
+
+export type CompetitorPriceRun = {
+  id: number;
+  sourceId: number;
+  sourceKey: string;
+  sourceName: string;
+  runDate: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  status: "RUNNING" | "OK" | "PARTIAL" | "BLOCKED" | "FAILED";
+  productsTargeted: number;
+  observationsInserted: number;
+  observationsSkipped: number;
+  errorCode: string | null;
+  notes: string | null;
+  egressIp: string | null;
+};
+
+export type CompetitorPriceSummary = {
+  products: number;
+  productsWithQuotes: number;
+  quotes: number;
+  verifiedQuotes: number;
+  pendingQuotes: number;
+  sourcesReporting: number;
+  pendingReview: number;
+  dmBelowCost: number;
+  lastObservedAt: string | null;
+};
+
+export type CompetitorPriceOverview = {
+  generatedAt: string;
+  vendorId: number;
+  outletId: number;
+  timezone: string;
+  windowDays: number;
+  topN: number;
+  summary: CompetitorPriceSummary;
+  sources: CompetitorPriceSourceStatus[];
+  runs: CompetitorPriceRun[];
+  items: CompetitorPriceItem[];
+  asOfEpochSeconds: number;
+};
+
 export function getCompetitorSources() {
   return api.get<CompetitorSource[]>("/api/competition-prices/sources");
 }
@@ -147,6 +288,14 @@ export function getCompetitorReference(productIds: number[]) {
   if (!productIds.length) return Promise.resolve([] as CompetitorReference[]);
   return api.get<CompetitorReference[]>("/api/competition-prices/reference", {
     productIds: productIds.join(","),
+  });
+}
+
+export function getCompetitorPriceOverview(params?: { topN?: number; days?: number; includePending?: boolean }) {
+  return api.get<CompetitorPriceOverview>("/api/competition-prices/overview", {
+    topN: params?.topN ?? 40,
+    days: params?.days ?? 30,
+    includePending: params?.includePending ?? true,
   });
 }
 

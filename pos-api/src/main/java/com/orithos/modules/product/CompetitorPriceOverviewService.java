@@ -1,0 +1,483 @@
+package com.orithos.modules.product;
+
+import com.orithos.common.BusinessTimezoneService;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Read-only store view of collected competitor prices.
+ *
+ * <p>One row per product in the daily watchlist (28-day sales order) plus any product
+ * that already has an observation in the window. Every quote is returned with its pack
+ * size and review state; the comparison column only pairs packs at the store's own case
+ * tier so a single-can price is never compared with a carton price.</p>
+ */
+@Service
+public class CompetitorPriceOverviewService {
+    private static final int MAX_PRODUCTS = 200;
+    private static final int MAX_RUNS = 30;
+    private static final int SALES_WINDOW_DAYS = 28;
+    private static final double PACK_TOLERANCE_LOW = 0.75;
+    private static final double PACK_TOLERANCE_HIGH = 1.25;
+
+    private final JdbcTemplate jdbc;
+    private final BusinessTimezoneService timezones;
+    private final CompetitorReferenceService references;
+
+    public CompetitorPriceOverviewService(JdbcTemplate jdbc, BusinessTimezoneService timezones,
+                                          CompetitorReferenceService references) {
+        this.jdbc = jdbc;
+        this.timezones = timezones;
+        this.references = references;
+    }
+
+    public Overview overview(long vendorId, long outletId, int topN, int days, boolean includePending) {
+        int limit = Math.max(1, Math.min(topN, MAX_PRODUCTS));
+        int windowDays = Math.max(1, Math.min(days, 90));
+        ZoneId zone = timezones.zoneForVendor(vendorId);
+
+        List<ProductRow> products = loadProducts(vendorId, outletId, zone, limit, windowDays);
+        List<Long> productIds = products.stream().map(ProductRow::productId).toList();
+        Map<Long, List<Tier>> tiers = loadTiers(outletId, productIds);
+        List<Quote> quotes = loadQuotes(vendorId, outletId, productIds, windowDays, includePending);
+        Map<Long, List<Quote>> quotesByProduct = new LinkedHashMap<>();
+        for (Quote quote : quotes) {
+            quotesByProduct.computeIfAbsent(quote.productId(), key -> new ArrayList<>()).add(quote);
+        }
+        Map<Long, List<Map<String, Object>>> referenceByProduct = new LinkedHashMap<>();
+        for (Map<String, Object> row : references.forProducts(vendorId, outletId, productIds)) {
+            Object id = row.get("productId");
+            Object tierRows = row.get("tiers");
+            if (id instanceof Number number && tierRows instanceof List<?> list) {
+                List<Map<String, Object>> tierViews = new ArrayList<>();
+                for (Object tier : list) {
+                    if (tier instanceof Map<?, ?> map) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> typed = (Map<String, Object>) map;
+                        tierViews.add(typed);
+                    }
+                }
+                referenceByProduct.computeIfAbsent(number.longValue(), key -> new ArrayList<>()).addAll(tierViews);
+            }
+        }
+
+        long now = Instant.now().getEpochSecond();
+        List<ItemView> items = new ArrayList<>();
+        int pendingQuotes = 0;
+        int verifiedQuotes = 0;
+        int dmBelowCost = 0;
+        String lastObservedAt = null;
+        for (ProductRow product : products) {
+            List<Quote> productQuotes = quotesByProduct.getOrDefault(product.productId(), List.of());
+            List<Tier> productTiers = tiers.getOrDefault(product.productId(), List.of());
+            Comparison comparison = compare(product, productTiers, productQuotes);
+            for (Quote quote : productQuotes) {
+                if ("PENDING_REVIEW".equals(quote.reviewStatus())) pendingQuotes++;
+                if ("VERIFIED".equals(quote.reviewStatus())) verifiedQuotes++;
+                if (lastObservedAt == null || quote.observedAt().compareTo(lastObservedAt) > 0) {
+                    lastObservedAt = quote.observedAt();
+                }
+            }
+            if (comparison.dmBelowCost()) dmBelowCost++;
+            items.add(new ItemView(
+                    product.productId(), product.name(), product.volumeMl(), product.abv(), product.vintage(),
+                    product.caseQuantity(), product.units28d(), product.unitCost(), productTiers, comparison,
+                    productQuotes, referenceByProduct.getOrDefault(product.productId(), List.of())));
+        }
+
+        List<SourceView> sources = loadSources(vendorId, outletId, windowDays);
+        int sourcesReporting = (int) sources.stream()
+                .filter(source -> source.lastObservedAt() != null).count();
+        Summary summary = new Summary(
+                items.size(),
+                (int) items.stream().filter(item -> !item.quotes().isEmpty()).count(),
+                quotes.size(), verifiedQuotes, pendingQuotes, sourcesReporting, pendingQuotes, dmBelowCost,
+                lastObservedAt);
+        return new Overview(Instant.now().toString(), vendorId, outletId, zone.getId(), windowDays, limit,
+                summary, sources, loadRuns(vendorId, outletId), items, now);
+    }
+
+    private List<ProductRow> loadProducts(long vendorId, long outletId, ZoneId zone, int limit, int windowDays) {
+        String sql = """
+                WITH sold AS (
+                    SELECT si.product_id, SUM(si.quantity) AS units
+                    FROM sale s
+                    JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                    WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
+                      AND s.linked_sale_id IS NULL
+                      AND COALESCE(s.business_date, s.local_sold_at::date)
+                          >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
+                    GROUP BY si.product_id
+                ), observed AS (
+                    SELECT DISTINCT o.product_id
+                    FROM competitor_price_observation o
+                    WHERE o.vendor_id = ? AND o.outlet_id = ?
+                      AND o.observed_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - make_interval(days => ?)
+                ), ids AS (
+                    (SELECT product_id FROM sold ORDER BY units DESC, product_id LIMIT ?)
+                    UNION
+                    SELECT product_id FROM observed
+                )
+                SELECT p.id, p.name, p.volume_ml, p.abv, p.vintage, p.case_quantity,
+                       COALESCE(sold.units, 0) AS units,
+                       COALESCE(pc.landed_cost, pc.average_cost, pc.cost, p.cost) AS unit_cost
+                FROM product p
+                JOIN ids ON ids.product_id = p.id
+                LEFT JOIN sold ON sold.product_id = p.id
+                LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
+                WHERE p.outlet_id = ? AND p.deleted_at IS NULL
+                ORDER BY units DESC, p.name, p.id
+                LIMIT ?
+                """;
+        return jdbc.query(sql, (rs, rowNum) -> new ProductRow(
+                rs.getLong("id"),
+                rs.getString("name"),
+                rs.getObject("volume_ml") == null ? null : rs.getInt("volume_ml"),
+                rs.getObject("abv") == null ? null : rs.getDouble("abv"),
+                rs.getString("vintage"),
+                rs.getDouble("case_quantity"),
+                rs.getDouble("units"),
+                rs.getObject("unit_cost") == null ? null : rs.getDouble("unit_cost")),
+                outletId, zone.getId(), SALES_WINDOW_DAYS, vendorId, outletId, windowDays, limit, outletId,
+                MAX_PRODUCTS);
+    }
+
+    private Map<Long, List<Tier>> loadTiers(long outletId, List<Long> productIds) {
+        if (productIds.isEmpty()) return Map.of();
+        String placeholders = String.join(",", Collections.nCopies(productIds.size(), "?"));
+        String sql = "SELECT product_id, quantity, price FROM product_price "
+                + "WHERE outlet_id = ? AND product_id IN (" + placeholders + ") "
+                + "ORDER BY product_id, quantity, id";
+        List<Object> args = new ArrayList<>();
+        args.add(outletId);
+        args.addAll(productIds);
+        Map<Long, LinkedHashMap<Double, Tier>> byProduct = new LinkedHashMap<>();
+        jdbc.query(sql, rs -> {
+            long productId = rs.getLong("product_id");
+            double quantity = rs.getDouble("quantity");
+            double price = rs.getDouble("price");
+            if (quantity <= 0 || price <= 0) return;
+            byProduct.computeIfAbsent(productId, key -> new LinkedHashMap<>())
+                    .putIfAbsent(round4(quantity), new Tier(quantity, price, round4(price / quantity)));
+        }, args.toArray());
+        Map<Long, List<Tier>> result = new LinkedHashMap<>();
+        byProduct.forEach((productId, tiers) -> result.put(productId, new ArrayList<>(tiers.values())));
+        return result;
+    }
+
+    private List<Quote> loadQuotes(long vendorId, long outletId, List<Long> productIds, int windowDays,
+                                   boolean includePending) {
+        if (productIds.isEmpty()) return List.of();
+        String placeholders = String.join(",", Collections.nCopies(productIds.size(), "?"));
+        String sql = """
+                SELECT o.id, o.product_id, o.source_id, s.source_key, s.name AS source_name, s.source_type,
+                       o.competitor_product_name, o.barcode, o.volume_ml, o.pack_size,
+                       o.price_type, o.price_tax_basis, o.observed_price, o.member_price,
+                       o.unit_price, o.unit_price_basis, o.observed_at, o.review_status,
+                       o.match_method, o.match_confidence, o.source_url, o.evidence_url,
+                       o.postcode, o.fulfillment, o.run_id
+                FROM competitor_price_observation o
+                JOIN competitor_price_source s ON s.id = o.source_id
+                WHERE o.vendor_id = ? AND o.outlet_id = ?
+                  AND o.product_id IN (%s)
+                  AND o.observed_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - make_interval(days => ?)
+                  AND (o.review_status = 'VERIFIED' OR (? = TRUE AND o.review_status = 'PENDING_REVIEW'))
+                ORDER BY o.product_id, s.name, o.pack_size, o.observed_at DESC, o.id DESC
+                """.formatted(placeholders);
+        List<Object> args = new ArrayList<>();
+        args.add(vendorId);
+        args.add(outletId);
+        args.addAll(productIds);
+        args.add(windowDays);
+        args.add(includePending);
+        return jdbc.query(sql, (rs, rowNum) -> {
+            Integer volumeMl = rs.getObject("volume_ml") == null ? null : rs.getInt("volume_ml");
+            int packSize = rs.getInt("pack_size");
+            BigDecimal observedPrice = rs.getBigDecimal("observed_price");
+            BigDecimal unitPrice = rs.getBigDecimal("unit_price");
+            String basis = rs.getString("unit_price_basis");
+            Double perLitre = null;
+            if ("PER_LITRE".equalsIgnoreCase(basis) && unitPrice != null) {
+                perLitre = unitPrice.doubleValue();
+            } else if (volumeMl != null && volumeMl > 0) {
+                perLitre = observedPrice.doubleValue() * 1000d / (volumeMl * packSize);
+            }
+            return new Quote(
+                    rs.getLong("id"),
+                    rs.getLong("product_id"),
+                    rs.getLong("source_id"),
+                    rs.getString("source_key"),
+                    rs.getString("source_name"),
+                    rs.getString("source_type"),
+                    rs.getString("competitor_product_name"),
+                    rs.getString("barcode"),
+                    volumeMl,
+                    packSize,
+                    rs.getString("price_type"),
+                    observedPrice.doubleValue(),
+                    rs.getObject("member_price") == null ? null : rs.getBigDecimal("member_price").doubleValue(),
+                    unitPrice == null ? null : unitPrice.doubleValue(),
+                    basis,
+                    perLitre == null ? null : round4(perLitre),
+                    instant(rs.getObject("observed_at", LocalDateTime.class)),
+                    rs.getString("review_status"),
+                    rs.getString("match_method"),
+                    rs.getObject("match_confidence") == null ? null : rs.getDouble("match_confidence"),
+                    rs.getString("source_url"),
+                    rs.getString("evidence_url"),
+                    rs.getString("postcode"),
+                    rs.getString("fulfillment"),
+                    rs.getObject("run_id") == null ? null : rs.getLong("run_id"),
+                    rs.getString("price_tax_basis"));
+        }, args.toArray());
+    }
+
+    private List<SourceView> loadSources(long vendorId, long outletId, int windowDays) {
+        String sql = """
+                SELECT s.id, s.source_key, s.name, s.source_type, s.base_url,
+                       COALESCE(vp.access_mode, 'UNREVIEWED') AS access_mode,
+                       COALESCE(c.enabled, 0) AS enabled, c.postcode, c.fulfillment,
+                       COALESCE(c.refresh_days, 7) AS refresh_days,
+                       COALESCE(oc.total, 0) AS observation_count,
+                       COALESCE(oc.verified, 0) AS verified_count,
+                       COALESCE(oc.pending, 0) AS pending_count,
+                       oc.last_observed_at,
+                       lr.run_date, lr.status AS last_run_status,
+                       COALESCE(lr.observations_inserted, 0) AS last_run_inserted,
+                       lr.error_code
+                FROM competitor_price_source s
+                LEFT JOIN vendor_competitor_source_permission vp
+                  ON vp.source_id = s.id AND vp.vendor_id = ?
+                LEFT JOIN outlet_competitor_source c
+                  ON c.source_id = s.id AND c.vendor_id = ? AND c.outlet_id = ?
+                LEFT JOIN LATERAL (
+                    SELECT count(*) AS total,
+                           count(*) FILTER (WHERE o.review_status = 'VERIFIED') AS verified,
+                           count(*) FILTER (WHERE o.review_status = 'PENDING_REVIEW') AS pending,
+                           max(o.observed_at) AS last_observed_at
+                    FROM competitor_price_observation o
+                    WHERE o.vendor_id = ? AND o.outlet_id = ? AND o.source_id = s.id
+                      AND o.observed_at >= (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') - make_interval(days => ?)
+                ) oc ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT r.run_date, r.status, r.observations_inserted, r.error_code
+                    FROM competitor_price_run r
+                    WHERE r.vendor_id = ? AND r.outlet_id = ? AND r.source_id = s.id
+                    ORDER BY r.run_date DESC, r.id DESC
+                    LIMIT 1
+                ) lr ON TRUE
+                WHERE s.enabled = 1 AND (s.vendor_id IS NULL OR s.vendor_id = ?)
+                ORDER BY s.name
+                """;
+        return jdbc.query(sql, (rs, rowNum) -> new SourceView(
+                rs.getLong("id"),
+                rs.getString("source_key"),
+                rs.getString("name"),
+                rs.getString("source_type"),
+                rs.getString("base_url"),
+                rs.getString("access_mode"),
+                rs.getInt("enabled") == 1,
+                rs.getString("postcode"),
+                rs.getString("fulfillment"),
+                rs.getInt("refresh_days"),
+                rs.getInt("observation_count"),
+                rs.getInt("verified_count"),
+                rs.getInt("pending_count"),
+                instant(rs.getObject("last_observed_at", LocalDateTime.class)),
+                rs.getObject("run_date", LocalDate.class) == null ? null
+                        : rs.getObject("run_date", LocalDate.class).toString(),
+                rs.getString("last_run_status"),
+                rs.getInt("last_run_inserted"),
+                rs.getString("error_code")),
+                vendorId, vendorId, outletId, vendorId, outletId, windowDays, vendorId, outletId, vendorId);
+    }
+
+    private List<RunView> loadRuns(long vendorId, long outletId) {
+        String sql = """
+                SELECT r.id, r.source_id, s.source_key, s.name AS source_name, r.run_date,
+                       r.started_at, r.finished_at, r.status, r.products_targeted,
+                       r.observations_inserted, r.observations_skipped, r.error_code,
+                       r.notes, r.egress_ip
+                FROM competitor_price_run r
+                JOIN competitor_price_source s ON s.id = r.source_id
+                WHERE r.vendor_id = ? AND r.outlet_id = ?
+                ORDER BY r.run_date DESC, r.id DESC
+                LIMIT ?
+                """;
+        return jdbc.query(sql, (rs, rowNum) -> new RunView(
+                rs.getLong("id"),
+                rs.getLong("source_id"),
+                rs.getString("source_key"),
+                rs.getString("source_name"),
+                rs.getObject("run_date", LocalDate.class).toString(),
+                instant(rs.getObject("started_at", LocalDateTime.class)),
+                instant(rs.getObject("finished_at", LocalDateTime.class)),
+                rs.getString("status"),
+                rs.getInt("products_targeted"),
+                rs.getInt("observations_inserted"),
+                rs.getInt("observations_skipped"),
+                rs.getString("error_code"),
+                rs.getString("notes"),
+                rs.getString("egress_ip")),
+                vendorId, outletId, MAX_RUNS);
+    }
+
+    static Comparison compare(ProductRow product, List<Tier> tiers, List<Quote> quotes) {
+        Tier ourTier = chooseOurTier(tiers, product.caseQuantity());
+        double ourQuantity = ourTier == null ? 1 : ourTier.quantity();
+        double ourUnitPrice = ourTier == null ? 0 : ourTier.unitPrice();
+        double ourPackPrice = ourTier == null ? 0 : ourTier.price();
+
+        Map<String, Quote> bestBySource = new LinkedHashMap<>();
+        for (Quote quote : quotes) {
+            if (product.volumeMl() != null && quote.volumeMl() != null
+                    && !product.volumeMl().equals(quote.volumeMl())) {
+                continue;
+            }
+            if (!packMatches(quote.packSize(), ourQuantity)) continue;
+            String key = quote.sourceKey() == null ? "source-" + quote.sourceId() : quote.sourceKey();
+            Quote current = bestBySource.get(key);
+            if (current == null || better(quote, current)) bestBySource.put(key, quote);
+        }
+
+        List<SourcePrice> sourcePrices = new ArrayList<>();
+        String lowestSource = null;
+        Double lowestUnitPrice = null;
+        Double dmUnitPrice = null;
+        for (Map.Entry<String, Quote> entry : bestBySource.entrySet()) {
+            Quote quote = entry.getValue();
+            double unitPrice = round4(quote.observedPrice() / quote.packSize());
+            Double gap = ourUnitPrice > 0 && unitPrice > 0 ? round4(ourUnitPrice / unitPrice - 1) : null;
+            sourcePrices.add(new SourcePrice(entry.getKey(), quote.sourceName(), quote.packSize(),
+                    quote.observedPrice(), unitPrice, quote.perLitre(), quote.observedAt(),
+                    quote.reviewStatus(), quote.priceType(), quote.sourceUrl(),
+                    quote.competitorProductName(), gap));
+            if (lowestUnitPrice == null || unitPrice < lowestUnitPrice) {
+                lowestUnitPrice = unitPrice;
+                lowestSource = entry.getKey();
+            }
+            if (CompetitorPricingPolicy.isDanMurphys(entry.getKey())) dmUnitPrice = unitPrice;
+        }
+        Double gapPct = ourUnitPrice > 0 && lowestUnitPrice != null && lowestUnitPrice > 0
+                ? round4(ourUnitPrice / lowestUnitPrice - 1) : null;
+        boolean dmBelowCost = dmUnitPrice != null && product.unitCost() != null && product.unitCost() > 0
+                && dmUnitPrice < product.unitCost() * 1.08;
+        return new Comparison(ourQuantity, ourUnitPrice, ourPackPrice, lowestSource, lowestUnitPrice, gapPct,
+                dmUnitPrice, dmBelowCost, sourcePrices);
+    }
+
+    private static Tier chooseOurTier(List<Tier> tiers, double caseQuantity) {
+        if (tiers.isEmpty()) return null;
+        double target = caseQuantity > 1.01 ? caseQuantity : 1;
+        Tier best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Tier tier : tiers) {
+            if (tier.quantity() <= 1.01) {
+                if (target <= 1.01) return tier;
+                continue;
+            }
+            double distance = Math.abs(tier.quantity() - target);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = tier;
+            }
+        }
+        return best != null ? best : tiers.get(0);
+    }
+
+    private static boolean packMatches(int packSize, double ourQuantity) {
+        if (packSize <= 0) return false;
+        if (ourQuantity <= 1.01) return packSize == 1;
+        double ratio = packSize / ourQuantity;
+        return ratio >= PACK_TOLERANCE_LOW && ratio <= PACK_TOLERANCE_HIGH;
+    }
+
+    private static boolean better(Quote candidate, Quote current) {
+        int candidateRank = rank(candidate);
+        int currentRank = rank(current);
+        if (candidateRank != currentRank) return candidateRank > currentRank;
+        return candidate.observedAt().compareTo(current.observedAt()) > 0;
+    }
+
+    private static int rank(Quote quote) {
+        int rank = 0;
+        if ("VERIFIED".equalsIgnoreCase(quote.reviewStatus())) rank += 4;
+        if ("STANDARD".equalsIgnoreCase(quote.priceType())) rank += 2;
+        return rank;
+    }
+
+    private static String instant(LocalDateTime value) {
+        return value == null ? null : value.toInstant(ZoneOffset.UTC).toString();
+    }
+
+    private static double round4(double value) {
+        return Math.round(value * 10000d) / 10000d;
+    }
+
+    public record Overview(String generatedAt, long vendorId, long outletId, String timezone, int windowDays,
+                           int topN, Summary summary, List<SourceView> sources, List<RunView> runs,
+                           List<ItemView> items, long asOfEpochSeconds) {
+    }
+
+    public record Summary(int products, int productsWithQuotes, int quotes, int verifiedQuotes,
+                          int pendingQuotes, int sourcesReporting, int pendingReview, int dmBelowCost,
+                          String lastObservedAt) {
+    }
+
+    public record SourceView(long id, String sourceKey, String name, String sourceType, String baseUrl,
+                             String accessMode, boolean enabled, String postcode, String fulfillment,
+                             int refreshDays, int observationCount, int verifiedCount, int pendingCount,
+                             String lastObservedAt, String lastRunDate, String lastRunStatus,
+                             int lastRunInserted, String lastRunError) {
+    }
+
+    public record RunView(long id, long sourceId, String sourceKey, String sourceName, String runDate,
+                          String startedAt, String finishedAt, String status, int productsTargeted,
+                          int observationsInserted, int observationsSkipped, String errorCode,
+                          String notes, String egressIp) {
+    }
+
+    public record Tier(double quantity, double price, double unitPrice) {
+    }
+
+    public record Quote(long id, long productId, long sourceId, String sourceKey, String sourceName,
+                        String sourceType, String competitorProductName, String barcode, Integer volumeMl,
+                        int packSize, String priceType, double observedPrice, Double memberPrice,
+                        Double unitPrice, String unitPriceBasis, Double perLitre, String observedAt,
+                        String reviewStatus, String matchMethod, Double matchConfidence, String sourceUrl,
+                        String evidenceUrl, String postcode, String fulfillment, Long runId,
+                        String priceTaxBasis) {
+    }
+
+    public record SourcePrice(String sourceKey, String sourceName, int packSize, double packPrice,
+                              double unitPrice, Double perLitre, String observedAt, String reviewStatus,
+                              String priceType, String sourceUrl, String competitorProductName, Double gapPct) {
+    }
+
+    public record Comparison(double ourQuantity, double ourUnitPrice, double ourPackPrice, String lowestSource,
+                             Double lowestUnitPrice, Double gapPct, Double dmUnitPrice, boolean dmBelowCost,
+                             List<SourcePrice> sources) {
+    }
+
+    public record ItemView(long productId, String name, Integer volumeMl, Double abv, String vintage,
+                           double caseQuantity, double units28d, Double unitCost, List<Tier> tiers,
+                           Comparison comparison, List<Quote> quotes,
+                           List<Map<String, Object>> reference) {
+    }
+
+    public record ProductRow(long productId, String name, Integer volumeMl, Double abv, String vintage,
+                             double caseQuantity, double units28d, Double unitCost) {
+    }
+}

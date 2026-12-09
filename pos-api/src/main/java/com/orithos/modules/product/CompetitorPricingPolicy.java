@@ -3,6 +3,7 @@ package com.orithos.modules.product;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -61,7 +62,7 @@ public final class CompetitorPricingPolicy {
         double weighted = 0;
         for (SourcePrice source : sources) {
             if (source == null || !(source.perLitre() > 0)) continue;
-            double weight = "danmurphys".equals(source.sourceKey()) ? config.dmWeight() : config.otherWeight();
+            double weight = isDanMurphys(source.sourceKey()) ? config.dmWeight() : config.otherWeight();
             weighted += source.perLitre() * weight;
             totalWeight += weight;
         }
@@ -79,7 +80,7 @@ public final class CompetitorPricingPolicy {
         if (stale) reasons.add("STALE_MARKET_DATA");
 
         double dmPerLitre = sources.stream()
-                .filter(s -> s != null && "danmurphys".equals(s.sourceKey()))
+                .filter(s -> s != null && isDanMurphys(s.sourceKey()))
                 .mapToDouble(SourcePrice::perLitre)
                 .min().orElse(0);
         if (dmPerLitre > 0 && costPerUnit > 0 && dmPerLitre * volumeMl / 1000d < costPerUnit * 1.08) {
@@ -125,6 +126,19 @@ public final class CompetitorPricingPolicy {
 
     private static double refMax(double a, double b) {
         return Math.max(a, b);
+    }
+
+    /**
+     * Dan Murphy's is seeded as {@code dan-murphys}; older callers and tests use
+     * {@code danmurphys}. Normalise before applying the dedicated 0.40 weight.
+     */
+    public static boolean isDanMurphys(String sourceKey) {
+        if (sourceKey == null) return false;
+        StringBuilder normalized = new StringBuilder(sourceKey.length());
+        for (char value : sourceKey.toLowerCase(Locale.ROOT).toCharArray()) {
+            if (Character.isLetterOrDigit(value)) normalized.append(value);
+        }
+        return "danmurphys".equals(normalized.toString());
     }
 
     static double roundUpToFiveCents(double value) {

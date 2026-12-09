@@ -41,6 +41,7 @@ const NO_STORE_PAGES = new Set([
   "/reports/weekly-sales",
   "/stock/replenishment",
   "/stock/price-suggestions",
+  "/stock/competitor-prices",
   "/settings/company/date-time",
 ]);
 

@@ -72,6 +72,13 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
     icon: "inventory",
     items: [
       { label: "Products", href: "/products", permission: "stock.products.view" },
+      {
+        label: "Competitor prices",
+        href: "/stock/competitor-prices",
+        permission: "stock.products.view",
+        adminOnly: true,
+        hint: "Daily retail prices, market gaps, and collection health",
+      },
       { label: "Purchasing", href: "/purchases", matchHrefs: ["/invoices", "/stock/replenishment"], anyPermissions: ["stock.purchases", "stock.replenishment", "stock.invoices", "stock.suppliers"] },
     ],
   },
