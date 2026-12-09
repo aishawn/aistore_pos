@@ -6,6 +6,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,5 +59,62 @@ class WineLexiconTest {
     void chineseBbqCanonicalises() {
         assertEquals("bbq", WineLexicon.canonicalFoodOne("Chinese BBQ"));
         assertEquals(List.of("bbq"), WineLexicon.canonicalFood(List.of("Chinese BBQ")));
+    }
+
+    @Test
+    void expandedVarietalsAreRecognised() {
+        assertEquals("Grüner Veltliner", WineLexicon.infer("Grüner Veltliner 2023", "Wine", "Wine", null).varietal());
+        assertEquals("Nebbiolo", WineLexicon.infer("Barolo Nebbiolo 2019", "Wine", "Wine", null).varietal());
+        assertEquals("Semillon", WineLexicon.infer("Hunter Valley Semillon", "Wine", "Wine", null).varietal());
+        assertEquals("Albariño", WineLexicon.infer("Albarino 750ml", "Wine", "Wine", null).varietal());
+        assertEquals("white", WineLexicon.infer("Vermentino 750ml", "Wine", "Wine", null).wineType());
+    }
+
+    @Test
+    void blendsUseTheirOwnProfileInsteadOfASingleVarietal() {
+        assertEquals("Grenache Shiraz Mourvèdre",
+                WineLexicon.infer("GSM 2022", "Wine", "Wine", null).varietal());
+        assertEquals("Cabernet Merlot",
+                WineLexicon.infer("Cabernet Merlot 750ml", "Wine", "Wine", null).varietal());
+        assertEquals("Semillon Sauvignon Blanc",
+                WineLexicon.infer("Semillon Sauvignon Blanc 2023", "Wine", "Wine", null).varietal());
+    }
+
+    @Test
+    void brandWordsAreNotMistakenForVarietalsOrTypes() {
+        WineProfile rosemount = WineLexicon.infer("Rosemount Estate 750ml", "Wine", "Wine", null);
+        assertNotEquals("Rosé", rosemount.varietal());
+        assertNotEquals("rose", rosemount.wineType());
+
+        WineProfile porter = WineLexicon.infer("Porter's Ale 375ml", "Beer", "Beer", null);
+        assertNotEquals("Port", porter.varietal());
+        assertFalse(WineLexicon.looksLikeWine("Porter's Ale 375ml", "Beer", "Beer"));
+    }
+
+    @Test
+    void accentedVarietalNamesFoldToAscii() {
+        assertEquals("rose", WineLexicon.infer("Rosé 2023", "Wine", "Wine", null).wineType());
+        assertEquals("white", WineLexicon.infer("Grüner Veltliner 750ml", "Wine", "Wine", null).wineType());
+        assertEquals("Mourvèdre", WineLexicon.infer("Mourvèdre 2021", "Wine", "Wine", null).varietal());
+    }
+
+    @Test
+    void chineseDishesCanonicaliseToMatcherTags() {
+        assertEquals("steak", WineLexicon.canonicalFoodOne("牛排"));
+        assertEquals("lamb", WineLexicon.canonicalFoodOne("羊排"));
+        assertEquals("seafood", WineLexicon.canonicalFoodOne("生蚝"));
+        assertEquals("spicy", WineLexicon.canonicalFoodOne("火锅"));
+        assertEquals("dessert", WineLexicon.canonicalFoodOne("甜点"));
+        assertEquals("asian", WineLexicon.canonicalFoodOne("中餐"));
+        assertNull(WineLexicon.canonicalFoodOne(""));
+    }
+
+    @Test
+    void varietalStylePriorFeedsQuestionParsing() {
+        WineProfile shiraz = WineLexicon.varietalProfile("Do you have a Shiraz?");
+        assertNotNull(shiraz);
+        assertEquals("Shiraz", shiraz.varietal());
+        assertTrue(shiraz.inferred());
+        assertNull(WineLexicon.varietalProfile("Do you have any wine?"));
     }
 }

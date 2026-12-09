@@ -123,6 +123,31 @@ class WineMatcherTest {
                 > matcher.score(unknownTaste, profile).match());
     }
 
+    @Test
+    void bestMatchCardKeepsTheHighestScoringWine() {
+        WineCandidate cabernet = named(80, "Cabernet Sauvignon", "18.00", 9);
+        WineCandidate merlot = named(81, "Merlot", "25.00", 9);
+        WineCandidate shiraz = named(82, "Shiraz", "40.00", 9);
+        CustomerWineProfile cabernetProfile = new CustomerWineProfile(
+                "red", null, null, 0.90, 0.88, 0.55, 0.70, 0.80, List.of(), "dinner");
+
+        List<WineMatcher.ScoredWine> scored = matcher.match(List.of(cabernet, merlot, shiraz), cabernetProfile);
+        WineMatcher.TierPick pick = matcher.pickThree(scored);
+
+        assertEquals(80L, scored.get(0).wine().productId());
+        assertEquals(80L, pick.bestMatch().wine().productId(),
+                "Best Match must be the top-scoring wine, not a price-tier reshuffle");
+        assertEquals(3, pick.asList().size());
+        assertTrue(pick.goodValue().wine().effectivePrice().compareTo(pick.premium().wine().effectivePrice()) <= 0);
+    }
+
+    private static WineCandidate named(long id, String name, String price, int stock) {
+        WineProfile profile = WineLexicon.infer(name, "Wine", "Wine", null);
+        BigDecimal p = new BigDecimal(price);
+        return new WineCandidate(id, name, null, null, "Wine", "Wine", null,
+                p, p, false, new BigDecimal(stock), true, BigDecimal.ONE, profile);
+    }
+
     private static WineCandidate wine(long id, String name, String type, String price, int stock) {
         WineProfile profile = switch (type) {
             case "white" -> WineLexicon.infer(name.contains("Chard") ? "Chardonnay" : "Sauvignon Blanc", "Wine", "Wine", null);

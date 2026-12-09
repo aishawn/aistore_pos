@@ -59,52 +59,35 @@ public final class WineMatcher {
             return new TierPick(null, null, null);
         }
         List<ScoredWine> unique = distinctProducts(scored);
-        ScoredWine bestMatch = unique.get(0);
+        if (unique.size() == 1) {
+            return new TierPick(unique.get(0), null, null);
+        }
 
         List<ScoredWine> byPrice = new ArrayList<>(unique);
         byPrice.sort(Comparator.comparing(s -> s.wine().effectivePrice()));
 
-        ScoredWine good = pickBestInPriceBand(byPrice, 0.0, 0.45, bestMatch);
-        if (good == null) good = byPrice.get(0);
+        // The highest-scoring wine is always the "Best Match" card. It is never
+        // relabelled to make room for a price tier, because the card badge would
+        // then contradict the score shown next to it.
+        ScoredWine bestMatch = unique.get(0);
 
-        ScoredWine premium = pickBestInPriceBand(byPrice, 0.55, 1.01, bestMatch);
-        if (premium == null) premium = byPrice.get(byPrice.size() - 1);
-
-        if (Objects.equals(good.wine().productId(), bestMatch.wine().productId()) && unique.size() > 1) {
-            Long goodId = good.wine().productId();
-            ScoredWine nextBest = null;
-            for (ScoredWine s : unique) {
-                if (!s.wine().productId().equals(goodId)) {
-                    nextBest = s;
-                    break;
-                }
-            }
-            if (nextBest != null) bestMatch = nextBest;
-        }
-        if (Objects.equals(premium.wine().productId(), good.wine().productId())
-                || Objects.equals(premium.wine().productId(), bestMatch.wine().productId())) {
-            Long goodId = good.wine().productId();
-            Long bestId = bestMatch.wine().productId();
-            ScoredWine nextPremium = null;
-            for (ScoredWine s : unique) {
-                Long id = s.wine().productId();
-                if (id.equals(goodId) || id.equals(bestId)) continue;
-                if (nextPremium == null
-                        || s.wine().effectivePrice().compareTo(nextPremium.wine().effectivePrice()) > 0) {
-                    nextPremium = s;
-                }
-            }
-            if (nextPremium != null) premium = nextPremium;
-        }
-        if (unique.size() == 1) {
-            return new TierPick(unique.get(0), null, null);
-        }
         if (unique.size() == 2) {
             ScoredWine cheaper = byPrice.get(0);
             ScoredWine dearer = byPrice.get(1);
             ScoredWine better = cheaper.match() >= dearer.match() ? cheaper : dearer;
             return new TierPick(cheaper, better, dearer);
         }
+
+        Set<Long> bestOnly = Set.of(bestMatch.wine().productId());
+        ScoredWine good = pickBestInPriceBand(byPrice, 0.0, 0.45, bestOnly);
+        if (good == null) good = cheapestExcluding(byPrice, bestOnly);
+        if (good == null) good = byPrice.get(0);
+
+        Set<Long> taken = Set.of(good.wine().productId(), bestMatch.wine().productId());
+        ScoredWine premium = pickBestInPriceBand(byPrice, 0.55, 1.01, taken);
+        if (premium == null) premium = priciestExcluding(byPrice, taken);
+        if (premium == null) premium = byPrice.get(byPrice.size() - 1);
+
         return new TierPick(good, bestMatch, premium);
     }
 
@@ -262,7 +245,7 @@ public final class WineMatcher {
     }
 
     private static ScoredWine pickBestInPriceBand(List<ScoredWine> byPrice, double fromFrac, double toFrac,
-                                                 ScoredWine preferNot) {
+                                                 Set<Long> exclude) {
         if (byPrice.isEmpty()) return null;
         int n = byPrice.size();
         int from = Math.min(n - 1, Math.max(0, (int) Math.floor(fromFrac * n)));
@@ -270,20 +253,25 @@ public final class WineMatcher {
         ScoredWine best = null;
         for (int i = from; i < to; i++) {
             ScoredWine s = byPrice.get(i);
+            if (exclude.contains(s.wine().productId())) continue;
             if (best == null || s.match() > best.match()) best = s;
         }
-        if (best != null && preferNot != null
-                && Objects.equals(best.wine().productId(), preferNot.wine().productId())
-                && to - from > 1) {
-            ScoredWine alt = null;
-            for (int i = from; i < to; i++) {
-                ScoredWine s = byPrice.get(i);
-                if (Objects.equals(s.wine().productId(), preferNot.wine().productId())) continue;
-                if (alt == null || s.match() > alt.match()) alt = s;
-            }
-            if (alt != null) return alt;
-        }
         return best;
+    }
+
+    private static ScoredWine cheapestExcluding(List<ScoredWine> byPrice, Set<Long> exclude) {
+        for (ScoredWine s : byPrice) {
+            if (!exclude.contains(s.wine().productId())) return s;
+        }
+        return null;
+    }
+
+    private static ScoredWine priciestExcluding(List<ScoredWine> byPrice, Set<Long> exclude) {
+        for (int i = byPrice.size() - 1; i >= 0; i--) {
+            ScoredWine s = byPrice.get(i);
+            if (!exclude.contains(s.wine().productId())) return s;
+        }
+        return null;
     }
 
     private static List<ScoredWine> distinctProducts(List<ScoredWine> scored) {
