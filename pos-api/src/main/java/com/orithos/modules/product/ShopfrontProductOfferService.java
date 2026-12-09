@@ -67,9 +67,19 @@ public class ShopfrontProductOfferService {
             } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
                 throw new IllegalStateException("Invalid Shopfront promotion snapshot", e);
             }
+            // A whole-catalogue offer lookup used to walk every promotion for
+            // every mapped product (O(products x promotions)) and could stall a
+            // recommendation for tens of seconds. Index single-product
+            // promotions once when the caller asks for a large product set.
+            Map<String, List<JsonNode>> singleItemIndex = productIds.size() > 500
+                    ? indexSingleItemPromotions(snapshot) : null;
             for (JsonNode mapping : mappings) {
-                var offers = matchingOffers(snapshot, mapping.path("source_product_id").asText(),
-                        mapping.path("shopfront_outlet").asText(), syncedAt, now, forCheckout);
+                String sourceId = mapping.path("source_product_id").asText();
+                var offers = singleItemIndex == null
+                        ? matchingOffers(snapshot, sourceId,
+                                mapping.path("shopfront_outlet").asText(), syncedAt, now, forCheckout)
+                        : matchingOffers(singleItemIndex.getOrDefault(sourceId, List.of()), sourceId,
+                                mapping.path("shopfront_outlet").asText(), syncedAt, now, forCheckout);
                 if (!offers.isEmpty()) result.computeIfAbsent(mapping.path("id").asLong(), ignored -> new ArrayList<>()).addAll(offers);
             }
             result.replaceAll((id, offers) -> offers.stream().distinct().sorted(
@@ -84,12 +94,19 @@ public class ShopfrontProductOfferService {
 
     static List<Offer> matchingOffers(JsonNode snapshot, String sourceId, String sourceOutlet,
                                       Instant syncedAt, Instant now, boolean forCheckout) {
+        List<JsonNode> promotions = new ArrayList<>();
+        if (snapshot != null) snapshot.forEach(promotions::add);
+        return matchingOffers(promotions, sourceId, sourceOutlet, syncedAt, now, forCheckout);
+    }
+
+    static List<Offer> matchingOffers(List<JsonNode> promotions, String sourceId, String sourceOutlet,
+                                      Instant syncedAt, Instant now, boolean forCheckout) {
         List<Offer> result = new ArrayList<>();
         if (forCheckout && snapshotExpired(syncedAt, now)) {
             return result;
         }
         if (sourceOutlet == null || sourceOutlet.isBlank()) return result;
-        for (JsonNode promotion : snapshot) {
+        for (JsonNode promotion : promotions) {
             if (!promotion.path("active").asBoolean()
                     || promotion.path("express").asBoolean() || promotion.path("mixCriteria").asBoolean()
                     || promotion.hasNonNull("activatedBy") || promotion.hasNonNull("schedule")
@@ -140,6 +157,24 @@ public class ShopfrontProductOfferService {
             }
         }
         return result;
+    }
+
+    /** Group single-product promotions by the Shopfront product id they name. */
+    static Map<String, List<JsonNode>> indexSingleItemPromotions(JsonNode snapshot) {
+        Map<String, List<JsonNode>> index = new LinkedHashMap<>();
+        if (snapshot == null) return index;
+        for (JsonNode promotion : snapshot) {
+            JsonNode criteria = promotion.path("criteria");
+            if (!criteria.isArray() || criteria.size() != 1) continue;
+            JsonNode items = criteria.get(0).path("items");
+            if (!items.isArray() || items.size() != 1) continue;
+            JsonNode product = items.get(0).path("item");
+            if (!"Product".equals(product.path("__typename").asText())) continue;
+            String id = product.path("id").asText();
+            if (id.isBlank()) continue;
+            index.computeIfAbsent(id, ignored -> new ArrayList<>()).add(promotion);
+        }
+        return index;
     }
 
     private static Instant date(JsonNode node) {

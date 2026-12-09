@@ -346,11 +346,18 @@ public final class WineMatcher {
 
     private static List<ScoredWine> distinctProducts(List<ScoredWine> scored) {
         List<ScoredWine> out = new ArrayList<>();
-        Set<Long> seen = new HashSet<>();
+        Set<Long> seenIds = new HashSet<>();
+        Set<String> seenNames = new HashSet<>();
         for (ScoredWine s : scored) {
-            if (seen.add(s.wine().productId())) out.add(s);
+            String key = normalizeName(s.wine().name());
+            if (seenIds.add(s.wine().productId()) && (key.isEmpty() || seenNames.add(key))) out.add(s);
         }
         return out;
+    }
+
+    /** Duplicate catalogue rows share a display name but not a product id. */
+    static String normalizeName(String name) {
+        return name == null ? "" : name.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
     }
 
     private static double averagePresent(double... values) {

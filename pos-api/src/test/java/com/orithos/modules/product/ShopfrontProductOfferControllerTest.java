@@ -56,4 +56,28 @@ class ShopfrontProductOfferControllerTest {
         assertEquals(List.of(), ShopfrontProductOfferService.matchingOffers(snapshot, "other-sku", "shop", now, now));
         assertEquals(List.of(), ShopfrontProductOfferService.matchingOffers(snapshot, "sku", "other-shop", now, now));
     }
+
+    @Test
+    void singleItemIndexMatchesTheFullPromotionScan() throws Exception {
+        var snapshot = json.readTree("""
+                [
+                  {"name":"Bottle special","active":true,"customerGroups":[],"outlets":[{"id":"shop"}],
+                   "criteria":[{"type":"SELL_TOTAL","quantityType":"EXACT","buyAmountType":"QUANTITY",
+                   "buyAmount":1,"discountAmount":18,"items":[{"item":{"__typename":"Product","id":"sku"}}]}]},
+                  {"name":"Two bottle deal","active":true,"customerGroups":[],"outlets":[{"id":"shop"}],
+                   "criteria":[{"type":"SELL_TOTAL","quantityType":"EXACT","buyAmountType":"QUANTITY",
+                   "buyAmount":2,"discountAmount":30,"items":[{"item":{"__typename":"Product","id":"sku"}}]}]},
+                  {"name":"Other product","active":true,"customerGroups":[],"outlets":[{"id":"shop"}],
+                   "criteria":[{"type":"SELL_TOTAL","quantityType":"EXACT","buyAmountType":"QUANTITY",
+                   "buyAmount":1,"discountAmount":9,"items":[{"item":{"__typename":"Product","id":"other"}}]}]}
+                ]
+                """);
+        var now = Instant.parse("2026-11-23T02:30:00Z");
+        var index = ShopfrontProductOfferService.indexSingleItemPromotions(snapshot);
+
+        assertEquals(
+                ShopfrontProductOfferService.matchingOffers(snapshot, "sku", "shop", now, now),
+                ShopfrontProductOfferService.matchingOffers(index.getOrDefault("sku", List.of()),
+                        "sku", "shop", now, now, false));
+    }
 }

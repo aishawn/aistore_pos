@@ -192,6 +192,19 @@ class WineMatcherTest {
         assertEquals(73L, scored.get(0).wine().productId());
     }
 
+    @Test
+    void duplicateCatalogueNamesDoNotFillTwoRecommendationSlots() {
+        WineCandidate cheap = named(74, "Brown Bros Tarrango 750ML", "4.99", 30);
+        WineCandidate dear = named(75, "Brown Bros Tarrango 750ML", "19.99", 30);
+        WineCandidate other = named(76, "Heathcote Shiraz 750ML", "21.99", 30);
+        CustomerWineProfile profile = new CustomerWineProfile(
+                "red", null, null, null, null, null, null, null, List.of(), null);
+
+        List<WineMatcher.ScoredWine> scored = matcher.match(List.of(cheap, dear, other), profile);
+
+        assertEquals(2, matcher.pickThree(scored).asList().size());
+    }
+
     private static WineCandidate withAbv(WineCandidate wine, double abv) {
         return new WineCandidate(wine.productId(), wine.name(), wine.description(), wine.image(),
                 wine.categoryName(), wine.familyName(), wine.brandName(), wine.listPrice(), wine.sellPrice(),
