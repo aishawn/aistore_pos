@@ -267,6 +267,14 @@ public final class WineLexicon {
                     List.of("Dry", "Medium", "Soft"),
                     List.of("pasta", "pizza"),
                     "Soft, almond finish"),
+            // Brown Brothers Tarango is a sweet red, not a generic dry red. Without
+            // this style entry "sweet red" returned dry Cabernet and the generic
+            // fallback classified it as a full-bodied steak wine.
+            v("tarango", "red", "Tarango", 0.25, 0.55, 0.85, 0.10, 0.25,
+                    List.of("Red Berry", "Sweet Spice"),
+                    List.of("Sweet", "Medium", "Fruity"),
+                    List.of("dessert", "spicy", "party"),
+                    "Sweet, fruity finish"),
             v("lagrein", "red", "Lagrein", 0.80, 0.75, 0.65, 0.35, 0.60,
                     List.of("Dark Berry", "Violet"),
                     List.of("Dry", "Medium-Full", "Structured"),
@@ -505,36 +513,30 @@ public final class WineLexicon {
                 "grenache", "tempranillo", "sangiovese")) {
             return "red";
         }
-        return "red";
+        // No colour word and no varietal: the bottle colour is genuinely unknown.
+        // Defaulting to red invented a "very dry, full body" profile for products
+        // such as Brown Brothers Tarango and then ranked them as steak pairings.
+        return null;
     }
 
+    /**
+     * Type-level fallback. It carries the colour label only: the store has no
+     * bottle-specific dryness, body, oak, tannin or pairing data for these rows,
+     * so inventing typical values made every generic red look like a steak-ready
+     * full-bodied wine. A missing value is scored as unknown, not as a match.
+     */
     private static WineProfile defaultForType(String type, String region, String vintage) {
-        return switch (type == null ? "red" : type) {
-            case "white" -> new WineProfile("white", "White Wine", region, vintage,
-                    0.70, 0.45, 0.60, 0.20, 0.08,
-                    List.of("Citrus", "Floral"), List.of("Dry", "Light-Medium"),
-                    List.of("fish", "chicken", "seafood"), "Fresh finish", true);
-            case "rose" -> new WineProfile("rose", "Rosé", region, vintage,
-                    0.65, 0.40, 0.70, 0.10, 0.15,
-                    List.of("Strawberry", "Citrus"), List.of("Dry", "Light", "Fresh"),
-                    List.of("seafood", "chicken", "party"), "Fresh berry finish", true);
-            case "sparkling" -> new WineProfile("sparkling", "Sparkling", region, vintage,
-                    0.60, 0.40, 0.65, 0.00, 0.05,
-                    List.of("Apple", "Citrus"), List.of("Dry", "Light", "Fizzy"),
-                    List.of("seafood", "party", "gift"), "Crisp sparkling finish", true);
-            case "champagne" -> new WineProfile("champagne", "Champagne", region, vintage,
-                    0.75, 0.50, 0.50, 0.15, 0.05,
-                    List.of("Brioche", "Citrus"), List.of("Dry", "Medium"),
-                    List.of("seafood", "gift", "special"), "Fine lingering bubbles", true);
-            case "fortified" -> new WineProfile("fortified", "Fortified", region, vintage,
-                    0.30, 0.90, 0.80, 0.65, 0.35,
-                    List.of("Dried Fruit", "Oak"), List.of("Rich", "Full Body"),
-                    List.of("cheese"), "Warming finish", true);
-            default -> new WineProfile("red", "Red Wine", region, vintage,
-                    0.78, 0.72, 0.60, 0.50, 0.60,
-                    List.of("Berry", "Spice"), List.of("Dry", "Medium-Full"),
-                    List.of("steak", "pasta", "bbq"), "Savoury finish", true);
+        if (type == null || type.isBlank()) return WineProfile.empty(null);
+        String label = switch (type) {
+            case "white" -> "White Wine";
+            case "rose" -> "Rosé";
+            case "sparkling" -> "Sparkling";
+            case "champagne" -> "Champagne";
+            case "fortified" -> "Fortified";
+            default -> "Red Wine";
         };
+        return new WineProfile(type, label, region, vintage, null, null, null, null, null,
+                List.of(), List.of(), List.of(), null, true);
     }
 
     private static Varietal matchVarietal(String blob) {
@@ -637,10 +639,11 @@ public final class WineLexicon {
         expanded = expanded.replaceAll("\\bp\\s+noir\\b", "pinot noir");
         expanded = expanded.replaceAll("\\bp\\s+blanc\\b", "pinot blanc");
         expanded = expanded.replaceAll("\\bs\\s+blanc\\b", "sauvignon blanc");
-        expanded = expanded.replaceAll("\\bcab\\s+sauv\\w*", "cabernet sauvignon");
+        expanded = expanded.replaceAll("\\bcab\\s+sau?\\w*", "cabernet sauvignon");
         expanded = expanded.replaceAll("\\bcab\\s+merl\\w*", "cabernet merlot");
+        expanded = expanded.replaceAll("\\bs\\s+blanc\\b", "sauvignon blanc");
+        expanded = expanded.replaceAll("\\bs\\s+b\\b", "sauvignon blanc");
         expanded = expanded.replaceAll("\\bshiraz\\s+cab\\w*", "shiraz cabernet");
-
         String[] tokens = expanded.split(" ", -1);
         boolean changed = false;
         for (int i = 0; i < tokens.length; i++) {
@@ -656,10 +659,17 @@ public final class WineLexicon {
     private static final Map<String, String> TOKEN_EXPANSIONS = Map.ofEntries(
             Map.entry("shz", "shiraz"),
             Map.entry("srz", "shiraz"),
+            Map.entry("shirz", "shiraz"),
+            Map.entry("shraz", "shiraz"),
+            Map.entry("syra", "syrah"),
             Map.entry("chd", "chardonnay"),
             Map.entry("chard", "chardonnay"),
+            Map.entry("chardy", "chardonnay"),
             Map.entry("cab", "cabernet"),
             Map.entry("sauv", "sauvignon"),
+            Map.entry("savv", "sauvignon"),
+            Map.entry("sav", "sauvignon"),
+            Map.entry("sb", "sauvignon blanc"),
             Map.entry("merl", "merlot"),
             Map.entry("mosc", "moscato"),
             Map.entry("ries", "riesling"),
@@ -668,6 +678,8 @@ public final class WineLexicon {
             Map.entry("tmpr", "tempranillo"),
             Map.entry("sang", "sangiovese"),
             Map.entry("nebb", "nebbiolo"),
+            Map.entry("docetto", "dolcetto"),
+            Map.entry("dolc", "dolcetto"),
             Map.entry("viog", "viognier"),
             Map.entry("sem", "semillon"),
             Map.entry("ssb", "semillon sauvignon"),

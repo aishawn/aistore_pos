@@ -175,6 +175,14 @@ public class WinePitchService {
         if (profile == null) return "I don't have verified tasting details for this bottle yet.";
         String varietal = profile.varietal() == null || profile.varietal().isBlank()
                 ? wine.name() : profile.varietal();
+        List<String> foods = customer != null && !customer.food().isEmpty()
+                ? customer.food() : profile.foodTags();
+        String foodPhrase = foodPhrase(foods);
+        if (profile.dryness() == null && profile.body() == null
+                && profile.aromaTags().isEmpty() && foodPhrase.isBlank()) {
+            String colour = profile.wineType() == null ? "" : " " + profile.wineType();
+            return "This is a" + colour + " wine in stock; bottle-specific tasting notes are not recorded yet.";
+        }
         StringBuilder text = new StringBuilder("The current style profile lists this ").append(varietal);
         List<String> traits = new java.util.ArrayList<>();
         if (profile.dryness() != null) traits.add(drynessLabel(profile.dryness()).toLowerCase(Locale.ROOT));
@@ -184,9 +192,6 @@ public class WinePitchService {
             text.append(" with profile notes of ")
                     .append(String.join(", ", profile.aromaTags().subList(0, Math.min(3, profile.aromaTags().size()))));
         }
-        List<String> foods = customer != null && !customer.food().isEmpty()
-                ? customer.food() : profile.foodTags();
-        String foodPhrase = foodPhrase(foods);
         if (!foodPhrase.isBlank()) text.append("; suggested pairings include ").append(foodPhrase);
         if ("30s".equals(length) && profile.finishNote() != null && !profile.finishNote().isBlank()) {
             text.append(". The profile also notes a ").append(profile.finishNote().toLowerCase(Locale.ROOT));

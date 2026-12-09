@@ -15,6 +15,19 @@ import java.util.Set;
  */
 public final class WineMatcher {
 
+    /** Labels used when a row only has a colour, not a bottle-specific profile. */
+    private static final Set<String> GENERIC_VARIETALS = Set.of(
+            "Red Wine", "White Wine", "Rosé", "Sparkling", "Champagne", "Fortified",
+            "Orange Wine", "Skin Contact", "Port", "Sherry");
+
+    /**
+     * Single-serve and half bottles are legitimate products, but a customer who
+     * asks for "a bottle of red" is not served by a 187 mL bottle as the top pick.
+     * The score keeps them available without letting them win by being cheapest.
+     */
+    private static final java.util.regex.Pattern SMALL_FORMAT = java.util.regex.Pattern.compile(
+            "\\b(\\d{3})\\s*ml\\b|\\b(\\d{1,2})\\s*cl\\b", java.util.regex.Pattern.CASE_INSENSITIVE);
+
     public record ScoredWine(
             WineCandidate wine,
             double match,
@@ -153,7 +166,7 @@ public final class WineMatcher {
     }
 
     ScoredWine score(WineCandidate wine, CustomerWineProfile profile) {
-        WineProfile p = wine.profile() != null ? wine.profile() : WineProfile.empty("red");
+        WineProfile p = wine.profile() != null ? wine.profile() : WineProfile.empty(null);
         double dryness = closeness(profile.dryness(), p.dryness());
         double body = closeness(profile.body(), p.body());
         double fruit = closeness(profile.fruitiness(), p.fruitiness());
@@ -170,18 +183,59 @@ public final class WineMatcher {
         if (profile.fruitiness() != null) { acc += 0.10 * fruit; weight += 0.10; }
         if (profile.oak() != null) { acc += 0.08 * oak; weight += 0.08; }
         if (profile.tannin() != null) { acc += 0.10 * tannin; weight += 0.10; }
+        boolean noTastePreference = profile.dryness() == null && profile.body() == null
+                && profile.fruitiness() == null && profile.oak() == null && profile.tannin() == null
+                && profile.food().isEmpty();
+        if (noTastePreference) {
+            // "Recommend a red" still means a typical dry table wine. Without this
+            // prior every wine scored the same and the cheapest product won, which
+            // put dessert styles and single serves at the top of a generic request.
+            acc += 0.30 * closeness(0.78, p.dryness());
+            acc += 0.14 * closeness(0.58, p.body());
+            weight += 0.44;
+        }
         double occasion = occasionBoost(profile.occasion(), wine, p);
         acc += 0.08 * occasion;
         weight += 0.08;
         double match = weight == 0 ? 0.72 : acc / weight;
 
         double stockPenalty = stockFactor(wine.stock(), wine.trackInventory());
-        match = clamp(match * stockPenalty);
+        // A colour-only fallback and a name-inferred profile are weaker evidence
+        // than a parsed varietal; a standard bottle is more useful than a 187 mL
+        // single serve. Both are soft penalties so a specific small bottle can
+        // still win when nothing else matches the request.
+        match = clamp(match * stockPenalty * profileQuality(p) * formatFactor(wine.name()));
 
         double business = clamp(0.55 + 0.45 * stockFactor(wine.stock(), wine.trackInventory()));
         if (wine.onPromotion()) business = clamp(business + 0.08);
-        double confidence = clamp(0.55 + 0.2 * (p.inferred() ? 0.7 : 1.0) + 0.25 * match);
+        double confidence = clamp((0.55 + 0.2 * (p.inferred() ? 0.7 : 1.0) + 0.25 * match)
+                * profileQuality(p));
         return new ScoredWine(wine, match, dryness, body, food, taste, business, confidence);
+    }
+
+    static double profileQuality(WineProfile p) {
+        if (p == null || p.wineType() == null) return 0.82;
+        String varietal = p.varietal();
+        if (varietal == null || varietal.isBlank() || GENERIC_VARIETALS.contains(varietal)) return 0.93;
+        return 1.0;
+    }
+
+    static double formatFactor(String name) {
+        if (name == null || name.isBlank()) return 1.0;
+        var matcher = SMALL_FORMAT.matcher(name);
+        if (!matcher.find()) return 1.0;
+        double millilitres;
+        try {
+            millilitres = matcher.group(1) != null
+                    ? Double.parseDouble(matcher.group(1))
+                    : Double.parseDouble(matcher.group(2)) * 10.0;
+        } catch (NumberFormatException ignored) {
+            return 1.0;
+        }
+        if (millilitres <= 250) return 0.72;
+        if (millilitres <= 375) return 0.88;
+        if (millilitres <= 500) return 0.95;
+        return 1.0;
     }
 
     private static CustomerWineProfile profileFrom(WineCandidate current) {

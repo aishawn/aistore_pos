@@ -134,8 +134,24 @@ class WineLexiconTest {
     }
 
     @Test
-    void varietalStylePriorFeedsQuestionParsing() {
-        WineProfile shiraz = WineLexicon.varietalProfile("Do you have a Shiraz?");
+    void abbreviatedShirazResolvesAndUnknownBottlesDoNotInventRedTaste() {
+        assertEquals("Shiraz",
+                WineLexicon.infer("RED HILL HEATHCOTE SHIRZ 750ML", "WINE", "WINE", null).varietal());
+
+        WineProfile unknown = WineLexicon.infer("BROWN BROS TARRANGO 750ML", "WINE", "WINE", null);
+        assertNull(unknown.wineType());
+        assertNull(unknown.dryness());
+        assertTrue(unknown.foodTags().isEmpty());
+
+        WineProfile colourOnly = WineLexicon.infer("MYSTERY RED 750ML", "WINE", "WINE", null);
+        assertEquals("red", colourOnly.wineType());
+        assertEquals("Red Wine", colourOnly.varietal());
+        assertNull(colourOnly.dryness());
+        assertTrue(colourOnly.foodTags().isEmpty());
+    }
+
+    @Test
+    void varietalStylePriorFeedsQuestionParsing() {        WineProfile shiraz = WineLexicon.varietalProfile("Do you have a Shiraz?");
         assertNotNull(shiraz);
         assertEquals("Shiraz", shiraz.varietal());
         assertTrue(shiraz.inferred());

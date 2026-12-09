@@ -126,6 +126,22 @@ class SommelierCatalogServiceTest {
     }
 
     @Test
+    void listWinesReusesTheShortLivedCatalogueSnapshot() {
+        SommelierProductMapper mapper = mock(SommelierProductMapper.class);
+        SommelierProductMapper.CatalogRow row = new SommelierProductMapper.CatalogRow();
+        row.setId(8L);
+        row.setName("Barossa Shiraz 2022");
+        row.setCategoryName("Wine");
+        when(mapper.listCatalog(1L)).thenReturn(List.of(row));
+        SommelierCatalogService service = new SommelierCatalogService(mapper, new ObjectMapper());
+
+        service.listWines(1L);
+        service.listWines(1L);
+
+        verify(mapper, org.mockito.Mockito.times(1)).listCatalog(1L);
+    }
+
+    @Test
     void listSearchAndLookupUseCurrentOrithosOutlet() {
         SommelierProductMapper mapper = mock(SommelierProductMapper.class);
         when(mapper.listCatalog(1L)).thenReturn(List.of());

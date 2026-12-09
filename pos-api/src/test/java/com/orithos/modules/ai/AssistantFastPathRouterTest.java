@@ -244,6 +244,15 @@ class AssistantFastPathRouterTest {
     }
 
     @Test
+    void wineAvailabilityQuestionsAreNotTreatedAsNamedProductStockLookups() {
+        // A wine type or varietal is a recommendation request in a bottle shop;
+        // only a specific product name belongs to the stock lookup fast path.
+        assertEquals("report_stock", AssistantFastPathRouter.maybeMatch("Amstel 还有吗").intent());
+        assertNull(AssistantFastPathRouter.maybeMatch("雷司令有吗"));
+        assertNull(AssistantFastPathRouter.maybeMatch("红酒还有吗"));
+    }
+
+    @Test
     void routesExplicitDateSalesQuestionsWithoutTheClassifier() {
         for (String question : new String[]{
                 "14,oct sales",

@@ -10,12 +10,25 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class SommelierCatalogService {
 
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {};
 
+    /**
+     * The full-outlet catalogue read is the slowest part of a recommendation
+     * (thousands of rows with price, stock and profile columns). A short cache
+     * keeps repeat questions fast without showing materially stale shelf data;
+     * Shopfront stock itself is synced periodically, not live per sale.
+     */
+    static final long CATALOG_CACHE_TTL_MS = 30_000L;
+
+    private record CachedCatalog(long loadedAt, List<WineCandidate> wines) {}
+
+    private final Map<Long, CachedCatalog> catalogCache = new ConcurrentHashMap<>();
     private final SommelierProductMapper mapper;
     private final ObjectMapper objectMapper;
 
@@ -27,7 +40,20 @@ public class SommelierCatalogService {
     }
 
     public List<WineCandidate> listWines(Long outletId) {
-        return toCandidates(mapper.listCatalog(outletId), true);
+        long key = outletId == null ? -1L : outletId;
+        long now = System.currentTimeMillis();
+        CachedCatalog cached = catalogCache.get(key);
+        if (cached != null && now - cached.loadedAt() < CATALOG_CACHE_TTL_MS) {
+            return cached.wines();
+        }
+        List<WineCandidate> wines = toCandidates(mapper.listCatalog(outletId), true);
+        catalogCache.put(key, new CachedCatalog(now, wines));
+        return wines;
+    }
+
+    /** Test hook: drop the short-lived catalogue snapshot. */
+    void clearCatalogCache() {
+        catalogCache.clear();
     }
 
     public List<WineCandidate> listWines(TenantContext tenant) {

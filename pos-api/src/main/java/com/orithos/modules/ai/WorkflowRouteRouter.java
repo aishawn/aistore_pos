@@ -26,7 +26,7 @@ public final class WorkflowRouteRouter {
             "recommend(?: a)? (?:red|white|rose|sparkling)? ?wine(?:\\s+for .*)?|suggest(?: a)? (?:red|white|rose|sparkling)? ?wine(?:\\s+for .*)?|recommend (?:something|a bottle)(?: in stock)? for .*|what should i serve with .*|pair(?:ing)? .*wine|"
                     + "what wine|wine recommendation|food pairing|"
                     + "(?:red|white|rose|sparkling)? ?wine for .*|suggest something(?: in stock)? for .*|something (?:light|fresh|crisp) under .*|"
-                    + "suggest a wine|recommend a wine|find me (?:a )?wine|"
+                    + "suggest a wine|recommend a wine|find (?:me )?(?:a )?wine|"
                     + "葡萄酒推荐|推荐.*葡萄酒|推荐.*红酒|推荐.*白酒|红酒配牛排|白酒配海鲜|"
                     + "配餐|搭配.*酒|.*配.*酒|适合.*酒|清爽.*酒|晚餐喝什么酒|红酒推荐|白葡萄酒推荐|"
                     + "(?:推荐|帮我(?:推荐|挑选|选)|找).{0,24}(?:酒款|葡萄酒|红酒|白酒|起泡酒|酒)",
@@ -46,6 +46,58 @@ public final class WorkflowRouteRouter {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern WINE_KEYWORD = Pattern.compile(
             "\\bwine\\b|pairing|shiraz|chardonnay|葡萄酒|红酒|白酒|香槟|配餐|配牛排|配海鲜",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * Any product word that unambiguously belongs to the wine aisle. A customer
+     * does not have to phrase a recommendation as "recommend a ... wine": "I need
+     * a white wine under $20", "gift wine", "any Pinot Noir?" and "有没有桃红" are
+     * all the same request, and a probabilistic classifier must not decide
+     * whether they reach the sommelier.
+     */
+    private static final Pattern WINE_SIGNAL = Pattern.compile(
+            "\\bwines?\\b|\\bros[eé]s?(?![a-z0-9])|\\bsparkling\\b|\\bchampagne\\b|\\bprosecco\\b|\\bcava\\b|\\bbrut\\b"
+                    + "|\\bfortified\\b|\\bport\\b|\\bsherry\\b|\\bbubbly\\b|\\bplonk\\b"
+                    + "|\\bbottle of (?:red|white|ros[eé]|wine|bubbly)\\b"
+                    + "|\\b(?:shiraz|syrah|cabernet|merlot|pinot|chardonnay|sauvignon|riesling|malbec|grenache"
+                    + "|tempranillo|moscato|sangiovese|semillon|gruner|albarino|nebbiolo|viognier|gamay|primitivo"
+                    + "|zinfandel|barbera|mourvedre|mataro|vermentino|verdejo|fiano|arneis|colombard"
+                    + "|gewurztraminer|chenin)\\b"
+                    + "|葡萄酒|红酒|白葡萄酒|白酒|干红|干白|起泡酒|气泡酒|香槟|桃红|波特酒|雪莉|西拉|设拉子|赤霞珠|梅洛"
+                    + "|黑皮诺|霞多丽|长相思|雷司令|莫斯卡托|马尔贝克|歌海娜|丹魄|桑娇维塞|赛美蓉|维欧尼|佳美|仙粉黛"
+                    + "|\\b(?:red|white)\\s+(?:under|below|over|between|from|for|with|blend|wine)\\b"
+                    + "|\\b(?:dry|sweet|light|full[- ]?bodied|fruity|oaky|smooth|soft|big|low[- ]?tannin"
+                    + "|not too sweet|easy[- ]drinking|crisp|fresh)\\s+(?:red|white|rose|ros[eé])\\b"
+                    + "|\\bsomething (?:light|fresh|crisp)\\b|\\b(?:nice|good|decent) drop\\b"
+                    + "|\\b(?:something|bottle|drop|gift|present)\\b.{0,40}\\b(?:missus|wife|husband|partner|mum|mom|boss|colleague|friend)\\b"
+                    + "|(?:低度数|无酒精|低酒精|脱醇).{0,8}酒|(?:想喝|喝什么|喝点|来一瓶|来瓶|买一瓶|选一瓶).{0,6}酒",
+            Pattern.CASE_INSENSITIVE);
+    /** "How much is the Shiraz?" is a price lookup, not a recommendation. */
+    private static final Pattern WINE_PRICE_ONLY = Pattern.compile(
+            "^(?:how much (?:is|are|for|does)|what(?:'s| is) the price|what does .* cost).*"
+                    + "|.*(?:多少钱|什么价|价格(?:是)?多少).*",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * Named spirits are outside the sommelier's scope, but routing them there
+     * produces an explicit "use product search" answer instead of a classifier
+     * failure. Quantity questions still fall through to the stock lookup.
+     */
+    private static final Pattern SPIRIT_SIGNAL = Pattern.compile(
+            "\\b(?:whisk(?:y|ey)|vodka|rum|gin|tequila|brandy|cognac|scotch|bourbon|baijiu)\\b"
+                    + "|茅台|五粮液|二锅头|汾酒|泸州老窖|威士忌|伏特加|朗姆酒|金酒|龙舌兰|白兰地",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern STOCK_QUANTITY_WORDS = Pattern.compile(
+            "\\b(?:how many|how much|stock|inventory|left)\\b|多少|几瓶|几件|库存|还有",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * Explicit product search or stock lookup keeps its existing behaviour. A
+     * varietal word alone must not turn "Find Shiraz" into a recommendation; the
+     * recommendation branch still wins for "find me a wine for steak".
+     */
+    private static final Pattern WINE_LOOKUP = Pattern.compile(
+            "^(?:please\\s+)?(?:search|find|look\\s+for|look\\s+up|show\\s+me|where(?:'s| is| are)"
+                    + "|how many|how much|do we have|does .* have|is there|what(?:'s| is) the stock"
+                    + "|stock (?:of|level))\\b"
+                    + "|^(?:帮我)?(?:查一下|查下|查|搜一下|搜下|搜|查找|搜索|找一下|找找|找)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern FOOD_PAIRING_OCCASION = Pattern.compile(
             "\\b(?:steak|lamb|fish|seafood|chicken|pasta|cheese)\\b|牛排|海鲜|羊肉",
@@ -129,7 +181,7 @@ public final class WorkflowRouteRouter {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern ORDER_LOOKUP = Pattern.compile(
             "(?:show|open|view|list|search|find|look up|check)(?:\\s+me)?\\s+(?:the\\s+)?(?:purchase\\s+)?orders?|"
-                    + "(?:purchase\\s+orders?|P[.]?O[.]?s?)\\s*(?:list|lookup)?|"
+                    + "(?:purchase\\s+orders?|(?<![a-z0-9])p[.]?o[.]?s?(?![a-z0-9]))\\s*(?:list|lookup)?|"
                     + "(?:查看|打开|查询|搜索)(?:采购单|采购订单|订单)|采购(?:单|订单)(?:列表|历史)?",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern STOCKTAKE_LOOKUP = Pattern.compile(
@@ -270,8 +322,30 @@ public final class WorkflowRouteRouter {
             }
             return new Override("navigate", "/sommelier");
         }
+        // Common customer wording rarely starts with "recommend a ... wine". Any
+        // unambiguous wine product word is enough unless the sentence is a report,
+        // a workflow history/cost question, an explicit write, or a price lookup.
+        if (WINE_SIGNAL.matcher(normalized).find()
+                && !REPORT_CONTEXT.matcher(normalized).find()
+                && !WORKFLOW_REPORT_CONTEXT.matcher(normalized).find()
+                && !WINE_PRICE_ONLY.matcher(normalized).find()
+                && !WINE_LOOKUP.matcher(normalized).find()) {
+            if (GROCERY_RECOMMEND.matcher(normalized).find()
+                    && !WINE_KEYWORD.matcher(normalized).find()
+                    && !FOOD_PAIRING_OCCASION.matcher(normalized).find()) {
+                return new Override("navigate", "/recommend/grocery");
+            }
+            return new Override("navigate", "/sommelier");
+        }
         if (RECOMMEND_HUB.matcher(normalized).find() && !REPORT_CONTEXT.matcher(normalized).find()) {
             return new Override("navigate", "/recommend");
+        }
+        if (SPIRIT_SIGNAL.matcher(normalized).find()
+                && !STOCK_QUANTITY_WORDS.matcher(normalized).find()
+                && !REPORT_CONTEXT.matcher(normalized).find()
+                && !WORKFLOW_REPORT_CONTEXT.matcher(normalized).find()
+                && !WINE_LOOKUP.matcher(normalized).find()) {
+            return new Override("navigate", "/sommelier");
         }
         return null;
     }

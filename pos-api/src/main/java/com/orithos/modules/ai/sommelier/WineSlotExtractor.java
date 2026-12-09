@@ -3,6 +3,7 @@ package com.orithos.modules.ai.sommelier;
 import com.orithos.modules.ai.sommelier.dto.RecommendRequest;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,13 +33,25 @@ public final class WineSlotExtractor {
             "(?:between|from)\\s*(?:A?\\$\\s*)?(\\d+(?:\\.\\d{1,2})?)\\s*(?:-|–|to|and)\\s*\\$?(\\d+(?:\\.\\d{1,2})?)|"
                     + "\\$?(\\d+(?:\\.\\d{1,2})?)\\s*(?:-|–|到|至|~)\\s*\\$?(\\d+(?:\\.\\d{1,2})?)",
             Pattern.CASE_INSENSITIVE);
+    /** "over $50", "at least $40", "50澳元以上". */
+    private static final Pattern OVER_BUDGET = Pattern.compile(
+            "(?:over|above|more than|at least|minimum|min)\\s*(?:AUD\\s*|A?\\$\\s*)?(\\d+(?:\\.\\d{1,2})?)|"
+                    + "(\\d+(?:\\.\\d{1,2})?)\\s*(?:元|澳元|刀|块)?\\s*(?:以上|起)",
+            Pattern.CASE_INSENSITIVE);
+    /** "around $50", "about 50 dollars", "预算50左右". */
+    private static final Pattern AROUND_BUDGET = Pattern.compile(
+            "(?:around|about|roughly|approximately|approx(?:imately)?|in the region of|budget of|预算)\\s*"
+                    + "(?:AUD\\s*|A?\\$\\s*)?(\\d+(?:\\.\\d{1,2})?)|"
+                    + "(\\d+(?:\\.\\d{1,2})?)\\s*(?:元|澳元|刀|块)?\\s*(?:左右|上下|差不多)",
+            Pattern.CASE_INSENSITIVE);
 
     private static final Pattern RED = Pattern.compile("\\bred\\b|红(?:葡萄)?酒", Pattern.CASE_INSENSITIVE);
     private static final Pattern WHITE = Pattern.compile(
             "\\bwhite\\b|\\bblanc\\b|白葡萄酒|白葡萄", Pattern.CASE_INSENSITIVE);
     private static final Pattern SPARKLING = Pattern.compile(
             "\\bsparkling\\b|\\bchampagne\\b|\\bbubbles\\b|香槟|起泡(?:酒)?|气泡", Pattern.CASE_INSENSITIVE);
-    private static final Pattern ROSE = Pattern.compile("\\bros[eé]\\b|桃红|粉红", Pattern.CASE_INSENSITIVE);
+    private static final Pattern ROSE = Pattern.compile(
+            "\\bros[eé]s?(?![a-z0-9])|桃红|粉红", Pattern.CASE_INSENSITIVE);
     private static final Pattern FORTIFIED = Pattern.compile(
             "\\bfortified\\b|\\bport\\b|\\bsherry\\b|波特酒|雪莉", Pattern.CASE_INSENSITIVE);
 
@@ -194,9 +207,19 @@ public final class WineSlotExtractor {
                 budgetMax = swap;
             }
         } else {
+            Matcher over = OVER_BUDGET.matcher(q);
+            Matcher around = AROUND_BUDGET.matcher(q);
             Matcher under = UNDER_BUDGET.matcher(q);
-            if (under.find()) {
+            if (over.find()) {
+                budgetMin = decimal(over.group(1) != null ? over.group(1) : over.group(2));
+            } else if (under.find()) {
                 budgetMax = decimal(under.group(1) != null ? under.group(1) : under.group(2));
+            } else if (around.find()) {
+                BigDecimal target = decimal(around.group(1) != null ? around.group(1) : around.group(2));
+                if (target != null) {
+                    budgetMin = target.multiply(new BigDecimal("0.80")).setScale(2, RoundingMode.HALF_UP);
+                    budgetMax = target.multiply(new BigDecimal("1.10")).setScale(2, RoundingMode.HALF_UP);
+                }
             }
         }
 

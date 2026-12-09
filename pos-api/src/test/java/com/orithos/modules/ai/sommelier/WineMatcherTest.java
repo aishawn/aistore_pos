@@ -159,6 +159,39 @@ class WineMatcherTest {
                 "0% claims must not be made from products without recorded ABV");
     }
 
+    @Test
+    void smallFormatDoesNotWinABottleRequestOnlyBecauseItIsCheapest() {
+        WineCandidate piccolo = named(70, "Yellowtail Cab Sauvignon 187ML", "4.99", 30);
+        WineCandidate bottle = named(71, "Yellowtail Cab Sauvignon 750ML", "12.99", 30);
+        CustomerWineProfile profile = new CustomerWineProfile(
+                "red", null, null, null, null, null, null, null, List.of(), null);
+
+        List<WineMatcher.ScoredWine> scored = matcher.match(List.of(piccolo, bottle), profile);
+
+        assertEquals(71L, scored.get(0).wine().productId());
+        assertEquals(1.0, WineMatcher.formatFactor("Yellowtail Cab Sauvignon 750ML"));
+        assertEquals(0.72, WineMatcher.formatFactor("Yellowtail Cab Sauvignon 187ML"));
+        assertEquals(0.88, WineMatcher.formatFactor("Half Bottle Shiraz 375ML"));
+        assertEquals(1.0, WineMatcher.formatFactor("Cask Shiraz 4L"));
+    }
+
+    @Test
+    void genericColourFallbackRanksBelowAParsedVarietal() {
+        WineCandidate generic = new WineCandidate(
+                72L, "Mystery Red 750ML", null, null, "Wine", "Wine", null,
+                new BigDecimal("4.99"), new BigDecimal("4.99"), false,
+                new BigDecimal("40"), true, BigDecimal.ONE,
+                WineLexicon.infer("Mystery Red 750ML", "Wine", "Wine", null));
+        WineCandidate parsed = named(73, "Heathcote Shiraz 750ML", "8.99", 40);
+        CustomerWineProfile profile = new CustomerWineProfile(
+                "red", null, null, null, null, null, null, null, List.of(), null);
+
+        List<WineMatcher.ScoredWine> scored = matcher.match(List.of(generic, parsed), profile);
+
+        assertEquals("Red Wine", generic.profile().varietal());
+        assertEquals(73L, scored.get(0).wine().productId());
+    }
+
     private static WineCandidate withAbv(WineCandidate wine, double abv) {
         return new WineCandidate(wine.productId(), wine.name(), wine.description(), wine.image(),
                 wine.categoryName(), wine.familyName(), wine.brandName(), wine.listPrice(), wine.sellPrice(),

@@ -381,6 +381,11 @@ function aiFailureMessage(error: unknown, mode: "chat" | "voice"): string {
       ? "No clear speech was detected. Speak for a moment, then pause briefly and try again."
       : "The AI service could not complete this request. Retry, or open the sales dashboard or replenishment page to check business data.";
   }
+  if (error instanceof ApiError && error.code === 42901) {
+    return mode === "voice"
+      ? "The store's hourly AI usage limit has been reached. Type your request or try again later."
+      : "The store's hourly AI usage limit has been reached. Try again later, or open the recommendation page for wine and grocery picks.";
+  }
   return mode === "voice"
     ? "Voice transcription could not reach the assistant. Check your connection or type your request instead."
     : "The assistant could not connect. Check your connection and try again.";

@@ -40,7 +40,7 @@ public class SommelierChatBrief {
             if (response.emptyReason() != null && !response.emptyReason().isBlank()
                     && (response.recommendations() == null || response.recommendations().isEmpty())) {
                 return chinese
-                        ? "目前没有符合条件的酒款：" + response.emptyReason() + "。打开品鉴推荐页面调整条件。"
+                        ? "目前没有符合条件的酒款：" + chineseEmptyReason(request) + "打开品鉴推荐页面调整条件。"
                         : response.emptyReason() + " Tap below to open the wine assistant.";
             }
             if (response.recommendations() == null || response.recommendations().isEmpty()) {
@@ -114,8 +114,19 @@ public class SommelierChatBrief {
             case "red" -> "红葡萄酒";
             case "white" -> "白葡萄酒";
             case "sparkling" -> "起泡酒";
+            case "champagne" -> "香槟";
+            case "rose" -> "桃红";
+            case "fortified" -> "加强酒";
             default -> wineType;
         };
+    }
+
+    /** The matcher's reason is English; keep the Chinese answer in one language. */
+    private static String chineseEmptyReason(RecommendRequest request) {
+        if (request.abvMax() != null) {
+            return "没有符合该酒精度范围的在售酒款，很多商品尚未录入酒精度。";
+        }
+        return "没有符合该类型和预算的在售酒款，可以放宽价格范围。";
     }
 
     private static String wineBadgeLabel(String badge) {

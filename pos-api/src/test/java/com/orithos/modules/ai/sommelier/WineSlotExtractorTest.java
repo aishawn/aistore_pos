@@ -48,6 +48,23 @@ class WineSlotExtractorTest {
     }
 
     @Test
+    void openEndedAndApproximateBudgetsAreParsed() {
+        var premium = WineSlotExtractor.extract("A premium red over $50");
+        assertEquals(new BigDecimal("50"), premium.budgetMin());
+        assertNull(premium.budgetMax());
+
+        assertEquals(new BigDecimal("40"), WineSlotExtractor.extract("红酒 40澳元以上").budgetMin());
+
+        var around = WineSlotExtractor.extract("想买一瓶送礼的红酒，预算50左右");
+        assertEquals(new BigDecimal("40.00"), around.budgetMin());
+        assertEquals(new BigDecimal("55.00"), around.budgetMax());
+
+        var englishAround = WineSlotExtractor.extract("something around $30");
+        assertEquals(new BigDecimal("24.00"), englishAround.budgetMin());
+        assertEquals(new BigDecimal("33.00"), englishAround.budgetMax());
+    }
+
+    @Test
     void tasteWordsMapToDimensions() {
         assertEquals(0.3, WineSlotExtractor.extract("Something light under 25 dollars").body());
         assertEquals(0.85, WineSlotExtractor.extract("配羊排的红酒，酒体要饱满").body());
