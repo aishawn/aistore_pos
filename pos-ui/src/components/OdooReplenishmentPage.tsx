@@ -686,12 +686,12 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
 
       {data?.exceptionMode && <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Showing {data.exceptionCount ?? data.products.length} exception items requiring attention. Purchase actions remain subject to manual review.</p>}
 
-      {data && (inventoryHistoryNeedsAttention(data.inventoryHistory) || !hasDailyInventorySamples) && <section aria-label="Current stock data" className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-        <p className="font-semibold">Current stock data · {({ FRESH: "Records updated", STALE: "Update overdue", REVIEW: "Coverage needs review", UNAVAILABLE: "Not verified" })[data.inventoryHistory?.status ?? "UNAVAILABLE"]}{inventoryQualityGaps ? " · Data quality needs review" : ""}</p>
+      {data && (inventoryHistoryNeedsAttention(data.inventoryHistory) || !hasDailyInventorySamples) && <section aria-label="Current stock data" className="rounded-md border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[13px] text-amber-950">
+        <p className="font-semibold">Stock data · {({ FRESH: "Records updated", STALE: "Update overdue", REVIEW: "Coverage needs review", UNAVAILABLE: "Not verified" })[data.inventoryHistory?.status ?? "UNAVAILABLE"]}{inventoryQualityGaps ? " · review needed" : ""}</p>
         {data.inventoryHistory?.lastSuccessAt ? <>
-          <p className="mt-1">Latest stock record update {formatStoreEpoch(Date.parse(data.inventoryHistory.lastSuccessAt), data.inventoryHistory.businessTimezone ?? storeTimezone)} · {data.inventoryHistory.capturedProducts?.toLocaleString("en-AU")} / {data.inventoryHistory.expectedProducts?.toLocaleString("en-AU")} products have a quantity ({Math.round((data.inventoryHistory.productCoverage ?? 0) * 100)}%).</p>
-          <details open={inventoryQualityGaps} className="mt-2">
-            <summary className="cursor-pointer font-medium underline underline-offset-2">Coverage and data quality</summary>
+          <p className="mt-0.5 text-amber-900">Updated {formatStoreEpoch(Date.parse(data.inventoryHistory.lastSuccessAt), data.inventoryHistory.businessTimezone ?? storeTimezone)} · {data.inventoryHistory.capturedProducts?.toLocaleString("en-AU")} / {data.inventoryHistory.expectedProducts?.toLocaleString("en-AU")} products have a quantity ({Math.round((data.inventoryHistory.productCoverage ?? 0) * 100)}%).</p>
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs font-semibold text-amber-900 underline underline-offset-2">Coverage &amp; data quality details</summary>
             <p className="mt-2">{hasDailyInventorySamples
               ? `${data.inventoryHistory.observedDays} dated inventory observations from ${data.inventoryHistory.firstBusinessDate} to ${data.inventoryHistory.latestBusinessDate}; ${data.inventoryHistory.gapDays ?? 0} missing dates · ${data.inventoryHistory.invalidSnapshots ?? 0} invalid snapshots.`
               : "Daily inventory history is not available here. These figures describe current stock records only; they do not verify a daily snapshot series or forecast accuracy."}</p>
@@ -732,13 +732,13 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
         </div>
       )}
 
-      <section aria-label="Replenishment summary" className="grid gap-3 rounded-lg border border-[var(--oh-border)] bg-white px-4 py-3 text-sm shadow-[var(--oh-shadow-card)] md:grid-cols-3 md:gap-0 md:divide-x md:divide-[var(--oh-border)]">
+      <section aria-label="Replenishment summary" className="grid gap-3 rounded-lg border border-[var(--oh-border)] bg-white px-4 py-2.5 text-sm shadow-[var(--oh-shadow-card)] md:grid-cols-3 md:gap-0 md:divide-x md:divide-[var(--oh-border)]">
         <div className="md:pr-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-[var(--oh-muted)]">Ready to order</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums leading-none text-[var(--oh-text)]">{number.format(orderReadyItems.length)}</p>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--oh-muted)]">Ready to order</p>
+          <p className="mt-0.5 text-2xl font-semibold tabular-nums leading-none text-[var(--oh-text)]">{number.format(orderReadyItems.length)}</p>
           <p className="mt-1 text-xs text-[var(--oh-muted)]">{number.format(totalOrderReadyUnits)} units suggested</p>
           {data?.businessMetrics?.suggestedOrderValue != null && (
-            <p className="mt-1 text-xs tabular-nums text-[var(--oh-text-secondary)]">
+            <p className="mt-0.5 text-xs tabular-nums text-[var(--oh-text-secondary)]">
               {data.businessMetrics.suggestedOrderValue.toLocaleString("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: 0, maximumFractionDigits: 0 })}{" "}
               <span className="text-[var(--oh-muted)]">est. cost</span>
             </p>
@@ -749,13 +749,13 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
           onClick={() => setListFilter("out_of_stock")}
           className="rounded-md text-left outline-none transition hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] md:px-4"
         >
-          <p className="text-xs font-medium uppercase tracking-wide text-[var(--oh-muted)]">OOS with sales</p>
-          <p className="mt-1 text-3xl font-semibold tabular-nums leading-none text-red-700">{number.format(outOfStockWithDemand)}</p>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--oh-muted)]">OOS with sales</p>
+          <p className="mt-0.5 text-2xl font-semibold tabular-nums leading-none text-red-700">{number.format(outOfStockWithDemand)}</p>
           <p className="mt-1 text-xs text-[var(--oh-muted)]">View in list</p>
         </button>
         <div className="md:pl-4">
-          <p className="text-xs font-medium uppercase tracking-wide text-[var(--oh-muted)]">Catalog data flags</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums leading-none text-[var(--oh-text-secondary)]">{number.format(data?.reviewRequiredCount ?? 0)}</p>
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--oh-muted)]">Catalog data flags</p>
+          <p className="mt-0.5 text-xl font-semibold tabular-nums leading-none text-[var(--oh-text-secondary)]">{number.format(data?.reviewRequiredCount ?? 0)}</p>
           <p className="mt-1 text-xs text-[var(--oh-muted)]">Across full catalogue · not in RFQ totals</p>
           {(data?.reviewRequiredCount ?? 0) > 0 && (
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -1031,9 +1031,10 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         className="h-4 w-4 rounded border-[var(--oh-border)] text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40"
                       />
                     </td>
-                    <td className="px-4 py-2.5 align-top">
-                      <span className="block font-medium leading-snug text-[var(--oh-text)]" title={product.name}>{label}</span>
-                      <span className="mt-0.5 block text-xs text-[var(--oh-muted)]">{skuShort ? <span title={product.sku || undefined}>SKU {skuShort} · </span> : ""}{product.unit}{product.supplierName ? " · " + product.supplierName : ""}</span>
+                    <td className="px-4 py-3 align-top">
+                      <span className="block font-semibold leading-5 text-[var(--oh-text)]" title={product.name}>{label}</span>
+                      <span className="mt-0.5 block text-[11px] text-[var(--oh-muted)]">{skuShort ? <span title={product.sku || undefined}>SKU {skuShort} · </span> : ""}{product.unit}</span>
+                      {product.supplierName ? <span className="mt-0.5 block text-[11px] font-medium text-[var(--oh-text-secondary)]">{product.supplierName}</span> : null}
                       <div className="mt-1.5 flex flex-wrap gap-1">
                         <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight ${riskClass(product.risk)}`}>{riskLabel(product.risk)}</span>
                         {product.attentionLevel && product.attentionLevel !== "LOW" && (
@@ -1041,7 +1042,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums text-[var(--oh-text-secondary)] align-top">{number.format(product.soldUnits)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)] align-top">{number.format(product.soldUnits)}</td>
                     {showMoreColumns && (
                       <>
                         <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{number.format(product.unitsPerDay)}</td>
