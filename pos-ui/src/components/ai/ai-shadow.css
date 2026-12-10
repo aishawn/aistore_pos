@@ -15,6 +15,10 @@
   color: var(--oh-text, #1c2430);
 }
 
+.ai-shadow-page.is-embedded {
+  padding-top: 18px;
+}
+
 .ai-shadow-header {
   display: flex;
   flex-wrap: wrap;

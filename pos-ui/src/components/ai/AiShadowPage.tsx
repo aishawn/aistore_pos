@@ -39,7 +39,7 @@ type SortKey = "risk" | "value" | "days";
  * on-hand/on-order/lead time. There is deliberately no approve, edit, or order
  * action here — the owner reads, filters, and exports.
  */
-export function AiShadowPage() {
+export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { ready, hasPermission } = useAuth();
   const allowed = ready && hasPermission("stock.replenishment");
   const [snapshot, setSnapshot] = useState<ShadowSnapshot | null>(null);
@@ -104,13 +104,15 @@ export function AiShadowPage() {
   }
 
   return (
-    <div className="ai-shadow-page">
+    <div className={`ai-shadow-page${embedded ? " is-embedded" : ""}`}>
       <header className="ai-shadow-header">
         <div className="ai-shadow-heading">
-          <Link href="/stock/replenishment" className="ai-shadow-back">
-            <ArrowLeft size={16} aria-hidden="true" />
-            Replenishment
-          </Link>
+          {!embedded && (
+            <Link href="/stock/replenishment" className="ai-shadow-back">
+              <ArrowLeft size={16} aria-hidden="true" />
+              Replenishment
+            </Link>
+          )}
           <h1>
             <Sparkles size={20} aria-hidden="true" />
             AI suggestions
@@ -124,6 +126,11 @@ export function AiShadowPage() {
           </p>
         </div>
         <div className="ai-shadow-actions">
+          {embedded && (
+            <Link href="/purchases?tab=replenishment&view=rules" className="ai-shadow-button">
+              Rules preview
+            </Link>
+          )}
           <button
             type="button"
             className="ai-shadow-button"
