@@ -32,6 +32,36 @@ type Tab = "replenishment" | "pricing";
 type RiskFilter = "ALL" | "HIGH" | "MEDIUM" | "LOW";
 type SortKey = "risk" | "value" | "days";
 
+const AI_EXTRA_COLUMNS = ["onHand", "days", "demand", "value", "supplier", "risk", "notes"] as const;
+type AiExtraColumn = (typeof AI_EXTRA_COLUMNS)[number];
+const AI_COLUMN_LABELS: Record<AiExtraColumn, string> = {
+  onHand: "On hand",
+  days: "Days",
+  demand: "Demand / day",
+  value: "Value",
+  supplier: "Supplier",
+  risk: "Risk",
+  notes: "Notes",
+};
+const DEFAULT_AI_COLUMNS: Record<AiExtraColumn, boolean> = {
+  onHand: true,
+  days: true,
+  demand: true,
+  value: true,
+  supplier: true,
+  risk: true,
+  notes: true,
+};
+const AI_COLUMNS_KEY = "orithos.ai-shadow.columns";
+const AI_VIEWS_KEY = "orithos.ai-shadow.views";
+type AiView = {
+  id: string;
+  name: string;
+  columns: Record<AiExtraColumn, boolean>;
+  risk: RiskFilter;
+  sort: SortKey;
+};
+
 /**
  * Read-only advisory surface for the retail-platform shadow run.
  *
@@ -51,6 +81,11 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
   const [criticalOnly, setCriticalOnly] = useState(false);
   const [actionableOnly, setActionableOnly] = useState(true);
   const [sort, setSort] = useState<SortKey>("risk");
+  const [columns, setColumns] = useState<Record<AiExtraColumn, boolean>>(DEFAULT_AI_COLUMNS);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [views, setViews] = useState<AiView[]>([]);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const [viewName, setViewName] = useState("");
 
   const load = useCallback((refresh: boolean) => {
     if (!allowed) return;
@@ -65,6 +100,54 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
   useEffect(() => {
     if (allowed) load(false);
   }, [allowed, load]);
+
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(AI_COLUMNS_KEY);
+      if (raw) setColumns({ ...DEFAULT_AI_COLUMNS, ...(JSON.parse(raw) as Partial<Record<AiExtraColumn, boolean>>) });
+    } catch {
+      /* ignore malformed or unavailable storage */
+    }
+    try {
+      const raw = window.localStorage.getItem(AI_VIEWS_KEY);
+      if (raw) setViews(JSON.parse(raw) as AiView[]);
+    } catch {
+      /* ignore malformed or unavailable storage */
+    }
+  }, []);
+
+  const toggleColumn = (key: AiExtraColumn) => {
+    setColumns((current) => {
+      const next = { ...current, [key]: !current[key] };
+      try {
+        window.localStorage.setItem(AI_COLUMNS_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore unavailable storage */
+      }
+      return next;
+    });
+  };
+  const persistViews = (next: AiView[]) => {
+    setViews(next);
+    try {
+      window.localStorage.setItem(AI_VIEWS_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore unavailable storage */
+    }
+  };
+  const saveView = () => {
+    const name = viewName.trim();
+    if (!name) return;
+    persistViews([...views.filter((view) => view.name !== name), { id: `${Date.now()}`, name, columns, risk, sort }]);
+    setViewName("");
+  };
+  const applyView = (view: AiView) => {
+    setColumns({ ...DEFAULT_AI_COLUMNS, ...view.columns });
+    setRisk(view.risk);
+    setSort(view.sort);
+    setViewsOpen(false);
+  };
+  const deleteView = (id: string) => persistViews(views.filter((view) => view.id !== id));
 
   const replenishmentLines = useMemo(
     () => snapshot?.replenishment?.lines ?? [],
@@ -229,6 +312,12 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
                   <option value="value">Sort: value</option>
                   <option value="days">Sort: days of stock</option>
                 </select>
+                <button type="button" className="ai-shadow-button" onClick={() => setColumnsOpen((value) => !value)} aria-expanded={columnsOpen}>
+                  Columns
+                </button>
+                <button type="button" className="ai-shadow-button" onClick={() => setViewsOpen((value) => !value)} aria-expanded={viewsOpen}>
+                  Views
+                </button>
               </>
             ) : null}
             <button
@@ -247,6 +336,49 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
             </button>
           </div>
 
+          {tab === "replenishment" && columnsOpen ? (
+            <div className="ai-shadow-panel">
+              {AI_EXTRA_COLUMNS.map((key) => (
+                <label key={key} className="ai-shadow-check">
+                  <input type="checkbox" checked={columns[key]} onChange={() => toggleColumn(key)} />
+                  {AI_COLUMN_LABELS[key]}
+                </label>
+              ))}
+              <span className="ai-shadow-panel-note">Saved on this device</span>
+            </div>
+          ) : null}
+
+          {tab === "replenishment" && viewsOpen ? (
+            <div className="ai-shadow-panel ai-shadow-views">
+              <div className="ai-shadow-view-save">
+                <label>
+                  <span>Save current view</span>
+                  <input
+                    value={viewName}
+                    onChange={(event) => setViewName(event.target.value)}
+                    placeholder="e.g. High risk spirits"
+                    aria-label="View name"
+                  />
+                </label>
+                <button type="button" className="ai-shadow-button" onClick={saveView} disabled={!viewName.trim()}>
+                  Save
+                </button>
+              </div>
+              {views.length ? (
+                <ul>
+                  {views.map((view) => (
+                    <li key={view.id}>
+                      <button type="button" onClick={() => applyView(view)}>{view.name}</button>
+                      <button type="button" onClick={() => deleteView(view.id)} aria-label={`Delete ${view.name}`}>Delete</button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="ai-shadow-panel-note">No saved views yet.</p>
+              )}
+            </div>
+          ) : null}
+
           {tab === "replenishment" ? (
             <>
               {actionableOnly && skippedCount > 0 ? (
@@ -255,7 +387,7 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
                   &ldquo;Actionable only&rdquo; to review them.
                 </p>
               ) : null}
-              <ReplenishmentTable lines={visibleLines} total={replenishmentLines.length} />
+              <ReplenishmentTable lines={visibleLines} total={replenishmentLines.length} columns={columns} />
             </>
           ) : (
             <PricingTable lines={visiblePricing} total={pricingLines.length} />
@@ -323,7 +455,15 @@ function SummaryStrip({ snapshot }: { snapshot: ShadowSnapshot }) {
   );
 }
 
-function ReplenishmentTable({ lines, total }: { lines: ShadowLine[]; total: number }) {
+function ReplenishmentTable({
+  lines,
+  total,
+  columns,
+}: {
+  lines: ShadowLine[];
+  total: number;
+  columns: Record<AiExtraColumn, boolean>;
+}) {
   if (!lines.length) {
     return <p className="ai-shadow-status" role="status">No suggestions match these filters.</p>;
   }
@@ -336,14 +476,14 @@ function ReplenishmentTable({ lines, total }: { lines: ShadowLine[]; total: numb
         <thead>
           <tr>
             <th scope="col">Product</th>
-            <th scope="col" className="is-num">On hand</th>
-            <th scope="col" className="is-num">Days</th>
-            <th scope="col" className="is-num">Demand / day</th>
+            {columns.onHand && <th scope="col" className="is-num">On hand</th>}
+            {columns.days && <th scope="col" className="is-num">Days</th>}
+            {columns.demand && <th scope="col" className="is-num">Demand / day</th>}
             <th scope="col" className="is-num">Suggested</th>
-            <th scope="col" className="is-num">Value</th>
-            <th scope="col">Supplier</th>
-            <th scope="col">Risk</th>
-            <th scope="col">Notes</th>
+            {columns.value && <th scope="col" className="is-num">Value</th>}
+            {columns.supplier && <th scope="col">Supplier</th>}
+            {columns.risk && <th scope="col">Risk</th>}
+            {columns.notes && <th scope="col">Notes</th>}
           </tr>
         </thead>
         <tbody>
@@ -353,23 +493,27 @@ function ReplenishmentTable({ lines, total }: { lines: ShadowLine[]; total: numb
                 <span className="ai-shadow-name">{line.name ?? line.skuId ?? "Unknown product"}</span>
                 <span className="ai-shadow-sku">{line.skuId ?? ""}</span>
               </td>
-              <td className="is-num">{formatCount(line.onHand)}</td>
-              <td className="is-num">{formatDays(line.daysOfStock)}</td>
-              <td className="is-num">{formatRate(line.demandPerDay)}</td>
+              {columns.onHand && <td className="is-num">{formatCount(line.onHand)}</td>}
+              {columns.days && <td className="is-num">{formatDays(line.daysOfStock)}</td>}
+              {columns.demand && <td className="is-num">{formatRate(line.demandPerDay)}</td>}
               <td className="is-num">{formatShadowUnits(line.suggestedUnits)}</td>
-              <td className="is-num">{formatShadowMoney(line.orderValueExGst)}</td>
-              <td>
-                <span>{supplierDisplay(line)}</span>
-                {line.leadTimeDays != null ? <span className="ai-shadow-sku">{line.leadTimeDays} day lead</span> : null}
-              </td>
-              <td><RiskBadge risk={line.risk} /></td>
-              <td>
-                {line.issues?.length
-                  ? line.issues.map(shadowIssueLabel).join(", ")
-                  : line.confidence !== "HIGH"
-                    ? `${line.confidence} confidence`
-                    : "—"}
-              </td>
+              {columns.value && <td className="is-num">{formatShadowMoney(line.orderValueExGst)}</td>}
+              {columns.supplier && (
+                <td>
+                  <span>{supplierDisplay(line)}</span>
+                  {line.leadTimeDays != null ? <span className="ai-shadow-sku">{line.leadTimeDays} day lead</span> : null}
+                </td>
+              )}
+              {columns.risk && <td><RiskBadge risk={line.risk} /></td>}
+              {columns.notes && (
+                <td>
+                  {line.issues?.length
+                    ? line.issues.map(shadowIssueLabel).join(", ")
+                    : line.confidence !== "HIGH"
+                      ? `${line.confidence} confidence`
+                      : "—"}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -807,53 +807,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
         </div>
       )}
 
-      <section aria-label="Replenishment summary" className="grid gap-3 rounded-lg border border-[var(--oh-border)] bg-white px-4 py-2.5 text-sm shadow-[var(--oh-shadow-card)] md:grid-cols-3 md:gap-0 md:divide-x md:divide-[var(--oh-border)]">
-        <div className="md:pr-4">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--oh-muted)]">Ready to order</p>
-          <p className="mt-0.5 text-2xl font-semibold tabular-nums leading-none text-[var(--oh-text)]">{number.format(orderReadyItems.length)}</p>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">{number.format(totalOrderReadyUnits)} units suggested</p>
-          {data?.businessMetrics?.suggestedOrderValue != null && (
-            <p className="mt-0.5 text-xs tabular-nums text-[var(--oh-text-secondary)]">
-              {data.businessMetrics.suggestedOrderValue.toLocaleString("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: 0, maximumFractionDigits: 0 })}{" "}
-              <span className="text-[var(--oh-muted)]">est. cost</span>
-            </p>
-          )}
-        </div>
-        <button
-          type="button"
-          onClick={() => setListFilter("out_of_stock")}
-          className="rounded-md text-left outline-none transition hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] md:px-4"
-        >
-          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--oh-muted)]">OOS with sales</p>
-          <p className="mt-0.5 text-2xl font-semibold tabular-nums leading-none text-red-700">{number.format(outOfStockWithDemand)}</p>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">View in list</p>
-        </button>
-        <div className="md:pl-4">
-          <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--oh-muted)]">Catalog data flags</p>
-          <p className="mt-0.5 text-xl font-semibold tabular-nums leading-none text-[var(--oh-text-secondary)]">{number.format(data?.reviewRequiredCount ?? 0)}</p>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">Across full catalogue · not in RFQ totals</p>
-          {(data?.reviewRequiredCount ?? 0) > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              <button type="button" onClick={() => setListFilter("urgent")} className="rounded-md border border-[var(--oh-border)] bg-white px-2 py-1 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)]">Urgent · {number.format(urgentRiskCount)}</button>
-              {negativeStockCount > 0 && (
-                <button type="button" onClick={() => setListFilter("negative_stock")} className="rounded-md border border-[var(--oh-border)] bg-white px-2 py-1 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)]">
-                  Negative stock · {number.format(negativeStockCount)}
-                </button>
-              )}
-              <button type="button" onClick={() => setListFilter("review")} className="rounded-md border border-[var(--oh-border)] bg-white px-2 py-1 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)]">Review data</button>
-            </div>
-          )}
-          {Object.keys(data?.reviewIssueCounts ?? {}).length > 0 && (
-            <details className="mt-2 text-xs text-[var(--oh-muted)]">
-              <summary className="cursor-pointer font-medium text-[var(--oh-text-secondary)]">Issue breakdown</summary>
-              <p className="mt-1 leading-5">
-                {Object.entries(data?.reviewIssueCounts ?? {}).map(([issue, count]) => `${issue.replaceAll("_", " ").toLowerCase()} ${count}`).join(" · ")}
-              </p>
-            </details>
-          )}
-        </div>
-      </section>
-
       <section className="flex shrink-0 flex-col rounded-lg border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)] xl:min-h-0 xl:flex-1 xl:overflow-hidden">
         <header className="flex flex-col gap-2.5 border-b border-[var(--oh-border)] px-4 py-3 md:px-5">
           <div>
@@ -865,6 +818,28 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               {selectedSuggested.length > 0 ? ` · ${number.format(selectedSuggested.length)} selected` : ""}
               {rfqSelectionTrimmed ? ` · draft uses top ${MAX_RFQ_LINES} by priority` : draftRfqEnabled ? ` · up to ${MAX_RFQ_LINES} per draft` : ""}
             </p>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--oh-muted)]">
+              <span>
+                <strong className="tabular-nums text-[var(--oh-text)]">{number.format(orderReadyItems.length)}</strong> ready · {number.format(totalOrderReadyUnits)} units
+                {data?.businessMetrics?.suggestedOrderValue != null
+                  ? ` · ${data.businessMetrics.suggestedOrderValue.toLocaleString("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: 0, maximumFractionDigits: 0 })} est.`
+                  : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => setListFilter("out_of_stock")}
+                className="inline-flex items-center gap-1 rounded-sm font-medium text-[var(--oh-text-secondary)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              >
+                <strong className="tabular-nums text-red-700">{number.format(outOfStockWithDemand)}</strong> OOS with sales
+              </button>
+              <button
+                type="button"
+                onClick={() => setListFilter("review")}
+                className="inline-flex items-center gap-1 rounded-sm font-medium text-[var(--oh-text-secondary)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              >
+                <strong className="tabular-nums">{number.format(data?.reviewRequiredCount ?? 0)}</strong> catalog flags
+              </button>
+            </div>
             {selectedSuggested.length > 0 && selectedSupplierId == null && (
               <p className="mt-1 text-xs text-amber-800">Select products from one supplier for this draft RFQ.</p>
             )}
