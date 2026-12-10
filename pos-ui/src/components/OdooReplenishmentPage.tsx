@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { negativeStockReviewQueue } from "@/lib/replenishment-safety";
-import { inventoryHistoryFieldLabel, inventoryHistoryHasDailySamples, inventoryHistoryHasQualityGaps, inventoryHistoryNeedsAttention } from "@/lib/inventory-history-quality";
+import { inventoryHistoryFieldLabel, inventoryHistoryHasDailySamples, inventoryHistoryHasQualityGaps } from "@/lib/inventory-history-quality";
 import {
   AlertCircle,
   CalendarRange,
@@ -236,6 +236,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const [auditEntries, setAuditEntries] = useState<ReplenishmentAuditEntry[]>([]);
   const [expandedReasonId, setExpandedReasonId] = useState<number | null>(null);
   const [storeTimezone, setStoreTimezone] = useState("Australia/Adelaide");
+  const [stockDataOpen, setStockDataOpen] = useState(false);
   const requestRevision = useRef(0);
   const autoRefreshGeneration = useRef<string | null>(null);
   const rfqSupplierRevision = useRef(0);
@@ -627,10 +628,14 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             <span>{planCoverageDays}-day coverage</span>
             {data?.generatedAt ? <span>· Updated {formatStoreDateTime(data.generatedAt, storeTimezone)}</span> : null}
             {data?.forecast && <span>· {data.forecast.enabled && data.forecast.status === "AVAILABLE" ? `AI forecast · ${data.forecast.modelVersion ?? "available"}` : "Rules preview · AI forecast unavailable"}</span>}
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${data?.inventoryHistory?.status === "FRESH" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>
-              Stock data {data?.inventoryHistory?.status === "FRESH" ? "current" : "check"}
-            </span>
-            {inventoryQualityGaps && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">Data quality check</span>}
+            <button
+              type="button"
+              onClick={() => setStockDataOpen(true)}
+              aria-haspopup="dialog"
+              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${data?.inventoryHistory?.status === "FRESH" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}
+            >
+              Stock data {data?.inventoryHistory?.status === "FRESH" ? "current" : "check"}{inventoryQualityGaps ? " · review" : ""}
+            </button>
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${draftRfqEnabled ? "bg-sky-50 text-sky-800" : "bg-slate-100 text-slate-700"}`}>{draftRfqEnabled ? "Draft RFQ" : "Preview"}</span>
           </p>
           {data?.forecast && (
@@ -685,23 +690,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       {data && (loading || refreshing) && <p role="status" aria-live="polite" className="inline-flex items-center gap-2 text-sm text-[var(--oh-muted)]"><LoaderCircle size={16} className="animate-spin" /> Updating replenishment…</p>}
 
       {data?.exceptionMode && <p role="status" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">Showing {data.exceptionCount ?? data.products.length} exception items requiring attention. Purchase actions remain subject to manual review.</p>}
-
-      {data && (inventoryHistoryNeedsAttention(data.inventoryHistory) || !hasDailyInventorySamples) && <section aria-label="Current stock data" className="rounded-md border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[13px] text-amber-950">
-        <p className="font-semibold">Stock data · {({ FRESH: "Records updated", STALE: "Update overdue", REVIEW: "Coverage needs review", UNAVAILABLE: "Not verified" })[data.inventoryHistory?.status ?? "UNAVAILABLE"]}{inventoryQualityGaps ? " · review needed" : ""}</p>
-        {data.inventoryHistory?.lastSuccessAt ? <>
-          <p className="mt-0.5 text-amber-900">Updated {formatStoreEpoch(Date.parse(data.inventoryHistory.lastSuccessAt), data.inventoryHistory.businessTimezone ?? storeTimezone)} · {data.inventoryHistory.capturedProducts?.toLocaleString("en-AU")} / {data.inventoryHistory.expectedProducts?.toLocaleString("en-AU")} products have a quantity ({Math.round((data.inventoryHistory.productCoverage ?? 0) * 100)}%).</p>
-          <details className="mt-1">
-            <summary className="cursor-pointer text-xs font-semibold text-amber-900 underline underline-offset-2">Coverage &amp; data quality details</summary>
-            <p className="mt-2">{hasDailyInventorySamples
-              ? `${data.inventoryHistory.observedDays} dated inventory observations from ${data.inventoryHistory.firstBusinessDate} to ${data.inventoryHistory.latestBusinessDate}; ${data.inventoryHistory.gapDays ?? 0} missing dates · ${data.inventoryHistory.invalidSnapshots ?? 0} invalid snapshots.`
-              : "Daily inventory history is not available here. These figures describe current stock records only; they do not verify a daily snapshot series or forecast accuracy."}</p>
-            <p className="mt-1">Store business timezone: {data.inventoryHistory.businessTimezone}. Used to display stock update times and sales periods.</p>
-            <p className="mt-1">Product data requiring review: {Object.entries(data.inventoryHistory.missingFields ?? {}).map(([field, count]) => `${inventoryHistoryFieldLabel(field)}: ${count}`).join(" · ") || "none"}. Warehouse quantity fields requiring review: {data.inventoryHistory.missingWarehouseQuantityFields ?? 0}.</p>
-            {data.inventoryHistory.supplierLeadTimeCoverage && <p className="mt-1">Supplier lead time source: {data.inventoryHistory.supplierLeadTimeCoverage.quality ?? "unknown"}; {data.inventoryHistory.supplierLeadTimeCoverage.productsWithLeadTime ?? 0} of {data.inventoryHistory.expectedProducts ?? 0} products have a lead time ({data.inventoryHistory.supplierLeadTimeCoverage.productsMissingLeadTime ?? 0} missing). Missing lead times use the coverage target and require review.</p>}
-            {data.inventoryHistory.lastAttemptStatus === "FAILED" && <p className="mt-1 font-semibold">The latest capture failed. The last successful history is retained; ask an administrator to check collection.</p>}
-          </details>
-        </> : <p className="mt-1">A successful daily capture has not been verified for this store. Current stock readings do not replace a saved inventory history.</p>}
-      </section>}
 
       {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900"><span className="flex items-start gap-2"><AlertCircle size={17} className="mt-0.5 shrink-0" />{error} The plan below is the last successful result and may be out of date.</span><button type="button" onClick={() => void load(true)} disabled={refreshing} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-red-300 bg-white px-3 font-semibold text-red-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:opacity-60">{refreshing ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />} Retry</button></div>}
 
@@ -1135,6 +1123,68 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             })}
           </ul>
         </section>
+      )}
+
+      {stockDataOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" onMouseDown={(event) => { if (event.target === event.currentTarget) setStockDataOpen(false); }}>
+          <aside role="dialog" aria-modal="true" aria-labelledby="stock-data-title" className="flex h-full w-full max-w-md flex-col bg-white shadow-2xl">
+            <header className="flex items-start justify-between gap-3 border-b border-[var(--oh-border)] px-5 py-4">
+              <div>
+                <h2 id="stock-data-title" className="text-lg font-semibold text-[var(--oh-text)]">Stock data</h2>
+                <p className="mt-0.5 text-xs text-[var(--oh-muted)]">Snapshot coverage and data quality</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setStockDataOpen(false)}
+                aria-label="Close stock data"
+                className="grid h-10 w-10 place-items-center rounded-md text-[var(--oh-muted)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              >
+                <X size={18} />
+              </button>
+            </header>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-[var(--oh-text-secondary)]">
+              {data?.inventoryHistory ? (
+                <>
+                  <p className={`rounded-md px-3 py-2 font-semibold ${data.inventoryHistory.status === "FRESH" ? "bg-emerald-50 text-emerald-900" : "bg-amber-50 text-amber-950"}`}>
+                    {({ FRESH: "Records updated", STALE: "Update overdue", REVIEW: "Coverage needs review", UNAVAILABLE: "Not verified" })[data.inventoryHistory.status] ?? "Not verified"}
+                    {inventoryQualityGaps ? " · data quality needs review" : ""}
+                  </p>
+                  {data.inventoryHistory.lastSuccessAt ? (
+                    <>
+                      <dl className="space-y-2">
+                        <div>
+                          <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Last update</dt>
+                          <dd className="mt-0.5">{formatStoreEpoch(Date.parse(data.inventoryHistory.lastSuccessAt), data.inventoryHistory.businessTimezone ?? storeTimezone)}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Products with a quantity</dt>
+                          <dd className="mt-0.5">{data.inventoryHistory.capturedProducts?.toLocaleString("en-AU")} / {data.inventoryHistory.expectedProducts?.toLocaleString("en-AU")} ({Math.round((data.inventoryHistory.productCoverage ?? 0) * 100)}%)</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Daily observations</dt>
+                          <dd className="mt-0.5">{hasDailyInventorySamples
+                            ? `${data.inventoryHistory.observedDays} observations from ${data.inventoryHistory.firstBusinessDate} to ${data.inventoryHistory.latestBusinessDate}; ${data.inventoryHistory.gapDays ?? 0} missing dates · ${data.inventoryHistory.invalidSnapshots ?? 0} invalid snapshots`
+                            : "No daily inventory series verified"}</dd>
+                        </div>
+                        <div>
+                          <dt className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Business timezone</dt>
+                          <dd className="mt-0.5">{data.inventoryHistory.businessTimezone}</dd>
+                        </div>
+                      </dl>
+                      <p>Product data requiring review: {Object.entries(data.inventoryHistory.missingFields ?? {}).map(([field, count]) => `${inventoryHistoryFieldLabel(field)}: ${count}`).join(" · ") || "none"}. Warehouse quantity fields requiring review: {data.inventoryHistory.missingWarehouseQuantityFields ?? 0}.</p>
+                      {data.inventoryHistory.supplierLeadTimeCoverage && <p>Supplier lead time: {data.inventoryHistory.supplierLeadTimeCoverage.productsWithLeadTime ?? 0} of {data.inventoryHistory.expectedProducts ?? 0} products have a value ({data.inventoryHistory.supplierLeadTimeCoverage.productsMissingLeadTime ?? 0} missing). Missing values use the coverage target.</p>}
+                      {data.inventoryHistory.lastAttemptStatus === "FAILED" && <p className="font-semibold text-amber-950">The latest capture failed. The last successful history is retained; ask an administrator to check collection.</p>}
+                    </>
+                  ) : (
+                    <p>A successful daily capture has not been verified for this store. Current stock readings do not replace a saved inventory history.</p>
+                  )}
+                </>
+              ) : (
+                <p>No stock data has been loaded yet.</p>
+              )}
+            </div>
+          </aside>
+        </div>
       )}
 
       {methodOpen && (
