@@ -12,6 +12,7 @@ import {
   CalendarRange,
   Check,
   CircleHelp,
+  Columns3,
   ExternalLink,
   LoaderCircle,
   RefreshCw,
@@ -145,6 +146,21 @@ const MAX_RFQ_LINES = 100;
 const MAX_RFQ_QUANTITY = 100_000;
 const REPLENISHMENT_CACHE_PREFIX = "orithos-replenishment-cache-v3:";
 const REPLENISHMENT_CACHE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+const EXTRA_COLUMNS = ["forecast", "trend", "onOrder", "cover"] as const;
+type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
+const COLUMN_LABELS: Record<ExtraColumn, string> = {
+  forecast: "Forecast / day",
+  trend: "Trend",
+  onOrder: "On order",
+  cover: "Stock cover",
+};
+const DEFAULT_COLUMNS: Record<ExtraColumn, boolean> = {
+  forecast: false,
+  trend: false,
+  onOrder: false,
+  cover: false,
+};
+const REPLENISHMENT_COLUMNS_KEY = "orithos.replenishment.columns";
 
 function compareRfqPriority(a: ReplenishmentProduct, b: ReplenishmentProduct) {
   const riskOrder: Record<string, number> = { HIGH: 0, MEDIUM: 1, LOW: 2, UNKNOWN: 3 };
@@ -216,7 +232,27 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const requestedReview = searchParams.get("review");
   const [listFilter, setListFilter] = useState<ListFilter>(() => requestedReview === "negative-stock" ? "negative_stock" : "suggestions");
   const [query, setQuery] = useState("");
-  const [showMoreColumns, setShowMoreColumns] = useState(false);
+  const [columns, setColumns] = useState<Record<ExtraColumn, boolean>>(DEFAULT_COLUMNS);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(REPLENISHMENT_COLUMNS_KEY);
+      if (raw) setColumns({ ...DEFAULT_COLUMNS, ...(JSON.parse(raw) as Partial<Record<ExtraColumn, boolean>>) });
+    } catch {
+      /* ignore malformed or unavailable storage */
+    }
+  }, []);
+  const toggleColumn = (key: ExtraColumn) => {
+    setColumns((current) => {
+      const next = { ...current, [key]: !current[key] };
+      try {
+        window.localStorage.setItem(REPLENISHMENT_COLUMNS_KEY, JSON.stringify(next));
+      } catch {
+        /* ignore unavailable storage */
+      }
+      return next;
+    });
+  };
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ key: "", page: 1 });
@@ -580,7 +616,9 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     }
   }
 
-  const tableColSpan = (showMoreColumns ? 9 : 5) + 1;
+  const extraColumnCount = EXTRA_COLUMNS.filter((key) => columns[key]).length;
+  const hasExtraColumns = extraColumnCount > 0;
+  const tableColSpan = 5 + extraColumnCount + 1;
 
   if (loading && !data) return <ReplenishmentSkeleton />;
 
@@ -830,11 +868,13 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               </select>
             <button
               type="button"
-              onClick={() => setShowMoreColumns((value) => !value)}
-              aria-pressed={showMoreColumns}
-              className="inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+              onClick={() => setColumnsOpen((value) => !value)}
+              aria-expanded={columnsOpen}
+              aria-controls="replenishment-columns"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
             >
-              {showMoreColumns ? "Fewer columns" : "More columns"}
+              <Columns3 size={15} aria-hidden="true" />
+              Columns
             </button>
             <button
               type="button"
@@ -848,6 +888,22 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               <ShoppingCart size={16} aria-hidden="true" /> {draftRfqEnabled ? "Create draft RFQ" : "Draft RFQ disabled"} <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-xs tabular-nums">{rfqLineCount}</span>
             </button>
           </div>
+          {columnsOpen && (
+            <div id="replenishment-columns" className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-2 text-sm">
+              {EXTRA_COLUMNS.map((key) => (
+                <label key={key} className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={columns[key]}
+                    onChange={() => toggleColumn(key)}
+                    className="h-4 w-4 rounded border-[var(--oh-border)] text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                  />
+                  {COLUMN_LABELS[key]}
+                </label>
+              ))}
+              <span className="text-xs text-[var(--oh-muted)]">Saved on this device</span>
+            </div>
+          )}
         </header>
 
         <div className="divide-y divide-[var(--oh-border)] xl:hidden">
@@ -903,7 +959,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                     <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 rounded-md bg-[var(--oh-surface)] p-3 text-sm">
                       <Metric label="Sold · 7d" value={number.format(product.soldUnits)} />
                       <Metric label="On hand" value={number.format(product.onHand)} danger={product.onHand <= 0 && product.soldUnits > 0} />
-                      {showMoreColumns && (
+                      {hasExtraColumns && (
                         <>
                           <Metric label="Forecast / day" value={number.format(product.unitsPerDay)} />
                           <Metric label="On order" value={product.onOrder == null ? "—" : number.format(product.onOrder)} />
@@ -927,7 +983,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                     </button>
                     {expandedReasonId === product.id && (
                       <div className="mt-2 space-y-2 text-sm leading-5 text-[var(--oh-text-secondary)]">
-                        {!showMoreColumns && (
+                        {!hasExtraColumns && (
                           <dl className="grid grid-cols-2 gap-2 rounded-md bg-[var(--oh-surface)] px-3 py-2 text-xs">
                             <div><dt className="text-[var(--oh-muted)]">Forecast / day</dt><dd className="mt-0.5 tabular-nums">{number.format(product.unitsPerDay)}</dd></div>
                             <div><dt className="text-[var(--oh-muted)]">Forecast stock</dt><dd className="mt-0.5 tabular-nums">{number.format(product.forecastStock)}</dd></div>
@@ -949,7 +1005,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
         </div>
 
         <div className="hidden min-h-0 flex-1 overflow-auto xl:block xl:min-h-[104px]">
-          <table aria-label="Replenishment recommendations" className={`w-full border-collapse text-left text-sm ${showMoreColumns ? "min-w-[980px]" : "min-w-[720px]"}`}>
+          <table aria-label="Replenishment recommendations" className={`w-full border-collapse text-left text-sm ${hasExtraColumns ? "min-w-[980px]" : "min-w-[720px]"}`}>
             <thead className="sticky top-0 bg-[#f7f8f8] text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
               <tr>
                 <th scope="col" className="w-12 px-3 py-3">
@@ -967,19 +1023,11 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 </th>
                 <th scope="col" className="px-4 py-3">Product</th>
                 <th scope="col" className="px-4 py-3 text-right">Sold · 7d</th>
-                {showMoreColumns && (
-                  <>
-                    <th scope="col" className="px-4 py-3 text-right">Forecast / day</th>
-                    <th scope="col" className="px-4 py-3 text-right">Trend · {data?.periodDays}d</th>
-                  </>
-                )}
+                {columns.forecast && <th scope="col" className="px-4 py-3 text-right">Forecast / day</th>}
+                {columns.trend && <th scope="col" className="px-4 py-3 text-right">Trend · {data?.periodDays}d</th>}
                 <th scope="col" className="px-4 py-3 text-right">On hand</th>
-                {showMoreColumns && (
-                  <>
-                    <th scope="col" className="px-4 py-3 text-right">On order</th>
-                    <th scope="col" className="px-4 py-3 text-right">Stock cover</th>
-                  </>
-                )}
+                {columns.onOrder && <th scope="col" className="px-4 py-3 text-right">On order</th>}
+                {columns.cover && <th scope="col" className="px-4 py-3 text-right">Stock cover</th>}
                 <th scope="col" className="px-4 py-3 text-right">Suggested order</th>
                 <th scope="col" className="px-4 py-3">Why</th>
               </tr>
@@ -1031,18 +1079,18 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)] align-top">{number.format(product.soldUnits)}</td>
-                    {showMoreColumns && (
-                      <>
-                        <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{number.format(product.unitsPerDay)}</td>
-                        <td className="px-4 py-3 text-right">{trendLabel(product, data?.periodDays ?? 28)}</td>
-                      </>
+                    {columns.forecast && (
+                      <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{number.format(product.unitsPerDay)}</td>
+                    )}
+                    {columns.trend && (
+                      <td className="px-4 py-3 text-right">{trendLabel(product, data?.periodDays ?? 28)}</td>
                     )}
                     <td className={`px-4 py-3 text-right tabular-nums ${product.onHand <= 0 && product.soldUnits > 0 ? "font-semibold text-red-700" : "text-[var(--oh-text-secondary)]"}`}>{number.format(product.onHand)}</td>
-                    {showMoreColumns && (
-                      <>
-                        <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]" title="Units recorded as on order">{product.onOrder == null ? "—" : number.format(product.onOrder)}</td>
-                        <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{product.daysOfStock === null ? "—" : `${number.format(product.daysOfStock)} days`}</td>
-                      </>
+                    {columns.onOrder && (
+                      <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]" title="Units recorded as on order">{product.onOrder == null ? "—" : number.format(product.onOrder)}</td>
+                    )}
+                    {columns.cover && (
+                      <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{product.daysOfStock === null ? "—" : `${number.format(product.daysOfStock)} days`}</td>
                     )}
                     <td className="px-4 py-3 text-right">
                       {product.suggestedQuantity > 0
@@ -1060,7 +1108,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       </button>
                       {expandedReasonId === product.id && (
                         <div className="mt-2 max-w-xs space-y-2 text-left text-[var(--oh-text-secondary)]">
-                          {!showMoreColumns && (
+                          {!hasExtraColumns && (
                             <dl className="grid grid-cols-2 gap-2 rounded-md bg-[var(--oh-surface)] px-2 py-1.5 text-xs">
                               <div><dt className="text-[var(--oh-muted)]">Forecast / day</dt><dd className="mt-0.5 tabular-nums">{number.format(product.unitsPerDay)}</dd></div>
                               <div><dt className="text-[var(--oh-muted)]">Forecast stock</dt><dd className="mt-0.5 tabular-nums">{number.format(product.forecastStock)}</dd></div>
