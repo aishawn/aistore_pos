@@ -79,7 +79,13 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
         adminOnly: true,
         hint: "Daily retail prices, market gaps, and collection health",
       },
-      { label: "Purchasing", href: "/purchases", matchHrefs: ["/invoices", "/stock/replenishment"], anyPermissions: ["stock.purchases", "stock.replenishment", "stock.invoices", "stock.suppliers"] },
+      { label: "Purchasing", href: "/purchases", matchHrefs: ["/invoices"], anyPermissions: ["stock.purchases", "stock.replenishment", "stock.invoices", "stock.suppliers"] },
+      {
+        label: "AI suggestions",
+        href: "/stock/replenishment/ai-shadow",
+        permission: "stock.replenishment",
+        hint: "Read-only AI replenishment and pricing suggestions",
+      },
     ],
   },
   {
