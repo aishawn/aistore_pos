@@ -607,7 +607,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
 
   return (
     <Container className={`relative flex h-full min-h-0 flex-col overflow-y-auto ${embedded ? "gap-3 p-3 md:p-4" : "gap-4 p-4 md:gap-5 md:p-6"}`}>
-      <header className={`flex flex-wrap items-start justify-between gap-3 ${embedded ? "rounded-lg border border-[var(--oh-border)] bg-white px-3 py-3 shadow-[var(--oh-shadow-card)] md:px-4" : ""}`}>
+      <header className={`flex flex-wrap items-start justify-between gap-3 ${embedded ? "border-b border-[var(--oh-border)] pb-3" : ""}`}>
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-muted)]">Stock planning · {data?.company}</p>
           <div className="mt-1 flex flex-wrap items-center gap-2">
