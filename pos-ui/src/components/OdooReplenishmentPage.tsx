@@ -2,15 +2,17 @@
 
 import { estimatePurchaseValue, formatSuggestedPurchaseQuantity, positivePurchaseLines } from "@/lib/purchase-quantity";
 import { draftSupplierId } from "@/lib/purchase-draft-policy";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { negativeStockReviewQueue } from "@/lib/replenishment-safety";
 import { inventoryHistoryFieldLabel, inventoryHistoryHasDailySamples, inventoryHistoryHasQualityGaps } from "@/lib/inventory-history-quality";
 import {
   AlertCircle,
+  Bookmark,
   CalendarRange,
   Check,
+  ChevronRight,
   CircleHelp,
   Columns3,
   ExternalLink,
@@ -161,6 +163,16 @@ const DEFAULT_COLUMNS: Record<ExtraColumn, boolean> = {
   cover: false,
 };
 const REPLENISHMENT_COLUMNS_KEY = "orithos.replenishment.columns";
+type ReplenishmentView = {
+  id: string;
+  name: string;
+  columns: Record<ExtraColumn, boolean>;
+  listFilter: ListFilter;
+  supplierFilter: string;
+  coverageDays: number;
+  exceptionOnly: boolean;
+};
+const REPLENISHMENT_VIEWS_KEY = "orithos.replenishment.views";
 
 function compareRfqPriority(a: ReplenishmentProduct, b: ReplenishmentProduct) {
   const riskOrder: Record<string, number> = { HIGH: 0, MEDIUM: 1, LOW: 2, UNKNOWN: 3 };
@@ -234,10 +246,19 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const [query, setQuery] = useState("");
   const [columns, setColumns] = useState<Record<ExtraColumn, boolean>>(DEFAULT_COLUMNS);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [views, setViews] = useState<ReplenishmentView[]>([]);
+  const [viewsOpen, setViewsOpen] = useState(false);
+  const [viewName, setViewName] = useState("");
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(REPLENISHMENT_COLUMNS_KEY);
       if (raw) setColumns({ ...DEFAULT_COLUMNS, ...(JSON.parse(raw) as Partial<Record<ExtraColumn, boolean>>) });
+    } catch {
+      /* ignore malformed or unavailable storage */
+    }
+    try {
+      const raw = window.localStorage.getItem(REPLENISHMENT_VIEWS_KEY);
+      if (raw) setViews(JSON.parse(raw) as ReplenishmentView[]);
     } catch {
       /* ignore malformed or unavailable storage */
     }
@@ -253,6 +274,32 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       return next;
     });
   };
+  const persistViews = (next: ReplenishmentView[]) => {
+    setViews(next);
+    try {
+      window.localStorage.setItem(REPLENISHMENT_VIEWS_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore unavailable storage */
+    }
+  };
+  const saveView = () => {
+    const name = viewName.trim();
+    if (!name) return;
+    persistViews([
+      ...views.filter((view) => view.name !== name),
+      { id: `${Date.now()}`, name, columns, listFilter, supplierFilter, coverageDays, exceptionOnly },
+    ]);
+    setViewName("");
+  };
+  const applyView = (view: ReplenishmentView) => {
+    setColumns({ ...DEFAULT_COLUMNS, ...view.columns });
+    setListFilter(view.listFilter);
+    setSupplierFilter(view.supplierFilter);
+    setCoverageDays(view.coverageDays);
+    setExceptionOnly(view.exceptionOnly);
+    setViewsOpen(false);
+  };
+  const deleteView = (id: string) => persistViews(views.filter((view) => view.id !== id));
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ key: "", page: 1 });
@@ -618,7 +665,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
 
   const extraColumnCount = EXTRA_COLUMNS.filter((key) => columns[key]).length;
   const hasExtraColumns = extraColumnCount > 0;
-  const tableColSpan = 5 + extraColumnCount + 1;
+  const tableColSpan = 5 + extraColumnCount;
 
   if (loading && !data) return <ReplenishmentSkeleton />;
 
@@ -648,19 +695,12 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     <Container className={`relative flex h-full min-h-0 flex-col overflow-y-auto ${embedded ? "gap-3 p-3 md:p-4" : "gap-4 p-4 md:gap-5 md:p-6"}`}>
       <header className={`flex flex-wrap items-start justify-between gap-3 ${embedded ? "border-b border-[var(--oh-border)] pb-3" : ""}`}>
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-muted)]">Stock planning · {data?.company}</p>
-          <div className="mt-1 flex flex-wrap items-center gap-2">
-            {!embedded && <h1 className="text-2xl font-semibold tracking-tight text-[var(--oh-text)]">Replenishment</h1>}
-            <button
-              ref={helpButtonRef}
-              type="button"
-              onClick={() => setMethodOpen(true)}
-              aria-label="How this estimate works"
-              className="grid h-8 w-8 place-items-center rounded-md text-[var(--oh-muted)] outline-none hover:bg-[var(--oh-paper)] hover:text-[var(--oh-text)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
-            >
-              <CircleHelp size={17} aria-hidden="true" />
-            </button>
-          </div>
+          {!embedded && <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-muted)]">Stock planning · {data?.company}</p>}
+          {!embedded && (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-semibold tracking-tight text-[var(--oh-text)]">Replenishment</h1>
+            </div>
+          )}
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--oh-muted)]">
             {alcoholOnly ? <span>Alcohol scope · recognized product, category and family keywords; unclassified products excluded</span> : null}
             <span>{planCoverageDays}-day coverage</span>
@@ -675,6 +715,15 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               Stock data {data?.inventoryHistory?.status === "FRESH" ? "current" : "check"}{inventoryQualityGaps ? " · review" : ""}
             </button>
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${draftRfqEnabled ? "bg-sky-50 text-sky-800" : "bg-slate-100 text-slate-700"}`}>{draftRfqEnabled ? "Draft RFQ" : "Preview"}</span>
+            <button
+              ref={helpButtonRef}
+              type="button"
+              onClick={() => setMethodOpen(true)}
+              aria-label="How this estimate works"
+              className="grid h-7 w-7 place-items-center rounded-md text-[var(--oh-muted)] outline-none hover:bg-[var(--oh-paper)] hover:text-[var(--oh-text)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+            >
+              <CircleHelp size={16} aria-hidden="true" />
+            </button>
           </p>
           {data?.forecast && (
             <details className="mt-1 text-xs text-[var(--oh-muted)]">
@@ -878,6 +927,16 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </button>
             <button
               type="button"
+              onClick={() => setViewsOpen((value) => !value)}
+              aria-expanded={viewsOpen}
+              aria-controls="replenishment-views"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+            >
+              <Bookmark size={15} aria-hidden="true" />
+              Views
+            </button>
+            <button
+              type="button"
               onClick={openRfqDialog}
               disabled={!canCreateRfq}
               title={!draftRfqEnabled
@@ -902,6 +961,46 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 </label>
               ))}
               <span className="text-xs text-[var(--oh-muted)]">Saved on this device</span>
+            </div>
+          )}
+          {viewsOpen && (
+            <div id="replenishment-views" className="rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-sm">
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="min-w-48 flex-1">
+                  <span className="block text-xs font-medium text-[var(--oh-muted)]">Save current view</span>
+                  <input
+                    value={viewName}
+                    onChange={(event) => setViewName(event.target.value)}
+                    placeholder="e.g. Weekly spirits"
+                    aria-label="View name"
+                    className="mt-1 h-9 w-full rounded-md border border-[var(--oh-border)] bg-white px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={saveView}
+                  disabled={!viewName.trim()}
+                  className="inline-flex h-9 items-center rounded-md bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Save
+                </button>
+              </div>
+              {views.length ? (
+                <ul className="mt-2 divide-y divide-[var(--oh-border)]">
+                  {views.map((view) => (
+                    <li key={view.id} className="flex items-center justify-between gap-2 py-1.5">
+                      <button type="button" onClick={() => applyView(view)} className="font-medium text-[var(--oh-primary)] hover:underline">
+                        {view.name}
+                      </button>
+                      <button type="button" onClick={() => deleteView(view.id)} aria-label={`Delete ${view.name}`} className="text-xs text-[var(--oh-muted)] hover:text-red-700">
+                        Delete
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs text-[var(--oh-muted)]">No saved views yet.</p>
+              )}
             </div>
           )}
         </header>
@@ -1029,7 +1128,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 {columns.onOrder && <th scope="col" className="px-4 py-3 text-right">On order</th>}
                 {columns.cover && <th scope="col" className="px-4 py-3 text-right">Stock cover</th>}
                 <th scope="col" className="px-4 py-3 text-right">Suggested order</th>
-                <th scope="col" className="px-4 py-3">Why</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--oh-border)]">
@@ -1056,7 +1154,16 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 const skuShort = truncateSku(product.sku);
                 const selectable = isRfqReady(product);
                 return (
-                  <tr key={product.id} className="hover:bg-sky-50/40">
+                  <Fragment key={product.id}>
+                  <tr
+                    className="cursor-pointer hover:bg-sky-50/40"
+                    aria-expanded={expandedReasonId === product.id}
+                    onClick={(event) => {
+                      const target = event.target as HTMLElement;
+                      if (target.closest("input, button, a, select, label")) return;
+                      setExpandedReasonId((current) => (current === product.id ? null : product.id));
+                    }}
+                  >
                     <td className="px-3 py-2.5 align-top">
                       <input
                         type="checkbox"
@@ -1068,7 +1175,18 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       />
                     </td>
                     <td className="px-4 py-3 align-top">
-                      <span className="block font-semibold leading-5 text-[var(--oh-text)]" title={product.name}>{label}</span>
+                      <span className="flex items-start gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedReasonId((current) => (current === product.id ? null : product.id))}
+                          aria-expanded={expandedReasonId === product.id}
+                          aria-label={`${expandedReasonId === product.id ? "Hide" : "Show"} explanation for ${label}`}
+                          className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--oh-muted)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                        >
+                          <ChevronRight size={14} className={expandedReasonId === product.id ? "rotate-90 transition-transform" : "transition-transform"} aria-hidden="true" />
+                        </button>
+                        <span className="block font-semibold leading-5 text-[var(--oh-text)]" title={product.name}>{label}</span>
+                      </span>
                       <span className="mt-0.5 block text-[11px] text-[var(--oh-muted)]">{skuShort ? <span title={product.sku || undefined}>SKU {skuShort} · </span> : ""}{product.unit}</span>
                       {product.supplierName ? <span className="mt-0.5 block text-[11px] font-medium text-[var(--oh-text-secondary)]">{product.supplierName}</span> : null}
                       <div className="mt-1.5 flex flex-wrap gap-1">
@@ -1097,19 +1215,13 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         ? <span className="inline-flex min-w-16 justify-center rounded-full bg-[var(--oh-orange-light)] px-2.5 py-1 text-xs font-bold tabular-nums text-[var(--oh-orange-dark)]">{formatSuggestedPurchaseQuantity(product.suggestedQuantity, (product.caseQuantity ?? 0) > 1 ? product.caseQuantity : null, product.recommendationStatus)}</span>
                         : <span className="text-xs text-[var(--oh-muted)]">{product.recommendationStatus === "REVIEW_DATA" ? "Review data" : "No order"}</span>}
                     </td>
-                    <td className="px-4 py-3 text-xs text-[var(--oh-muted)]">
-                      <button
-                        type="button"
-                        aria-expanded={expandedReasonId === product.id}
-                        onClick={() => setExpandedReasonId((current) => current === product.id ? null : product.id)}
-                        className="inline-flex min-h-9 items-center rounded-sm text-sm font-semibold text-[var(--oh-orange-dark)] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
-                      >
-                        {expandedReasonId === product.id ? "Hide" : "Explain"}
-                      </button>
-                      {expandedReasonId === product.id && (
-                        <div className="mt-2 max-w-xs space-y-2 text-left text-[var(--oh-text-secondary)]">
+                  </tr>
+                  {expandedReasonId === product.id && (
+                    <tr className="bg-[var(--oh-surface)]/60">
+                      <td colSpan={tableColSpan} className="px-4 py-3">
+                        <div className="max-w-3xl space-y-2 text-sm text-[var(--oh-text-secondary)]">
                           {!hasExtraColumns && (
-                            <dl className="grid grid-cols-2 gap-2 rounded-md bg-[var(--oh-surface)] px-2 py-1.5 text-xs">
+                            <dl className="grid grid-cols-2 gap-2 rounded-md bg-white px-3 py-2 text-xs shadow-[var(--oh-shadow-card)] sm:grid-cols-3">
                               <div><dt className="text-[var(--oh-muted)]">Forecast / day</dt><dd className="mt-0.5 tabular-nums">{number.format(product.unitsPerDay)}</dd></div>
                               <div><dt className="text-[var(--oh-muted)]">Forecast stock</dt><dd className="mt-0.5 tabular-nums">{number.format(product.forecastStock)}</dd></div>
                               <div><dt className="text-[var(--oh-muted)]">Stock cover</dt><dd className="mt-0.5 tabular-nums">{product.daysOfStock === null ? "—" : `${number.format(product.daysOfStock)} days`}</dd></div>
@@ -1125,9 +1237,10 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                             ))}
                           </ul>
                         </div>
-                      )}
-                    </td>
-                  </tr>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
