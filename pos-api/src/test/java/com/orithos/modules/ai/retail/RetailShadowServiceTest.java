@@ -166,7 +166,7 @@ class RetailShadowServiceTest {
                 new RetailShadowClient.Upstream(200, RECOMMENDATIONS));
         when(posLookup.lookup(anyLong(), anyString(), anyList())).thenReturn(Map.of(
                 "SKU-1", new RetailShadowDtos.PosProduct(42L, 3.0, 1.0, 7, "Metcash")));
-        when(posLookup.supplierNames(anyString(), anyList())).thenReturn(Map.of("SUP-1", "Metcash (Shopfront)"));
+        when(posLookup.supplierNames(anyLong(), anyString(), anyList())).thenReturn(Map.of("SUP-1", "Metcash (Shopfront)"));
 
         RetailShadowDtos.Snapshot snapshot = service(true, "token", "55:skr").snapshot(55, 87L, true);
 

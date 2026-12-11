@@ -111,6 +111,11 @@ public class RetailShadowService {
         return snapshot;
     }
 
+    /** Retail-platform tenant (store key) for a POS vendor, or null when AI retail is off. */
+    public String tenantFor(long vendorId) {
+        return tenantByVendor.get(vendorId);
+    }
+
     private UpstreamSet fetch(String tenant) {
         CompletableFuture<RetailShadowClient.Upstream> readiness =
                 client.readiness(serviceToken, tenant, storeId);
@@ -170,7 +175,7 @@ public class RetailShadowService {
                     .filter(id -> id != null && !id.isBlank())
                     .distinct()
                     .toList();
-            Map<String, String> supplierNames = posLookup.supplierNames(tenant, supplierIds);
+            Map<String, String> supplierNames = posLookup.supplierNames(outletId, tenant, supplierIds);
             if (ledger.isEmpty() && supplierNames.isEmpty()) {
                 return snapshot;
             }

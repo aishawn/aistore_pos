@@ -13,6 +13,8 @@ import {
   formatShadowPercent,
   formatShadowUnits,
   formatSignedMoney,
+  markIndex,
+  markLabel,
   pricingCsv,
   replenishmentCsv,
   shadowHasNonDraftWarning,
@@ -203,7 +205,8 @@ test("hides zero-unit data-gap rows unless explicitly requested", () => {
 
 test("renders supplier names, not platform codes", () => {
   assert.equal(supplierDisplay({ supplierName: "11ef4e3faa78c99eabf80676c6aaa385", posSupplierName: "Metcash" }), "Metcash");
-  assert.equal(supplierDisplay({ supplierName: "511967" }), "511967");
+  assert.equal(supplierDisplay({ supplierName: "511967" }), "Unmapped supplier");
+  assert.equal(supplierDisplay({ supplierName: "00526446", posSupplierName: "ALM" }), "ALM");
   assert.equal(supplierDisplay({ supplierName: "11ef4e3faa78c99eabf80676c6aaa385" }), "Unmapped supplier");
   assert.equal(supplierDisplay({ supplierName: null }), "Unmapped supplier");
 });
@@ -276,4 +279,17 @@ test("exports pricing rows as CSV", () => {
   assert.equal(lines.length, 2);
   assert.ok(lines[1].startsWith("SKU-P1"));
   assert.ok(lines[1].includes('"Penfolds, Bin 28"'));
+});
+
+test("indexes owner marks by SKU and labels them", () => {
+  const indexed = markIndex([
+    { skuId: "SKU-A", productName: "A", mark: "ORDERED", quantity: 6, note: null, markedAt: null, expiresAt: null },
+    { skuId: "SKU-B", productName: "B", mark: "IGNORED", quantity: null, note: null, markedAt: null, expiresAt: null },
+    null as unknown as import("./ai-retail-shadow").ReplenishmentMark,
+  ]);
+  assert.deepEqual(Object.keys(indexed).sort(), ["SKU-A", "SKU-B"]);
+  assert.equal(indexed["SKU-A"].mark, "ORDERED");
+  assert.equal(markLabel("ORDERED"), "Ordered");
+  assert.equal(markLabel("IGNORED"), "Ignored");
+  assert.deepEqual(markIndex(null), {});
 });

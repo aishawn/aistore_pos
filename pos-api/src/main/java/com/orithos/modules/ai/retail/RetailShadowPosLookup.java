@@ -51,10 +51,17 @@ public class RetailShadowPosLookup {
               AND m.source_product_id IN (%s)
             """;
 
+    /**
+     * Supplier names come from the Shopfront source id captured by the supplier
+     * import. The platform only carries the supplier code, so without this join
+     * the dashboard would show numbers such as {@code 511967}.
+     */
     private static final String SUPPLIER_SQL = """
-            SELECT source_id, name
-            FROM shopfront_supplier
-            WHERE store_key = ? AND source_id IN (%s)
+            SELECT m.source_id, s.name
+            FROM shopfront_supplier_business_mapping m
+            JOIN supplier s ON s.id = m.supplier_id
+                AND s.outlet_id = m.outlet_id AND s.deleted_at IS NULL
+            WHERE m.store_key = ? AND m.outlet_id = ? AND m.source_id IN (%s)
             """;
 
     private final JdbcTemplate jdbc;
@@ -100,7 +107,7 @@ public class RetailShadowPosLookup {
     }
 
     /** Human supplier names for the platform's supplier source ids. */
-    public Map<String, String> supplierNames(String storeKey, List<String> supplierIds) {
+    public Map<String, String> supplierNames(long outletId, String storeKey, List<String> supplierIds) {
         if (supplierIds == null || supplierIds.isEmpty()) {
             return Map.of();
         }
@@ -108,7 +115,8 @@ public class RetailShadowPosLookup {
         try {
             return jdbc.query(SUPPLIER_SQL.formatted(placeholders), statement -> {
                 statement.setString(1, storeKey);
-                int index = 2;
+                statement.setLong(2, outletId);
+                int index = 3;
                 for (String supplierId : supplierIds) {
                     statement.setString(index++, supplierId);
                 }

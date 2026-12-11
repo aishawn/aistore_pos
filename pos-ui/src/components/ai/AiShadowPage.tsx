@@ -5,6 +5,8 @@ import Link from "next/link";
 import { AlertTriangle, ArrowLeft, Download, RefreshCw, Search, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import {
+  clearReplenishmentMark,
+  fetchReplenishmentMarks,
   fetchRetailShadow,
   filterPricingLines,
   filterReplenishmentLines,
@@ -15,13 +17,18 @@ import {
   formatShadowMoney,
   formatShadowUnits,
   formatSignedMoney,
+  markIndex,
+  markLabel,
   pricingCsv,
   replenishmentCsv,
+  saveReplenishmentMark,
   shadowIssueLabel,
   shadowIssueRows,
   sortReplenishmentLines,
   supplierDisplay,
   topValueShare,
+  type ReplenishmentMark,
+  type ReplenishmentMarkKind,
   type ShadowLine,
   type ShadowPricingLine,
   type ShadowSnapshot,
@@ -86,13 +93,23 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
   const [views, setViews] = useState<AiView[]>([]);
   const [viewsOpen, setViewsOpen] = useState(false);
   const [viewName, setViewName] = useState("");
+  const [marks, setMarks] = useState<Record<string, ReplenishmentMark>>({});
+  const [showMarked, setShowMarked] = useState(false);
+  const [markBusy, setMarkBusy] = useState<string | null>(null);
+  const [markError, setMarkError] = useState<string | null>(null);
 
   const load = useCallback((refresh: boolean) => {
     if (!allowed) return;
     setLoading(true);
     setFailed(false);
-    fetchRetailShadow(refresh)
-      .then((value) => setSnapshot(value))
+    Promise.all([
+      fetchRetailShadow(refresh),
+      fetchReplenishmentMarks().catch(() => [] as ReplenishmentMark[]),
+    ])
+      .then(([value, markValues]) => {
+        setSnapshot(value);
+        setMarks(markIndex(markValues));
+      })
       .catch(() => setFailed(true))
       .finally(() => setLoading(false));
   }, [allowed]);
@@ -158,13 +175,48 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
     [snapshot],
   );
 
-  const visibleLines = useMemo(
+  const filteredLines = useMemo(
     () => sortReplenishmentLines(
       filterReplenishmentLines(replenishmentLines, { query, risk, criticalOnly, actionableOnly }),
       sort,
     ),
     [replenishmentLines, query, risk, criticalOnly, actionableOnly, sort],
   );
+  const visibleLines = useMemo(
+    () => (showMarked ? filteredLines : filteredLines.filter((line) => !(line.skuId && marks[line.skuId]))),
+    [filteredLines, showMarked, marks],
+  );
+  const markedCount = useMemo(
+    () => replenishmentLines.filter((line) => Boolean(line.skuId && marks[line.skuId])).length,
+    [replenishmentLines, marks],
+  );
+  const applyMark = (line: ShadowLine, mark: ReplenishmentMarkKind) => {
+    const skuId = line.skuId;
+    if (!skuId) return;
+    setMarkBusy(skuId);
+    setMarkError(null);
+    saveReplenishmentMark({
+      skuId,
+      productName: line.name,
+      mark,
+      quantity: line.suggestedUnits ?? null,
+    })
+      .then((saved) => setMarks((current) => ({ ...current, [saved.skuId]: saved })))
+      .catch(() => setMarkError("Could not save that mark. Try again."))
+      .finally(() => setMarkBusy(null));
+  };
+  const clearMark = (skuId: string) => {
+    setMarkBusy(skuId);
+    setMarkError(null);
+    clearReplenishmentMark(skuId)
+      .then(() => setMarks((current) => {
+        const next = { ...current };
+        delete next[skuId];
+        return next;
+      }))
+      .catch(() => setMarkError("Could not clear that mark. Try again."))
+      .finally(() => setMarkBusy(null));
+  };
   const visiblePricing = useMemo(
     () => filterPricingLines(pricingLines, query),
     [pricingLines, query],
@@ -318,6 +370,14 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
                 <button type="button" className="ai-shadow-button" onClick={() => setViewsOpen((value) => !value)} aria-expanded={viewsOpen}>
                   Views
                 </button>
+                <button
+                  type="button"
+                  className={`ai-shadow-button${showMarked ? " is-active" : ""}`}
+                  onClick={() => setShowMarked((value) => !value)}
+                  aria-pressed={showMarked}
+                >
+                  Marked{markedCount ? ` (${markedCount})` : ""}
+                </button>
               </>
             ) : null}
             <button
@@ -387,7 +447,24 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
                   &ldquo;Actionable only&rdquo; to review them.
                 </p>
               ) : null}
-              <ReplenishmentTable lines={visibleLines} total={replenishmentLines.length} columns={columns} />
+              {markedCount > 0 && !showMarked ? (
+                <p className="ai-shadow-skip-note">
+                  {markedCount} row{markedCount === 1 ? "" : "s"} marked as ordered or ignored and hidden.
+                  Press &ldquo;Marked&rdquo; to review or undo.
+                </p>
+              ) : null}
+              {markError ? (
+                <p className="ai-shadow-mark-error" role="alert">{markError}</p>
+              ) : null}
+              <ReplenishmentTable
+                lines={visibleLines}
+                total={replenishmentLines.length}
+                columns={columns}
+                marks={marks}
+                markBusy={markBusy}
+                onMark={applyMark}
+                onUndo={clearMark}
+              />
             </>
           ) : (
             <PricingTable lines={visiblePricing} total={pricingLines.length} />
@@ -395,7 +472,8 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
 
           <p className="ai-shadow-note">
             Shadow mode · the AI never creates purchase orders or changes prices. Values are estimates from the
-            retail platform and should be checked against the shelf before ordering.
+            retail platform and should be checked against the shelf before ordering. &ldquo;Ordered&rdquo; and
+            &ldquo;Ignored&rdquo; only hide a row on this page; nothing is sent to the supplier.
           </p>
         </>
       ) : null}
@@ -459,10 +537,18 @@ function ReplenishmentTable({
   lines,
   total,
   columns,
+  marks,
+  markBusy,
+  onMark,
+  onUndo,
 }: {
   lines: ShadowLine[];
   total: number;
   columns: Record<AiExtraColumn, boolean>;
+  marks: Record<string, ReplenishmentMark>;
+  markBusy: string | null;
+  onMark: (line: ShadowLine, mark: ReplenishmentMarkKind) => void;
+  onUndo: (skuId: string) => void;
 }) {
   if (!lines.length) {
     return <p className="ai-shadow-status" role="status">No suggestions match these filters.</p>;
@@ -484,38 +570,67 @@ function ReplenishmentTable({
             {columns.supplier && <th scope="col">Supplier</th>}
             {columns.risk && <th scope="col">Risk</th>}
             {columns.notes && <th scope="col">Notes</th>}
+            <th scope="col" className="is-mark">Action</th>
           </tr>
         </thead>
         <tbody>
-          {lines.map((line, index) => (
-            <tr key={line.skuId ?? index}>
-              <td>
-                <span className="ai-shadow-name">{line.name ?? line.skuId ?? "Unknown product"}</span>
-                <span className="ai-shadow-sku">{line.skuId ?? ""}</span>
-              </td>
-              {columns.onHand && <td className="is-num">{formatCount(line.onHand)}</td>}
-              {columns.days && <td className="is-num">{formatDays(line.daysOfStock)}</td>}
-              {columns.demand && <td className="is-num">{formatRate(line.demandPerDay)}</td>}
-              <td className="is-num">{formatShadowUnits(line.suggestedUnits)}</td>
-              {columns.value && <td className="is-num">{formatShadowMoney(line.orderValueExGst)}</td>}
-              {columns.supplier && (
+          {lines.map((line, index) => {
+            const mark = line.skuId ? marks[line.skuId] : undefined;
+            const busy = Boolean(line.skuId && markBusy === line.skuId);
+            return (
+              <tr key={line.skuId ?? index} className={mark ? "is-marked" : undefined}>
                 <td>
-                  <span>{supplierDisplay(line)}</span>
-                  {line.leadTimeDays != null ? <span className="ai-shadow-sku">{line.leadTimeDays} day lead</span> : null}
+                  <span className="ai-shadow-name">{line.name ?? line.skuId ?? "Unknown product"}</span>
+                  <span className="ai-shadow-sku">{line.skuId ?? ""}</span>
                 </td>
-              )}
-              {columns.risk && <td><RiskBadge risk={line.risk} /></td>}
-              {columns.notes && (
-                <td>
-                  {line.issues?.length
-                    ? line.issues.map(shadowIssueLabel).join(", ")
-                    : line.confidence !== "HIGH"
-                      ? `${line.confidence} confidence`
-                      : "—"}
+                {columns.onHand && <td className="is-num">{formatCount(line.onHand)}</td>}
+                {columns.days && <td className="is-num">{formatDays(line.daysOfStock)}</td>}
+                {columns.demand && <td className="is-num">{formatRate(line.demandPerDay)}</td>}
+                <td className="is-num">{formatShadowUnits(line.suggestedUnits)}</td>
+                {columns.value && <td className="is-num">{formatShadowMoney(line.orderValueExGst)}</td>}
+                {columns.supplier && (
+                  <td>
+                    <span>{supplierDisplay(line)}</span>
+                    {line.leadTimeDays != null ? <span className="ai-shadow-sku">{line.leadTimeDays} day lead</span> : null}
+                  </td>
+                )}
+                {columns.risk && <td><RiskBadge risk={line.risk} /></td>}
+                {columns.notes && (
+                  <td>
+                    {line.issues?.length
+                      ? line.issues.map(shadowIssueLabel).join(", ")
+                      : line.confidence !== "HIGH"
+                        ? `${line.confidence} confidence`
+                        : "—"}
+                  </td>
+                )}
+                <td className="is-mark">
+                  {mark ? (
+                    <span className="ai-shadow-mark-actions">
+                      <span className={`ai-shadow-mark-badge is-${mark.mark.toLowerCase()}`}>{markLabel(mark.mark)}</span>
+                      <button
+                        type="button"
+                        className="ai-shadow-link"
+                        disabled={busy}
+                        onClick={() => line.skuId && onUndo(line.skuId)}
+                      >
+                        Undo
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="ai-shadow-mark-actions">
+                      <button type="button" className="ai-shadow-link" disabled={busy} onClick={() => onMark(line, "ORDERED")}>
+                        Ordered
+                      </button>
+                      <button type="button" className="ai-shadow-link" disabled={busy} onClick={() => onMark(line, "IGNORED")}>
+                        Ignore
+                      </button>
+                    </span>
+                  )}
                 </td>
-              )}
-            </tr>
-          ))}
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

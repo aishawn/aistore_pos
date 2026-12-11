@@ -134,6 +134,59 @@ export function fetchRetailShadow(refresh = false): Promise<ShadowSnapshot> {
   return api.get<ShadowSnapshot>("/api/ai/retail/shadow", refresh ? { refresh: true } : undefined);
 }
 
+/**
+ * Owner marks on individual suggestions.
+ *
+ * <p>The shadow list is rebuilt every night, so without a mark an ordered SKU
+ * would come back the next morning. Marks are POS bookkeeping only: they never
+ * reach the platform and never create a purchase order.
+ */
+export type ReplenishmentMarkKind = "ORDERED" | "IGNORED";
+
+export interface ReplenishmentMark {
+  skuId: string;
+  productName: string | null;
+  mark: ReplenishmentMarkKind;
+  quantity: number | null;
+  note: string | null;
+  markedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface ReplenishmentMarkInput {
+  skuId: string;
+  productName?: string | null;
+  mark: ReplenishmentMarkKind;
+  quantity?: number | null;
+  note?: string | null;
+  expiresInDays?: number;
+}
+
+export function fetchReplenishmentMarks(): Promise<ReplenishmentMark[]> {
+  return api.get<ReplenishmentMark[]>("/api/ai/retail/marks");
+}
+
+export function saveReplenishmentMark(input: ReplenishmentMarkInput): Promise<ReplenishmentMark> {
+  return api.post<ReplenishmentMark>("/api/ai/retail/marks", input);
+}
+
+export function clearReplenishmentMark(skuId: string): Promise<boolean> {
+  return api.del<boolean>(`/api/ai/retail/marks/${encodeURIComponent(skuId)}`);
+}
+
+/** Marks keyed by SKU for row rendering. */
+export function markIndex(marks: ReplenishmentMark[] | null | undefined): Record<string, ReplenishmentMark> {
+  const index: Record<string, ReplenishmentMark> = {};
+  for (const mark of marks ?? []) {
+    if (mark?.skuId) index[mark.skuId] = mark;
+  }
+  return index;
+}
+
+export function markLabel(mark: ReplenishmentMarkKind): string {
+  return mark === "ORDERED" ? "Ordered" : "Ignored";
+}
+
 /** The card only renders for an enabled snapshot with data. */
 export function shadowShouldRender(snapshot: ShadowSnapshot | null): boolean {
   return Boolean(snapshot && snapshot.enabled);
@@ -283,8 +336,9 @@ export function supplierDisplay(line: Pick<ShadowLine, "posSupplierName" | "supp
   if (name) return name;
   const fallback = (line.supplierName ?? "").trim();
   if (!fallback) return "Unmapped supplier";
-  // A raw source id (32 hex chars) is not a usable supplier name.
-  return /^[0-9a-f]{32}$/i.test(fallback) ? "Unmapped supplier" : fallback;
+  // A raw source id (32 hex chars) or a supplier code such as "511967" is not a
+  // usable supplier name; show the owner that the mapping is missing instead.
+  return /^[0-9a-f]{32}$/i.test(fallback) || /^\d+$/.test(fallback) ? "Unmapped supplier" : fallback;
 }
 
 export function filterReplenishmentLines(
