@@ -117,6 +117,11 @@ export function CompetitorSourcesPanel() {
                 <a href={source.baseUrl} target="_blank" rel="noreferrer" className="font-medium text-[var(--oh-primary)] underline underline-offset-2">{source.name}</a>
                 <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
                   <span className="font-semibold">{source.sourceType === "MANUFACTURER" ? "Manufacturer" : "Retailer"}</span>
+                  {source.sourceClass === "ONLINE_SHIP"
+                    ? " · Online-only benchmark (not in the weighted market price)"
+                    : source.sourceClass === "LOCAL_STORE" ? " · Local store price (weighted)" : ""}
+                  {source.collectionMode === "CATALOG_FEED" ? " · Whole-catalogue feed" : ""}
+                  {source.dailyRequestBudget ? ` · ${source.dailyRequestBudget} requests/day` : ""}
                   {" · "}{source.accessMode === "UNREVIEWED" ? "Permission not reviewed; collection and display disabled" :
                     source.accessMode === "BLOCKED" ? "Collection and display blocked" :
                     source.accessMode === "MANUAL_ONLY" ? "Approved for manual collection only" :

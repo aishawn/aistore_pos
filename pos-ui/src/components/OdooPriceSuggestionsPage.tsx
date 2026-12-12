@@ -638,6 +638,21 @@ export function OdooPriceSuggestionsPage() {
                                     <span className="font-semibold text-[var(--oh-tile-orange-text)]">DM below cost</span>
                                   </>
                                 )}
+                                {marketTier?.onlineBenchmarkUnitPrice != null && marketTier.onlineBenchmarkUnitPrice > 0 && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span
+                                      className={cn(
+                                        "font-medium",
+                                        marketTier.reasons.includes("ONLINE_BELOW_OUR_PRICE_15PCT")
+                                          ? "text-[var(--oh-tile-orange-text)]" : "text-[var(--oh-text-secondary)]",
+                                      )}
+                                      title="Cheapest online-only competitor. Benchmark only; not part of the weighted market price."
+                                    >
+                                      Online {money.format(marketTier.onlineBenchmarkUnitPrice)}
+                                    </span>
+                                  </>
+                                )}
                               </div>
                             </td>
                             <td className="px-2 py-2.5 text-right text-sm tabular-nums text-[var(--oh-text-secondary)]">

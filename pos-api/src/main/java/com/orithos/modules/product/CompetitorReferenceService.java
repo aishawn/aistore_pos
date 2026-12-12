@@ -25,6 +25,11 @@ public class CompetitorReferenceService {
     private final JdbcTemplate jdbc;
     private final CompetitorPriceMapper mapper;
     private final CompetitorPricingPolicy.Config config;
+    private final int hotTier;
+    private final int coreTier;
+    private final int hotStaleDays;
+    private final int coreStaleDays;
+    private final int tailStaleDays;
 
     public CompetitorReferenceService(
             JdbcTemplate jdbc,
@@ -34,13 +39,23 @@ public class CompetitorReferenceService {
             @Value("${AI_COMPETITOR_DM_WEIGHT:0.40}") double dmWeight,
             @Value("${AI_COMPETITOR_OTHER_WEIGHT:0.20}") double otherWeight,
             @Value("${AI_COMPETITOR_STALE_DAYS:14}") int staleDays,
-            @Value("${AI_COMPETITOR_MAX_CHANGE_PCT:0.10}") double maxChangePct) {
+            @Value("${AI_COMPETITOR_MAX_CHANGE_PCT:0.10}") double maxChangePct,
+            @Value("${app.competitor.tier.hot:40}") int hotTier,
+            @Value("${app.competitor.tier.core:400}") int coreTier,
+            @Value("${app.competitor.stale-days.hot:3}") int hotStaleDays,
+            @Value("${app.competitor.stale-days.core:7}") int coreStaleDays,
+            @Value("${app.competitor.stale-days.tail:14}") int tailStaleDays) {
         this.jdbc = jdbc;
         this.mapper = mapper;
         this.config = new CompetitorPricingPolicy.Config(
                 clamp(marginTarget, 0.05, 0.60), clamp(minMargin, 0, 0.50),
                 clamp(dmWeight, 0, 1), clamp(otherWeight, 0, 1),
                 Math.max(1, staleDays), clamp(maxChangePct, 0.01, 0.5), 0.25, 1.10);
+        this.hotTier = Math.max(1, hotTier);
+        this.coreTier = Math.max(this.hotTier, coreTier);
+        this.hotStaleDays = Math.max(1, hotStaleDays);
+        this.coreStaleDays = Math.max(this.hotStaleDays, coreStaleDays);
+        this.tailStaleDays = Math.max(this.coreStaleDays, tailStaleDays);
     }
 
     public List<Map<String, Object>> forProducts(long vendorId, long outletId, List<Long> productIds) {
@@ -54,6 +69,7 @@ public class CompetitorReferenceService {
             byProduct.computeIfAbsent(observation.getProductId(), key -> new ArrayList<>()).add(observation);
         }
         long now = System.currentTimeMillis() / 1000L;
+        Map<Long, String> tierRanks = tierRanks(outletId, ids);
         List<Map<String, Object>> result = new ArrayList<>();
         for (Long productId : ids) {
             ProductRow product = products.rows().get(productId);
@@ -70,7 +86,8 @@ public class CompetitorReferenceService {
             item.put("observationCount", productObservations.size());
             List<Map<String, Object>> tiers = new ArrayList<>();
             for (PriceTier tier : products.tiers().getOrDefault(productId, List.of())) {
-                tiers.add(evaluateTier(product, tier, productObservations, now));
+                tiers.add(evaluateTier(product, tier, productObservations,
+                        tierRanks.getOrDefault(productId, "T2"), now));
             }
             item.put("tiers", tiers);
             result.add(item);
@@ -79,12 +96,22 @@ public class CompetitorReferenceService {
     }
 
     private Map<String, Object> evaluateTier(ProductRow product, PriceTier tier,
-                                             List<CompetitorPriceObservation> observations, long now) {
-        List<CompetitorPriceObservation> volumeMatched = observations.stream()
+                                             List<CompetitorPriceObservation> observations,
+                                             String tierName, long now) {
+        // Local stores are the price constraint a walk-in customer sees; online shippers
+        // are a nationwide benchmark and would drag the weighted reference down if mixed in.
+        List<CompetitorPriceObservation> local = observations.stream()
+                .filter(observation -> !isOnlineShip(observation))
+                .toList();
+        List<CompetitorPriceObservation> online = observations.stream()
+                .filter(CompetitorReferenceService::isOnlineShip)
+                .toList();
+
+        List<CompetitorPriceObservation> volumeMatched = local.stream()
                 .filter(o -> o.getVolumeMl() != null && o.getVolumeMl().equals(product.volumeMl()))
                 .toList();
         boolean volumeApprox = volumeMatched.isEmpty();
-        List<CompetitorPriceObservation> candidates = volumeApprox ? observations : volumeMatched;
+        List<CompetitorPriceObservation> candidates = volumeApprox ? local : volumeMatched;
         List<CompetitorPriceObservation> tierMatched = candidates.stream()
                 .filter(o -> packMatches(o.getPackSize(), tier.quantity()))
                 .toList();
@@ -110,12 +137,25 @@ public class CompetitorReferenceService {
                         entry.getValue().getPackSize()))
                 .toList();
         long latestObservedAt = candidateLatest(tierMatched.isEmpty() ? candidates : tierMatched);
+        int staleDays = switch (tierName) {
+            case "T0" -> hotStaleDays;
+            case "T1" -> coreStaleDays;
+            default -> tailStaleDays;
+        };
         CompetitorPricingPolicy.Decision decision = CompetitorPricingPolicy.evaluate(
                 tier.quantity(), tier.price(), product.unitCost(), product.volumeMl(),
-                sources, latestObservedAt, now, false, config);
+                sources, latestObservedAt, now, false, config.withStaleDays(staleDays));
+
+        Double onlinePerLitre = onlinePerLitre(product, tier, online);
+        Double onlineUnit = onlinePerLitre == null || product.volumeMl() <= 0
+                ? null : onlinePerLitre * product.volumeMl() / 1000d;
 
         List<String> reasons = new ArrayList<>(decision.reasons());
         if (volumeApprox) reasons.add("VOLUME_APPROX");
+        if (onlineUnit != null && tier.price() > 0 && onlineUnit < tier.price() * 0.85) {
+            reasons.add("ONLINE_BELOW_OUR_PRICE_15PCT");
+        }
+
         Map<String, Object> tierView = new LinkedHashMap<>();
         tierView.put("quantity", tier.quantity());
         tierView.put("ourUnitPrice", tier.price());
@@ -127,6 +167,10 @@ public class CompetitorReferenceService {
         tierView.put("referenceUnitPrice", round4(decision.referenceUnitPrice()));
         tierView.put("referencePerLitre", round4(decision.referencePerLitre()));
         tierView.put("sourceCount", decision.sourceCount());
+        tierView.put("marketTier", tierName);
+        tierView.put("staleAfterDays", staleDays);
+        tierView.put("onlineBenchmarkPerLitre", round4OrNull(onlinePerLitre));
+        tierView.put("onlineBenchmarkUnitPrice", round4OrNull(onlineUnit));
         tierView.put("reasons", reasons);
         tierView.put("sources", latestPerSource.entrySet().stream().map(entry -> {
             CompetitorPriceObservation observation = entry.getValue();
@@ -182,6 +226,63 @@ public class CompetitorReferenceService {
         return new Products(rows, tiers);
     }
 
+    /** Online shippers never enter the weighted reference; they are a benchmark only. */
+    private static boolean isOnlineShip(CompetitorPriceObservation observation) {
+        return "ONLINE_SHIP".equalsIgnoreCase(observation.getSourceClass());
+    }
+
+    /** Cheapest online offer at the same volume and pack tier, per litre. */
+    private static Double onlinePerLitre(ProductRow product, PriceTier tier,
+                                         List<CompetitorPriceObservation> online) {
+        double best = Double.MAX_VALUE;
+        for (CompetitorPriceObservation observation : online) {
+            if (observation.getVolumeMl() == null || !observation.getVolumeMl().equals(product.volumeMl())) continue;
+            if (!packMatches(observation.getPackSize(), tier.quantity())) continue;
+            if (observation.getUnitPrice() == null || observation.getUnitPrice().signum() <= 0) continue;
+            if (!"PER_LITRE".equalsIgnoreCase(observation.getUnitPriceBasis())) continue;
+            double value = observation.getUnitPrice().doubleValue();
+            if (value < best) best = value;
+        }
+        return best == Double.MAX_VALUE ? null : best;
+    }
+
+    /**
+     * Sales-rank tier of each product, using the same definition as the collector's
+     * watchlist so a product keeps one freshness window everywhere.
+     */
+    private Map<Long, String> tierRanks(long outletId, List<Long> ids) {
+        Map<Long, String> ranks = new HashMap<>();
+        if (ids.isEmpty()) return ranks;
+        String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        String sql = """
+                WITH sold AS (
+                    SELECT si.product_id, SUM(si.quantity) AS units
+                    FROM sale s
+                    JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                    WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
+                      AND s.linked_sale_id IS NULL
+                      AND COALESCE(s.business_date, s.local_sold_at::date) >= CURRENT_DATE - 28
+                    GROUP BY si.product_id
+                ), ranked AS (
+                    SELECT p.id,
+                           ROW_NUMBER() OVER (ORDER BY COALESCE(sold.units, 0) DESC, p.name, p.id) AS rn
+                    FROM product p
+                    LEFT JOIN sold ON sold.product_id = p.id
+                    WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+                )
+                SELECT id, rn FROM ranked WHERE id IN (%s)
+                """.formatted(placeholders);
+        List<Object> args = new ArrayList<>();
+        args.add(outletId);
+        args.add(outletId);
+        args.addAll(ids);
+        jdbc.query(sql, (RowCallbackHandler) rs -> {
+            long rank = rs.getLong("rn");
+            ranks.put(rs.getLong("id"), rank <= hotTier ? "T0" : rank <= coreTier ? "T1" : "T2");
+        }, args.toArray());
+        return ranks;
+    }
+
     private static boolean packMatches(Integer packSize, double quantity) {
         if (packSize == null || packSize <= 0) return false;
         if (quantity <= 1.01) return packSize == 1;
@@ -213,6 +314,10 @@ public class CompetitorReferenceService {
 
     private static double round4(double value) {
         return Math.round(value * 10000d) / 10000d;
+    }
+
+    private static Double round4OrNull(Double value) {
+        return value == null ? null : round4(value);
     }
 
     private record ProductRow(long id, String name, int volumeMl, double unitCost, double gstFactor) {

@@ -44,9 +44,11 @@ public class CompetitorAutomationController {
     public ApiResult<Map<String, Object>> watchlist(
             @RequestHeader(value = "X-Competitor-Integration-Token", required = false) String supplied,
             @RequestParam @Positive Long outletId,
-            @RequestParam(defaultValue = "40") int topN) {
+            @RequestParam(defaultValue = "40") int topN,
+            @RequestParam(required = false) String mode,
+            @RequestParam(required = false) Integer maxAgeDays) {
         requireToken(supplied);
-        return ApiResult.ok(service.watchlist(outletId, topN));
+        return ApiResult.ok(service.watchlist(outletId, topN, mode, maxAgeDays));
     }
 
     @PostMapping("/runs")
@@ -65,8 +67,8 @@ public class CompetitorAutomationController {
             @Valid @RequestBody RunFinishRequest body) {
         requireToken(supplied);
         service.finishRun(body.outletId(), runId, body.status(), body.productsTargeted(),
-                body.observationsInserted(), body.observationsSkipped(), body.errorCode(),
-                body.notes(), body.egressIp());
+                body.familiesTargeted(), body.requestsIssued(), body.observationsInserted(),
+                body.observationsSkipped(), body.errorCode(), body.notes(), body.egressIp());
         return ApiResult.ok();
     }
 
@@ -77,6 +79,14 @@ public class CompetitorAutomationController {
         requireToken(supplied);
         return ApiResult.ok(service.ingest(body.outletId(), body.runId(), body.sourceId(),
                 body.observations(), body.egressIp()));
+    }
+
+    @PostMapping("/lookups")
+    public ApiResult<Map<String, Object>> lookups(
+            @RequestHeader(value = "X-Competitor-Integration-Token", required = false) String supplied,
+            @Valid @RequestBody LookupBatch body) {
+        requireToken(supplied);
+        return ApiResult.ok(service.recordLookups(body.outletId(), body.runId(), body.sourceId(), body.lookups()));
     }
 
     private void requireToken(String supplied) {
@@ -97,6 +107,8 @@ public class CompetitorAutomationController {
             @NotNull @Positive Long outletId,
             String status,
             Integer productsTargeted,
+            Integer familiesTargeted,
+            Integer requestsIssued,
             Integer observationsInserted,
             Integer observationsSkipped,
             String errorCode,
@@ -104,6 +116,8 @@ public class CompetitorAutomationController {
             String egressIp) {
         public RunFinishRequest {
             productsTargeted = productsTargeted == null ? 0 : productsTargeted;
+            familiesTargeted = familiesTargeted == null ? 0 : familiesTargeted;
+            requestsIssued = requestsIssued == null ? 0 : requestsIssued;
             observationsInserted = observationsInserted == null ? 0 : observationsInserted;
             observationsSkipped = observationsSkipped == null ? 0 : observationsSkipped;
         }
@@ -115,5 +129,12 @@ public class CompetitorAutomationController {
             @NotNull @Positive Long sourceId,
             List<CompetitorAutomationService.AutomatedObservation> observations,
             String egressIp) {
+    }
+
+    public record LookupBatch(
+            @NotNull @Positive Long outletId,
+            @NotNull @Positive Long runId,
+            @NotNull @Positive Long sourceId,
+            List<CompetitorAutomationService.LookupRow> lookups) {
     }
 }

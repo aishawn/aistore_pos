@@ -41,6 +41,23 @@ class CompetitorPriceSchemaMigratorTest {
     }
 
     @Test
+    void appliesTheCoverageMigrationWithItsOwnAdvisoryLock() throws Exception {
+        ClassPathResource resource = new ClassPathResource("db/migration_competitor_price_coverage.sql");
+        assertTrue(resource.exists());
+        String sql;
+        try (var input = resource.getInputStream()) {
+            sql = StreamUtils.copyToString(input, StandardCharsets.UTF_8).trim().toLowerCase();
+        }
+        assertTrue(sql.startsWith("begin;"));
+        assertTrue(sql.contains("pg_advisory_xact_lock(731245, 21804)"));
+        assertTrue(sql.contains("source_class"));
+        assertTrue(sql.contains("daily_request_budget"));
+        assertTrue(sql.contains("competitor_price_lookup"));
+        assertTrue(sql.contains("attribute_inferred"));
+        assertTrue(sql.endsWith("commit;"));
+    }
+
+    @Test
     void serializesAndAtomicallyAppliesSchemaMigration() throws Exception {
         String sql;
         try (var input = new ClassPathResource("db/migration_competitor_price_observations.sql").getInputStream()) {

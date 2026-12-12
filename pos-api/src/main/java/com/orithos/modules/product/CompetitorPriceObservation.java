@@ -11,6 +11,8 @@ public class CompetitorPriceObservation {
     private Long productId;
     private Long sourceId;
     private String sourceKey;
+    /** LOCAL_STORE feeds the weighted reference; ONLINE_SHIP is a benchmark only. */
+    private String sourceClass;
     private String competitor;
     private String sourceType;
     private String competitorProductName;

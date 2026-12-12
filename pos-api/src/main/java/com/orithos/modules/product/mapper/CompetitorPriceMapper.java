@@ -179,6 +179,7 @@ public interface CompetitorPriceMapper {
     @Select("""
             <script>
             SELECT o.id, o.product_id AS productId, o.source_id AS sourceId, s.source_key AS sourceKey,
+                   s.source_class AS sourceClass,
                    s.name AS competitor, s.source_type AS sourceType,
                    o.competitor_product_name AS competitorProductName, o.barcode, o.volume_ml AS volumeMl,
                    o.vintage, o.pack_size AS packSize, o.price_type AS priceType,

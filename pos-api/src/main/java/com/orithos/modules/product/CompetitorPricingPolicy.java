@@ -25,6 +25,16 @@ public final class CompetitorPricingPolicy {
         public static Config defaults() {
             return new Config(0.30, 0.15, 0.40, 0.20, 14, 0.10, 0.25, 1.10);
         }
+
+        /**
+         * Tail SKUs are refreshed less often than hot ones, so the freshness window has to
+         * follow the same ladder. Otherwise a correct weekly tail sweep would be reported
+         * as stale market data and every recommendation for those products would be HOLD.
+         */
+        public Config withStaleDays(int days) {
+            return new Config(marginTarget, minMargin, dmWeight, otherWeight,
+                    Math.max(1, days), maxChangePct, volumeTolerance, gstFactor);
+        }
     }
 
     public record Decision(String status, String action, Double suggestedUnitPrice, double gapPct,

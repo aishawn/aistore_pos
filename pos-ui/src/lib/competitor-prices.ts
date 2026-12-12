@@ -17,6 +17,11 @@ export type CompetitorSource = {
   postcode: string | null;
   fulfillment: "DELIVERY" | "PICKUP" | "IN_STORE" | null;
   refreshDays: number;
+  /** LOCAL_STORE feeds the weighted reference; ONLINE_SHIP is a benchmark only. */
+  sourceClass?: "LOCAL_STORE" | "ONLINE_SHIP";
+  collectionMode?: "SEARCH" | "CATALOG_FEED";
+  dailyRequestBudget?: number;
+  minGapSeconds?: number;
 };
 
 export type CompetitorObservation = {
@@ -83,6 +88,12 @@ export type CompetitorReferenceTier = {
   referenceUnitPrice: number;
   referencePerLitre: number;
   sourceCount: number;
+  /** Sales-rank tier that decides how often this SKU is collected. */
+  marketTier?: "T0" | "T1" | "T2";
+  staleAfterDays?: number;
+  /** Cheapest online-only benchmark; never part of the weighted reference. */
+  onlineBenchmarkPerLitre?: number | null;
+  onlineBenchmarkUnitPrice?: number | null;
   reasons: string[];
   sources: CompetitorReferenceSource[];
 };

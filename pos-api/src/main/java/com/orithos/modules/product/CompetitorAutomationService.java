@@ -2,6 +2,7 @@ package com.orithos.modules.product;
 
 import com.orithos.common.BusinessException;
 import com.orithos.common.BusinessTimezoneService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -34,22 +36,137 @@ public class CompetitorAutomationService {
     private static final List<String> RUN_STATUSES = List.of("RUNNING", "OK", "PARTIAL", "BLOCKED", "FAILED");
     private static final List<String> PRICE_TYPES = List.of("STANDARD", "PROMOTION", "MULTIBUY", "MEMBER", "CLEARANCE");
     private static final List<String> TAX_BASES = List.of("INCLUDES_GST", "EXCLUDES_GST", "UNKNOWN");
-    private static final List<String> MATCH_METHODS = List.of("EAN", "ATTRIBUTE", "MANUAL");
+    private static final List<String> MATCH_METHODS = List.of("EAN", "ATTRIBUTE", "ATTRIBUTE_INFERRED", "MANUAL");
+    private static final List<String> LOOKUP_RESULTS = List.of("MATCHED", "NOT_FOUND", "UNMATCHED");
 
     private final JdbcTemplate jdbc;
     private final BusinessTimezoneService timezones;
     private final CompetitorReferenceService references;
+    /** Rank (by 28-day units) that still counts as a daily "hot" SKU. */
+    private final int hotTier;
+    /** Rank that still counts as a "core" SKU refreshed every few days. */
+    private final int coreTier;
+    private final int hotStaleDays;
+    private final int coreStaleDays;
+    private final int tailStaleDays;
 
     public CompetitorAutomationService(JdbcTemplate jdbc, BusinessTimezoneService timezones,
-                                       CompetitorReferenceService references) {
+                                       CompetitorReferenceService references,
+                                       @Value("${app.competitor.tier.hot:40}") int hotTier,
+                                       @Value("${app.competitor.tier.core:400}") int coreTier,
+                                       @Value("${app.competitor.stale-days.hot:3}") int hotStaleDays,
+                                       @Value("${app.competitor.stale-days.core:7}") int coreStaleDays,
+                                       @Value("${app.competitor.stale-days.tail:14}") int tailStaleDays) {
         this.jdbc = jdbc;
         this.timezones = timezones;
         this.references = references;
+        this.hotTier = Math.max(1, hotTier);
+        this.coreTier = Math.max(this.hotTier, coreTier);
+        this.hotStaleDays = Math.max(1, hotStaleDays);
+        this.coreStaleDays = Math.max(this.hotStaleDays, coreStaleDays);
+        this.tailStaleDays = Math.max(this.coreStaleDays, tailStaleDays);
     }
 
-    public Map<String, Object> watchlist(long outletId, int topN) {
+    public Map<String, Object> watchlist(long outletId, int limit) {
+        return watchlist(outletId, limit, "watchlist", null);
+    }
+
+    /**
+     * @param mode              {@code watchlist} keeps the original "top N by units" view;
+     *                          {@code work} additionally reports, per product, which
+     *                          approved sources are due for a refresh under the tier ladder,
+     *                          and drops products that are fully up to date.
+     * @param maxAgeDaysOverride when &gt; 0, replaces the per-tier staleness window.
+     */
+    public Map<String, Object> watchlist(long outletId, int limit, String mode, Integer maxAgeDaysOverride) {
         OutletContext outlet = outlet(outletId);
-        int limit = Math.max(1, Math.min(topN, 200));
+        boolean workMode = mode != null && "work".equalsIgnoreCase(mode.trim());
+        int wanted = Math.max(1, Math.min(limit, workMode ? 3000 : 200));
+        // The due filter can drop rows, so read a wider window than we return.
+        int fetch = workMode ? Math.min(3000, wanted * 3) : wanted;
+        List<Map<String, Object>> products = loadProducts(outletId, outlet.zone().getId(), fetch);
+
+        List<Long> ids = products.stream().map(row -> ((Number) row.get("productId")).longValue()).toList();
+        Map<Long, List<Map<String, Object>>> tiers = priceTiers(outletId, ids);
+        Map<Long, List<String>> barcodes = barcodes(outletId, ids);
+        Map<Long, Map<Long, LocalDateTime>> lastSeen = lastObserved(outletId, ids);
+        List<Map<String, Object>> sources = automationSources(outlet);
+        List<Map<String, Object>> eligible = sources.stream()
+                .filter(source -> "AUTOMATION_ALLOWED".equals(source.get("accessMode")))
+                .filter(source -> Boolean.TRUE.equals(source.get("enabled")))
+                .filter(source -> source.get("postcode") != null && !String.valueOf(source.get("postcode")).isBlank())
+                .filter(source -> source.get("fulfillment") != null)
+                .toList();
+        int override = maxAgeDaysOverride == null ? 0 : maxAgeDaysOverride;
+
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        int rank = 0;
+        for (Map<String, Object> product : products) {
+            rank++;
+            long id = ((Number) product.get("productId")).longValue();
+            String name = (String) product.get("name");
+            String queryName = CompetitorNameKeys.queryName(name);
+            Object volume = product.get("volumeMl");
+            String tier = rank <= hotTier ? "T0" : rank <= coreTier ? "T1" : "T2";
+            int staleDays = override > 0 ? override : switch (tier) {
+                case "T0" -> hotStaleDays;
+                case "T1" -> coreStaleDays;
+                default -> tailStaleDays;
+            };
+
+            product.put("prices", tiers.getOrDefault(id, List.of()));
+            product.put("barcodes", barcodes.getOrDefault(id, List.of()));
+            product.put("rank", rank);
+            product.put("tier", tier);
+            product.put("queryName", queryName);
+            product.put("familyKey", CompetitorNameKeys.familyKey(name));
+            // Without a volume the SKU cannot match by attribute. It stays in the
+            // list so the family is still swept and the gap is visible, not silent.
+            product.put("matchable", volume != null && ((Number) volume).intValue() > 0);
+            product.put("staleAfterDays", staleDays);
+
+            Map<Long, LocalDateTime> seen = lastSeen.getOrDefault(id, Map.of());
+            List<Map<String, Object>> due = new ArrayList<>();
+            LocalDateTime latest = null;
+            for (Map<String, Object> source : eligible) {
+                long sourceId = ((Number) source.get("sourceId")).longValue();
+                LocalDateTime last = seen.get(sourceId);
+                if (last != null && (latest == null || last.isAfter(latest))) latest = last;
+                boolean isDue = last == null || !last.plusDays(staleDays).isAfter(now);
+                if (!isDue) continue;
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("sourceId", sourceId);
+                row.put("sourceKey", source.get("sourceKey"));
+                row.put("lastObservedAt", last == null ? null : last.toString());
+                row.put("overdueDays", last == null ? null : ChronoUnit.DAYS.between(last, now));
+                due.add(row);
+            }
+            product.put("due", due);
+            product.put("lastObservedAt", latest == null ? null : latest.toString());
+        }
+
+        if (workMode) {
+            products = products.stream()
+                    .filter(product -> !((List<?>) product.get("due")).isEmpty())
+                    .limit(wanted)
+                    .toList();
+        }
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("outletId", outletId);
+        response.put("vendorId", outlet.vendorId());
+        response.put("timezone", outlet.zone().getId());
+        response.put("generatedAt", Instant.now().toString());
+        response.put("mode", workMode ? "work" : "watchlist");
+        response.put("topN", wanted);
+        response.put("tiers", Map.of("hot", hotTier, "core", coreTier));
+        response.put("stalenessDays", Map.of("T0", hotStaleDays, "T1", coreStaleDays, "T2", tailStaleDays));
+        response.put("sources", sources);
+        response.put("items", products);
+        return response;
+    }
+
+    private List<Map<String, Object>> loadProducts(long outletId, String timezone, int limit) {
         String sql = """
                 WITH sold AS (
                     SELECT si.product_id, SUM(si.quantity) AS units
@@ -71,37 +188,37 @@ public class CompetitorAutomationService {
                 ORDER BY units DESC, p.name, p.id
                 LIMIT ?
                 """;
-        List<Map<String, Object>> products = jdbc.query(sql, (rs, rowNum) -> {
+        return jdbc.query(sql, (rs, rowNum) -> {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("productId", rs.getLong("id"));
             row.put("name", rs.getString("name"));
             row.put("volumeMl", rs.getObject("volume_ml") == null ? null : rs.getInt("volume_ml"));
             row.put("abv", rs.getObject("abv") == null ? null : rs.getDouble("abv"));
             row.put("vintage", rs.getString("vintage"));
-            row.put("caseQuantity", rs.getDouble("case_quantity"));
+            row.put("caseQuantity", rs.getObject("case_quantity") == null ? null : rs.getDouble("case_quantity"));
             row.put("units28d", rs.getDouble("units"));
             row.put("unitCost", rs.getObject("unit_cost") == null ? null : rs.getDouble("unit_cost"));
             return row;
-        }, outletId, outlet.zone().getId(), outletId, limit);
+        }, outletId, timezone, outletId, limit);
+    }
 
-        List<Long> ids = products.stream().map(row -> ((Number) row.get("productId")).longValue()).toList();
-        Map<Long, List<Map<String, Object>>> tiers = priceTiers(outletId, ids);
-        Map<Long, List<String>> barcodes = barcodes(outletId, ids);
-        for (Map<String, Object> product : products) {
-            long id = ((Number) product.get("productId")).longValue();
-            product.put("prices", tiers.getOrDefault(id, List.of()));
-            product.put("barcodes", barcodes.getOrDefault(id, List.of()));
-        }
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("outletId", outletId);
-        response.put("vendorId", outlet.vendorId());
-        response.put("timezone", outlet.zone().getId());
-        response.put("generatedAt", Instant.now().toString());
-        response.put("topN", limit);
-        response.put("sources", automationSources(outlet));
-        response.put("items", products);
-        return response;
+    /** Newest observation per (product, source); this is what "is the SKU due?" needs. */
+    private Map<Long, Map<Long, LocalDateTime>> lastObserved(long outletId, List<Long> ids) {
+        Map<Long, Map<Long, LocalDateTime>> result = new LinkedHashMap<>();
+        if (ids.isEmpty()) return result;
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> args = new ArrayList<>();
+        args.add(outletId);
+        args.addAll(ids);
+        jdbc.query("SELECT product_id, source_id, max(observed_at) AS last_at "
+                        + "FROM competitor_price_observation WHERE outlet_id = ? AND product_id IN ("
+                        + placeholders + ") GROUP BY product_id, source_id",
+                (RowCallbackHandler) rs -> {
+                    Timestamp last = rs.getTimestamp("last_at");
+                    result.computeIfAbsent(rs.getLong("product_id"), key -> new LinkedHashMap<>())
+                            .put(rs.getLong("source_id"), last == null ? null : last.toLocalDateTime());
+                }, args.toArray());
+        return result;
     }
 
     public long startRun(long outletId, long sourceId) {
@@ -116,7 +233,8 @@ public class CompetitorAutomationService {
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT (vendor_id, outlet_id, source_id, run_date) DO UPDATE SET
                     started_at = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), finished_at = NULL,
-                    status = 'RUNNING', products_targeted = 0, observations_inserted = 0,
+                    status = 'RUNNING', products_targeted = 0, families_targeted = 0,
+                    requests_issued = 0, observations_inserted = 0,
                     observations_skipped = 0, error_code = NULL, notes = NULL, egress_ip = NULL
                 RETURNING id
                 """, Long.class, outlet.vendorId(), outletId, sourceId, runDate);
@@ -126,6 +244,13 @@ public class CompetitorAutomationService {
     public void finishRun(long outletId, long runId, String status, int productsTargeted,
                           int observationsInserted, int observationsSkipped, String errorCode,
                           String notes, String egressIp) {
+        finishRun(outletId, runId, status, productsTargeted, 0, 0, observationsInserted,
+                observationsSkipped, errorCode, notes, egressIp);
+    }
+
+    public void finishRun(long outletId, long runId, String status, int productsTargeted,
+                          int familiesTargeted, int requestsIssued, int observationsInserted,
+                          int observationsSkipped, String errorCode, String notes, String egressIp) {
         String normalized = status == null ? "FAILED" : status.trim().toUpperCase();
         if (!RUN_STATUSES.contains(normalized)) {
             throw new BusinessException(40000, "Unknown run status.");
@@ -133,10 +258,12 @@ public class CompetitorAutomationService {
         int updated = jdbc.update("""
                 UPDATE competitor_price_run
                 SET finished_at = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), status = ?,
-                    products_targeted = ?, observations_inserted = ?, observations_skipped = ?,
+                    products_targeted = ?, families_targeted = ?, requests_issued = ?,
+                    observations_inserted = ?, observations_skipped = ?,
                     error_code = ?, notes = ?, egress_ip = ?
                 WHERE id = ? AND outlet_id = ?
-                """, normalized, Math.max(0, productsTargeted), Math.max(0, observationsInserted),
+                """, normalized, Math.max(0, productsTargeted), Math.max(0, familiesTargeted),
+                Math.max(0, requestsIssued), Math.max(0, observationsInserted),
                 Math.max(0, observationsSkipped), trimToNull(errorCode, 64), trimToNull(notes, 1024),
                 trimToNull(egressIp, 64), runId, outletId);
         if (updated == 0) throw new BusinessException(40410, "Competitor price run not found.");
@@ -150,19 +277,7 @@ public class CompetitorAutomationService {
         if (!"AUTOMATION_ALLOWED".equals(source.accessMode())) {
             throw new BusinessException(40300, "Source is not approved for automated capture.");
         }
-        List<Map<String, Object>> runRows = jdbc.query(
-                "SELECT source_id, status FROM competitor_price_run WHERE id = ? AND outlet_id = ?",
-                (rs, rowNum) -> Map.<String, Object>of(
-                        "source_id", rs.getLong("source_id"), "status", rs.getString("status")),
-                runId, outletId);
-        if (runRows.isEmpty()) throw new BusinessException(40410, "Competitor price run not found.");
-        Map<String, Object> run = runRows.get(0);
-        if (((Number) run.get("source_id")).longValue() != sourceId) {
-            throw new BusinessException(40000, "Run does not belong to this source.");
-        }
-        if (!"RUNNING".equals(run.get("status"))) {
-            throw new BusinessException(40900, "Run is not accepting observations.");
-        }
+        requireRunningRun(outletId, runId, sourceId);
         if (observations == null || observations.isEmpty()) {
             return Map.of("inserted", 0, "skipped", 0, "egressIp", egressIp == null ? "" : egressIp);
         }
@@ -170,18 +285,8 @@ public class CompetitorAutomationService {
             throw new BusinessException(40000, "Too many observations in one batch (max 500).");
         }
 
-        List<Long> productIds = observations.stream().map(AutomatedObservation::productId)
-                .filter(java.util.Objects::nonNull).distinct().toList();
-        Map<Long, Boolean> owned = new LinkedHashMap<>();
-        if (!productIds.isEmpty()) {
-            String placeholders = String.join(",", Collections.nCopies(productIds.size(), "?"));
-            List<Object> args = new ArrayList<>();
-            args.add(outletId);
-            args.addAll(productIds);
-            jdbc.query("SELECT id FROM product WHERE outlet_id = ? AND deleted_at IS NULL AND id IN ("
-                            + placeholders + ")",
-                    (RowCallbackHandler) rs -> owned.put(rs.getLong("id"), true), args.toArray());
-        }
+        Map<Long, Boolean> owned = ownedProducts(outletId, observations.stream()
+                .map(AutomatedObservation::productId).filter(java.util.Objects::nonNull).distinct().toList());
 
         int inserted = 0;
         int skipped = 0;
@@ -234,6 +339,73 @@ public class CompetitorAutomationService {
     public List<Map<String, Object>> reference(long outletId, List<Long> productIds) {
         OutletContext outlet = outlet(outletId);
         return references.forProducts(outlet.vendorId(), outletId, productIds);
+    }
+
+    /**
+     * Records what the last deliberate check found for a product/source pair, so "not sold
+     * here" stops looking the same as "not collected yet".
+     */
+    @Transactional
+    public Map<String, Object> recordLookups(long outletId, long runId, long sourceId, List<LookupRow> rows) {
+        OutletContext outlet = outlet(outletId);
+        SourceConfig source = sourceConfig(outlet, sourceId);
+        if (!"AUTOMATION_ALLOWED".equals(source.accessMode())) {
+            throw new BusinessException(40300, "Source is not approved for automated capture.");
+        }
+        requireRunningRun(outletId, runId, sourceId);
+        if (rows == null || rows.isEmpty()) return Map.of("recorded", 0);
+        if (rows.size() > 1000) {
+            throw new BusinessException(40000, "Too many lookups in one batch (max 1000).");
+        }
+        Map<Long, Boolean> owned = ownedProducts(outletId, rows.stream()
+                .map(LookupRow::productId).filter(java.util.Objects::nonNull).toList());
+        int recorded = 0;
+        for (LookupRow row : rows) {
+            if (row == null || row.productId() == null || !owned.containsKey(row.productId())) continue;
+            String result = row.result() == null ? null : row.result().trim().toUpperCase();
+            if (!LOOKUP_RESULTS.contains(result)) continue;
+            jdbc.update("""
+                    INSERT INTO competitor_price_lookup
+                      (vendor_id, outlet_id, source_id, product_id, family_key, result, checked_at, last_run_id)
+                    VALUES (?, ?, ?, ?, ?, ?, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'), ?)
+                    ON CONFLICT (outlet_id, source_id, product_id) DO UPDATE SET
+                      family_key = EXCLUDED.family_key, result = EXCLUDED.result,
+                      checked_at = EXCLUDED.checked_at, last_run_id = EXCLUDED.last_run_id,
+                      updated_at = CURRENT_TIMESTAMP
+                    """, outlet.vendorId(), outletId, sourceId, row.productId(),
+                    trimToNull(row.familyKey(), 160), result, runId);
+            recorded++;
+        }
+        return Map.of("recorded", recorded);
+    }
+
+    private void requireRunningRun(long outletId, long runId, long sourceId) {
+        List<Map<String, Object>> runRows = jdbc.query(
+                "SELECT source_id, status FROM competitor_price_run WHERE id = ? AND outlet_id = ?",
+                (rs, rowNum) -> Map.<String, Object>of(
+                        "source_id", rs.getLong("source_id"), "status", rs.getString("status")),
+                runId, outletId);
+        if (runRows.isEmpty()) throw new BusinessException(40410, "Competitor price run not found.");
+        Map<String, Object> run = runRows.get(0);
+        if (((Number) run.get("source_id")).longValue() != sourceId) {
+            throw new BusinessException(40000, "Run does not belong to this source.");
+        }
+        if (!"RUNNING".equals(run.get("status"))) {
+            throw new BusinessException(40900, "Run is not accepting observations.");
+        }
+    }
+
+    private Map<Long, Boolean> ownedProducts(long outletId, List<Long> productIds) {
+        Map<Long, Boolean> owned = new LinkedHashMap<>();
+        if (productIds.isEmpty()) return owned;
+        String placeholders = String.join(",", Collections.nCopies(productIds.size(), "?"));
+        List<Object> args = new ArrayList<>();
+        args.add(outletId);
+        args.addAll(productIds);
+        jdbc.query("SELECT id FROM product WHERE outlet_id = ? AND deleted_at IS NULL AND id IN ("
+                        + placeholders + ")", (RowCallbackHandler) rs -> owned.put(rs.getLong("id"), true),
+                args.toArray());
+        return owned;
     }
 
     private String validate(AutomatedObservation row, Map<Long, Boolean> owned, Instant now) {
@@ -289,7 +461,10 @@ public class CompetitorAutomationService {
     private List<Map<String, Object>> automationSources(OutletContext outlet) {
         return jdbc.query("""
                 SELECT s.id, s.source_key, s.name, s.base_url, vp.access_mode,
+                       s.source_class, s.collection_mode, vp.rate_limit_terms,
                        c.postcode, c.fulfillment, COALESCE(c.refresh_days, 7) AS refresh_days,
+                       COALESCE(c.daily_request_budget, 150) AS daily_request_budget,
+                       COALESCE(c.min_gap_seconds, 60) AS min_gap_seconds,
                        COALESCE(c.enabled, 0) AS enabled,
                        (SELECT max(r.run_date) FROM competitor_price_run r
                          WHERE r.vendor_id = o.vendor_id AND r.outlet_id = o.id AND r.source_id = s.id) AS last_run_date
@@ -311,6 +486,11 @@ public class CompetitorAutomationService {
             source.put("postcode", rs.getString("postcode"));
             source.put("fulfillment", rs.getString("fulfillment"));
             source.put("refreshDays", rs.getInt("refresh_days"));
+            source.put("sourceClass", rs.getString("source_class"));
+            source.put("collectionMode", rs.getString("collection_mode"));
+            source.put("rateLimitTerms", rs.getString("rate_limit_terms"));
+            source.put("dailyRequestBudget", rs.getInt("daily_request_budget"));
+            source.put("minGapSeconds", rs.getInt("min_gap_seconds"));
             source.put("enabled", rs.getInt("enabled") == 1);
             source.put("lastRunDate", rs.getDate("last_run_date") == null ? null
                     : rs.getDate("last_run_date").toLocalDate().toString());
@@ -373,8 +553,7 @@ public class CompetitorAutomationService {
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max);
     }
 
-    public record AutomatedObservation(
-            Long productId,
+    public record AutomatedObservation(            Long productId,
             String competitorProductName,
             String barcode,
             Integer volumeMl,
@@ -396,6 +575,9 @@ public class CompetitorAutomationService {
     }
 
     private record OutletContext(long id, long vendorId, ZoneId zone) {
+    }
+
+    public record LookupRow(Long productId, String familyKey, String result) {
     }
 
     private record SourceConfig(long id, String sourceKey, String accessMode, String postcode,

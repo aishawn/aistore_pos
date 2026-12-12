@@ -143,10 +143,14 @@ export function CompetitorPriceEditor({
     } finally { setBusy(false); }
   }
 
+  // An inferred volume match is capped below this threshold on purpose, but keep the
+  // method check explicit so a future scoring change cannot let it through in bulk.
+  const autoApprovable = (item: typeof observations[number]) => item.reviewStatus === "PENDING_REVIEW"
+    && item.matchMethod !== "ATTRIBUTE_INFERRED"
+    && (item.matchConfidence ?? 0) >= 0.95;
+
   async function approveHighConfidence() {
-    const ids = observations
-      .filter((item) => item.reviewStatus === "PENDING_REVIEW" && (item.matchConfidence ?? 0) >= 0.95)
-      .map((item) => item.id);
+    const ids = observations.filter(autoApprovable).map((item) => item.id);
     if (!ids.length) return;
     setBusy(true);
     setError(null);
@@ -158,9 +162,7 @@ export function CompetitorPriceEditor({
     } finally { setBusy(false); }
   }
 
-  const pendingHighConfidence = observations.filter(
-    (item) => item.reviewStatus === "PENDING_REVIEW" && (item.matchConfidence ?? 0) >= 0.95,
-  ).length;
+  const pendingHighConfidence = observations.filter(autoApprovable).length;
 
   return (
     <div className="mt-3 border-t border-[var(--oh-border)] pt-3">
