@@ -25,16 +25,25 @@ public class RetailShadowPosLookup {
     private static final Logger log = LoggerFactory.getLogger(RetailShadowPosLookup.class);
 
     private static final String SQL = """
+            WITH open_orders AS (
+                SELECT op.outlet_id, op.product_id,
+                       SUM(GREATEST(op.ordered_quantity - COALESCE(op.received_quantity, 0), 0)) AS on_order
+                FROM order_product op
+                JOIN purchase_order po ON po.id = op.order_id AND po.outlet_id = op.outlet_id
+                WHERE po.status IN ('OPEN', 'SENT', 'PARTIALLY_RECEIVED')
+                GROUP BY op.outlet_id, op.product_id
+            )
             SELECT m.source_product_id,
                    p.id AS pos_product_id,
                    pi.quantity AS on_hand,
-                   COALESCE(pi.on_order, 0) AS on_order,
+                   COALESCE(open_orders.on_order, 0) AS on_order,
                    chosen.lead_time_days,
                    chosen.name AS supplier_name
             FROM shopfront_product_mapping m
             JOIN product p ON p.id = m.pos_product_id
                 AND p.outlet_id = ? AND p.deleted_at IS NULL
             LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = p.outlet_id
+            LEFT JOIN open_orders ON open_orders.product_id = p.id AND open_orders.outlet_id = p.outlet_id
             LEFT JOIN supplier core ON core.id = p.core_supplier_id
                 AND core.outlet_id = p.outlet_id AND core.deleted_at IS NULL
             LEFT JOIN LATERAL (

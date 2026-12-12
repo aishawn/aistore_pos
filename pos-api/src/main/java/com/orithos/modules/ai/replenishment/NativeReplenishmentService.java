@@ -30,6 +30,24 @@ public class NativeReplenishmentService {
     private static final int PERIOD_DAYS = 28;
     private static final int DEFAULT_COVERAGE_DAYS = 21;
     private static final int QUERY_TIMEOUT_SECONDS = 5;
+
+    /**
+     * Stock already ordered but not received yet.
+     *
+     * <p>Appended to {@link ReplenishmentSalesQuery#CTE}: product_inventory.on_order
+     * is never maintained by the purchasing flows, so it is derived here instead and
+     * summed once rather than per product.
+     */
+    private static final String OPEN_ORDERS_CTE = """
+            , open_orders AS (
+                SELECT op.outlet_id, op.product_id,
+                       SUM(GREATEST(op.ordered_quantity - COALESCE(op.received_quantity, 0), 0)) AS on_order
+                FROM order_product op
+                JOIN purchase_order po ON po.id = op.order_id AND po.outlet_id = op.outlet_id
+                WHERE po.status IN ('OPEN', 'SENT', 'PARTIALLY_RECEIVED')
+                GROUP BY op.outlet_id, op.product_id
+            )
+            """;
     private static final long CACHE_TTL_MILLIS = 15_000;
     private static final long INVENTORY_MAX_AGE_MILLIS = java.time.Duration.ofHours(24).toMillis();
 
@@ -132,9 +150,9 @@ public class NativeReplenishmentService {
     private ReplenishmentPlan calculate(TenantContext tenant, int cover, int limit, LocalDate today, ZoneId zone, boolean alcoholOnly) {
         LocalDate from = today.minusDays(2L * PERIOD_DAYS - 1);
         List<Row> rows = jdbc.query(connection -> {
-            var statement = connection.prepareStatement(ReplenishmentSalesQuery.CTE + """
+            var statement = connection.prepareStatement(ReplenishmentSalesQuery.CTE + OPEN_ORDERS_CTE + """
                 SELECT p.id, p.name, p.case_quantity, i.quantity AS on_hand, i.updated_at AS inventory_data_as_of,
-                       COALESCE(i.on_order, 0) AS on_order,
+                       COALESCE(open_orders.on_order, 0) AS on_order,
                        COALESCE(s.recent_units, 0) AS recent_units,
                        COALESCE(s.previous_units, 0) AS previous_units,
                        s.sales_data_as_of,
@@ -144,6 +162,7 @@ public class NativeReplenishmentService {
                 """ + ReplenishmentSalesQuery.SELECTED_MINIMUM_ORDER + """
                 FROM product p
                 LEFT JOIN product_inventory i ON i.product_id = p.id AND i.outlet_id = p.outlet_id
+                LEFT JOIN open_orders ON open_orders.product_id = p.id AND open_orders.outlet_id = p.outlet_id
                 LEFT JOIN sales s ON s.product_id = p.id
                 LEFT JOIN ai_rpt_inventory_cost cost ON cost.product_id = p.id AND cost.outlet_id = p.outlet_id
                 LEFT JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id AND c.deleted_at IS NULL
