@@ -25,7 +25,7 @@ export function ReportPeriodSummaryBar({
       warn: data && !data.costAvailable,
     },
     {
-      label: "Margin",
+      label: "Margin (ex GST)",
       value: data?.profitMargin != null ? `${Number(data.profitMargin).toFixed(2)}%` : "—",
     },
     { label: "Refunds", value: data?.refunds != null ? reportMoney(data.refunds) : "—" },

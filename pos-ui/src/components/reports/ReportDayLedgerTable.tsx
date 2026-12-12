@@ -5,14 +5,19 @@ import { reportMoney, reportNumber } from "@/components/reports/report-format";
 import type { NativeOverviewDaily } from "@/lib/native-overview";
 import { periodTotals } from "@/lib/report-insights";
 import { compareIsoDateDesc } from "@/lib/natural-sort";
-import { formatShopfrontProfitPercent, shopfrontAlignedMarginRatio } from "@/lib/shopfront-aligned-margin";
+import { exGstMarginRatio, formatMarginPercent } from "@/lib/shopfront-aligned-margin";
 
-function dayProfitPercent(row: NativeOverviewDaily): string {
-  if (row.profitMargin != null && Number.isFinite(Number(row.profitMargin))) {
-    return `${Number(row.profitMargin).toFixed(2)}%`;
-  }
-  const ratio = shopfrontAlignedMarginRatio(row.grossProfit, Number(row.revenue));
-  return ratio == null ? "—" : formatShopfrontProfitPercent(ratio);
+/**
+ * Margin on GST-exclusive sales.
+ *
+ * <p>The ledger reports revenue including GST while cost and gross profit are
+ * GST-exclusive, so profit / revenue would understate the margin (24.09%
+ * instead of 26.37% on the same day) and would not match the period summary.
+ */
+function dayMarginPercent(row: NativeOverviewDaily): string {
+  if (!row.costAvailable || row.grossProfit == null) return "—";
+  if (!row.taxAvailable || row.tax == null) return "—";
+  return formatMarginPercent(exGstMarginRatio(Number(row.grossProfit), Number(row.revenue), Number(row.tax)));
 }
 
 const COLUMNS = [
@@ -20,7 +25,7 @@ const COLUMNS = [
   "Revenue",
   "Cost",
   "Profit",
-  "Profit %",
+  "Margin % (ex GST)",
   "Tax",
   "Discount",
   "Refunds",
@@ -38,10 +43,11 @@ export function ReportDayLedgerTable({
 }) {
   const sorted = useMemo(() => [...rows].sort((a, b) => compareIsoDateDesc(a.date, b.date)), [rows]);
   const totals = useMemo(() => periodTotals(rows), [rows]);
-  const margin =
-    totals.costAvailable && totals.profit != null && totals.revenue > 0
-      ? ((totals.profit / totals.revenue) * 100).toFixed(2)
-      : "—";
+  const margin = formatMarginPercent(
+    totals.costAvailable && totals.taxAvailable
+      ? exGstMarginRatio(totals.profit, totals.revenue, totals.tax)
+      : null,
+  );
 
   return (
     <div className="overflow-x-auto">
@@ -69,7 +75,7 @@ export function ReportDayLedgerTable({
               <td className="px-3 py-2.5 tabular-nums">
                 {row.grossProfit != null ? reportMoney(Number(row.grossProfit)) : "—"}
               </td>
-              <td className="px-3 py-2.5 tabular-nums">{dayProfitPercent(row)}</td>
+              <td className="px-3 py-2.5 tabular-nums">{dayMarginPercent(row)}</td>
               <td className="px-3 py-2.5 tabular-nums">
                 {row.taxAvailable && row.tax != null ? reportMoney(Number(row.tax)) : "—"}
               </td>
@@ -92,7 +98,7 @@ export function ReportDayLedgerTable({
               <td className="px-3 py-2.5 tabular-nums">
                 {totals.profit != null ? reportMoney(totals.profit) : "—"}
               </td>
-              <td className="px-3 py-2.5 tabular-nums">{margin === "—" ? "—" : `${margin}%`}</td>
+              <td className="px-3 py-2.5 tabular-nums">{margin}</td>
               <td className="px-3 py-2.5 tabular-nums">
                 {totals.taxAvailable && totals.tax != null ? reportMoney(totals.tax) : "—"}
               </td>
@@ -103,6 +109,12 @@ export function ReportDayLedgerTable({
           ) : null}
         </tbody>
       </table>
+      {sorted.length > 0 ? (
+        <p className="px-3 py-2 text-xs text-[var(--oh-muted)]">
+          Revenue includes GST. Cost and profit do not, so margin is calculated on GST-exclusive sales:
+          profit ÷ (revenue − tax).
+        </p>
+      ) : null}
       {!loading && sorted.length === 0 ? (
         <p className="p-6 text-center text-sm text-[var(--oh-muted)]">{emptyMessage}</p>
       ) : null}

@@ -116,7 +116,7 @@ export function ReportExecutiveSummary({
           </div>
           {data?.costAvailable && data.profitMargin != null ? (
             <div>
-              <dt className="text-xs font-medium text-[var(--oh-muted)]">Gross margin</dt>
+              <dt className="text-xs font-medium text-[var(--oh-muted)]">Gross margin (ex GST)</dt>
               <dd className="text-base font-semibold tabular-nums">{Number(data.profitMargin).toFixed(2)}%</dd>
             </div>
           ) : null}

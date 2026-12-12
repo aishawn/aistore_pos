@@ -88,7 +88,7 @@ export function OverviewStorePulse({ data, loading, canReport, onRefresh, sandbo
           }
         />
         <Metric
-          label={sourceMode || orithosMode ? "Profit percentage" : "Gross margin"}
+          label={sourceMode || orithosMode ? "Profit % (inc GST)" : "Gross margin"}
           href={marginHref}
           value={marginValue}
           note={marginNote}
