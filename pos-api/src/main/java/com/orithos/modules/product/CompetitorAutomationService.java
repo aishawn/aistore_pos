@@ -20,9 +20,11 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Service-to-service entry point for the daily competitor price collector.
@@ -49,6 +51,8 @@ public class CompetitorAutomationService {
     private final int hotStaleDays;
     private final int coreStaleDays;
     private final int tailStaleDays;
+    /** How long a product the site does not match is kept out of the due list. */
+    private final int lookupRetryDays;
 
     public CompetitorAutomationService(JdbcTemplate jdbc, BusinessTimezoneService timezones,
                                        CompetitorReferenceService references,
@@ -56,7 +60,8 @@ public class CompetitorAutomationService {
                                        @Value("${app.competitor.tier.core:400}") int coreTier,
                                        @Value("${app.competitor.stale-days.hot:3}") int hotStaleDays,
                                        @Value("${app.competitor.stale-days.core:7}") int coreStaleDays,
-                                       @Value("${app.competitor.stale-days.tail:14}") int tailStaleDays) {
+                                       @Value("${app.competitor.stale-days.tail:14}") int tailStaleDays,
+                                       @Value("${app.competitor.lookup-retry-days:7}") int lookupRetryDays) {
         this.jdbc = jdbc;
         this.timezones = timezones;
         this.references = references;
@@ -65,6 +70,7 @@ public class CompetitorAutomationService {
         this.hotStaleDays = Math.max(1, hotStaleDays);
         this.coreStaleDays = Math.max(this.hotStaleDays, coreStaleDays);
         this.tailStaleDays = Math.max(this.coreStaleDays, tailStaleDays);
+        this.lookupRetryDays = Math.max(0, lookupRetryDays);
     }
 
     public Map<String, Object> watchlist(long outletId, int limit) {
@@ -98,8 +104,12 @@ public class CompetitorAutomationService {
                 .filter(source -> source.get("fulfillment") != null)
                 .toList();
         int override = maxAgeDaysOverride == null ? 0 : maxAgeDaysOverride;
-
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        // A SKU the site returned offers for but which never matched keeps its whole family
+        // "due" on every sweep, so the collector re-searched the same handful of families
+        // all day and coverage never moved. Park it for a few days instead.
+        Map<Long, Set<Long>> unmatched = recentUnmatched(outletId, ids, now);
+
         int rank = 0;
         for (Map<String, Object> product : products) {
             rank++;
@@ -126,12 +136,15 @@ public class CompetitorAutomationService {
             product.put("staleAfterDays", staleDays);
 
             Map<Long, LocalDateTime> seen = lastSeen.getOrDefault(id, Map.of());
+            Set<Long> parked = unmatched.getOrDefault(id, Set.of());
             List<Map<String, Object>> due = new ArrayList<>();
+            List<Long> suppressed = new ArrayList<>();
             LocalDateTime latest = null;
             for (Map<String, Object> source : eligible) {
                 long sourceId = ((Number) source.get("sourceId")).longValue();
                 LocalDateTime last = seen.get(sourceId);
                 if (last != null && (latest == null || last.isAfter(latest))) latest = last;
+                if (parked.contains(sourceId)) { suppressed.add(sourceId); continue; }
                 boolean isDue = last == null || !last.plusDays(staleDays).isAfter(now);
                 if (!isDue) continue;
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -143,6 +156,7 @@ public class CompetitorAutomationService {
             }
             product.put("due", due);
             product.put("lastObservedAt", latest == null ? null : latest.toString());
+            product.put("suppressed", suppressed);
         }
 
         if (workMode) {
@@ -203,6 +217,36 @@ public class CompetitorAutomationService {
     }
 
     /** Newest observation per (product, source); this is what "is the SKU due?" needs. */
+    /** Products the site returned offers for but could not match, so their family was stuck. */
+    private Map<Long, Set<Long>> recentUnmatched(long outletId, List<Long> ids, LocalDateTime now) {
+        Map<Long, Set<Long>> result = new LinkedHashMap<>();
+        if (ids.isEmpty() || lookupRetryDays <= 0) return result;
+        String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
+        List<Object> args = new ArrayList<>();
+        args.add(outletId);
+        args.addAll(ids);
+        jdbc.query("SELECT product_id, source_id, checked_at FROM competitor_price_lookup "
+                        + "WHERE outlet_id = ? AND result = 'UNMATCHED' AND product_id IN ("
+                        + placeholders + ")",
+                (RowCallbackHandler) rs -> {
+                    Timestamp checked = rs.getTimestamp("checked_at");
+                    LocalDateTime checkedAt = checked == null ? null : checked.toLocalDateTime();
+                    if (!parkedForRetry(checkedAt, now, lookupRetryDays)) return;
+                    result.computeIfAbsent(rs.getLong("product_id"), key -> new HashSet<>())
+                            .add(rs.getLong("source_id"));
+                }, args.toArray());
+        return result;
+    }
+
+    /**
+     * True when a failed match is recent enough that retrying it would just re-search the
+     * same family again. After the window it is retried, so a fixed product or a site
+     * change is picked up without manual intervention.
+     */
+    static boolean parkedForRetry(LocalDateTime checkedAt, LocalDateTime now, int retryDays) {
+        return retryDays > 0 && checkedAt != null && checkedAt.isAfter(now.minusDays(retryDays));
+    }
+
     private Map<Long, Map<Long, LocalDateTime>> lastObserved(long outletId, List<Long> ids) {
         Map<Long, Map<Long, LocalDateTime>> result = new LinkedHashMap<>();
         if (ids.isEmpty()) return result;
