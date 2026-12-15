@@ -1,4 +1,9 @@
-import type { CompetitorPriceItem, CompetitorPriceQuote, CompetitorReferenceTier } from "./competitor-prices";
+import type {
+  CompetitorPriceItem,
+  CompetitorPriceQuote,
+  CompetitorPriceSourceStatus,
+  CompetitorReferenceTier,
+} from "./competitor-prices";
 
 export type OverviewFilterId = "all" | "gap" | "under" | "review" | "auto" | "noprice";
 export type OverviewSortId = "sales" | "gap" | "gapAsc" | "name";
@@ -126,6 +131,50 @@ export function sortOverviewItems(items: CompetitorPriceItem[], sort: OverviewSo
   }
   copy.sort((a, b) => b.units28d - a.units28d || a.name.localeCompare(b.name));
   return copy;
+}
+
+export type CompetitorSourceBlockerId =
+  | "BLOCKED"
+  | "NOT_REVIEWED"
+  | "DISABLED"
+  | "NO_REGION"
+  | "FAILED"
+  | "MANUAL_ONLY"
+  | "NO_DATA"
+  | "OK";
+
+export const COMPETITOR_SOURCE_BLOCKER_LABEL: Record<CompetitorSourceBlockerId, string> = {
+  BLOCKED: "Blocked",
+  NOT_REVIEWED: "Not approved",
+  DISABLED: "Disabled",
+  NO_REGION: "No region",
+  FAILED: "Last run failed",
+  MANUAL_ONLY: "Manual only",
+  NO_DATA: "No data yet",
+  OK: "Reporting",
+};
+
+/**
+ * The first condition that stops a source contributing a quote. The order is the
+ * order an operator can fix them: a permission decision, then the store's own
+ * settings, then the last run. One badge must not hide which of the three failed.
+ */
+export function competitorSourceBlocker(
+  source: Pick<CompetitorPriceSourceStatus, "accessMode" | "enabled" | "postcode" | "lastRunStatus" | "observationCount">,
+): CompetitorSourceBlockerId {
+  if (source.accessMode === "BLOCKED") return "BLOCKED";
+  if (source.accessMode === "UNREVIEWED") return "NOT_REVIEWED";
+  if (!source.enabled) return "DISABLED";
+  if (!source.postcode) return "NO_REGION";
+  if (source.lastRunStatus === "BLOCKED" || source.lastRunStatus === "FAILED") return "FAILED";
+  if (source.accessMode === "MANUAL_ONLY") return "MANUAL_ONLY";
+  if (source.observationCount > 0) return "OK";
+  return "NO_DATA";
+}
+
+/** Blocker ids that mean the source is not producing prices and needs attention. */
+export function isBlockingSource(blocker: CompetitorSourceBlockerId): boolean {
+  return blocker !== "OK" && blocker !== "MANUAL_ONLY" && blocker !== "NO_DATA";
 }
 
 /** The verified reference tier that lines up with the store's own case tier. */

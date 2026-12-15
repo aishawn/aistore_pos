@@ -1,6 +1,7 @@
 package com.orithos.modules.product.mapper;
 
 import com.orithos.modules.product.CompetitorPriceObservation;
+import com.orithos.modules.product.CompetitorSourceTermsReview;
 import com.orithos.modules.product.CompetitorSourceView;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
@@ -24,16 +25,51 @@ public interface CompetitorPriceMapper {
                    (COALESCE(c.enabled, 0) = 1 AND vp.access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')
                     AND vp.terms_url IS NOT NULL AND vp.terms_reviewed_at IS NOT NULL
                     AND vp.terms_reviewed_by IS NOT NULL) AS enabled,
-                   c.postcode, c.fulfillment, COALESCE(c.refresh_days, 7) AS refreshDays
+                   c.postcode, c.fulfillment, COALESCE(c.refresh_days, 7) AS refreshDays,
+                   vp.terms_review_id AS acceptedReviewId,
+                   ar.id AS platformReviewId, ar.version AS platformReviewVersion,
+                   ar.access_mode AS platformAccessMode, ar.terms_url AS platformTermsUrl,
+                   ar.review_summary AS platformReviewSummary, ar.permitted_fields AS platformPermittedFields,
+                   ar.retention_terms AS platformRetentionTerms, ar.rate_limit_terms AS platformRateLimitTerms,
+                   ar.reviewed_by AS platformReviewedBy, ar.reviewed_at AS platformReviewedAt
             FROM competitor_price_source s
             LEFT JOIN vendor_competitor_source_permission vp
               ON vp.source_id = s.id AND vp.vendor_id = #{vendorId}
             LEFT JOIN outlet_competitor_source c
               ON c.source_id = s.id AND c.vendor_id = #{vendorId} AND c.outlet_id = #{outletId}
+            LEFT JOIN LATERAL (
+                SELECT r.id, r.version, r.access_mode, r.terms_url, r.review_summary,
+                       r.permitted_fields, r.retention_terms, r.rate_limit_terms, r.reviewed_by, r.reviewed_at
+                FROM competitor_source_terms_review r
+                WHERE r.source_id = s.id AND r.active = TRUE
+                ORDER BY r.version DESC
+                LIMIT 1
+            ) ar ON TRUE
             WHERE s.enabled = 1 AND (s.vendor_id IS NULL OR s.vendor_id = #{vendorId})
             ORDER BY s.name
             """)
     List<CompetitorSourceView> listSources(@Param("vendorId") Long vendorId, @Param("outletId") Long outletId);
+
+    @Select("""
+            SELECT s.id, s.source_key AS sourceKey, s.name, s.base_url AS baseUrl, s.source_type AS sourceType,
+                   (s.enabled = 1) AS enabled,
+                   ar.id AS platformReviewId, ar.version AS platformReviewVersion,
+                   ar.access_mode AS platformAccessMode, ar.terms_url AS platformTermsUrl,
+                   ar.review_summary AS platformReviewSummary, ar.permitted_fields AS platformPermittedFields,
+                   ar.retention_terms AS platformRetentionTerms, ar.rate_limit_terms AS platformRateLimitTerms,
+                   ar.reviewed_by AS platformReviewedBy, ar.reviewed_at AS platformReviewedAt
+            FROM competitor_price_source s
+            LEFT JOIN LATERAL (
+                SELECT r.id, r.version, r.access_mode, r.terms_url, r.review_summary,
+                       r.permitted_fields, r.retention_terms, r.rate_limit_terms, r.reviewed_by, r.reviewed_at
+                FROM competitor_source_terms_review r
+                WHERE r.source_id = s.id AND r.active = TRUE
+                ORDER BY r.version DESC
+                LIMIT 1
+            ) ar ON TRUE
+            ORDER BY s.name
+            """)
+    List<CompetitorSourceView> listPlatformSources();
 
     @Select("SELECT COALESCE(vp.access_mode, 'UNREVIEWED') FROM competitor_price_source s LEFT JOIN vendor_competitor_source_permission vp ON vp.source_id = s.id AND vp.vendor_id = #{vendorId} WHERE s.id = #{sourceId} AND s.enabled = 1 AND (s.vendor_id IS NULL OR s.vendor_id = #{vendorId})")
     String sourceAccessMode(@Param("sourceId") Long sourceId, @Param("vendorId") Long vendorId);
@@ -58,7 +94,7 @@ public interface CompetitorPriceMapper {
               terms_reviewed_by = EXCLUDED.terms_reviewed_by,
               review_summary = EXCLUDED.review_summary, permitted_fields = EXCLUDED.permitted_fields,
               retention_terms = EXCLUDED.retention_terms, rate_limit_terms = EXCLUDED.rate_limit_terms,
-              updated_at = CURRENT_TIMESTAMP
+              terms_review_id = NULL, updated_at = CURRENT_TIMESTAMP
             RETURNING vendor_id, source_id, access_mode, terms_url, review_summary,
                       permitted_fields, retention_terms, rate_limit_terms
             )
@@ -74,6 +110,102 @@ public interface CompetitorPriceMapper {
                              @Param("reviewerId") Long reviewerId, @Param("reviewSummary") String reviewSummary,
                              @Param("permittedFields") String permittedFields, @Param("retentionTerms") String retentionTerms,
                              @Param("rateLimitTerms") String rateLimitTerms);
+
+    @Select("SELECT EXISTS (SELECT 1 FROM competitor_price_source WHERE id = #{sourceId} AND enabled = 1)")
+    boolean sourceExists(@Param("sourceId") Long sourceId);
+
+    @Select("SELECT COALESCE(MAX(version), 0) FROM competitor_source_terms_review WHERE source_id = #{sourceId}")
+    int nextReviewVersion(@Param("sourceId") Long sourceId);
+
+    @Insert("""
+            INSERT INTO competitor_source_terms_review
+              (source_id, version, access_mode, terms_url, review_summary, permitted_fields,
+               retention_terms, rate_limit_terms, reviewed_by, reviewed_at, active)
+            VALUES (#{sourceId}, #{version}, #{accessMode}, #{termsUrl}, #{reviewSummary},
+                    #{permittedFields}, #{retentionTerms}, #{rateLimitTerms}, #{reviewedBy}, #{reviewedAt}, TRUE)
+            """)
+    @Options(useGeneratedKeys = true, keyProperty = "id")
+    int insertReview(CompetitorSourceTermsReview review);
+
+    @Update("""
+            UPDATE competitor_source_terms_review SET active = FALSE
+            WHERE source_id = #{sourceId} AND id <> #{keepId}
+            """)
+    int deactivateOtherReviews(@Param("sourceId") Long sourceId, @Param("keepId") Long keepId);
+
+    @Insert("""
+            INSERT INTO vendor_competitor_source_permission_audit
+              (vendor_id, source_id, access_mode, terms_url, review_summary, permitted_fields,
+               retention_terms, rate_limit_terms, reviewed_by, reviewed_at)
+            SELECT vp.vendor_id, vp.source_id, 'UNREVIEWED', NULL, '', '', '', '',
+                   #{reviewerId}, CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+            FROM vendor_competitor_source_permission vp
+            WHERE vp.source_id = #{sourceId} AND vp.terms_review_id IS NOT NULL
+              AND vp.terms_review_id <> #{keepId}
+            """)
+    int auditStaleAcceptances(@Param("sourceId") Long sourceId, @Param("keepId") Long keepId,
+                              @Param("reviewerId") Long reviewerId);
+
+    @Update("""
+            UPDATE vendor_competitor_source_permission
+            SET access_mode = 'UNREVIEWED', terms_url = NULL, terms_reviewed_at = NULL,
+                terms_reviewed_by = NULL, review_summary = '', permitted_fields = '',
+                retention_terms = '', rate_limit_terms = '', terms_review_id = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE source_id = #{sourceId} AND terms_review_id IS NOT NULL
+              AND terms_review_id <> #{keepId}
+            """)
+    int revokeStaleAcceptances(@Param("sourceId") Long sourceId, @Param("keepId") Long keepId);
+
+    /**
+     * Accept the latest published review for this vendor. Evidence is copied from the
+     * review, so a store never re-enters it, and the row is linked so a later review
+     * version can supersede it.
+     */
+    @Insert("""
+            WITH review AS (
+                SELECT id, source_id, access_mode, terms_url, review_summary, permitted_fields,
+                       retention_terms, rate_limit_terms, reviewed_by
+                FROM competitor_source_terms_review
+                WHERE source_id = #{sourceId} AND active = TRUE
+                  AND access_mode IN ('MANUAL_ONLY', 'AUTOMATION_ALLOWED')
+                ORDER BY version DESC
+                LIMIT 1
+            ),
+            saved AS (
+                INSERT INTO vendor_competitor_source_permission
+                  (vendor_id, source_id, access_mode, terms_url, terms_reviewed_at, terms_reviewed_by,
+                   review_summary, permitted_fields, retention_terms, rate_limit_terms, terms_review_id,
+                   updated_at)
+                SELECT #{vendorId}, r.source_id, r.access_mode, r.terms_url,
+                       CURRENT_TIMESTAMP AT TIME ZONE 'UTC', r.reviewed_by, r.review_summary,
+                       r.permitted_fields, r.retention_terms, r.rate_limit_terms, r.id, CURRENT_TIMESTAMP
+                FROM review r
+                WHERE EXISTS (
+                    SELECT 1 FROM competitor_price_source s
+                    WHERE s.id = r.source_id AND s.enabled = 1
+                      AND (s.vendor_id IS NULL OR s.vendor_id = #{vendorId})
+                )
+                ON CONFLICT (vendor_id, source_id) DO UPDATE SET
+                  access_mode = EXCLUDED.access_mode, terms_url = EXCLUDED.terms_url,
+                  terms_reviewed_at = EXCLUDED.terms_reviewed_at,
+                  terms_reviewed_by = EXCLUDED.terms_reviewed_by,
+                  review_summary = EXCLUDED.review_summary, permitted_fields = EXCLUDED.permitted_fields,
+                  retention_terms = EXCLUDED.retention_terms, rate_limit_terms = EXCLUDED.rate_limit_terms,
+                  terms_review_id = EXCLUDED.terms_review_id, updated_at = CURRENT_TIMESTAMP
+                RETURNING vendor_id, source_id, access_mode, terms_url, review_summary,
+                          permitted_fields, retention_terms, rate_limit_terms
+            )
+            INSERT INTO vendor_competitor_source_permission_audit
+              (vendor_id, source_id, access_mode, terms_url, review_summary, permitted_fields,
+               retention_terms, rate_limit_terms, reviewed_by, reviewed_at)
+            SELECT vendor_id, source_id, access_mode, terms_url, review_summary, permitted_fields,
+                   retention_terms, rate_limit_terms, #{acceptedBy},
+                   CURRENT_TIMESTAMP AT TIME ZONE 'UTC'
+            FROM saved
+            """)
+    int acceptSourceReview(@Param("vendorId") Long vendorId, @Param("sourceId") Long sourceId,
+                           @Param("acceptedBy") Long acceptedBy);
 
     @Insert("""
             INSERT INTO competitor_price_source (vendor_id, source_key, name, source_type, base_url, access_mode)

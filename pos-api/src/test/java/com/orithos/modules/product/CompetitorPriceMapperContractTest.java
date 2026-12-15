@@ -115,6 +115,35 @@ class CompetitorPriceMapperContractTest {
     }
 
     @Test
+    void storeAcceptanceCopiesThePublishedReviewAndLinksItsVersion() throws Exception {
+        String accept = String.join(" ", CompetitorPriceMapper.class
+                .getMethod("acceptSourceReview", Long.class, Long.class, Long.class)
+                .getAnnotation(Insert.class).value());
+        String sourceList = String.join(" ", CompetitorPriceMapper.class
+                .getMethod("listSources", Long.class, Long.class).getAnnotation(Select.class).value());
+
+        assertTrue(accept.contains("FROM competitor_source_terms_review"));
+        assertTrue(accept.contains("r.reviewed_by"));
+        assertTrue(accept.contains("terms_review_id = EXCLUDED.terms_review_id"));
+        assertTrue(sourceList.contains("r.active = TRUE"));
+        assertTrue(sourceList.contains("vp.terms_review_id AS acceptedReviewId"));
+    }
+
+    @Test
+    void publishingANewReviewRevokesAcceptancesOfSupersededReviews() throws Exception {
+        String revoke = String.join(" ", CompetitorPriceMapper.class
+                .getMethod("revokeStaleAcceptances", Long.class, Long.class)
+                .getAnnotation(Update.class).value());
+        String audit = String.join(" ", CompetitorPriceMapper.class
+                .getMethod("auditStaleAcceptances", Long.class, Long.class, Long.class)
+                .getAnnotation(Insert.class).value());
+
+        assertTrue(revoke.contains("terms_review_id <> #{keepId}"));
+        assertTrue(revoke.contains("access_mode = 'UNREVIEWED'"));
+        assertTrue(audit.contains("vp.terms_review_id <> #{keepId}"));
+    }
+
+    @Test
     void verifiedProductQueryIsValidMyBatisXmlScript() throws Exception {
         String script = String.join(" ", CompetitorPriceMapper.class
                 .getMethod("verifiedForProducts", Long.class, Long.class, java.util.List.class, boolean.class)

@@ -28,11 +28,11 @@ import {
   type CompetitorPriceItem,
   type CompetitorPriceOverview,
   type CompetitorPriceQuote,
-  type CompetitorPriceSourceStatus,
   type CompetitorSourcePrice,
 } from "@/lib/competitor-prices";
 import {
   GAP_FLAG_PCT,
+  competitorSourceBlocker,
   countShadowEligible,
   gapSeverity,
   matchesOverviewFilters,
@@ -121,25 +121,6 @@ function freshnessLabel(iso: string | null, now: number): string {
   if (!iso) return "no capture";
   const age = quoteAgeDays(iso, now);
   return age === 0 ? "captured today" : `captured ${age}d ago`;
-}
-
-function sourceState(source: CompetitorPriceSourceStatus): { label: string; tone: string } {
-  if (source.accessMode === "UNREVIEWED" || source.accessMode === "BLOCKED") {
-    return { label: "Not approved", tone: "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]" };
-  }
-  if (!source.enabled) {
-    return { label: "Disabled", tone: "bg-[var(--oh-surface-muted)] text-[var(--oh-text-secondary)]" };
-  }
-  if (source.lastRunStatus === "BLOCKED" || source.lastRunStatus === "FAILED") {
-    return { label: "Blocked", tone: "bg-[var(--oh-tile-red-bg)] text-[var(--oh-tile-red-text)]" };
-  }
-  if (source.accessMode === "MANUAL_ONLY") {
-    return { label: "Manual only", tone: "bg-[var(--oh-tile-blue-bg)] text-[var(--oh-tile-blue-text)]" };
-  }
-  if (source.observationCount > 0) {
-    return { label: "Reporting", tone: "bg-[var(--oh-tile-green-bg)] text-[var(--oh-tile-green-text)]" };
-  }
-  return { label: "No data yet", tone: "bg-[var(--oh-surface-muted)] text-[var(--oh-text-secondary)]" };
 }
 
 function reviewPill(status: CompetitorPriceQuote["reviewStatus"]) {
@@ -419,8 +400,6 @@ export function CompetitorPricesPage() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [approving, setApproving] = useState(false);
-  const [sourcesOpen, setSourcesOpen] = useState(false);
-  const [sourcesTouched, setSourcesTouched] = useState(false);
 
   const load = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -466,8 +445,12 @@ export function CompetitorPricesPage() {
     () => sources.filter((source) => source.accessMode === "UNREVIEWED" || source.accessMode === "BLOCKED"),
     [sources],
   );
-  const healthy = failedSources.length === 0 && unapprovedSources.length === 0;
-  const showSources = sourcesTouched ? sourcesOpen : !healthy;
+  // The page is a reference, not a settings screen: sources that need attention are
+  // summarised here and configured on the settings page that owns them.
+  const attentionSources = useMemo(
+    () => sources.filter((source) => competitorSourceBlocker(source) !== "OK" && competitorSourceBlocker(source) !== "MANUAL_ONLY" && competitorSourceBlocker(source) !== "NO_DATA"),
+    [sources],
+  );
 
   const baseRows = useMemo(
     () => items.filter((item) => matchesOverviewFilters(item, { filter: "all", query, sourceKey })),
@@ -561,9 +544,14 @@ export function CompetitorPricesPage() {
 
   const columnCount = 5 + reportingSources.length;
   const reportedCount = reportingSources.length;
-  const stripTone = failedSources.length > 0
+  const blockerCount = (id: "BLOCKED" | "NOT_REVIEWED" | "DISABLED" | "NO_REGION" | "FAILED") =>
+    sources.filter((source) => competitorSourceBlocker(source) === id).length;
+  const strippedBlockers = blockerCount("BLOCKED");
+  const noRegionSources = blockerCount("NO_REGION");
+  const disabledSources = blockerCount("DISABLED");
+  const stripTone = failedSources.length > 0 || strippedBlockers > 0
     ? "border-[var(--oh-tile-red-border)] bg-[var(--oh-tile-red-bg)]"
-    : unapprovedSources.length > 0
+    : attentionSources.length > 0
       ? "border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)]"
       : "border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]";
   const stripProblems = [
@@ -572,6 +560,12 @@ export function CompetitorPricesPage() {
       : null,
     unapprovedSources.length > 0
       ? `${whole.format(unapprovedSources.length)} source${unapprovedSources.length === 1 ? "" : "s"} not approved`
+      : null,
+    noRegionSources > 0
+      ? `${whole.format(noRegionSources)} source${noRegionSources === 1 ? "" : "s"} without a region`
+      : null,
+    disabledSources > 0
+      ? `${whole.format(disabledSources)} source${disabledSources === 1 ? "" : "s"} disabled`
       : null,
   ].filter(Boolean) as string[];
 
@@ -679,107 +673,34 @@ export function CompetitorPricesPage() {
           </section>
 
           {sources.length > 0 && (
-            <section className={cn("overflow-hidden rounded-xl border shadow-[var(--oh-shadow-card)]", stripTone)}>
-              <button
-                type="button"
-                onClick={() => {
-                  setSourcesTouched(true);
-                  setSourcesOpen(!showSources);
-                }}
-                aria-expanded={showSources}
-                className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]"
+            <section
+              aria-label="Competitor source status"
+              className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 shadow-[var(--oh-shadow-card)]", stripTone)}
+            >
+              <span
+                className={cn(
+                  "size-2 shrink-0 rounded-full",
+                  failedSources.length > 0 || strippedBlockers > 0
+                    ? "bg-[var(--oh-tile-red-text)]"
+                    : attentionSources.length > 0
+                      ? "bg-[var(--oh-tile-orange-text)]"
+                      : "bg-[var(--oh-tile-green-text)]",
+                )}
+                aria-hidden="true"
+              />
+              <span className="min-w-0 flex-1 text-sm text-[var(--oh-text-secondary)]">
+                <span className="font-semibold text-[var(--oh-text)]">
+                  {whole.format(reportedCount)} of {whole.format(sources.length)} sources reporting
+                </span>
+                {stripProblems.length > 0 && <> · {stripProblems.join(" · ")}</>}
+              </span>
+              <Link
+                href="/settings/price-intelligence/sources"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
               >
-                <span
-                  className={cn(
-                    "size-2 shrink-0 rounded-full",
-                    failedSources.length > 0
-                      ? "bg-[var(--oh-tile-red-text)]"
-                      : unapprovedSources.length > 0
-                        ? "bg-[var(--oh-tile-orange-text)]"
-                        : "bg-[var(--oh-tile-green-text)]",
-                  )}
-                  aria-hidden="true"
-                />
-                <span className="min-w-0 flex-1 text-sm text-[var(--oh-text-secondary)]">
-                  <span className="font-semibold text-[var(--oh-text)]">
-                    {whole.format(reportedCount)} of {whole.format(sources.length)} sources reporting
-                  </span>
-                  {stripProblems.length > 0 && <> · {stripProblems.join(" · ")}</>}
-                </span>
-                <span className="shrink-0 text-xs font-semibold text-[var(--oh-text-secondary)]">
-                  {showSources ? "Hide" : "Show"} sources
-                </span>
-                <ChevronDown
-                  size={15}
-                  aria-hidden="true"
-                  className={cn("shrink-0 text-[var(--oh-text-secondary)] transition-transform", showSources && "rotate-180")}
-                />
-              </button>
-              {showSources && (
-                <div className="grid gap-2 border-t border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {sources.map((source) => {
-                    const state = sourceState(source);
-                    const region = source.postcode
-                      ? `${source.postcode} · ${source.fulfillment?.toLowerCase()} · every ${source.refreshDays}d`
-                      : `No region · every ${source.refreshDays}d`;
-                    const runLine = source.lastRunDate
-                      ? `Last run ${formatStoreGroupedDate(source.lastRunDate, { dateStyle: "medium" })} · ${RUN_STATUS_LABEL[source.lastRunStatus ?? ""] ?? "unknown"} · ${whole.format(source.lastRunInserted)} saved`
-                      : source.lastObservedAt
-                        ? `Last capture ${formatStoreDateTime(source.lastObservedAt, timezone, { dateStyle: "medium", timeStyle: "short" })}`
-                        : "No capture yet";
-                    return (
-                      <article key={source.id} className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <h2 className="truncate text-sm font-semibold text-[var(--oh-text)]" title={source.name}>{source.name}</h2>
-                            <p className="mt-0.5 truncate text-[11px] text-[var(--oh-muted)]" title={`${source.baseUrl} · refresh every ${source.refreshDays} days`}>
-                              {region}
-                            </p>
-                          </div>
-                          <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold", state.tone)}>{state.label}</span>
-                        </div>
-                        {source.observationCount > 0 ? (
-                          <dl className="mt-2 grid grid-cols-3 gap-1 text-[11px]">
-                            <div>
-                              <dt className="text-[var(--oh-muted)]">Quotes</dt>
-                              <dd className="tabular-nums font-semibold text-[var(--oh-text)]">{whole.format(source.observationCount)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-[var(--oh-muted)]">Verified</dt>
-                              <dd className="tabular-nums font-semibold text-[var(--oh-text)]">{whole.format(source.verifiedCount)}</dd>
-                            </div>
-                            <div>
-                              <dt className="text-[var(--oh-muted)]">Pending</dt>
-                              <dd className="tabular-nums font-semibold text-[var(--oh-text)]">{whole.format(source.pendingCount)}</dd>
-                            </div>
-                          </dl>
-                        ) : (
-                          <p className="mt-2 text-[11px] text-[var(--oh-muted)]">No quotes captured yet</p>
-                        )}
-                        <p className="mt-1.5 text-[11px] text-[var(--oh-text-secondary)]">{runLine}</p>
-                        {source.lastRunError && (
-                          <p
-                            className={cn(
-                              "mt-1 text-[11px]",
-                              source.lastRunStatus === "FAILED" || source.lastRunStatus === "BLOCKED"
-                                ? "text-[var(--oh-tile-red-text)]"
-                                : "text-[var(--oh-tile-orange-text)]",
-                            )}
-                            title={source.lastRunError}
-                          >
-                            {runErrorCopy(source.lastRunError)}
-                          </p>
-                        )}
-                        {(source.accessMode === "UNREVIEWED" || source.accessMode === "BLOCKED") && (
-                          <Link href="/stock/price-suggestions" className="mt-1.5 inline-flex text-[11px] font-semibold text-[var(--oh-primary)] hover:underline">
-                            Approve in Price suggestions
-                          </Link>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
+                Manage sources
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </Link>
             </section>
           )}
 
@@ -894,12 +815,12 @@ export function CompetitorPricesPage() {
                 </h2>
                 <p className="max-w-lg text-sm leading-6 text-[var(--oh-muted)]">
                   {items.length === 0
-                    ? "The daily collector writes one pending observation per matched pack. Approve the sources, then run the collector for this store."
+                    ? "The daily collector writes one pending observation per matched pack. Set up the sources for this store, then run the collector."
                     : "Clear the search, source, or status filter to see the other products."}
                 </p>
                 {items.length === 0 ? (
-                  <Link href="/stock/price-suggestions" className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)]">
-                    Open price suggestions
+                  <Link href="/settings/price-intelligence/sources" className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)]">
+                    Set up sources
                   </Link>
                 ) : (
                   <button type="button" onClick={() => { setQuery(""); setSourceKey("all"); setFilter("all"); }} className="mt-2 inline-flex min-h-10 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)]">

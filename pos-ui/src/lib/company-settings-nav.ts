@@ -39,6 +39,7 @@ export const COMPANY_SETTINGS_TABS = [
   { label: "Company", href: "/settings/company/general" },
   { label: "Staff & access", href: "/settings/staff" },
   { label: "Store", href: "/settings/registers-outlets" },
+  { label: "Pricing", href: "/settings/price-intelligence/sources" },
   { label: "Data", href: "/settings/data" },
   { label: "Account", href: "/settings/account" },
 ] as const;
@@ -52,6 +53,9 @@ export function settingsTabActive(label: string, href: string, activeHref: strin
   }
   if (label === "Store") {
     return activeHref.startsWith("/settings/registers") || activeHref.startsWith("/settings/payment") || activeHref.startsWith("/settings/tax") || activeHref.startsWith("/settings/outlets");
+  }
+  if (label === "Pricing") {
+    return activeHref.startsWith("/settings/price-intelligence");
   }
   if (label === "Data") {
     return activeHref.startsWith("/settings/data");

@@ -12,6 +12,7 @@ const NAV = [
   { href: "/platform/stores", label: "Stores" },
   { href: "/platform/demo-reset", label: "Demo sandbox" },
   { href: "/platform/usage", label: "AI usage" },
+  { href: "/platform/pricing/competitor-sources", label: "Competitor sources" },
   { href: "/platform/operations", label: "Operations" },
   { href: "/platform/failures", label: "Failures" },
   { href: "/platform/audit", label: "Audit" },

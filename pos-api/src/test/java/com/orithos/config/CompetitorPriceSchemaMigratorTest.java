@@ -41,6 +41,21 @@ class CompetitorPriceSchemaMigratorTest {
     }
 
     @Test
+    void appliesTheTermsReviewMigrationThatLinksStoreAcceptances() throws Exception {
+        ClassPathResource resource = new ClassPathResource("db/migration_competitor_price_terms_review.sql");
+        assertTrue(resource.exists());
+        String sql;
+        try (var input = resource.getInputStream()) {
+            sql = StreamUtils.copyToString(input, StandardCharsets.UTF_8).trim().toLowerCase();
+        }
+        assertTrue(sql.startsWith("begin;"));
+        assertTrue(sql.contains("pg_advisory_xact_lock(731245, 21805)"));
+        assertTrue(sql.contains("competitor_source_terms_review"));
+        assertTrue(sql.contains("terms_review_id"));
+        assertTrue(sql.endsWith("commit;"));
+    }
+
+    @Test
     void appliesTheCoverageMigrationWithItsOwnAdvisoryLock() throws Exception {
         ClassPathResource resource = new ClassPathResource("db/migration_competitor_price_coverage.sql");
         assertTrue(resource.exists());

@@ -22,6 +22,19 @@ export type CompetitorSource = {
   collectionMode?: "SEARCH" | "CATALOG_FEED";
   dailyRequestBudget?: number;
   minGapSeconds?: number;
+  /** Review version this store accepted; null until the store accepts. */
+  acceptedReviewId?: number | null;
+  /** Terms review the platform published for this source, shared by every store. */
+  platformReviewId?: number | null;
+  platformReviewVersion?: number | null;
+  platformAccessMode?: "MANUAL_ONLY" | "AUTOMATION_ALLOWED" | "BLOCKED" | null;
+  platformTermsUrl?: string | null;
+  platformReviewSummary?: string | null;
+  platformPermittedFields?: string | null;
+  platformRetentionTerms?: string | null;
+  platformRateLimitTerms?: string | null;
+  platformReviewedBy?: number | null;
+  platformReviewedAt?: string | null;
 };
 
 export type CompetitorObservation = {
@@ -274,6 +287,29 @@ export function configureCompetitorSourcePermission(sourceId: number, input: {
   confirmedReview: boolean;
 }) {
   return api.put<CompetitorSource[]>(`/api/competition-prices/sources/${sourceId}/permission`, input);
+}
+
+export function getPlatformCompetitorSources() {
+  return api.get<CompetitorSource[]>("/api/admin/competitor-sources");
+}
+
+export function publishPlatformCompetitorReview(sourceId: number, input: {
+  accessMode: "MANUAL_ONLY" | "AUTOMATION_ALLOWED" | "BLOCKED";
+  termsUrl?: string | null;
+  reviewSummary?: string;
+  permittedFields?: string;
+  retentionTerms?: string;
+  rateLimitTerms?: string;
+}) {
+  return api.post<CompetitorSource[]>(`/api/admin/competitor-sources/${sourceId}/reviews`, input);
+}
+
+export function acceptCompetitorSourceReview(sourceId: number) {
+  return api.post<CompetitorSource[]>(`/api/competition-prices/sources/${sourceId}/acceptance`, {});
+}
+
+export function revokeCompetitorSourceReview(sourceId: number) {
+  return api.del<CompetitorSource[]>(`/api/competition-prices/sources/${sourceId}/acceptance`);
 }
 
 export function getCompetitorObservations(productIds: number[], includePending = false) {

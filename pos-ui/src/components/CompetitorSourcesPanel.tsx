@@ -1,9 +1,48 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, Check, LoaderCircle, Plus, RefreshCw } from "lucide-react";
-import { addCustomCompetitorSource, configureCompetitorSource, configureCompetitorSourcePermission, getCompetitorSources, type CompetitorSource } from "@/lib/competitor-prices";
-import { api } from "@/lib/api";
+import { AlertCircle, Check, LoaderCircle, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  acceptCompetitorSourceReview,
+  addCustomCompetitorSource,
+  configureCompetitorSource,
+  getCompetitorSources,
+  revokeCompetitorSourceReview,
+  type CompetitorSource,
+} from "@/lib/competitor-prices";
+
+const REVIEW_MODE_COPY: Record<string, string> = {
+  MANUAL_ONLY: "Manual collection",
+  AUTOMATION_ALLOWED: "Daily automated collection",
+  BLOCKED: "Blocked",
+};
+
+function isApproved(source: CompetitorSource) {
+  return source.accessMode === "MANUAL_ONLY" || source.accessMode === "AUTOMATION_ALLOWED";
+}
+
+/** The store accepted the platform review that is currently published. */
+function hasCurrentAcceptance(source: CompetitorSource) {
+  return source.platformReviewId != null
+    && source.acceptedReviewId === source.platformReviewId
+    && isApproved(source);
+}
+
+function sourceStatus(source: CompetitorSource): { label: string; tone: string } {
+  if (source.platformAccessMode === "BLOCKED") {
+    return { label: "Blocked by Orithos", tone: "bg-[var(--oh-tile-red-bg)] text-[var(--oh-tile-red-text)]" };
+  }
+  if (hasCurrentAcceptance(source)) {
+    return { label: "Accepted", tone: "bg-[var(--oh-tile-green-bg)] text-[var(--oh-tile-green-text)]" };
+  }
+  if (isApproved(source)) {
+    return { label: "Previously approved", tone: "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]" };
+  }
+  if (source.platformReviewId != null) {
+    return { label: "Review available", tone: "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]" };
+  }
+  return { label: "Not reviewed", tone: "bg-[var(--oh-surface-muted)] text-[var(--oh-text-secondary)]" };
+}
 
 export function CompetitorSourcesPanel() {
   const [sources, setSources] = useState<CompetitorSource[]>([]);
@@ -13,13 +52,6 @@ export function CompetitorSourcesPanel() {
   const [customName, setCustomName] = useState("");
   const [customUrl, setCustomUrl] = useState("");
   const [customType, setCustomType] = useState<CompetitorSource["sourceType"]>("RETAILER");
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [termsUrls, setTermsUrls] = useState<Record<number, string>>({});
-  const [confirmedSources, setConfirmedSources] = useState<Record<number, boolean>>({});
-  const [reviewSummaries, setReviewSummaries] = useState<Record<number, string>>({});
-  const [permittedFields, setPermittedFields] = useState<Record<number, string>>({});
-  const [retentionTerms, setRetentionTerms] = useState<Record<number, string>>({});
-  const [rateLimits, setRateLimits] = useState<Record<number, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -45,44 +77,33 @@ export function CompetitorSourcesPanel() {
     return () => { cancelled = true; };
   }, []);
 
-  useEffect(() => {
-    void api.get<{ isAdmin?: boolean }>("/api/auth/me").then((user) => setIsAdmin(user.isAdmin === true)).catch(() => setIsAdmin(false));
-  }, []);
-
-  async function save(source: CompetitorSource, patch: Partial<CompetitorSource>) {
-    setSavingId(source.id);
+  async function run(id: number, work: () => Promise<CompetitorSource[]>, failure: string) {
+    setSavingId(id);
     setError(null);
     try {
-      setSources(await configureCompetitorSource(source.id, {
-        postcode: patch.postcode ?? source.postcode ?? "",
-        fulfillment: patch.fulfillment ?? source.fulfillment ?? "DELIVERY",
-        enabled: patch.enabled ?? source.enabled,
-        refreshDays: patch.refreshDays ?? 7,
-      }));
+      setSources(await work());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save competitor settings.");
+      setError(cause instanceof Error ? cause.message : failure);
     } finally {
       setSavingId(null);
     }
   }
 
-  async function reviewPermission(source: CompetitorSource, accessMode: "UNREVIEWED" | "MANUAL_ONLY" | "AUTOMATION_ALLOWED" | "BLOCKED") {
-    setSavingId(source.id);
-    setError(null);
-    try {
-      setSources(await configureCompetitorSourcePermission(source.id, {
-        accessMode,
-        termsUrl: accessMode === "MANUAL_ONLY" ? (termsUrls[source.id] ?? source.termsUrl ?? "").trim() : null,
-        reviewSummary: reviewSummaries[source.id] ?? source.reviewSummary ?? "",
-        permittedFields: permittedFields[source.id] ?? source.permittedFields ?? "",
-        retentionTerms: retentionTerms[source.id] ?? source.retentionTerms ?? "",
-        rateLimitTerms: rateLimits[source.id] ?? source.rateLimitTerms ?? "",
-        confirmedReview: accessMode === "MANUAL_ONLY" && confirmedSources[source.id] === true,
-      }));
-      setConfirmedSources((current) => ({ ...current, [source.id]: false }));
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save the source permission review.");
-    } finally { setSavingId(null); }
+  function save(source: CompetitorSource, patch: Partial<Pick<CompetitorSource, "postcode" | "fulfillment" | "enabled" | "refreshDays">>) {
+    void run(source.id, () => configureCompetitorSource(source.id, {
+      postcode: patch.postcode ?? source.postcode ?? "",
+      fulfillment: patch.fulfillment ?? source.fulfillment ?? "DELIVERY",
+      enabled: patch.enabled ?? source.enabled,
+      refreshDays: patch.refreshDays ?? source.refreshDays ?? 7,
+    }), "Could not save competitor settings.");
+  }
+
+  function acceptReview(source: CompetitorSource) {
+    void run(source.id, () => acceptCompetitorSourceReview(source.id), "Could not accept the terms review.");
+  }
+
+  function revokeReview(source: CompetitorSource) {
+    void run(source.id, () => revokeCompetitorSourceReview(source.id), "Could not withdraw the acceptance.");
   }
 
   async function addSource(event: FormEvent<HTMLFormElement>) {
@@ -102,7 +123,9 @@ export function CompetitorSourcesPanel() {
       <div className="flex items-center justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3">
         <div>
           <h2 className="text-sm font-semibold text-[var(--oh-text)]">Competitor price sources</h2>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">Daily automated collection for approved sources; manual entry always available.</p>
+          <p className="mt-1 text-xs text-[var(--oh-muted)]">
+            Orithos reviews each public source&apos;s terms once; this store accepts that review, then chooses where its prices are captured.
+          </p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading} aria-label="Refresh competitor sources" title="Refresh competitor sources" className="grid size-10 shrink-0 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text)] disabled:opacity-50">
           {loading ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
@@ -111,69 +134,110 @@ export function CompetitorSourcesPanel() {
       {error && <p role="alert" className="m-3 flex gap-2 rounded-md border border-red-200 bg-red-50 p-2 text-sm text-red-900"><AlertCircle size={16} />{error}</p>}
       {loading && !sources.length ? <p className="px-4 py-5 text-sm text-[var(--oh-muted)]">Loading sources…</p> : (
         <ul className="divide-y divide-[var(--oh-border)]">
-          {sources.map((source) => (
-            <li key={source.id} className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">
-              <div className="min-w-0">
-                <a href={source.baseUrl} target="_blank" rel="noreferrer" className="font-medium text-[var(--oh-primary)] underline underline-offset-2">{source.name}</a>
-                <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
-                  <span className="font-semibold">{source.sourceType === "MANUFACTURER" ? "Manufacturer" : "Retailer"}</span>
-                  {source.sourceClass === "ONLINE_SHIP"
-                    ? " · Online-only benchmark (not in the weighted market price)"
-                    : source.sourceClass === "LOCAL_STORE" ? " · Local store price (weighted)" : ""}
-                  {source.collectionMode === "CATALOG_FEED" ? " · Whole-catalogue feed" : ""}
-                  {source.dailyRequestBudget ? ` · ${source.dailyRequestBudget} requests/day` : ""}
-                  {" · "}{source.accessMode === "UNREVIEWED" ? "Permission not reviewed; collection and display disabled" :
-                    source.accessMode === "BLOCKED" ? "Collection and display blocked" :
-                    source.accessMode === "MANUAL_ONLY" ? "Approved for manual collection only" :
-                    source.accessMode === "AUTOMATION_ALLOWED" ? "Approved for daily automated capture (review still required)" : source.accessMode}
-                </p>
-                {source.termsUrl && <a href={source.termsUrl} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-[var(--oh-primary)] underline">Reviewed terms</a>}
-              </div>
-              <label className="flex min-h-10 items-center gap-2 text-sm text-[var(--oh-text)]">
-                <input type="checkbox" checked={source.enabled} disabled={savingId === source.id || ["UNREVIEWED", "BLOCKED"].includes(source.accessMode)} onChange={(event) => void save(source, { enabled: event.target.checked })} className="size-4 accent-[var(--oh-primary)]" />
-                Include
-              </label>
-              <div className="flex items-center gap-2">
-                <label className="sr-only" htmlFor={`competitor-postcode-${source.id}`}>Postcode for {source.name}</label>
-                <input id={`competitor-postcode-${source.id}`} defaultValue={source.postcode ?? ""} placeholder="Postcode" inputMode="numeric" maxLength={12} onBlur={(event) => {
-                  const postcode = event.currentTarget.value.trim();
-                  if (postcode && postcode !== source.postcode) void save(source, { postcode });
-                }} className="h-10 w-28 rounded-md border border-[var(--oh-border)] px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]" />
-                <label className="sr-only" htmlFor={`competitor-fulfillment-${source.id}`}>Fulfilment for {source.name}</label>
-                <select id={`competitor-fulfillment-${source.id}`} value={source.fulfillment ?? "DELIVERY"} onChange={(event) => void save(source, { fulfillment: event.target.value as CompetitorSource["fulfillment"] })} className="h-10 rounded-md border border-[var(--oh-border)] bg-white px-2 text-sm">
-                  <option value="DELIVERY">Delivery</option><option value="PICKUP">Pickup</option><option value="IN_STORE">In store</option>
-                </select>
-                {savingId === source.id && <LoaderCircle size={15} className="animate-spin text-[var(--oh-muted)]" aria-label="Saving" />}
-              </div>
-              {isAdmin && <div className="grid gap-2 sm:col-span-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <label className="grid gap-1 text-xs text-[var(--oh-muted)]">Terms / license URL
-                  <input type="url" value={termsUrls[source.id] ?? source.termsUrl ?? ""} onChange={(event) => setTermsUrls((current) => ({ ...current, [source.id]: event.target.value }))} placeholder="https://retailer.example/terms" className="h-9 min-w-0 rounded-md border border-[var(--oh-border)] px-2 text-sm text-[var(--oh-text)]" />
-                </label>
-                <label className="grid gap-1 text-xs text-[var(--oh-muted)]">Permission decision summary
-                  <textarea value={reviewSummaries[source.id] ?? source.reviewSummary ?? ""} onChange={(event) => setReviewSummaries((current) => ({ ...current, [source.id]: event.target.value }))} maxLength={4000} className="min-h-16 min-w-0 rounded-md border border-[var(--oh-border)] p-2 text-sm text-[var(--oh-text)]" />
-                </label>
-                <label className="grid gap-1 text-xs text-[var(--oh-muted)]">Fields permitted to collect and retain
-                  <textarea value={permittedFields[source.id] ?? source.permittedFields ?? ""} onChange={(event) => setPermittedFields((current) => ({ ...current, [source.id]: event.target.value }))} maxLength={4000} className="min-h-16 min-w-0 rounded-md border border-[var(--oh-border)] p-2 text-sm text-[var(--oh-text)]" />
-                </label>
-                <label className="grid gap-1 text-xs text-[var(--oh-muted)]">Retention and reuse conditions
-                  <textarea value={retentionTerms[source.id] ?? source.retentionTerms ?? ""} onChange={(event) => setRetentionTerms((current) => ({ ...current, [source.id]: event.target.value }))} maxLength={4000} className="min-h-16 min-w-0 rounded-md border border-[var(--oh-border)] p-2 text-sm text-[var(--oh-text)]" />
-                </label>
-                <label className="grid gap-1 text-xs text-[var(--oh-muted)]">Rate limits and access restrictions
-                  <textarea value={rateLimits[source.id] ?? source.rateLimitTerms ?? ""} onChange={(event) => setRateLimits((current) => ({ ...current, [source.id]: event.target.value }))} maxLength={512} className="min-h-16 min-w-0 rounded-md border border-[var(--oh-border)] p-2 text-sm text-[var(--oh-text)]" />
-                </label>
-                <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
-                  <label className="flex min-h-9 items-center gap-2 text-xs text-[var(--oh-text-secondary)]">
-                    <input type="checkbox" checked={confirmedSources[source.id] ?? false} onChange={(event) => setConfirmedSources((current) => ({ ...current, [source.id]: event.target.checked }))} className="size-4 accent-[var(--oh-primary)]" />
-                    Terms permit commercial collection and storage (manual and automated)
-                  </label>
-                  <button type="button" disabled={savingId === source.id || !(termsUrls[source.id] ?? source.termsUrl) || !confirmedSources[source.id] || !(reviewSummaries[source.id] ?? source.reviewSummary)?.trim() || !(permittedFields[source.id] ?? source.permittedFields)?.trim() || !(retentionTerms[source.id] ?? source.retentionTerms)?.trim() || !(rateLimits[source.id] ?? source.rateLimitTerms)?.trim()} onClick={() => void reviewPermission(source, "MANUAL_ONLY")} className="min-h-9 rounded-md border border-[var(--oh-border)] px-2 text-xs font-semibold disabled:opacity-50">Approve manual</button>
-                  <button type="button" disabled={savingId === source.id || !(termsUrls[source.id] ?? source.termsUrl) || !confirmedSources[source.id] || !(reviewSummaries[source.id] ?? source.reviewSummary)?.trim() || !(permittedFields[source.id] ?? source.permittedFields)?.trim() || !(retentionTerms[source.id] ?? source.retentionTerms)?.trim() || !(rateLimits[source.id] ?? source.rateLimitTerms)?.trim()} onClick={() => void reviewPermission(source, "AUTOMATION_ALLOWED")} className="min-h-9 rounded-md border border-[var(--oh-primary)] px-2 text-xs font-semibold text-[var(--oh-primary)] disabled:opacity-50">Approve automation</button>
-                  <button type="button" disabled={savingId === source.id} onClick={() => void reviewPermission(source, "BLOCKED")} className="min-h-9 rounded-md border border-red-200 px-2 text-xs font-semibold text-red-800 disabled:opacity-50">Block</button>
-                  {source.accessMode !== "UNREVIEWED" && <button type="button" disabled={savingId === source.id} onClick={() => void reviewPermission(source, "UNREVIEWED")} className="min-h-9 rounded-md border border-[var(--oh-border)] px-2 text-xs font-semibold disabled:opacity-50">Revoke approval</button>}
+          {sources.map((source) => {
+            const status = sourceStatus(source);
+            const accepted = hasCurrentAcceptance(source);
+            const approved = isApproved(source);
+            const reviewReady = source.platformReviewId != null
+              && (source.platformAccessMode === "MANUAL_ONLY" || source.platformAccessMode === "AUTOMATION_ALLOWED");
+            const canAccept = reviewReady && !accepted;
+            return (
+              <li key={source.id} className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <a href={source.baseUrl} target="_blank" rel="noreferrer" className="font-medium text-[var(--oh-primary)] underline underline-offset-2">{source.name}</a>
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.tone}`}>{status.label}</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
+                    <span className="font-semibold">{source.sourceType === "MANUFACTURER" ? "Manufacturer" : "Retailer"}</span>
+                    {source.sourceClass === "ONLINE_SHIP"
+                      ? " · Online-only benchmark (not in the weighted market price)"
+                      : source.sourceClass === "LOCAL_STORE" ? " · Local store price (weighted)" : ""}
+                    {source.collectionMode === "CATALOG_FEED" ? " · Whole-catalogue feed" : ""}
+                    {source.dailyRequestBudget ? ` · ${source.dailyRequestBudget} requests/day` : ""}
+                  </p>
+
+                  {source.platformReviewId != null ? (
+                    <div className="mt-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-2.5 text-xs text-[var(--oh-text-secondary)]">
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <ShieldCheck size={14} aria-hidden="true" className="text-[var(--oh-primary)]" />
+                        <span className="font-semibold text-[var(--oh-text)]">
+                          Platform terms review v{source.platformReviewVersion ?? 1}
+                        </span>
+                        <span>· {REVIEW_MODE_COPY[source.platformAccessMode ?? ""] ?? source.platformAccessMode}</span>
+                        {source.platformReviewedAt && (
+                          <span>· reviewed {new Date(source.platformReviewedAt).toLocaleDateString("en-AU")}</span>
+                        )}
+                      </p>
+                      {source.platformReviewSummary && <p className="mt-1.5">{source.platformReviewSummary}</p>}
+                      <dl className="mt-1.5 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                        {source.platformPermittedFields && (<div><dt className="font-semibold text-[var(--oh-text)]">Fields</dt><dd>{source.platformPermittedFields}</dd></div>)}
+                        {source.platformRetentionTerms && (<div><dt className="font-semibold text-[var(--oh-text)]">Retention</dt><dd>{source.platformRetentionTerms}</dd></div>)}
+                        {source.platformRateLimitTerms && (<div><dt className="font-semibold text-[var(--oh-text)]">Rate limits</dt><dd>{source.platformRateLimitTerms}</dd></div>)}
+                      </dl>
+                      {source.platformTermsUrl && (
+                        <a href={source.platformTermsUrl} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[var(--oh-primary)] underline">Reviewed terms</a>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-xs text-[var(--oh-muted)]">
+                      Orithos has not reviewed this source&apos;s terms yet. Collection stays off until it does.
+                    </p>
+                  )}
+
+                  {source.platformAccessMode === "BLOCKED" && (
+                    <p className="mt-1.5 flex items-center gap-1.5 text-xs text-[var(--oh-tile-red-text)]">
+                      <AlertCircle size={14} aria-hidden="true" /> This source is blocked and cannot be collected.
+                    </p>
+                  )}
+                  {canAccept && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button type="button" disabled={savingId === source.id} onClick={() => acceptReview(source)} className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-[var(--oh-primary)] px-2 text-xs font-semibold text-[var(--oh-primary)] disabled:opacity-50">
+                        {savingId === source.id ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
+                        Accept review v{source.platformReviewVersion ?? 1}
+                      </button>
+                      <span className="text-[11px] text-[var(--oh-muted)]">Accepting records this store&apos;s consent; it does not change any shelf price.</span>
+                    </div>
+                  )}
+                  {accepted && (
+                    <p className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--oh-muted)]">
+                      <Check size={13} aria-hidden="true" /> Accepted for this store.
+                      <button type="button" disabled={savingId === source.id} onClick={() => revokeReview(source)} className="font-semibold text-[var(--oh-text-secondary)] underline underline-offset-2 disabled:opacity-50">
+                        Withdraw acceptance
+                      </button>
+                    </p>
+                  )}
                 </div>
-              </div>}
-            </li>
-          ))}
+
+                <div className="flex flex-wrap items-start gap-2 sm:justify-end">
+                  <label className="flex min-h-10 items-center gap-2 text-sm text-[var(--oh-text)]">
+                    <input
+                      type="checkbox"
+                      checked={source.enabled}
+                      disabled={savingId === source.id || (!approved && !source.enabled)}
+                      onChange={(event) => save(source, { enabled: event.target.checked })}
+                      className="size-4 accent-[var(--oh-primary)]"
+                    />
+                    Include
+                  </label>
+                  <label className="sr-only" htmlFor={`competitor-postcode-${source.id}`}>Postcode for {source.name}</label>
+                  <input id={`competitor-postcode-${source.id}`} defaultValue={source.postcode ?? ""} placeholder="Postcode" inputMode="numeric" maxLength={12} onBlur={(event) => {
+                    const postcode = event.currentTarget.value.trim();
+                    if (postcode && postcode !== source.postcode) save(source, { postcode });
+                  }} className="h-10 w-28 rounded-md border border-[var(--oh-border)] px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]" />
+                  <label className="sr-only" htmlFor={`competitor-fulfillment-${source.id}`}>Fulfilment for {source.name}</label>
+                  <select id={`competitor-fulfillment-${source.id}`} value={source.fulfillment ?? "DELIVERY"} onChange={(event) => save(source, { fulfillment: event.target.value as CompetitorSource["fulfillment"] })} className="h-10 rounded-md border border-[var(--oh-border)] bg-white px-2 text-sm">
+                    <option value="DELIVERY">Delivery</option><option value="PICKUP">Pickup</option><option value="IN_STORE">In store</option>
+                  </select>
+                  <label className="sr-only" htmlFor={`competitor-refresh-${source.id}`}>Refresh every N days for {source.name}</label>
+                  <select id={`competitor-refresh-${source.id}`} value={source.refreshDays} onChange={(event) => save(source, { refreshDays: Number(event.target.value) })} className="h-10 rounded-md border border-[var(--oh-border)] bg-white px-2 text-sm" title="Refresh cadence">
+                    {[...new Set([1, 7, 14, 30, source.refreshDays])].sort((a, b) => a - b).map((days) => <option key={days} value={days}>Every {days}d</option>)}
+                  </select>
+                  {savingId === source.id && <LoaderCircle size={15} className="animate-spin text-[var(--oh-muted)]" aria-label="Saving" />}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
       <form onSubmit={(event) => void addSource(event)} className="grid gap-2 border-t border-[var(--oh-border)] p-3 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto]">
@@ -192,7 +256,7 @@ export function CompetitorSourcesPanel() {
           {savingId === -1 ? <LoaderCircle size={15} className="animate-spin" /> : <Plus size={15} />} Add source
         </button>
       </form>
-      {sources.some((source) => source.enabled && source.postcode) && <p className="flex items-center gap-1.5 border-t border-[var(--oh-border)] px-4 py-2 text-xs text-[var(--oh-muted)]"><Check size={14} />Competitor comparisons use each source’s configured postcode and fulfilment.</p>}
+      {sources.some((source) => source.enabled && source.postcode) && <p className="flex items-center gap-1.5 border-t border-[var(--oh-border)] px-4 py-2 text-xs text-[var(--oh-muted)]"><Check size={14} />Competitor comparisons use each source&apos;s configured postcode and fulfilment.</p>}
     </section>
   );
 }

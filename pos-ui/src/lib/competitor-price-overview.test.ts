@@ -3,6 +3,7 @@ import test from "node:test";
 import type { CompetitorPriceItem } from "./competitor-prices.ts";
 import {
   GAP_FLAG_PCT,
+  competitorSourceBlocker,
   gapBand,
   gapSeverity,
   isStaleQuote,
@@ -202,6 +203,26 @@ test("shadow eligibility requires confidence, a standard price, and the case pac
   assert.equal(wrongPack.eligible, false);
   assert.deepEqual(wrongPack.reasons, ["PACK_MISMATCH"]);
   assert.equal(matchesOverviewFilters(row, { filter: "auto", query: "", sourceKey: "all" }), true);
+});
+
+test("reports the first fixable blocker instead of one flat not-approved badge", () => {
+  type Input = Parameters<typeof competitorSourceBlocker>[0];
+  const base: Input = {
+    accessMode: "AUTOMATION_ALLOWED",
+    enabled: true,
+    postcode: "3182",
+    lastRunStatus: null,
+    observationCount: 4,
+  };
+
+  assert.equal(competitorSourceBlocker(base), "OK");
+  assert.equal(competitorSourceBlocker({ ...base, observationCount: 0 }), "NO_DATA");
+  assert.equal(competitorSourceBlocker({ ...base, accessMode: "UNREVIEWED", postcode: null }), "NOT_REVIEWED");
+  assert.equal(competitorSourceBlocker({ ...base, accessMode: "BLOCKED", lastRunStatus: "FAILED" }), "BLOCKED");
+  assert.equal(competitorSourceBlocker({ ...base, enabled: false, postcode: null }), "DISABLED");
+  assert.equal(competitorSourceBlocker({ ...base, postcode: null, lastRunStatus: "FAILED" }), "NO_REGION");
+  assert.equal(competitorSourceBlocker({ ...base, lastRunStatus: "FAILED" }), "FAILED");
+  assert.equal(competitorSourceBlocker({ ...base, accessMode: "MANUAL_ONLY", lastRunStatus: null }), "MANUAL_ONLY");
 });
 
 test("exports one CSV row per matched source and escapes quotes", () => {

@@ -13,6 +13,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -41,12 +42,15 @@ public class CompetitorPriceController {
     private final CompetitorPriceMapper mapper;
     private final CompetitorReferenceService referenceService;
     private final CompetitorPriceOverviewService overviewService;
+    private final CompetitorSourceReviewService reviewService;
 
     public CompetitorPriceController(CompetitorPriceMapper mapper, CompetitorReferenceService referenceService,
-                                     CompetitorPriceOverviewService overviewService) {
+                                     CompetitorPriceOverviewService overviewService,
+                                     CompetitorSourceReviewService reviewService) {
         this.mapper = mapper;
         this.referenceService = referenceService;
         this.overviewService = overviewService;
+        this.reviewService = reviewService;
     }
 
     /**
@@ -126,6 +130,32 @@ public class CompetitorPriceController {
                 body.postcode().trim(), fulfillment, body.enabled(), refreshDays) == 0) {
             throw new BusinessException(40410, "Outlet not found.");
         }
+        return ApiResult.ok(mapper.listSources(scope.vendorId(), scope.outletId()));
+    }
+
+    /**
+     * Accept the platform's current terms review for this store. The evidence is
+     * copied from the shared review; the store only records the acceptance decision.
+     */
+    @PostMapping("/sources/{sourceId}/acceptance")
+    @Transactional
+    public ApiResult<List<CompetitorSourceView>> acceptSourceReview(@PathVariable Long sourceId) {
+        Scope scope = requireScope();
+        AdminAccess.requireAdmin();
+        reviewService.accept(scope.vendorId(), sourceId, CurrentUser.id());
+        return ApiResult.ok(mapper.listSources(scope.vendorId(), scope.outletId()));
+    }
+
+    @DeleteMapping("/sources/{sourceId}/acceptance")
+    @Transactional
+    public ApiResult<List<CompetitorSourceView>> revokeSourceReview(@PathVariable Long sourceId) {
+        Scope scope = requireScope();
+        AdminAccess.requireAdmin();
+        if (mapper.sourceAccessMode(sourceId, scope.vendorId()) == null) {
+            throw new BusinessException(40410, "Competitor source not found.");
+        }
+        mapper.saveSourcePermission(scope.vendorId(), sourceId, "UNREVIEWED", null, CurrentUser.id(),
+                "", "", "", "");
         return ApiResult.ok(mapper.listSources(scope.vendorId(), scope.outletId()));
     }
 

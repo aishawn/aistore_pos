@@ -167,6 +167,19 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
         ],
       },
       {
+        label: "Pricing",
+        items: [
+          {
+            label: "Competitor price sources",
+            href: "/settings/price-intelligence/sources",
+            permission: "settings.view",
+            adminOnly: true,
+            matchHrefs: ["/settings/price-intelligence"],
+            hint: "Which competitors to compare, and where prices are captured",
+          },
+        ],
+      },
+      {
         label: "Staff & access",
         items: [
           { label: "Users", href: "/settings/users", permission: "settings.users" },
