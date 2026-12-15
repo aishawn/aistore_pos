@@ -29,6 +29,7 @@ public class ConnectorSchemaMigrator implements CommandLineRunner {
             populator.setContinueOnError(false);
             populator.setSeparator(";");
             populator.addScript(new ClassPathResource("db/migration_connector_sources.sql"));
+            populator.addScript(new ClassPathResource("db/migration_connector_import.sql"));
             DatabasePopulatorUtils.execute(populator, target);
         }
     }

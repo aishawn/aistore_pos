@@ -4,9 +4,15 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orithos.common.BusinessException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -21,6 +27,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -38,10 +45,13 @@ import java.util.regex.Pattern;
  */
 @Service
 public class ConnectorService {
+    private static final Logger log = LoggerFactory.getLogger(ConnectorService.class);
+
     public record SourceRequest(String name, String adapterKey, String strategy, String baseUrl,
                                 Map<String, Object> config, List<String> datasets,
                                 Integer intervalMinutes, String timezone,
-                                Map<String, Object> credential) {}
+                                Map<String, Object> credential,
+                                Map<String, Object> importPolicy) {}
 
     public record RecordsRequest(String dataset, List<Map<String, Object>> records) {}
 
@@ -64,6 +74,7 @@ public class ConnectorService {
     private static final String SOURCE_SELECT = """
             SELECT s.id, s.vendor_id, s.outlet_id, s.name, s.adapter_key, s.adapter_version, s.strategy,
                    s.base_url, s.config::text AS config_json, s.datasets::text AS datasets_json,
+                   s.import_policy::text AS import_policy_json,
                    s.interval_minutes, s.timezone, s.status, s.test_passed_at, s.last_test_status,
                    s.next_run_at, s.last_success_at, s.last_status, s.last_error_code, s.created_by,
                    s.created_at, s.updated_at,
@@ -79,17 +90,27 @@ public class ConnectorService {
             FROM connector_run r
             """;
 
+    private static final String IMPORT_SELECT = """
+            SELECT id, source_id, vendor_id, outlet_id, dataset, source_run_id, status,
+                   matched, applied, unmatched, skipped, error_code, error_message, created_by,
+                   created_at, finished_at
+            FROM connector_import_run
+            """;
+
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
     private final ConnectorAdapterCatalog catalog;
     private final ConnectorSecretCipher cipher;
+    private final PlatformTransactionManager transactionManager;
 
     public ConnectorService(JdbcTemplate jdbc, ObjectMapper objectMapper,
-                            ConnectorAdapterCatalog catalog, ConnectorSecretCipher cipher) {
+                            ConnectorAdapterCatalog catalog, ConnectorSecretCipher cipher,
+                            PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.objectMapper = objectMapper;
         this.catalog = catalog;
         this.cipher = cipher;
+        this.transactionManager = transactionManager;
     }
 
     // ---------------------------------------------------------------- sources
@@ -125,19 +146,22 @@ public class ConnectorService {
         int interval = validateInterval(request.intervalMinutes());
         String timezone = validateTimezone(request.timezone());
         String configJson = validateConfig(adapter, strategy, datasets, request.config());
+        String importPolicyJson = validateImportPolicy(request.importPolicy(), datasets);
         String credentialJson = validateCredential(adapter, request.credential(), true);
         if (!cipher.configured()) {
             throw new BusinessException(50300,
-                    "Credential encryption is not configured (CONNECTOR_SECRET_KEY).");
+                    "Credential encryption is not configured (CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY).");
         }
         Instant now = Instant.now();
         Long id = jdbc.queryForObject("""
                 INSERT INTO connector_source (vendor_id, outlet_id, name, adapter_key, adapter_version, strategy,
-                    base_url, config, datasets, interval_minutes, timezone, status, created_by, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?, 'DRAFT', ?, ?, ?)
+                    base_url, config, datasets, import_policy, interval_minutes, timezone, status, created_by,
+                    created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?, ?, 'DRAFT', ?, ?, ?)
                 RETURNING id
                 """, Long.class, vendorId, outletId, name, adapterKey, adapterVersion, strategy, baseUrl,
-                configJson, datasetsJson(datasets), interval, timezone, userId, ts(now), ts(now));
+                configJson, datasetsJson(datasets), importPolicyJson, interval, timezone, userId,
+                ts(now), ts(now));
         writeCredential(id, credentialJson, userId, now);
         return getSource(id, vendorId, outletId);
     }
@@ -162,6 +186,9 @@ public class ConnectorService {
         Map<String, Object> configMap = request.config() != null
                 ? request.config() : parseMap(existing.configJson);
         String configJson = validateConfig(adapter, strategy, datasets, configMap);
+        Map<String, Object> importPolicyMap = request.importPolicy() != null
+                ? request.importPolicy() : parseMap(existing.importPolicyJson);
+        String importPolicyJson = validateImportPolicy(importPolicyMap, datasets);
         String credentialJson = validateCredential(adapter, request.credential(), false);
         if (!existing.adapterKey.equals(adapterKey) && credentialJson == null) {
             throw new BusinessException(40000, "Re-enter the username and password when changing adapters.");
@@ -176,13 +203,14 @@ public class ConnectorService {
         String sql = """
                 UPDATE connector_source
                    SET name = ?, adapter_key = ?, adapter_version = ?, strategy = ?, base_url = ?,
-                       config = ?::jsonb, datasets = ?::jsonb, interval_minutes = ?, timezone = ?,
+                       config = ?::jsonb, datasets = ?::jsonb, import_policy = ?::jsonb,
+                       interval_minutes = ?, timezone = ?,
                        updated_at = ?
                 """ + (connectionChanged
                 ? ", status = 'DRAFT', test_passed_at = NULL, last_test_status = NULL, next_run_at = NULL " : " ")
                 + " WHERE id = ? AND vendor_id = ?";
         jdbc.update(sql, name, adapterKey, adapterVersion, strategy, baseUrl, configJson,
-                datasetsJson(datasets), interval, timezone, ts(now), id, vendorId);
+                datasetsJson(datasets), importPolicyJson, interval, timezone, ts(now), id, vendorId);
         if (credentialJson != null) {
             writeCredential(id, credentialJson, userId, now);
         }
@@ -292,6 +320,438 @@ public class ConnectorService {
                 outletId != null ? new Object[]{runId, vendorId, outletId} : new Object[]{runId, vendorId});
         if (rows.isEmpty()) throw new BusinessException(40400, "Sync run not found.");
         return runView(rows.getFirst());
+    }
+
+    // ------------------------------------------------------- mapping / import
+
+    public Map<String, Object> listStagedProducts(long sourceId, long vendorId, Long outletId,
+                                                  String query, Boolean mapped,
+                                                  int requestedLimit, int requestedOffset) {
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        int limit = Math.max(1, Math.min(requestedLimit <= 0 ? 50 : requestedLimit, 200));
+        int offset = Math.max(requestedOffset, 0);
+        String q = query == null ? "" : query.trim();
+        List<Object> args = new ArrayList<>();
+        args.add(source.outletId);
+        args.add(source.id);
+        StringBuilder where = new StringBuilder(" WHERE p.source_id = ?");
+        if (mapped != null) {
+            where.append(mapped ? " AND l.product_id IS NOT NULL" : " AND l.product_id IS NULL");
+        }
+        if (!q.isEmpty()) {
+            String like = "%" + q + "%";
+            where.append(" AND (COALESCE(p.name, '') ILIKE ? OR COALESCE(p.sku, '') ILIKE ?"
+                    + " OR COALESCE(p.barcode, '') ILIKE ? OR p.external_id ILIKE ?)");
+            args.add(like);
+            args.add(like);
+            args.add(like);
+            args.add(like);
+        }
+        String from = """
+                 FROM connector_product p
+                 LEFT JOIN connector_product_link l
+                   ON l.source_id = p.source_id AND l.external_product_id = p.external_id
+                 LEFT JOIN product np
+                   ON np.id = l.product_id AND np.outlet_id = ? AND np.deleted_at IS NULL
+                """;
+        Integer total = jdbc.queryForObject("SELECT COUNT(*) " + from + where, Integer.class, args.toArray());
+        List<Object> pageArgs = new ArrayList<>(args);
+        pageArgs.add(limit);
+        pageArgs.add(offset);
+        List<Map<String, Object>> items = jdbc.query(
+                "SELECT p.external_id, p.sku, p.barcode, p.name, p.category, p.brand, p.price, p.cost,"
+                        + " p.tax_rate, p.currency, p.fetched_at, l.product_id AS linked_product_id,"
+                        + " l.confirmed_at AS linked_confirmed_at, l.confirmed_by AS linked_confirmed_by,"
+                        + " np.name AS linked_product_name " + from + where
+                        + " ORDER BY p.name NULLS LAST, p.external_id LIMIT ? OFFSET ?",
+                (rs, rowNum) -> {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("externalId", rs.getString("external_id"));
+                    item.put("sku", rs.getString("sku"));
+                    item.put("barcode", rs.getString("barcode"));
+                    item.put("name", rs.getString("name"));
+                    item.put("category", rs.getString("category"));
+                    item.put("brand", rs.getString("brand"));
+                    item.put("price", rs.getBigDecimal("price"));
+                    item.put("cost", rs.getBigDecimal("cost"));
+                    item.put("taxRate", rs.getBigDecimal("tax_rate"));
+                    item.put("currency", rs.getString("currency"));
+                    item.put("fetchedAt", instant(rs, "fetched_at"));
+                    long linkedProductId = rs.getLong("linked_product_id");
+                    boolean linked = !rs.wasNull();
+                    if (linked) {
+                        Map<String, Object> mapping = new LinkedHashMap<>();
+                        mapping.put("productId", linkedProductId);
+                        mapping.put("productName", rs.getString("linked_product_name"));
+                        mapping.put("confirmedAt", instant(rs, "linked_confirmed_at"));
+                        mapping.put("confirmedBy", nullableLong(rs, "linked_confirmed_by"));
+                        item.put("mapping", mapping);
+                    } else {
+                        item.put("mapping", null);
+                    }
+                    item.put("suggestions", List.of());
+                    return item;
+                },
+                pageArgs.toArray());
+        for (Map<String, Object> item : items) {
+            if (item.get("mapping") == null) {
+                item.put("suggestions", productSuggestions(source.outletId,
+                        (String) item.get("barcode"), (String) item.get("name")));
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("items", items);
+        result.put("total", total == null ? 0 : total);
+        result.put("limit", limit);
+        result.put("offset", offset);
+        return result;
+    }
+
+    private List<Map<String, Object>> productSuggestions(long outletId, String barcode, String name) {
+        List<Map<String, Object>> suggestions = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        if (barcode != null && !barcode.isBlank()) {
+            List<Map<String, Object>> rows = jdbc.query("""
+                    SELECT p.id, p.name FROM product_barcode b
+                      JOIN product p ON p.id = b.product_id AND p.outlet_id = b.outlet_id
+                     WHERE b.outlet_id = ? AND b.code = ? AND p.deleted_at IS NULL
+                     ORDER BY p.id
+                    """, (rs, rowNum) -> suggestion(rs.getLong("id"), rs.getString("name")),
+                    outletId, barcode);
+            for (Map<String, Object> row : rows) {
+                Long productId = (Long) row.get("productId");
+                if (seen.add(productId)) suggestions.add(row);
+            }
+        }
+        if (name != null && !name.isBlank()) {
+            List<Map<String, Object>> rows = jdbc.query("""
+                    SELECT id, name FROM product
+                     WHERE outlet_id = ? AND deleted_at IS NULL
+                       AND lower(trim(name)) = lower(trim(?))
+                     ORDER BY id LIMIT 5
+                    """, (rs, rowNum) -> suggestion(rs.getLong("id"), rs.getString("name")),
+                    outletId, name);
+            for (Map<String, Object> row : rows) {
+                Long productId = (Long) row.get("productId");
+                if (seen.add(productId)) suggestions.add(row);
+            }
+        }
+        return suggestions;
+    }
+
+    private static Map<String, Object> suggestion(long productId, String productName) {
+        Map<String, Object> suggestion = new LinkedHashMap<>();
+        suggestion.put("productId", productId);
+        suggestion.put("productName", productName);
+        return suggestion;
+    }
+
+    @Transactional
+    public Map<String, Object> mapProduct(long sourceId, String externalProductId, long productId,
+                                          long vendorId, Long outletId, Long userId) {
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        String externalId = requireExternalId(externalProductId);
+        requireStagedProduct(source.id, externalId);
+        List<Map<String, Object>> targets = jdbc.query("""
+                SELECT p.id, p.name FROM product p
+                  JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = ?
+                 WHERE p.id = ? AND p.outlet_id = ? AND p.deleted_at IS NULL
+                """, (rs, rowNum) -> suggestion(rs.getLong("id"), rs.getString("name")),
+                vendorId, productId, source.outletId);
+        if (targets.isEmpty()) {
+            throw new BusinessException(40000, "That product is not available in this outlet.");
+        }
+        Integer used = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM connector_product_link
+                 WHERE source_id = ? AND product_id = ? AND external_product_id <> ?
+                """, Integer.class, source.id, productId, externalId);
+        if (used != null && used > 0) {
+            throw new BusinessException(40900,
+                    "That product is already mapped to another source product in this source.");
+        }
+        writeLink(source.id, externalId, productId, userId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("externalProductId", externalId);
+        result.put("productId", productId);
+        result.put("productName", targets.getFirst().get("productName"));
+        return result;
+    }
+
+    @Transactional
+    public void unmapProduct(long sourceId, String externalProductId, long vendorId, Long outletId) {
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        jdbc.update("DELETE FROM connector_product_link WHERE source_id = ? AND external_product_id = ?",
+                source.id, requireExternalId(externalProductId));
+    }
+
+    @Transactional
+    public Map<String, Object> createProductFromStaged(long sourceId, String externalProductId,
+                                                       long vendorId, Long outletId, Long userId) {
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        String externalId = requireExternalId(externalProductId);
+        requireStagedProduct(source.id, externalId);
+        Integer linked = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM connector_product_link WHERE source_id = ? AND external_product_id = ?",
+                Integer.class, source.id, externalId);
+        if (linked != null && linked > 0) {
+            throw new BusinessException(40900, "This source product is already mapped.");
+        }
+        Map<String, Object> staged = jdbc.queryForMap(
+                "SELECT name, barcode FROM connector_product WHERE source_id = ? AND external_id = ?",
+                source.id, externalId);
+        String name = staged.get("name") == null ? null : String.valueOf(staged.get("name")).trim();
+        if (name == null || name.isBlank()) name = "Imported product " + externalId;
+        if (name.length() > 255) name = name.substring(0, 255);
+        Integer sameName = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM product
+                 WHERE outlet_id = ? AND deleted_at IS NULL AND shopfront_managed IS NOT TRUE
+                   AND lower(trim(name)) = lower(trim(?))
+                """, Integer.class, source.outletId, name);
+        if (sameName != null && sameName > 0) {
+            throw new BusinessException(40900,
+                    "A product with this name already exists; map it instead of creating a duplicate.");
+        }
+        Long productId;
+        try {
+            productId = jdbc.queryForObject("""
+                    INSERT INTO product (name, type, status, case_quantity, track_inventory, outlet_id)
+                    VALUES (?, 'NORMAL', 'NOT_ACTIVE', 1, 1, ?)
+                    RETURNING id
+                    """, Long.class, name, source.outletId);
+        } catch (DataIntegrityViolationException error) {
+            throw new BusinessException(40900,
+                    "A product with this name already exists; map it instead of creating a duplicate.");
+        }
+        boolean barcodeLinked = false;
+        String barcode = staged.get("barcode") == null ? null : String.valueOf(staged.get("barcode")).trim();
+        if (barcode != null && !barcode.isBlank() && barcode.length() <= 128) {
+            Integer used = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM product_barcode WHERE outlet_id = ? AND code = ?",
+                    Integer.class, source.outletId, barcode);
+            if (used != null && used == 0) {
+                try {
+                    jdbc.update("INSERT INTO product_barcode (product_id, code, outlet_id) VALUES (?, ?, ?)",
+                            productId, barcode, source.outletId);
+                    barcodeLinked = true;
+                } catch (DataIntegrityViolationException ignored) {
+                    // The product is still created; an administrator can attach the barcode later.
+                }
+            }
+        }
+        writeLink(source.id, externalId, productId, userId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("externalProductId", externalId);
+        result.put("productId", productId);
+        result.put("productName", name);
+        result.put("barcodeLinked", barcodeLinked);
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> matchProductsByBarcode(long sourceId, long vendorId,
+                                                      Long outletId, Long userId) {
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        List<Map<String, Object>> rows = jdbc.query("""
+                SELECT p.external_id, p.barcode FROM connector_product p
+                  LEFT JOIN connector_product_link l
+                    ON l.source_id = p.source_id AND l.external_product_id = p.external_id
+                 WHERE p.source_id = ? AND l.product_id IS NULL
+                   AND p.barcode IS NOT NULL AND btrim(p.barcode) <> ''
+                 ORDER BY p.external_id
+                """, (rs, rowNum) -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("externalId", rs.getString("external_id"));
+                    row.put("barcode", rs.getString("barcode"));
+                    return row;
+                }, source.id);
+        int linked = 0;
+        int unmatched = 0;
+        int skipped = 0;
+        for (Map<String, Object> row : rows) {
+            String externalId = (String) row.get("externalId");
+            String barcode = (String) row.get("barcode");
+            List<Map<String, Object>> matches = jdbc.query("""
+                    SELECT p.id, p.name FROM product_barcode b
+                      JOIN product p ON p.id = b.product_id AND p.outlet_id = b.outlet_id
+                     WHERE b.outlet_id = ? AND b.code = ? AND p.deleted_at IS NULL
+                     LIMIT 2
+                    """, (rs, rowNum) -> suggestion(rs.getLong("id"), rs.getString("name")),
+                    source.outletId, barcode);
+            if (matches.size() != 1) {
+                unmatched++;
+                continue;
+            }
+            long productId = (Long) matches.getFirst().get("productId");
+            Integer used = jdbc.queryForObject("""
+                    SELECT COUNT(*) FROM connector_product_link
+                     WHERE source_id = ? AND product_id = ?
+                    """, Integer.class, source.id, productId);
+            if (used != null && used > 0) {
+                skipped++;
+                continue;
+            }
+            writeLink(source.id, externalId, productId, userId);
+            linked++;
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("linked", linked);
+        result.put("unmatched", unmatched);
+        result.put("skipped", skipped);
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> importInventory(long sourceId, long vendorId, Long outletId, Long userId) {
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        if (!parseStringList(source.datasetsJson).contains("inventory")) {
+            throw new BusinessException(40900, "Inventory is not selected for this source.");
+        }
+        List<RunRow> runs = jdbc.query(RUN_SELECT + """
+                 WHERE r.source_id = ? AND r.status IN ('SUCCEEDED', 'PARTIAL')
+                   AND r.summary IS NOT NULL
+                   AND r.summary -> 'inventory' ->> 'complete' = 'true'
+                 ORDER BY r.id DESC LIMIT 1
+                """, (rs, rowNum) -> mapRun(rs), source.id);
+        if (runs.isEmpty()) {
+            throw new BusinessException(40900,
+                    "No complete inventory snapshot is available for this source.");
+        }
+        return importInventoryInternal(source, runs.getFirst().id, userId, Instant.now(), false);
+    }
+
+    public List<Map<String, Object>> listImports(long sourceId, long vendorId, Long outletId, int limit) {
+        requireSource(sourceId, vendorId, outletId);
+        int safeLimit = Math.max(1, Math.min(limit <= 0 ? 20 : limit, 50));
+        return jdbc.query(IMPORT_SELECT + " WHERE source_id = ? ORDER BY id DESC LIMIT ?",
+                (rs, rowNum) -> importView(rs), sourceId, safeLimit);
+    }
+
+    private Map<String, Object> importInventoryInternal(SourceRow source, long runId, Long userId,
+                                                        Instant now, boolean skipDuplicate) {
+        if (skipDuplicate) {
+            List<Map<String, Object>> existing = jdbc.query(IMPORT_SELECT + """
+                     WHERE source_id = ? AND source_run_id = ? AND dataset = 'inventory'
+                       AND status = 'COMPLETED'
+                     ORDER BY id DESC LIMIT 1
+                    """, (rs, rowNum) -> importView(rs), source.id, runId);
+            if (!existing.isEmpty()) return existing.getFirst();
+        }
+        List<InventoryRow> rows = jdbc.query("""
+                SELECT o.external_product_id, o.outlet_external_id, o.quantity, l.product_id,
+                       p.outlet_id AS product_outlet_id, p.deleted_at AS product_deleted_at
+                  FROM connector_inventory_observation o
+                  LEFT JOIN connector_product_link l
+                    ON l.source_id = o.source_id AND l.external_product_id = o.external_product_id
+                  LEFT JOIN product p ON p.id = l.product_id
+                 WHERE o.source_id = ? AND o.run_id = ?
+                 ORDER BY o.external_product_id, o.outlet_external_id
+                """, (rs, rowNum) -> {
+                    long linkedProduct = rs.getLong("product_id");
+                    boolean hasLink = !rs.wasNull();
+                    long productOutlet = rs.getLong("product_outlet_id");
+                    boolean hasOutlet = !rs.wasNull();
+                    return new InventoryRow(
+                            rs.getString("external_product_id"),
+                            rs.getString("outlet_external_id"),
+                            rs.getBigDecimal("quantity"),
+                            hasLink ? Long.valueOf(linkedProduct) : null,
+                            hasOutlet ? Long.valueOf(productOutlet) : null,
+                            rs.getTimestamp("product_deleted_at") != null);
+                }, source.id, runId);
+        int matched = 0;
+        int applied = 0;
+        int unmatched = 0;
+        int skipped = 0;
+        Map<Long, List<InventoryRow>> byProduct = new LinkedHashMap<>();
+        for (InventoryRow row : rows) {
+            if (row.productId() == null || row.productOutletId() == null
+                    || row.productOutletId() != source.outletId || row.productDeleted()) {
+                unmatched++;
+                continue;
+            }
+            byProduct.computeIfAbsent(row.productId(), ignored -> new ArrayList<>()).add(row);
+        }
+        for (Map.Entry<Long, List<InventoryRow>> entry : byProduct.entrySet()) {
+            Set<String> outlets = new HashSet<>();
+            for (InventoryRow row : entry.getValue()) {
+                outlets.add(row.outletExternalId() == null ? "" : row.outletExternalId());
+            }
+            if (outlets.size() > 1) {
+                skipped += entry.getValue().size();
+                continue;
+            }
+            for (InventoryRow row : entry.getValue()) {
+                matched++;
+                jdbc.update("""
+                        INSERT INTO product_inventory (product_id, outlet_id, quantity)
+                        VALUES (?, ?, ?)
+                        ON CONFLICT (product_id, outlet_id) DO UPDATE SET quantity = EXCLUDED.quantity
+                        """, entry.getKey(), source.outletId, row.quantity());
+                applied++;
+            }
+        }
+        Long importId = jdbc.queryForObject("""
+                INSERT INTO connector_import_run (source_id, vendor_id, outlet_id, dataset,
+                    source_run_id, status, matched, applied, unmatched, skipped, created_by,
+                    created_at, finished_at)
+                VALUES (?, ?, ?, 'inventory', ?, 'COMPLETED', ?, ?, ?, ?, ?, ?, ?)
+                RETURNING id
+                """, Long.class, source.id, source.vendorId, source.outletId, runId,
+                matched, applied, unmatched, skipped, userId, ts(now), ts(now));
+        List<Map<String, Object>> saved = jdbc.query(IMPORT_SELECT + " WHERE id = ?",
+                (rs, rowNum) -> importView(rs), importId);
+        return saved.isEmpty() ? Map.of() : saved.getFirst();
+    }
+
+    private void requireStagedProduct(long sourceId, String externalId) {
+        Integer staged = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM connector_product WHERE source_id = ? AND external_id = ?",
+                Integer.class, sourceId, externalId);
+        if (staged == null || staged == 0) {
+            throw new BusinessException(40400, "Staged product not found.");
+        }
+    }
+
+    private static String requireExternalId(String externalProductId) {
+        if (externalProductId == null || externalProductId.trim().isEmpty()) {
+            throw new BusinessException(40000, "A staged product id is required.");
+        }
+        String text = externalProductId.trim();
+        if (text.length() > 255) throw new BusinessException(40000, "The staged product id is too long.");
+        return text;
+    }
+
+    private void writeLink(long sourceId, String externalId, long productId, Long userId) {
+        Instant now = Instant.now();
+        jdbc.update("""
+                INSERT INTO connector_product_link (source_id, external_product_id, product_id,
+                    confirmed_by, confirmed_at)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (source_id, external_product_id) DO UPDATE SET
+                    product_id = EXCLUDED.product_id, confirmed_by = EXCLUDED.confirmed_by,
+                    confirmed_at = EXCLUDED.confirmed_at
+                """, sourceId, externalId, productId, userId, ts(now));
+    }
+
+    private Map<String, Object> importView(ResultSet rs) throws SQLException {
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("id", rs.getLong("id"));
+        view.put("sourceId", rs.getLong("source_id"));
+        view.put("vendorId", rs.getLong("vendor_id"));
+        view.put("outletId", rs.getLong("outlet_id"));
+        view.put("dataset", rs.getString("dataset"));
+        view.put("sourceRunId", nullableLong(rs, "source_run_id"));
+        view.put("status", rs.getString("status"));
+        view.put("matched", rs.getInt("matched"));
+        view.put("applied", rs.getInt("applied"));
+        view.put("unmatched", rs.getInt("unmatched"));
+        view.put("skipped", rs.getInt("skipped"));
+        view.put("errorCode", rs.getString("error_code"));
+        view.put("errorMessage", rs.getString("error_message"));
+        view.put("createdBy", nullableLong(rs, "created_by"));
+        view.put("createdAt", instant(rs, "created_at"));
+        view.put("finishedAt", instant(rs, "finished_at"));
+        return view;
     }
 
     // -------------------------------------------------------------- scheduler
@@ -583,7 +1043,30 @@ public class ConnectorService {
                         """, ts(now), ts(now), source.id);
             }
         }
+        if (success && !testRun) {
+            applyAutoInventoryImport(source, run, request.summary(), now);
+        }
         return runView(loadRunForVendor(run.id, run.vendorId));
+    }
+
+    private void applyAutoInventoryImport(SourceRow source, RunRow run,
+                                          Map<String, Object> summary, Instant now) {
+        Object mode = parseMap(source.importPolicyJson).get("inventory");
+        if (!"AUTO".equalsIgnoreCase(mode == null ? "" : String.valueOf(mode)) || summary == null) {
+            return;
+        }
+        Object raw = summary.get("inventory");
+        boolean complete = raw instanceof Map<?, ?> map && Boolean.TRUE.equals(map.get("complete"));
+        if (!complete) return;
+        try {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            template.executeWithoutResult(status -> importInventoryInternal(source, run.id, null, now, true));
+        } catch (RuntimeException error) {
+            // The run result and staged rows stay committed; manual import remains available.
+            log.warn("Connector automatic inventory import failed runId={} errorType={}",
+                    run.id, error.getClass().getSimpleName());
+        }
     }
 
     // -------------------------------------------------------------- recording
@@ -802,6 +1285,7 @@ public class ConnectorService {
         view.put("baseUrl", source.baseUrl);
         view.put("config", parseJson(source.configJson));
         view.put("datasets", parseJson(source.datasetsJson));
+        view.put("importPolicy", parseJson(source.importPolicyJson));
         view.put("intervalMinutes", source.intervalMinutes);
         view.put("timezone", source.timezone);
         view.put("status", source.status);
@@ -817,6 +1301,10 @@ public class ConnectorService {
         List<RunRow> runs = jdbc.query(RUN_SELECT + " WHERE r.source_id = ? ORDER BY r.id DESC LIMIT 1",
                 (rs, rowNum) -> mapRun(rs), source.id);
         view.put("lastRun", runs.isEmpty() ? null : runView(runs.getFirst()));
+        List<Map<String, Object>> imports = jdbc.query(
+                IMPORT_SELECT + " WHERE source_id = ? ORDER BY id DESC LIMIT 1",
+                (rs, rowNum) -> importView(rs), source.id);
+        view.put("lastImport", imports.isEmpty() ? null : imports.getFirst());
         return view;
     }
 
@@ -955,6 +1443,33 @@ public class ConnectorService {
             }
         }
         return json;
+    }
+
+    private String validateImportPolicy(Map<String, Object> policy, List<String> datasets) {
+        if (policy == null || policy.isEmpty()) return "{}";
+        Map<String, Object> normalized = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> entry : policy.entrySet()) {
+            String key = String.valueOf(entry.getKey()).trim().toLowerCase(Locale.ROOT);
+            if (!datasets.contains(key)) {
+                throw new BusinessException(40000,
+                        "Import policy dataset is not selected: " + key + ".");
+            }
+            String mode = entry.getValue() == null
+                    ? "" : String.valueOf(entry.getValue()).trim().toUpperCase(Locale.ROOT);
+            if (!"STAGE".equals(mode) && !"AUTO".equals(mode)) {
+                throw new BusinessException(40000, "Import policy must be STAGE or AUTO.");
+            }
+            if ("AUTO".equals(mode) && !"inventory".equals(key)) {
+                throw new BusinessException(40000,
+                        "Automatic import is not available for dataset '" + key + "' yet.");
+            }
+            normalized.put(key, mode);
+        }
+        try {
+            return objectMapper.writeValueAsString(normalized);
+        } catch (Exception error) {
+            throw new BusinessException(40000, "Import policy could not be saved.");
+        }
     }
 
     private String validateCredential(JsonNode adapter, Map<String, Object> credential, boolean required) {
@@ -1141,12 +1656,18 @@ public class ConnectorService {
         return value == null ? null : value.toInstant();
     }
 
+    private static Long nullableLong(ResultSet rs, String column) throws SQLException {
+        long value = rs.getLong(column);
+        return rs.wasNull() ? null : value;
+    }
+
     private static SourceRow mapSource(ResultSet rs) throws SQLException {
         return new SourceRow(
                 rs.getLong("id"), rs.getLong("vendor_id"), rs.getLong("outlet_id"),
                 rs.getString("name"), rs.getString("adapter_key"), rs.getInt("adapter_version"),
                 rs.getString("strategy"), rs.getString("base_url"), rs.getString("config_json"),
-                rs.getString("datasets_json"), rs.getInt("interval_minutes"), rs.getString("timezone"),
+                rs.getString("datasets_json"), rs.getString("import_policy_json"),
+                rs.getInt("interval_minutes"), rs.getString("timezone"),
                 rs.getString("status"), instant(rs, "test_passed_at"), rs.getString("last_test_status"),
                 instant(rs, "next_run_at"), instant(rs, "last_success_at"), rs.getString("last_status"),
                 rs.getString("last_error_code"), instant(rs, "created_at"), instant(rs, "updated_at"),
@@ -1181,7 +1702,8 @@ public class ConnectorService {
 
     private record SourceRow(long id, long vendorId, long outletId, String name, String adapterKey,
                              int adapterVersion, String strategy, String baseUrl, String configJson,
-                             String datasetsJson, int intervalMinutes, String timezone, String status,
+                             String datasetsJson, String importPolicyJson, int intervalMinutes,
+                             String timezone, String status,
                              Instant testPassedAt, String lastTestStatus, Instant nextRunAt,
                              Instant lastSuccessAt, String lastStatus, String lastErrorCode,
                              Instant createdAt, Instant updatedAt, boolean credentialConfigured) {}
@@ -1196,4 +1718,7 @@ public class ConnectorService {
 
     private record StaleLease(long id, long sourceId, long vendorId, int attempt,
                               String sourceStatus, String trigger) {}
+
+    private record InventoryRow(String externalProductId, String outletExternalId, BigDecimal quantity,
+                                Long productId, Long productOutletId, boolean productDeleted) {}
 }

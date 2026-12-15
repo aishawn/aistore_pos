@@ -14,7 +14,7 @@ Required:
 | Variable | Meaning |
 |---|---|
 | `POS_BASE_URL` | Orithos POS origin, e.g. `https://skr.orithos.com.au` |
-| `CONNECTOR_RUNNER_TOKEN` | Shared runner service token; must equal the POS value |
+| `CONNECTOR_RUNNER_TOKEN` | Shared runner service token; must equal the POS value. If omitted, the runner reuses `SHOPFRONT_INTEGRATION_TOKEN` |
 
 Optional:
 
@@ -30,8 +30,8 @@ POS-side variables (set only in the POS service; never in Git):
 
 | Variable | Meaning |
 |---|---|
-| `CONNECTOR_SECRET_KEY` | Base64-encoded 32-byte AES key for stored credentials; required to save credentials |
-| `CONNECTOR_RUNNER_TOKEN` | Shared runner service token |
+| `CONNECTOR_SECRET_KEY` | Optional base64-encoded 32-byte AES key for stored credentials. When omitted, the connector derives a dedicated subkey from `POS_API_WEBHOOK_ENCRYPTION_KEY` (or `TOKEN_ENCRYPTION_KEY`), so no new encryption secret is required |
+| `CONNECTOR_RUNNER_TOKEN` | Optional override for the shared runner service token. When omitted, `SHOPFRONT_INTEGRATION_TOKEN` is reused |
 | `CONNECTOR_SCHEDULER_ENABLED` | `true` by default; set `false` to pause queueing |
 | `CONNECTOR_SCHEDULER_DELAY_MS` | Scheduler poll delay, default 30000 |
 | `CONNECTOR_SCHEDULER_INITIAL_DELAY_MS` | Scheduler initial delay, default 15000 |
@@ -89,6 +89,9 @@ module (and manifest entry) rather than an arbitrary script entered in the UI.
   credentials or page content.
 - A run stops with `ACTION_REQUIRED` on a CAPTCHA, multi-factor or similar
   verification challenge. No bypass is attempted.
+- Each dataset summary carries `complete`. Pagination stopped at `maxPages`
+  without reaching an empty page is `complete=false`; only complete inventory
+  snapshots can be applied to stock.
 - The adapter only issues read requests. It never submits a store action,
   order, price or stock change.
 - The URL policy's `allow_private`/`allow_http` test switches exist for local

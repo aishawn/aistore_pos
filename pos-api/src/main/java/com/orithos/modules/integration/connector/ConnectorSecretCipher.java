@@ -11,7 +11,14 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
 
-/** AES-256-GCM encryption for connector credentials. */
+/**
+ * AES-256-GCM encryption for connector credentials.
+ *
+ * An explicit CONNECTOR_SECRET_KEY (base64, 32 bytes) still wins when set.
+ * Otherwise the connector reuses the already-deployed webhook / token
+ * encryption secret, deriving a connector-specific subkey so the raw root key
+ * is never used directly for credential encryption.
+ */
 @Component
 public class ConnectorSecretCipher {
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -20,8 +27,18 @@ public class ConnectorSecretCipher {
 
     private final byte[] key;
 
-    public ConnectorSecretCipher(@Value("${CONNECTOR_SECRET_KEY:}") String configured) {
-        this.key = parseKey(configured);
+    public ConnectorSecretCipher(
+            @Value("${CONNECTOR_SECRET_KEY:}") String configured,
+            @Value("${POS_API_WEBHOOK_ENCRYPTION_KEY:}") String webhookKey,
+            @Value("${TOKEN_ENCRYPTION_KEY:}") String tokenEncryptionKey) {
+        if (configured != null && !configured.isBlank()) {
+            this.key = parseKey(configured);
+        } else {
+            String root = webhookKey != null && !webhookKey.isBlank()
+                    ? webhookKey
+                    : (tokenEncryptionKey != null && !tokenEncryptionKey.isBlank() ? tokenEncryptionKey : null);
+            this.key = root == null ? null : deriveConnectorKey(root);
+        }
     }
 
     public boolean configured() {
@@ -31,7 +48,8 @@ public class ConnectorSecretCipher {
     public String encrypt(String plaintext) {
         if (key == null) {
             throw new BusinessException(50300,
-                    "Credential encryption is not configured (CONNECTOR_SECRET_KEY).");
+                    "Credential encryption is not configured "
+                            + "(set CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY).");
         }
         try {
             byte[] iv = new byte[IV_BYTES];
@@ -49,7 +67,8 @@ public class ConnectorSecretCipher {
     public String decrypt(String value) {
         if (key == null) {
             throw new BusinessException(50300,
-                    "Credential encryption is not configured (CONNECTOR_SECRET_KEY).");
+                    "Credential encryption is not configured "
+                            + "(set CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY).");
         }
         try {
             String[] parts = value.split("\\.", 2);
@@ -77,5 +96,15 @@ public class ConnectorSecretCipher {
             throw new IllegalStateException("CONNECTOR_SECRET_KEY must decode to exactly 32 bytes");
         }
         return decoded;
+    }
+
+    private static byte[] deriveConnectorKey(String root) {
+        try {
+            java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+            digest.update("orithos:connector-credential:v1:".getBytes(StandardCharsets.UTF_8));
+            return digest.digest(root.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception error) {
+            throw new IllegalStateException("connector_credential_key_derivation_failed", error);
+        }
     }
 }

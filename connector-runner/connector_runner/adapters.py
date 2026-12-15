@@ -97,6 +97,10 @@ class GenericPortalAdapter:
         self._context = None
         self._page = None
         self._logged_in = False
+        # Set after a dataset generator finishes. True means the adapter saw
+        # an explicit end (single configured page or an empty next page), not
+        # merely that it stopped at maxPages.
+        self.dataset_complete: dict[str, bool] = {}
 
     # --------------------------------------------------------------- lifecycle
 
@@ -343,6 +347,7 @@ class GenericPortalAdapter:
             raise ConnectorError("INVALID_CONFIG", "A field mapping is required for each selected dataset.")
         if dataset == "sales" and cfg.get("lines") is not None and fmt != "json":
             raise ConnectorError("INVALID_CONFIG", "Sale line extraction requires JSON format.")
+        self.dataset_complete[dataset] = False
         if self.strategy == "http-session":
             yield from self._fetch_http(dataset, cfg, fmt, fields)
         else:
@@ -394,6 +399,8 @@ class GenericPortalAdapter:
             raise ConnectorError("INVALID_CONFIG", "The HTML row selector is invalid.") from error
 
     def _fetch_http(self, dataset: str, cfg: dict, fmt: str, fields: dict) -> Iterator[dict]:
+        pagination = cfg.get("pagination")
+        page_mode = isinstance(pagination, dict) and str(pagination.get("mode") or "none").lower() == "page"
         for page_index, page_url in enumerate(self._page_urls(cfg)):
             response = self._request("GET", page_url)
             if fmt == "json":
@@ -411,14 +418,19 @@ class GenericPortalAdapter:
                 count += 1
                 yield record
             if page_index > 0 and count == 0:
+                self.dataset_complete[dataset] = True
                 return
-            pagination = cfg.get("pagination")
-            if not isinstance(pagination, dict) or str(pagination.get("mode") or "none").lower() != "page":
+            if not page_mode:
+                self.dataset_complete[dataset] = True
                 return
             if count == 0:
+                self.dataset_complete[dataset] = True
                 return
+        self.dataset_complete[dataset] = False
 
     def _fetch_browser(self, dataset: str, cfg: dict, fmt: str, fields: dict) -> Iterator[dict]:
+        pagination = cfg.get("pagination")
+        page_mode = isinstance(pagination, dict) and str(pagination.get("mode") or "none").lower() == "page"
         for page_index, page_url in enumerate(self._page_urls(cfg)):
             self._goto(page_url)
             if fmt == "json":
@@ -437,11 +449,13 @@ class GenericPortalAdapter:
             for record in records:
                 count += 1
                 yield record
-            pagination = cfg.get("pagination")
-            if not isinstance(pagination, dict) or str(pagination.get("mode") or "none").lower() != "page":
+            if not page_mode:
+                self.dataset_complete[dataset] = True
                 return
             if count == 0:
+                self.dataset_complete[dataset] = True
                 return
+        self.dataset_complete[dataset] = False
 
     def _records_from_rows(
         self,

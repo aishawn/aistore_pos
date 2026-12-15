@@ -38,11 +38,12 @@ class RunnerSettings:
 def load_settings(environ=None) -> RunnerSettings:
     env = os.environ if environ is None else environ
     base_url = (env.get("POS_BASE_URL") or "").strip()
-    token = (env.get("CONNECTOR_RUNNER_TOKEN") or "").strip()
+    token = (env.get("CONNECTOR_RUNNER_TOKEN")
+             or env.get("SHOPFRONT_INTEGRATION_TOKEN") or "").strip()
     if not base_url:
         raise RuntimeError("POS_BASE_URL is required")
     if not token:
-        raise RuntimeError("CONNECTOR_RUNNER_TOKEN is required")
+        raise RuntimeError("CONNECTOR_RUNNER_TOKEN (or SHOPFRONT_INTEGRATION_TOKEN) is required")
 
     def number(name: str, default: float, minimum: float) -> float:
         raw = env.get(name)
@@ -155,7 +156,10 @@ class Worker:
                             batch = []
                     if batch:
                         self.client.records(run_id, vendor_id, callback_token, dataset, batch)
-                    summary[dataset] = {"records": count}
+                    complete = bool(
+                        getattr(adapter, "dataset_complete", {}).get(dataset, False)
+                    )
+                    summary[dataset] = {"records": count, "complete": complete}
             self._finish(run_id, vendor_id, callback_token,
                          {"status": "SUCCEEDED", "summary": summary})
         except ConnectorError as error:

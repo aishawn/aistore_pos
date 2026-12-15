@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConnectorSecretCipherTest {
     private static final String KEY = Base64.getEncoder()
@@ -17,7 +18,7 @@ class ConnectorSecretCipherTest {
 
     @Test
     void roundTripsWithoutExposingPlaintext() {
-        ConnectorSecretCipher cipher = new ConnectorSecretCipher(KEY);
+        ConnectorSecretCipher cipher = new ConnectorSecretCipher(KEY, "", "");
         String plaintext = "{\"username\":\"owner\",\"password\":\"secret\"}";
 
         String encrypted = cipher.encrypt(plaintext);
@@ -31,11 +32,32 @@ class ConnectorSecretCipherTest {
 
     @Test
     void refusesMissingOrShortKeys() {
-        assertThrows(IllegalStateException.class, () -> new ConnectorSecretCipher("YQ=="));
+        assertThrows(IllegalStateException.class, () -> new ConnectorSecretCipher("YQ==", "", ""));
 
-        ConnectorSecretCipher unconfigured = new ConnectorSecretCipher("");
+        ConnectorSecretCipher unconfigured = new ConnectorSecretCipher("", "", "");
 
         assertFalse(unconfigured.configured());
         assertThrows(BusinessException.class, () -> unconfigured.encrypt("x"));
+    }
+
+    @Test
+    void reusesExistingWebhookOrTokenKeyWithoutUsingItDirectly() throws Exception {
+        ConnectorSecretCipher webhook = new ConnectorSecretCipher("", "existing-webhook-key", "");
+        ConnectorSecretCipher rawSha256 = new ConnectorSecretCipher(
+                Base64.getEncoder().encodeToString(
+                        java.security.MessageDigest.getInstance("SHA-256").digest(
+                                "existing-webhook-key".getBytes(StandardCharsets.UTF_8))),
+                "", "");
+
+        assertTrue(webhook.configured());
+        assertEquals("{\"password\":\"secret\"}",
+                webhook.decrypt(webhook.encrypt("{\"password\":\"secret\"}")));
+        // The derived key must not equal the existing webhook key derivation.
+        assertThrows(Exception.class,
+                () -> rawSha256.decrypt(webhook.encrypt("{\"password\":\"secret\"}")));
+
+        ConnectorSecretCipher fallback = new ConnectorSecretCipher("", "", "token-root");
+        assertTrue(fallback.configured());
+        assertEquals("value", fallback.decrypt(fallback.encrypt("value")));
     }
 }

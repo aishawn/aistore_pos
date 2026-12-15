@@ -210,6 +210,26 @@ def test_products_paginate_and_keep_external_id(portal):
     assert [item["externalId"] for item in records] == ["p1", "p2", "p3"]
     assert records[0]["name"] == "Alpha"
     assert records[0]["price"] == "10.50"
+    assert adapter.dataset_complete["products"] is True
+
+
+def test_pagination_stopped_at_max_pages_is_incomplete(portal):
+    adapter = _adapter(portal, {
+        "products": {
+            "url": "/products",
+            "format": "json",
+            "rows": "data.items",
+            "fields": PRODUCT_FIELDS,
+            "pagination": {"mode": "page", "param": "page", "start": 1, "maxPages": 2},
+        },
+    })
+    try:
+        adapter.login()
+        records = list(adapter.fetch_dataset("products"))
+    finally:
+        adapter.close()
+    assert len(records) == 3
+    assert adapter.dataset_complete["products"] is False
 
 
 def test_inventory_and_sales_lines(portal):
@@ -349,6 +369,7 @@ class _FakeAdapter:
         self.fail = fail
         self.closed = False
         self.logged_in = False
+        self.dataset_complete = {"products": True}
 
     def login(self):
         if self.fail:
@@ -394,7 +415,10 @@ def test_worker_posts_batches_and_finishes():
         "callbackToken": "run-token",
     })
     assert [len(batch) for _, batch in client.batches] == [2, 1]
-    assert client.finished == {"status": "SUCCEEDED", "summary": {"products": {"records": 3}}}
+    assert client.finished == {
+        "status": "SUCCEEDED",
+        "summary": {"products": {"records": 3, "complete": True}},
+    }
     assert adapter.closed is True
 
 

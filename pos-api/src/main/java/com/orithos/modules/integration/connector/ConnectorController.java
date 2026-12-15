@@ -21,6 +21,8 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/integrations/connectors")
 public class ConnectorController {
+    public record MapProductRequest(Long productId) {}
+
     private final ConnectorService service;
     private final ConnectorAdapterCatalog catalog;
     private final PermissionAccess permissions;
@@ -105,6 +107,65 @@ public class ConnectorController {
     public ApiResult<Map<String, Object>> run(@PathVariable long runId) {
         permissions.requirePermission("settings.integrations");
         return ApiResult.ok(service.getRun(runId, vendorId(), CurrentUser.outletId()));
+    }
+
+    @GetMapping("/sources/{id}/products")
+    public ApiResult<Map<String, Object>> products(@PathVariable long id,
+                                                   @RequestParam(required = false) String q,
+                                                   @RequestParam(required = false) Boolean mapped,
+                                                   @RequestParam(defaultValue = "50") int limit,
+                                                   @RequestParam(defaultValue = "0") int offset) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.listStagedProducts(id, vendorId(), CurrentUser.outletId(),
+                q, mapped, limit, offset));
+    }
+
+    @PutMapping("/sources/{id}/products/{externalProductId}/mapping")
+    public ApiResult<Map<String, Object>> mapProduct(@PathVariable long id,
+                                                     @PathVariable String externalProductId,
+                                                     @RequestBody MapProductRequest request) {
+        permissions.requirePermission("settings.integrations");
+        if (request == null || request.productId() == null) {
+            throw new BusinessException(40000, "A productId is required.");
+        }
+        return ApiResult.ok(service.mapProduct(id, externalProductId, request.productId(),
+                vendorId(), CurrentUser.outletId(), CurrentUser.id()));
+    }
+
+    @DeleteMapping("/sources/{id}/products/{externalProductId}/mapping")
+    public ApiResult<Void> unmapProduct(@PathVariable long id, @PathVariable String externalProductId) {
+        permissions.requirePermission("settings.integrations");
+        service.unmapProduct(id, externalProductId, vendorId(), CurrentUser.outletId());
+        return ApiResult.ok();
+    }
+
+    @PostMapping("/sources/{id}/products/{externalProductId}/create")
+    public ApiResult<Map<String, Object>> createProduct(@PathVariable long id,
+                                                        @PathVariable String externalProductId) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.createProductFromStaged(id, externalProductId,
+                vendorId(), CurrentUser.outletId(), CurrentUser.id()));
+    }
+
+    @PostMapping("/sources/{id}/products/match-barcodes")
+    public ApiResult<Map<String, Object>> matchProducts(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.matchProductsByBarcode(id, vendorId(),
+                CurrentUser.outletId(), CurrentUser.id()));
+    }
+
+    @PostMapping("/sources/{id}/import/inventory")
+    public ApiResult<Map<String, Object>> importInventory(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.importInventory(id, vendorId(),
+                CurrentUser.outletId(), CurrentUser.id()));
+    }
+
+    @GetMapping("/sources/{id}/imports")
+    public ApiResult<List<Map<String, Object>>> imports(@PathVariable long id,
+                                                        @RequestParam(defaultValue = "20") int limit) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.listImports(id, vendorId(), CurrentUser.outletId(), limit));
     }
 
     private long vendorId() {

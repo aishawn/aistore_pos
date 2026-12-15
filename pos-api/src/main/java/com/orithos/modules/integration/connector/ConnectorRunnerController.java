@@ -29,7 +29,8 @@ public class ConnectorRunnerController {
     private final String runnerToken;
 
     public ConnectorRunnerController(ConnectorService service, ConnectorTenantExecutor tenants,
-                                     @Value("${CONNECTOR_RUNNER_TOKEN:}") String runnerToken) {
+                                     @Value("${CONNECTOR_RUNNER_TOKEN:${SHOPFRONT_INTEGRATION_TOKEN:}}")
+                                     String runnerToken) {
         this.service = service;
         this.tenants = tenants;
         this.runnerToken = runnerToken == null ? "" : runnerToken;

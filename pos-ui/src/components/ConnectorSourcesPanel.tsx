@@ -63,6 +63,7 @@ type ConnectorSource = {
   baseUrl: string;
   config: Record<string, unknown>;
   datasets: string[];
+  importPolicy?: Record<string, string> | null;
   intervalMinutes: number;
   status: string;
   credentialConfigured: boolean;
@@ -73,6 +74,48 @@ type ConnectorSource = {
   lastStatus?: string | null;
   lastErrorCode?: string | null;
   lastRun?: RunView | null;
+  lastImport?: ImportView | null;
+};
+
+type ImportView = {
+  id: number;
+  dataset: string;
+  sourceRunId?: number | null;
+  status: string;
+  matched: number;
+  applied: number;
+  unmatched: number;
+  skipped: number;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  createdAt?: Timestamp;
+  finishedAt?: Timestamp;
+};
+
+type Suggestion = { productId: number; productName?: string | null };
+
+type StagedProduct = {
+  externalId: string;
+  sku?: string | null;
+  barcode?: string | null;
+  name?: string | null;
+  price?: number | string | null;
+  taxRate?: number | string | null;
+  currency?: string | null;
+  fetchedAt?: Timestamp;
+  mapping?: { productId: number; productName?: string | null; confirmedAt?: Timestamp } | null;
+  suggestions?: Suggestion[];
+};
+
+type StagedPage = { items: StagedProduct[]; total: number; limit: number; offset: number };
+
+type NativeProductOption = { id: number; name: string };
+
+type ProductSearch = {
+  externalId: string;
+  query: string;
+  loading: boolean;
+  results: NativeProductOption[];
 };
 
 type FormState = {
@@ -83,6 +126,7 @@ type FormState = {
   baseUrl: string;
   intervalMinutes: string;
   datasets: string[];
+  inventoryImportMode: "STAGE" | "AUTO";
   configValues: Record<string, string>;
   credentialValues: Record<string, string>;
 };
@@ -145,6 +189,7 @@ function defaultForm(adapter: AdapterManifest): FormState {
     baseUrl: "",
     intervalMinutes: "60",
     datasets: adapter.datasets.length ? [adapter.datasets[0].key] : [],
+    inventoryImportMode: "STAGE",
     configValues,
     credentialValues,
   };
@@ -171,6 +216,7 @@ function editForm(source: ConnectorSource, adapter: AdapterManifest): FormState 
     baseUrl: source.baseUrl,
     intervalMinutes: String(source.intervalMinutes),
     datasets: [...source.datasets],
+    inventoryImportMode: source.importPolicy?.inventory === "AUTO" ? "AUTO" : "STAGE",
     configValues,
     credentialValues,
   };
@@ -183,7 +229,9 @@ function summaryText(summary: unknown): string {
     if (key === "test") continue;
     if (value && typeof value === "object" && !Array.isArray(value)) {
       const records = (value as Record<string, unknown>).records;
-      parts.push(typeof records === "number" ? `${key}: ${records}` : key);
+      const complete = (value as Record<string, unknown>).complete;
+      const suffix = complete === false ? " (partial)" : "";
+      parts.push(typeof records === "number" ? `${key}: ${records}${suffix}` : key);
     } else {
       parts.push(key);
     }
@@ -203,6 +251,12 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
   const [form, setForm] = useState<FormState | null>(null);
   const [runsSourceId, setRunsSourceId] = useState<number | null>(null);
   const [runsBySource, setRunsBySource] = useState<Record<number, RunView[]>>({});
+  const [mappingSourceId, setMappingSourceId] = useState<number | null>(null);
+  const [staged, setStaged] = useState<StagedPage | null>(null);
+  const [stagedLoading, setStagedLoading] = useState(false);
+  const [stagedQuery, setStagedQuery] = useState("");
+  const [mappingNotice, setMappingNotice] = useState<string | null>(null);
+  const [productSearch, setProductSearch] = useState<ProductSearch | null>(null);
 
   const refresh = useCallback(
     async (silent = false) => {
@@ -384,6 +438,9 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
       config,
       datasets: form.datasets,
       intervalMinutes: interval,
+      importPolicy: form.datasets.includes("inventory")
+        ? { inventory: form.inventoryImportMode }
+        : {},
     };
     if (hasCredentialInput) body.credential = credential;
     setSaving(true);
@@ -465,6 +522,187 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
     await loadRuns(source.id);
   }
 
+  async function loadStaged(sourceId: number, query: string, silent = false) {
+    if (!silent) setStagedLoading(true);
+    try {
+      const page = await api.get<StagedPage>(
+        `/api/integrations/connectors/sources/${sourceId}/products`,
+        { q: query, limit: 50, offset: 0 },
+      );
+      setStaged(page);
+    } catch (cause) {
+      if (!silent) {
+        setActionError(
+          apiFailureMessage(
+            cause,
+            "Staged products could not be loaded.",
+            "Your session expired. Sign in again.",
+          ),
+        );
+      }
+    } finally {
+      if (!silent) setStagedLoading(false);
+    }
+  }
+
+  async function toggleStaging(source: ConnectorSource) {
+    if (mappingSourceId === source.id) {
+      setMappingSourceId(null);
+      setStaged(null);
+      setProductSearch(null);
+      setMappingNotice(null);
+      return;
+    }
+    setMappingSourceId(source.id);
+    setStaged(null);
+    setProductSearch(null);
+    setMappingNotice(null);
+    setStagedQuery("");
+    await loadStaged(source.id, "");
+  }
+
+  async function runMappingAction(
+    source: ConnectorSource,
+    action: () => Promise<unknown>,
+    message: string,
+  ) {
+    setBusyId(source.id);
+    setActionError(null);
+    setMappingNotice(null);
+    try {
+      await action();
+      setMappingNotice(message);
+      await refresh(true);
+      if (mappingSourceId === source.id) await loadStaged(source.id, stagedQuery, true);
+    } catch (cause) {
+      setActionError(
+        apiFailureMessage(
+          cause,
+          "The mapping action failed.",
+          "Your session expired. Sign in again.",
+        ),
+      );
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  function mapStaged(source: ConnectorSource, externalId: string, productId: number) {
+    return runMappingAction(
+      source,
+      () =>
+        api.put(
+          `/api/integrations/connectors/sources/${source.id}/products/${encodeURIComponent(externalId)}/mapping`,
+          { productId },
+        ),
+      "Product mapped.",
+    );
+  }
+
+  function createProductFromStaged(source: ConnectorSource, externalId: string) {
+    return runMappingAction(
+      source,
+      () =>
+        api.post(
+          `/api/integrations/connectors/sources/${source.id}/products/${encodeURIComponent(externalId)}/create`,
+        ),
+      "Product created as not active (no tax or price was inferred) and linked.",
+    );
+  }
+
+  function unmapStaged(source: ConnectorSource, externalId: string) {
+    return runMappingAction(
+      source,
+      () =>
+        api.del(
+          `/api/integrations/connectors/sources/${source.id}/products/${encodeURIComponent(externalId)}/mapping`,
+        ),
+      "Product mapping removed.",
+    );
+  }
+
+  function matchProductsByBarcode(source: ConnectorSource) {
+    setBusyId(source.id);
+    setActionError(null);
+    setMappingNotice(null);
+    void (async () => {
+      try {
+        const result = await api.post<{ linked: number; unmatched: number; skipped: number }>(
+          `/api/integrations/connectors/sources/${source.id}/products/match-barcodes`,
+        );
+        setMappingNotice(
+          `Linked ${result.linked}, unmatched ${result.unmatched}, skipped ${result.skipped}.`,
+        );
+        await refresh(true);
+        if (mappingSourceId === source.id) await loadStaged(source.id, stagedQuery, true);
+      } catch (cause) {
+        setActionError(
+          apiFailureMessage(
+            cause,
+            "Products could not be matched.",
+            "Your session expired. Sign in again.",
+          ),
+        );
+      } finally {
+        setBusyId(null);
+      }
+    })();
+  }
+
+  function applyInventory(source: ConnectorSource) {
+    setBusyId(source.id);
+    setActionError(null);
+    setMappingNotice(null);
+    void (async () => {
+      try {
+        const result = await api.post<ImportView>(
+          `/api/integrations/connectors/sources/${source.id}/import/inventory`,
+        );
+        setMappingNotice(
+          `Inventory applied ${result.applied} of ${result.matched} matched products; `
+            + `${result.unmatched} unmapped, ${result.skipped} skipped.`,
+        );
+        await refresh(true);
+      } catch (cause) {
+        setActionError(
+          apiFailureMessage(
+            cause,
+            "Inventory could not be applied.",
+            "Your session expired. Sign in again.",
+          ),
+        );
+      } finally {
+        setBusyId(null);
+      }
+    })();
+  }
+
+  async function searchNativeProducts(externalId: string, query: string) {
+    setProductSearch({ externalId, query, loading: true, results: [] });
+    try {
+      const page = await api.get<{ items: NativeProductOption[] }>("/api/products", {
+        name: query,
+        page: 1,
+        size: 8,
+      });
+      setProductSearch({
+        externalId,
+        query,
+        loading: false,
+        results: page.items ?? [],
+      });
+    } catch (cause) {
+      setProductSearch({ externalId, query, loading: false, results: [] });
+      setActionError(
+        apiFailureMessage(
+          cause,
+          "Products could not be searched.",
+          "Your session expired. Sign in again.",
+        ),
+      );
+    }
+  }
+
   if (!canManage) {
     return (
       <section className="mt-8">
@@ -504,7 +742,8 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
           <p className="mt-1 max-w-3xl text-sm text-[var(--oh-muted)]">
             Connect an upstream store portal with a username and password. A read-only runner
             logs in, collects the selected datasets on the configured interval, and stages them
-            for review. Store pages and the ledger are not changed by a scraping run.
+            for review. Scraping itself never changes the ledger; mapped data is applied only
+            through the import actions below.
           </p>
         </div>
         {!form && (
@@ -666,6 +905,28 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
             </div>
           </fieldset>
 
+          {form.datasets.includes("inventory") && (
+            <label className="grid gap-1 text-sm">
+              <span className="font-medium text-[var(--oh-text)]">Inventory import</span>
+              <select
+                className={INPUT}
+                value={form.inventoryImportMode}
+                onChange={(event) =>
+                  updateForm({
+                    inventoryImportMode: event.target.value === "AUTO" ? "AUTO" : "STAGE",
+                  })
+                }
+              >
+                <option value="STAGE">Stage only (apply manually)</option>
+                <option value="AUTO">Auto-import complete snapshots</option>
+              </select>
+              <span className="text-xs text-[var(--oh-muted)]">
+                Only complete inventory runs update products that are explicitly mapped. Partial
+                or failed runs never change stock, and unmapped rows are left untouched.
+              </span>
+            </label>
+          )}
+
           {sections.map((section) => (
             <fieldset key={section.title} className="grid gap-3 border-t border-[var(--oh-border)] pt-4">
               <legend className="text-sm font-semibold text-[var(--oh-text)]">{section.title}</legend>
@@ -792,6 +1053,7 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
           const lastRun = source.lastRun;
           const summary = summaryText(lastRun?.summary);
           const runs = runsBySource[source.id] ?? [];
+          const stagedForSource = mappingSourceId === source.id ? staged : null;
           return (
             <article
               key={source.id}
@@ -834,6 +1096,13 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
                   )}
                   {lastRun?.errorMessage && (
                     <p className="mt-1 text-xs text-amber-800">{lastRun.errorMessage}</p>
+                  )}
+                  {source.lastImport && (
+                    <p className="mt-1 text-xs text-[var(--oh-muted)]">
+                      Last inventory import #{source.lastImport.id}: applied {source.lastImport.applied} of{" "}
+                      {source.lastImport.matched} mapped; {source.lastImport.unmatched} unmapped,{" "}
+                      {source.lastImport.skipped} skipped.
+                    </p>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -893,6 +1162,24 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
                   </button>
                   <button
                     type="button"
+                    className={SECONDARY}
+                    disabled={busy}
+                    onClick={() => void toggleStaging(source)}
+                  >
+                    {mappingSourceId === source.id ? "Hide products" : "Products"}
+                  </button>
+                  {source.datasets.includes("inventory") && (
+                    <button
+                      type="button"
+                      className={SECONDARY}
+                      disabled={busy}
+                      onClick={() => applyInventory(source)}
+                    >
+                      Import inventory
+                    </button>
+                  )}
+                  <button
+                    type="button"
                     className={DANGER}
                     disabled={busy}
                     onClick={() => void remove(source)}
@@ -933,6 +1220,205 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
                         ))}
                       </tbody>
                     </table>
+                  )}
+                </div>
+              )}
+              {mappingSourceId === source.id && (
+                <div className="mt-3 border-t border-[var(--oh-border)] pt-3">
+                  {mappingNotice && (
+                    <p role="status" className="mb-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-2 text-xs text-[var(--oh-text-secondary)]">
+                      {mappingNotice}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      className={`${INPUT} max-w-xs`}
+                      placeholder="Search staged products"
+                      value={stagedQuery}
+                      onChange={(event) => setStagedQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void loadStaged(source.id, stagedQuery);
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className={SECONDARY}
+                      disabled={busy || stagedLoading}
+                      onClick={() => void loadStaged(source.id, stagedQuery)}
+                    >
+                      Search
+                    </button>
+                    <button
+                      type="button"
+                      className={SECONDARY}
+                      disabled={busy}
+                      onClick={() => matchProductsByBarcode(source)}
+                    >
+                      Match by barcode
+                    </button>
+                    {source.datasets.includes("inventory") && (
+                      <button
+                        type="button"
+                        className={SECONDARY}
+                        disabled={busy}
+                        onClick={() => applyInventory(source)}
+                      >
+                        Import inventory now
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--oh-muted)]">
+                    Map staged products to Orithos products before applying inventory. New products
+                    are created as not active because no tax or price is inferred.
+                  </p>
+                  {stagedLoading && (
+                    <p className="mt-2 text-xs text-[var(--oh-muted)]">Loading staged products…</p>
+                  )}
+                  {stagedForSource && stagedForSource.items.length === 0 && (
+                    <p className="mt-2 text-xs text-[var(--oh-muted)]">
+                      No staged products match this search.
+                    </p>
+                  )}
+                  {stagedForSource && stagedForSource.items.length > 0 && (
+                    <div className="mt-2 overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className="text-[var(--oh-muted)]">
+                          <tr>
+                            <th className="py-1 pr-3 font-medium">Source ID</th>
+                            <th className="py-1 pr-3 font-medium">Name</th>
+                            <th className="py-1 pr-3 font-medium">Barcode / SKU</th>
+                            <th className="py-1 pr-3 font-medium">Price / tax</th>
+                            <th className="py-1 font-medium">Mapping</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {stagedForSource.items.map((item) => (
+                            <tr key={item.externalId} className="border-t border-[var(--oh-border)] align-top">
+                              <td className="py-2 pr-3 break-all">{item.externalId}</td>
+                              <td className="py-2 pr-3">{item.name ?? "—"}</td>
+                              <td className="py-2 pr-3">
+                                {item.barcode ?? "—"}
+                                {item.sku ? ` / ${item.sku}` : ""}
+                              </td>
+                              <td className="py-2 pr-3">
+                                {item.price ?? "—"} / {item.taxRate ?? "—"}
+                                {item.currency ? ` ${item.currency}` : ""}
+                              </td>
+                              <td className="py-2">
+                                {item.mapping ? (
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span>
+                                      {item.mapping.productName ?? "Product"} #{item.mapping.productId}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      className={SECONDARY}
+                                      disabled={busy}
+                                      onClick={() => unmapStaged(source, item.externalId)}
+                                    >
+                                      Unmap
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="grid gap-1">
+                                    {(item.suggestions ?? []).map((suggestion) => (
+                                      <button
+                                        key={suggestion.productId}
+                                        type="button"
+                                        className={SECONDARY}
+                                        disabled={busy}
+                                        onClick={() =>
+                                          void mapStaged(source, item.externalId, suggestion.productId)
+                                        }
+                                      >
+                                        Use {suggestion.productName ?? "product"} #{suggestion.productId}
+                                      </button>
+                                    ))}
+                                    <div className="flex flex-wrap gap-1">
+                                      <button
+                                        type="button"
+                                        className={SECONDARY}
+                                        disabled={busy}
+                                        onClick={() => createProductFromStaged(source, item.externalId)}
+                                      >
+                                        Create product
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={SECONDARY}
+                                        disabled={busy}
+                                        onClick={() =>
+                                          setProductSearch(
+                                            productSearch?.externalId === item.externalId
+                                              ? null
+                                              : { externalId: item.externalId, query: "", loading: false, results: [] },
+                                          )
+                                        }
+                                      >
+                                        Find product
+                                      </button>
+                                    </div>
+                                    {productSearch?.externalId === item.externalId && (
+                                      <div className="mt-1 grid gap-1">
+                                        <div className="flex gap-1">
+                                          <input
+                                            className={INPUT}
+                                            placeholder="Search Orithos products by name"
+                                            value={productSearch.query}
+                                            onChange={(event) =>
+                                              setProductSearch({ ...productSearch, query: event.target.value })
+                                            }
+                                            onKeyDown={(event) => {
+                                              if (event.key === "Enter") {
+                                                event.preventDefault();
+                                                void searchNativeProducts(item.externalId, productSearch.query);
+                                              }
+                                            }}
+                                          />
+                                          <button
+                                            type="button"
+                                            className={SECONDARY}
+                                            disabled={productSearch.loading}
+                                            onClick={() =>
+                                              void searchNativeProducts(item.externalId, productSearch.query)
+                                            }
+                                          >
+                                            Search
+                                          </button>
+                                        </div>
+                                        {productSearch.loading && <span>Searching…</span>}
+                                        {!productSearch.loading && productSearch.results.length === 0 && (
+                                          <span>No matching products.</span>
+                                        )}
+                                        {productSearch.results.map((product) => (
+                                          <button
+                                            key={product.id}
+                                            type="button"
+                                            className={SECONDARY}
+                                            disabled={busy}
+                                            onClick={() =>
+                                              void mapStaged(source, item.externalId, product.id)
+                                            }
+                                          >
+                                            Map {product.name} #{product.id}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <p className="mt-1 text-xs text-[var(--oh-muted)]">
+                        Showing {stagedForSource.items.length} of {stagedForSource.total} staged products.
+                      </p>
+                    </div>
                   )}
                 </div>
               )}
