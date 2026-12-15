@@ -12,6 +12,7 @@
 | CAP-RPT | [报表与经营看板](reporting/README.md) | 已建立销售、采购、交班与库存报表事实记录；候选源码未完成线上验收 | 报表 owner 待指定 | [专题](reporting/README.md) / RPT-001 |
 | CAP-PLT | [平台、租户与集成](platform/README.md) | 待盘点，共享试用库不等于生产隔离 | 平台 owner 待指定 | TEN-001 / OPS-001 / R2-001 |
 | CAP-SHP | [Shopfront 数据同步](shopfront-sync/README.md) | Shopfront 只读采集，经 crawler 同步至 Orithos；SKR/Demo 完整行级一致性按当前任务和运行 SHA 验证 | 集成 owner 待指定 | SHP-001 |
+| CAP-CONN | [通用门店数据源连接器](connector-sources/README.md) | M1 源码候选：Settings → Integrations 配置账号密码来源与间隔，独立 runner 只读抓取，商品/库存/销售仅入暂存；未部署，M2 原生导入未实现 | 集成 owner 待指定 | [验证](connector-sources/validation.md) / CONN-001 |
 | CAP-SET | [Settings 1:1](settings/README.md) | 已实现候选；Orithos 权威 + 按需导入；线上 UAT 待部署 | Settings owner 待指定 | UAT_SETTINGS_2026-11-10 |
 | CAP-API | [Orithos POS API](pos-api/README.md) | 已实现读取、token、CLI、异步批处理及 webhook 代码；销售/库存/采购写入默认关闭，退款/收货与线上验收待完成 | API owner 待指定 | API-001 |
 

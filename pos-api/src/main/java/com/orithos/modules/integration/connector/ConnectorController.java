@@ -1,0 +1,117 @@
+package com.orithos.modules.integration.connector;
+
+import com.orithos.common.ApiResult;
+import com.orithos.common.BusinessException;
+import com.orithos.security.CurrentUser;
+import com.orithos.security.PermissionAccess;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+import java.util.Map;
+
+/** Store-admin configuration for username/password data sources. */
+@RestController
+@RequestMapping("/api/integrations/connectors")
+public class ConnectorController {
+    private final ConnectorService service;
+    private final ConnectorAdapterCatalog catalog;
+    private final PermissionAccess permissions;
+
+    public ConnectorController(ConnectorService service, ConnectorAdapterCatalog catalog,
+                               PermissionAccess permissions) {
+        this.service = service;
+        this.catalog = catalog;
+        this.permissions = permissions;
+    }
+
+    @GetMapping("/adapters")
+    public ApiResult<List<Map<String, Object>>> adapters() {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(catalog.manifest());
+    }
+
+    @GetMapping("/sources")
+    public ApiResult<List<Map<String, Object>>> sources() {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.listSources(vendorId(), CurrentUser.outletId()));
+    }
+
+    @PostMapping("/sources")
+    public ApiResult<Map<String, Object>> create(@RequestBody ConnectorService.SourceRequest request) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.createSource(request, vendorId(), CurrentUser.outletId(), CurrentUser.id()));
+    }
+
+    @GetMapping("/sources/{id}")
+    public ApiResult<Map<String, Object>> source(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.getSource(id, vendorId(), CurrentUser.outletId()));
+    }
+
+    @PutMapping("/sources/{id}")
+    public ApiResult<Map<String, Object>> update(@PathVariable long id,
+                                                 @RequestBody ConnectorService.SourceRequest request) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.updateSource(id, request, vendorId(), CurrentUser.outletId(), CurrentUser.id()));
+    }
+
+    @DeleteMapping("/sources/{id}")
+    public ApiResult<Void> delete(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        service.deleteSource(id, vendorId(), CurrentUser.outletId());
+        return ApiResult.ok();
+    }
+
+    @PostMapping("/sources/{id}/test")
+    public ApiResult<Map<String, Object>> test(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.queueRun(id, "TEST", vendorId(), CurrentUser.outletId()));
+    }
+
+    @PostMapping("/sources/{id}/sync")
+    public ApiResult<Map<String, Object>> sync(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.queueRun(id, "MANUAL", vendorId(), CurrentUser.outletId()));
+    }
+
+    @PostMapping("/sources/{id}/pause")
+    public ApiResult<Map<String, Object>> pause(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.pauseSource(id, vendorId(), CurrentUser.outletId()));
+    }
+
+    @PostMapping("/sources/{id}/resume")
+    public ApiResult<Map<String, Object>> resume(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.enableSource(id, vendorId(), CurrentUser.outletId()));
+    }
+
+    @GetMapping("/sources/{id}/runs")
+    public ApiResult<List<Map<String, Object>>> runs(@PathVariable long id,
+                                                     @RequestParam(defaultValue = "20") int limit) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.listRuns(id, vendorId(), CurrentUser.outletId(), limit));
+    }
+
+    @GetMapping("/runs/{runId}")
+    public ApiResult<Map<String, Object>> run(@PathVariable long runId) {
+        permissions.requirePermission("settings.integrations");
+        return ApiResult.ok(service.getRun(runId, vendorId(), CurrentUser.outletId()));
+    }
+
+    private long vendorId() {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null) {
+            throw new BusinessException(40100, "Authenticated vendor is required.");
+        }
+        return vendorId;
+    }
+}

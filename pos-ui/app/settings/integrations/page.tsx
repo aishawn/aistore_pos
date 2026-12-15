@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { StoreSettingsPage as AdminPageLayout } from "@/components/admin/StoreSettingsPage";
+import { ConnectorSourcesPanel } from "@/components/ConnectorSourcesPanel";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -89,6 +90,7 @@ export default function IntegrationsSettingsPage() {
       </div>
       {error && <pre className="mt-4 overflow-auto rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-900">{error}</pre>}
       {result && <pre className="mt-4 overflow-auto rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-xs">{result}</pre>}
+      <ConnectorSourcesPanel canManage={canImport} />
     </AdminPageLayout>
   );
 }

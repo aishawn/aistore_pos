@@ -119,6 +119,7 @@ public class SecurityConfig {
                         "/api/auth/reset-token",
                         "/api/auth/bootstrap",
                         "/api/integrations/shopfront/**",
+                        "/api/integrations/connectors/runner/**",
                         "/api/competition-prices/automation/**",
                         "/api/public/**",
                         "/api/eftpos/connector/**",

@@ -1,0 +1,248 @@
+[
+  {
+    "key": "generic-portal",
+    "version": 1,
+    "name": "Generic web portal (username and password)",
+    "description": "Read-only login to an upstream store portal and extract products, inventory or sales from a page or JSON endpoint.",
+    "strategies": [
+      {
+        "key": "http-session",
+        "label": "HTTP session",
+        "description": "Form login, then fetch pages or JSON with the same session. Fastest for classic server-rendered portals."
+      },
+      {
+        "key": "browser-session",
+        "label": "Browser session",
+        "description": "Log in and read pages in a headless browser. Use when the portal requires JavaScript to log in or render data."
+      }
+    ],
+    "datasets": [
+      { "key": "products", "label": "Products" },
+      { "key": "inventory", "label": "Inventory" },
+      { "key": "sales", "label": "Sales" }
+    ],
+    "credentialFields": [
+      { "key": "username", "label": "Username", "type": "text", "required": true },
+      { "key": "password", "label": "Password", "type": "password", "required": true }
+    ],
+    "configFields": [
+      {
+        "path": "login.url",
+        "label": "Login page URL",
+        "type": "text",
+        "required": true,
+        "section": "Login",
+        "hint": "Absolute https URL, or a path relative to the site URL."
+      },
+      {
+        "path": "login.usernameField",
+        "label": "Username form field",
+        "type": "text",
+        "required": true,
+        "section": "Login",
+        "strategies": ["http-session"],
+        "hint": "The HTML input name used when the form is submitted."
+      },
+      {
+        "path": "login.passwordField",
+        "label": "Password form field",
+        "type": "text",
+        "required": true,
+        "section": "Login",
+        "strategies": ["http-session"]
+      },
+      {
+        "path": "login.successCheck",
+        "label": "Login success check",
+        "type": "text",
+        "required": false,
+        "section": "Login",
+        "strategies": ["http-session"],
+        "hint": "Optional text or URL fragment that appears only after a successful login. When omitted, a still-present password field is treated as a failed login."
+      },
+      {
+        "path": "login.usernameSelector",
+        "label": "Username selector",
+        "type": "text",
+        "required": true,
+        "section": "Login",
+        "strategies": ["browser-session"],
+        "hint": "CSS selector for the username input."
+      },
+      {
+        "path": "login.passwordSelector",
+        "label": "Password selector",
+        "type": "text",
+        "required": true,
+        "section": "Login",
+        "strategies": ["browser-session"]
+      },
+      {
+        "path": "login.submitSelector",
+        "label": "Submit selector",
+        "type": "text",
+        "required": true,
+        "section": "Login",
+        "strategies": ["browser-session"]
+      },
+      {
+        "path": "login.successUrlContains",
+        "label": "Success URL contains",
+        "type": "text",
+        "required": false,
+        "section": "Login",
+        "strategies": ["browser-session"],
+        "hint": "Optional URL fragment that appears after login. When omitted, the run checks that the password input is gone."
+      },
+      {
+        "path": "datasets.products.url",
+        "label": "Products page URL",
+        "type": "text",
+        "required": true,
+        "section": "Products",
+        "dataset": "products"
+      },
+      {
+        "path": "datasets.products.format",
+        "label": "Format",
+        "type": "select",
+        "required": true,
+        "options": ["json", "html"],
+        "default": "json",
+        "section": "Products",
+        "dataset": "products"
+      },
+      {
+        "path": "datasets.products.rows",
+        "label": "Rows",
+        "type": "text",
+        "required": true,
+        "section": "Products",
+        "dataset": "products",
+        "hint": "For JSON: dotted path to the array, e.g. data.items. For HTML: CSS selector for each row, e.g. table tbody tr."
+      },
+      {
+        "path": "datasets.products.fields",
+        "label": "Field mapping (JSON)",
+        "type": "json",
+        "required": true,
+        "section": "Products",
+        "dataset": "products",
+        "hint": "Canonical field to source path (JSON) or CSS selector (HTML). Required canonical field: externalId. Optional: sku, barcode, name, category, brand, price, cost, taxRate, currency, sourceUpdatedAt.",
+        "placeholder": "{\"externalId\":\"id\",\"name\":\"name\",\"sku\":\"sku\",\"barcode\":\"barcode\",\"price\":\"price\",\"taxRate\":\"taxRate\"}"
+      },
+      {
+        "path": "datasets.products.pagination",
+        "label": "Pagination (JSON, optional)",
+        "type": "json",
+        "required": false,
+        "section": "Products",
+        "dataset": "products",
+        "hint": "Only page-number pagination: {\"mode\":\"page\",\"param\":\"page\",\"start\":1,\"maxPages\":10}. Omit for a single page.",
+        "placeholder": "{\"mode\":\"page\",\"param\":\"page\",\"start\":1,\"maxPages\":10}"
+      },
+      {
+        "path": "datasets.inventory.url",
+        "label": "Inventory page URL",
+        "type": "text",
+        "required": true,
+        "section": "Inventory",
+        "dataset": "inventory"
+      },
+      {
+        "path": "datasets.inventory.format",
+        "label": "Format",
+        "type": "select",
+        "required": true,
+        "options": ["json", "html"],
+        "default": "json",
+        "section": "Inventory",
+        "dataset": "inventory"
+      },
+      {
+        "path": "datasets.inventory.rows",
+        "label": "Rows",
+        "type": "text",
+        "required": true,
+        "section": "Inventory",
+        "dataset": "inventory",
+        "hint": "Dotted JSON path to the array, or CSS selector for each HTML row."
+      },
+      {
+        "path": "datasets.inventory.fields",
+        "label": "Field mapping (JSON)",
+        "type": "json",
+        "required": true,
+        "section": "Inventory",
+        "dataset": "inventory",
+        "hint": "Required: externalId, quantity. Optional: outletExternalId, observedAt.",
+        "placeholder": "{\"externalId\":\"productId\",\"outletExternalId\":\"outletId\",\"quantity\":\"quantity\",\"observedAt\":\"updatedAt\"}"
+      },
+      {
+        "path": "datasets.inventory.pagination",
+        "label": "Pagination (JSON, optional)",
+        "type": "json",
+        "required": false,
+        "section": "Inventory",
+        "dataset": "inventory",
+        "hint": "Only page-number pagination: {\"mode\":\"page\",\"param\":\"page\",\"start\":1,\"maxPages\":10}. Omit for a single page."
+      },
+      {
+        "path": "datasets.sales.url",
+        "label": "Sales page URL",
+        "type": "text",
+        "required": true,
+        "section": "Sales",
+        "dataset": "sales"
+      },
+      {
+        "path": "datasets.sales.format",
+        "label": "Format",
+        "type": "select",
+        "required": true,
+        "options": ["json", "html"],
+        "default": "json",
+        "section": "Sales",
+        "dataset": "sales"
+      },
+      {
+        "path": "datasets.sales.rows",
+        "label": "Rows",
+        "type": "text",
+        "required": true,
+        "section": "Sales",
+        "dataset": "sales",
+        "hint": "Dotted JSON path to the array, or CSS selector for each HTML row."
+      },
+      {
+        "path": "datasets.sales.fields",
+        "label": "Field mapping (JSON)",
+        "type": "json",
+        "required": true,
+        "section": "Sales",
+        "dataset": "sales",
+        "hint": "Required: externalId. Optional: occurredAt, status, total, tax, currency.",
+        "placeholder": "{\"externalId\":\"id\",\"occurredAt\":\"createdAt\",\"total\":\"total\",\"tax\":\"tax\",\"currency\":\"currency\"}"
+      },
+      {
+        "path": "datasets.sales.lines",
+        "label": "Line items (JSON, optional)",
+        "type": "json",
+        "required": false,
+        "section": "Sales",
+        "dataset": "sales",
+        "hint": "JSON only. {\"path\":\"items\",\"fields\":{\"lineKey\":\"id\",\"externalProductId\":\"productId\",\"name\":\"name\",\"quantity\":\"quantity\",\"unitPrice\":\"unitPrice\",\"lineTotal\":\"lineTotal\",\"tax\":\"tax\"}}. lineKey falls back to the line index.",
+        "placeholder": "{\"path\":\"items\",\"fields\":{\"lineKey\":\"id\",\"externalProductId\":\"productId\",\"name\":\"name\",\"quantity\":\"quantity\",\"unitPrice\":\"unitPrice\",\"lineTotal\":\"lineTotal\",\"tax\":\"tax\"}}"
+      },
+      {
+        "path": "datasets.sales.pagination",
+        "label": "Pagination (JSON, optional)",
+        "type": "json",
+        "required": false,
+        "section": "Sales",
+        "dataset": "sales",
+        "hint": "Only page-number pagination: {\"mode\":\"page\",\"param\":\"page\",\"start\":1,\"maxPages\":10}. Omit for a single page."
+      }
+    ]
+  }
+]

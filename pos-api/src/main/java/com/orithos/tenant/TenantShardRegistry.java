@@ -25,6 +25,13 @@ public class TenantShardRegistry {
         return keys.stream().findFirst();
     }
 
+    /** Vendors with an assigned business shard, used by scheduled maintenance work. */
+    public List<Long> vendorIds() {
+        return controlJdbc.query(
+                "SELECT vendor_id FROM tenant_shard_registry ORDER BY vendor_id",
+                (rs, row) -> rs.getLong("vendor_id"));
+    }
+
     public Optional<Route> findShopfrontRoute(String storeKey) {
         if (storeKey == null || storeKey.isBlank()) return Optional.empty();
         List<Route> routes = controlJdbc.query("""
