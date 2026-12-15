@@ -524,7 +524,9 @@ class ShopfrontIntegrationControllerTest {
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(jdbc);
         order.verify(jdbc).batchUpdate(contains("UPDATE product SET name=? WHERE outlet_id=? AND id=?"), any(List.class));
         order.verify(jdbc).batchUpdate(contains("UPDATE product SET name=?,type=?"), any(List.class));
-        verify(jdbc).batchUpdate(contains("cost=CASE WHEN ? THEN ? ELSE NULL END"), any(List.class));
+        verify(jdbc).batchUpdate(
+                contains("cost=CASE WHEN ? THEN CAST(? AS numeric) ELSE NULL END,case_cost=CASE WHEN ? THEN CAST(? AS numeric) ELSE NULL END"),
+                any(List.class));
     }
 
     @Test
