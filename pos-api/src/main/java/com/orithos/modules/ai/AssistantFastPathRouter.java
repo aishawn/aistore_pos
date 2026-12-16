@@ -20,7 +20,7 @@ public final class AssistantFastPathRouter {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern YESTERDAY_SALES = Pattern.compile(
             "^(?:yesterday'?s?\\s+sales|sales\\s+yesterday|show(?:\\s+me)?\\s+yesterday'?s?\\s+sales|"
-                    + "what were yesterday'?s?\\s+sales|yesterday'?s?\\s+takings|"
+                    + "what (?:were|was) yesterday'?s?\\s+(?:sales|revenue|takings|turnover)|yesterday'?s?\\s+takings|"
                     + "how much did we (?:make|take|sell) yesterday|how much (?:were|was) (?:(?:our|the) )?(?:sales|revenue|takings|turnover) yesterday|"
                     + "what did we (?:make|take|sell) yesterday|how were (?:sales|we) yesterday|"
                     + "how (?:were|was) yesterday'?s? (?:sales|revenue|takings|turnover)|"
@@ -30,7 +30,7 @@ public final class AssistantFastPathRouter {
                     + "how did yesterday'?s? (?:sales|revenue|takings|turnover) go|"
                     + "how did (?:sales|revenue|takings|turnover) go yesterday|"
                     + "what (?:were|was) (?:sales|revenue|takings|turnover) like yesterday|"
-                    + "昨天销售额?|昨天卖了多少|昨天营业额?|昨天收入多少|(?:昨天|昨日)(?:的)?(?:销售额|营业额|流水|收入)(?:如何|怎么样|(?:是|有)?多少)?|"
+                    + "昨天销售额?|昨天卖(?:了)?多少(?:钱|金额)?|昨日卖(?:了)?多少(?:钱|金额)?|昨天营业额?|昨天收入多少|(?:昨天|昨日)(?:的)?(?:销售额|营业额|流水|收入)(?:如何|怎么样|(?:是|有)?多少)?|"
                     + "昨天(?:生意|业绩)(?:如何|怎么样)|(?:昨天|昨日)(?:销售|营业)?(?:情况|表现)(?:如何|怎么样)?)[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern YESTERDAY_GST_SALES = Pattern.compile(
@@ -326,7 +326,11 @@ public final class AssistantFastPathRouter {
                     + "^(?!(?:订单|客户|供应商|发票|红酒|葡萄酒|白葡萄酒|白酒|香槟|起泡酒|桃红|波特酒|西拉|设拉子|雷司令|霞多丽|长相思|赤霞珠|梅洛|黑皮诺|莫斯卡托|马尔贝克|歌海娜|丹魄|桑娇维塞|赛美蓉|维欧尼|佳美|仙粉黛))(.+?)(?:还有吗|还有没有|有吗)[？?。]*$|"
                     + "^(?:帮我)?(?:查下|查一下|看看|看下)\\s*(.+?)\\s*(?:还剩几件|还剩多少|剩下多少|还有多少|库存)[？?。]*$|"
                     + "^(.+?)(?:现在|当前)(?:有多少|有几件)(?:库存|货|现货)[？?。]*$|"
-                    + "^how much\\s+(.+?)\\s+do we have(?:\\s+in stock)?[?.!]*$",
+                    + "^how much\\s+(.+?)\\s+do we have(?:\\s+in stock)?[?.!]*$|"
+                    + "^(?!(?:low|dead|slow|current|total|available|check|view|show|open|my|our|the|what|which|any|no|is|are|do|does|can|could|"
+                    + "receive|accept|adjust|set|update|change|add|remove|delete|restore|archive|cancel|create|edit|save|submit|confirm|order|purchase|buy|restock|top|"
+                    + "transfer|increase|decrease|mark|sell|refund|void|process|record|upload|send|put|move|count|recount|complete|finish)\\b)"
+                    + "(?!.*\\b(?:this|that|these|those)\\b)(.+?)\\s+(?:stock|inventory)[?.!]*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern VB_CAN_STOCK_ALIAS = Pattern.compile(
             "^vb cans?(\\b.*)$",
@@ -349,7 +353,8 @@ public final class AssistantFastPathRouter {
                     + "^(?:check|look up|search|find)(?:\\s+the)?\\s+(?:SKU|sku)\\s*[:#]?\\s*([A-Za-z0-9_-]{2,})[?.!]*$|"
                     + "^(?:current|on[ -]?hand)\\s+(?:stock|inventory)(?:\\s+(?:level|quantity))?\\s+(?:of|for)\\s+(.+?)[?.!]*$|"
                     + "^(?:check|look up|find|search)(?:\\s+the)?\\s+(?:(?:current|on[ -]?hand)\\s+)?(?:stock|inventory)(?:\\s+(?:level|quantity))?\\s+(?:of|for)\\s+(.+?)[?.!]*$|"
-                    + "^(?:查(?:一下)?|查询|查看)\\s*(.+?)\\s*(?:当前|现在)(?:的)?库存(?:有多少|是多少|还剩多少)?[？?。.!]*$",
+                    + "^(?:查(?:一下)?|查询|查看)\\s*(.+?)\\s*(?:当前|现在)(?:的)?库存(?:有多少|是多少|还剩多少)?[？?。.!]*$|"
+                    + "^库存(?:里|中)?(?:还)?(?:有)?多少(?:瓶|罐|件|个|箱|包|盒)?\\s*(.+?)[？?。.!]*$",
             Pattern.CASE_INSENSITIVE);
 
     private AssistantFastPathRouter() {}
@@ -661,7 +666,7 @@ public final class AssistantFastPathRouter {
                     directStockQuery.group(4), directStockQuery.group(5), directStockQuery.group(6),
                     directStockQuery.group(7), directStockQuery.group(8), directStockQuery.group(9),
                     directStockQuery.group(10), directStockQuery.group(11), directStockQuery.group(12),
-                    directStockQuery.group(13)));
+                    directStockQuery.group(13), directStockQuery.group(14)));
             if (query != null) {
                 return new Match("report_stock", "Stock report", Map.of("query", query), "", "", "", "");
             }
@@ -794,7 +799,7 @@ public final class AssistantFastPathRouter {
                     stockQuery.group(9), stockQuery.group(10), stockQuery.group(11), stockQuery.group(12),
                     stockQuery.group(13), stockQuery.group(14), stockQuery.group(15), stockQuery.group(16),
                     stockQuery.group(17), stockQuery.group(18), stockQuery.group(19), stockQuery.group(20),
-                    stockQuery.group(21), stockQuery.group(22), stockQuery.group(23)));
+                    stockQuery.group(21), stockQuery.group(22), stockQuery.group(23), stockQuery.group(24)));
             if (query != null) {
                 return new Match(
                         "report_stock",

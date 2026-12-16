@@ -65,7 +65,12 @@ class AssistantFastPathRouterTest {
             "How was yesterday's turnover?",
             "How did sales go yesterday?",
             "How did yesterday's sales go?",
-            "What were takings like yesterday?"
+            "What were takings like yesterday?",
+            "What was yesterday's sales?",
+            "What was yesterday's revenue?",
+            "昨天卖了多少钱？",
+            "昨天卖了多少钱",
+            "昨日卖了多少钱？"
     })
     void routesColloquialYesterdaySalesQuestionsDeterministically(String question) {
         AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
@@ -406,6 +411,21 @@ class AssistantFastPathRouterTest {
         assertNotNull(chineseRemainingUnits);
         assertEquals("report_stock", chineseRemainingUnits.intent());
         assertEquals("VB CAN 10PK 375ML", chineseRemainingUnits.slots().get("query"));
+
+        AssistantFastPathRouter.Match chineseStockQuantity = AssistantFastPathRouter.maybeMatch(
+                "库存里有多少 Amstel 5% Dutch Pale Lager 500mL？");
+        assertNotNull(chineseStockQuantity);
+        assertEquals("report_stock", chineseStockQuantity.intent());
+        assertEquals("Amstel 5% Dutch Pale Lager 500mL", chineseStockQuantity.slots().get("query"));
+
+        AssistantFastPathRouter.Match brandStock = AssistantFastPathRouter.maybeMatch("Amstel stock");
+        assertNotNull(brandStock);
+        assertEquals("report_stock", brandStock.intent());
+        assertEquals("Amstel", brandStock.slots().get("query"));
+
+        // Broad "<product> stock" wording must not steal existing stock shortcuts.
+        assertEquals("report_dead_stock", AssistantFastPathRouter.maybeMatch("dead stock").intent());
+        assertEquals("navigate", AssistantFastPathRouter.maybeMatch("stock").intent());
 
     }
 
