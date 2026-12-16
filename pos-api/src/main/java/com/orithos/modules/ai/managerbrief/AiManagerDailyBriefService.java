@@ -78,7 +78,7 @@ public class AiManagerDailyBriefService {
         LocalDate businessDate = LocalDate.now(zone);
         lock(tenant.vendorId(), outletId, businessDate);
         AiManagerDailyBriefRow existing = mapper.findLatest(tenant.vendorId(), outletId, businessDate);
-        if (!refresh && existing != null) {
+        if (!refresh && existing != null && !isProviderFailure(existing.getModelStatus())) {
             recordEvent(existing.getId(), tenant, outletId, null, "VIEWED");
             return response(existing, tenant);
         }
@@ -600,6 +600,11 @@ public class AiManagerDailyBriefService {
     private static String qualityStatus(ReplenishmentWorkspaceView facts) {
         var history = facts.inventoryHistory();
         return history == null || history.status() == null ? "UNAVAILABLE" : history.status().toUpperCase(Locale.ROOT);
+    }
+
+    /** Failed explanation batches must not make a later open return the degraded brief as final. */
+    private static boolean isProviderFailure(String modelStatus) {
+        return "TEMPLATE_PROVIDER_FAILURE".equals(modelStatus) || "TEMPLATE_INVALID_OUTPUT".equals(modelStatus);
     }
 
     private boolean hasCard(String payload, String cardId, boolean canSeeCost) {

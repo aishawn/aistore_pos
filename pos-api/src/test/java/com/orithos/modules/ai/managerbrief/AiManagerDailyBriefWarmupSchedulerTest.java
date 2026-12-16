@@ -26,8 +26,8 @@ class AiManagerDailyBriefWarmupSchedulerTest {
         var jdbc = mock(JdbcTemplate.class);
         var briefs = mock(AiManagerDailyBriefService.class);
         when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<AiManagerDailyBriefWarmupScheduler.Store>>any()))
-                .thenReturn(List.of(new AiManagerDailyBriefWarmupScheduler.Store(1L, 1L),
-                        new AiManagerDailyBriefWarmupScheduler.Store(55L, 87L)));
+                .thenReturn(List.of(new AiManagerDailyBriefWarmupScheduler.Store(1L, 1L, 1L),
+                        new AiManagerDailyBriefWarmupScheduler.Store(55L, 87L, 76L)));
         when(briefs.warm(any())).thenReturn(true);
 
         new AiManagerDailyBriefWarmupScheduler(jdbc, briefs, true, true).warmTodayBriefs();
@@ -39,7 +39,8 @@ class AiManagerDailyBriefWarmupSchedulerTest {
         assertEquals(1L, tenants.get(0).currentOutletId().longValue());
         assertEquals(55L, tenants.get(1).vendorId());
         assertEquals(87L, tenants.get(1).currentOutletId().longValue());
-        assertEquals(0L, tenants.get(0).userId());
+        assertEquals(1L, tenants.get(0).userId());
+        assertEquals(76L, tenants.get(1).userId());
         assertEquals(Set.of("ROLE_ADMIN"), tenants.get(0).authorities());
     }
 
@@ -48,8 +49,8 @@ class AiManagerDailyBriefWarmupSchedulerTest {
     void keepsWarmingOtherOutletsWhenOneGenerationFails() {
         var jdbc = mock(JdbcTemplate.class);
         var briefs = mock(AiManagerDailyBriefService.class);
-        org.mockito.Mockito.doReturn(List.of(new AiManagerDailyBriefWarmupScheduler.Store(1L, 1L),
-                new AiManagerDailyBriefWarmupScheduler.Store(55L, 87L)))
+        org.mockito.Mockito.doReturn(List.of(new AiManagerDailyBriefWarmupScheduler.Store(1L, 1L, 1L),
+                new AiManagerDailyBriefWarmupScheduler.Store(55L, 87L, 76L)))
                 .when(jdbc).query(anyString(),
                         org.mockito.ArgumentMatchers.<RowMapper<AiManagerDailyBriefWarmupScheduler.Store>>any());
         when(briefs.warm(any())).thenThrow(new RuntimeException("provider unavailable")).thenReturn(true);
@@ -68,5 +69,18 @@ class AiManagerDailyBriefWarmupSchedulerTest {
         new AiManagerDailyBriefWarmupScheduler(jdbc, briefs, true, false).warmTodayBriefs();
 
         verifyNoInteractions(jdbc, briefs);
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void skipsOutletsWithoutAnActiveAdminUser() {
+        var jdbc = mock(JdbcTemplate.class);
+        var briefs = mock(AiManagerDailyBriefService.class);
+        when(jdbc.query(anyString(), org.mockito.ArgumentMatchers.<RowMapper<AiManagerDailyBriefWarmupScheduler.Store>>any()))
+                .thenReturn(List.of(new AiManagerDailyBriefWarmupScheduler.Store(55L, 87L, null)));
+
+        new AiManagerDailyBriefWarmupScheduler(jdbc, briefs, true, true).warmTodayBriefs();
+
+        verifyNoInteractions(briefs);
     }
 }

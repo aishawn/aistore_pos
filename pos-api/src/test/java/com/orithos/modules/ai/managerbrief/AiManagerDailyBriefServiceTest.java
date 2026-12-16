@@ -107,6 +107,37 @@ class AiManagerDailyBriefServiceTest {
     }
 
     @Test
+    void reopeningAfterAProviderFailureRegeneratesInsteadOfServingTheDegradedBrief() throws Exception {
+        var mapper = mock(AiManagerDailyBriefMapper.class);
+        var replenishment = mock(ReplenishmentWorkspaceService.class);
+        var zones = mock(BusinessTimezoneService.class);
+        var provider = mock(ObjectProvider.class);
+        var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
+        var objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
+        var failed = storedBrief(objectMapper, today, 2);
+        failed.setModelStatus("TEMPLATE_PROVIDER_FAILURE");
+        when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(mapper.findLatest(55L, 87L, today)).thenReturn(failed);
+        when(mapper.maxRevision(55L, 87L, today)).thenReturn(2);
+        when(replenishment.plan(TENANT, 21, true, false)).thenReturn(emptyFacts());
+        doAnswer(invocation -> {
+            AiManagerDailyBriefRow row = invocation.getArgument(0);
+            row.setId(42L);
+            return 1;
+        }).when(mapper).insert(any(AiManagerDailyBriefRow.class));
+
+        var response = service(mapper, replenishment, zones, objectMapper, provider, jdbc)
+                .getOrRefresh(TENANT, false);
+
+        assertEquals(3, response.revision());
+        assertEquals("TEMPLATE", response.modelStatus());
+        verify(replenishment).plan(TENANT, 21, true, false);
+        verify(mapper).insertEvent(42L, 55L, 87L, 7L, null, "VIEWED");
+    }
+
+    @Test
     void manualRefreshCreatesTheNextRevisionAndKeepsInventoryFactsReadOnly() throws Exception {
         var mapper = mock(AiManagerDailyBriefMapper.class);
         var replenishment = mock(ReplenishmentWorkspaceService.class);

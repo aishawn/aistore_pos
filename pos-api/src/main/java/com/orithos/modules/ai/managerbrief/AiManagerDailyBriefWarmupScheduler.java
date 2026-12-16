@@ -46,14 +46,24 @@ public class AiManagerDailyBriefWarmupScheduler {
     public void warmTodayBriefs() {
         if (!enabled || !aiEnabled) return;
         List<Store> stores = jdbc.query("""
-                SELECT o.id AS outlet_id, o.vendor_id
+                SELECT o.id AS outlet_id, o.vendor_id,
+                       (SELECT u.id FROM app_user u
+                        WHERE u.vendor_id = o.vendor_id AND u.deleted_at IS NULL AND u.is_admin = 1
+                        ORDER BY CASE WHEN u.outlet_id = o.id THEN 0 ELSE 1 END, u.id
+                        LIMIT 1) AS user_id
                 FROM outlet o
                 WHERE o.deleted_at IS NULL AND o.vendor_id IS NOT NULL
                 ORDER BY o.id
-                """, (rs, rowNum) -> new Store(rs.getLong("vendor_id"), rs.getLong("outlet_id")));
+                """, (rs, rowNum) -> new Store(rs.getLong("vendor_id"), rs.getLong("outlet_id"),
+                        rs.getObject("user_id", Long.class)));
         for (Store store : stores) {
+            if (store.userId() == null || store.userId() <= 0) {
+                log.warn("Manager daily brief warmup skipped vendorId={} outletId={}: no active admin user",
+                        store.vendorId(), store.outletId());
+                continue;
+            }
             try {
-                TenantContext tenant = new TenantContext(store.vendorId(), 0L, store.outletId(),
+                TenantContext tenant = new TenantContext(store.vendorId(), store.userId(), store.outletId(),
                         List.of(store.outletId()), SYSTEM_AUTHORITIES);
                 if (briefs.warm(tenant)) {
                     log.info("Manager daily brief pre-generated vendorId={} outletId={}",
@@ -66,5 +76,5 @@ public class AiManagerDailyBriefWarmupScheduler {
         }
     }
 
-    record Store(long vendorId, long outletId) { }
+    record Store(long vendorId, long outletId, Long userId) { }
 }
