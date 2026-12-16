@@ -24,6 +24,16 @@
 - 共享环境真实业务写入：0（仅管理端只读查询；未修改业务账本）。
 - 部署修复：runner 镜像安装 `libatomic1` 后才能运行 Playwright 安装器；连接器管理与 runner 路由从退役接口 gate 放行。
 
+## 线上端到端同步验证（2026-12-16，运行 SHA `fd6be3ec8c3fb2d8eb3ca70414e76a50d6e37387`）
+
+- 目标：公开演示门户 `https://the-internet.herokuapp.com`（公开测试账号），临时来源仅选择 `products`，HTML 表格行提取，导入策略为空。
+- 测试连接：run #1 `TEST` → `SUCCEEDED`；来源启用成功（`ACTIVE`）。
+- 手动同步：run #2 `MANUAL` → `SUCCEEDED`，`summary.products = {records: 4, complete: true}`；`GET .../products` 返回 4 条暂存商品。
+- 自动同步：另一个临时来源启用后不调用手动同步；调度器自动排队 run #4 `SCHEDULED` → `SUCCEEDED`，同样 4 条 products、complete=true。
+- 清理：两个临时来源均 `DELETE` 返回 200，之后 `GET .../sources` 返回 0 个来源。
+- 写入范围：仅连接器配置、凭据表、运行/暂存表及删除清理；没有勾选 inventory、没有映射/导入，也没有修改业务账本。
+- 限制：这不是用户真实门店来源的验收；现有可用的用户来源网站/账号未提供。公开演示站点的数据不是经营数据。
+
 ## 证据与适用范围
 
 - 测试 session：[2026-12-16 connector sources foundation](../../../test-sessions/2026-12-16-connector-sources-foundation.md)。

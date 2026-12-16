@@ -9,7 +9,7 @@
 | Operator | coding agent |
 | Branch | `main` |
 | Source SHA | `b8f74741d18d4f0308f51faac9eafbb2f070c5de` |
-| Runtime SHA | `b8f74741d18d4f0308f51faac9eafbb2f070c5de` (frontend and backend) |
+| Runtime SHA | `b8f74741d18d4f0308f51faac9eafbb2f070c5de` at deployment; end-to-end checks ran on `fd6be3ec8c3fb2d8eb3ca70414e76a50d6e37387` (frontend and backend) |
 | Environment | online deployment verification + authenticated read-only API |
 | Database | migrations executed by the POS deployment; no direct database query |
 | Real business writes | 0 |
@@ -22,19 +22,21 @@
 | `DEPLOY-002` | `GET https://skr.orithos.com.au/api/public/version` | PASS | response JSON | frontend and backend both report `b8f74741...` |
 | `DEPLOY-003` | Dokploy container list and connector-runner logs | PASS | container `running (healthy)`; repeated `claim HTTP/1.1 200` | 5-second poll observed; no source run yet |
 | `DEPLOY-004` | Authenticated read-only `GET /api/integrations/connectors/sources` | PASS with INFO | HTTP 200, code 0, source count 0 | no real source configured; real-source sync NOT RUN |
+| `E2E-001` | Temporary source on a public demo portal via authenticated admin API: create → test → enable → manual sync → list staged products → delete | PASS | test run #1 SUCCEEDED; manual run #2 SUCCEEDED, products {records: 4, complete: true}; 4 staged rows; DELETE 200 | configuration/staging writes only; source deleted; no inventory/ledger import |
+| `E2E-002` | Second temporary source: create → test → enable, then wait for scheduler-created run without calling sync → delete | PASS | SCHEDULED run #4 SUCCEEDED, products {records: 4, complete: true}; final sources count 0 | proves automatic queue+poll+fetch+finish; not a user store source |
 
 ## Summary
 
-- Passed: deployment completion, runtime SHA identity, runner container health, runner-to-POS authentication, connector admin API reachability.
-- Blocked: no real source site/account is configured, so a real test connection, scheduled fetch, mapping and inventory import cannot be exercised yet.
+- Passed: deployment completion, runtime SHA identity, runner container health, runner-to-POS authentication, connector admin API reachability, manual sync and scheduler-driven automatic sync against an external public demo portal, staged product listing, cleanup.
+- Blocked: no user store source is configured; mapping/inventory import and sales/price import were not exercised in these temporary sources.
 - Failed: none in the final deployment.
-- Not run: real-source scraping, scheduled sync, mapping/import against live data, sales/price import.
-- Business impact: none; only deployment and read-only admin queries; 0 business writes.
+- Not run: a real user store source, mapping/import against live data, sales/price import.
+- Business impact: none; only deployment, admin API calls, connector configuration/staging for temporary sources (deleted), 0 business ledger writes.
 
 ## Follow-up
 
-1. In Settings → Integrations add the first authorized source site, account, datasets and interval; run Test connection, then Enable.
-2. Exercise one manual sync and one scheduled sync; verify staged counts and the complete-snapshot inventory import.
+1. In Settings → Integrations add the first authorized user source site, account, datasets and interval; run Test connection, then Enable. Temporary demo sources were removed.
+2. For the first real source, verify staged counts and (after mapping) the complete-snapshot inventory import.
 3. Keep sales and product price/tax import out of this acceptance until their own mapping/completeness/access-control design is implemented.
 
 ## Evidence rules
