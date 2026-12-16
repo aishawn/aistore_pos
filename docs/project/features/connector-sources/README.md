@@ -9,8 +9,8 @@
 | 设计中 | 否（2026-12-16 方案已确认） |
 | 已实现 | M1 + M2a 源码候选：POS 数据源/凭据/调度/运行/回传接口，Settings → Integrations 配置界面，`connector-runner` 与 `generic-portal` 适配器；另含商品映射（建议匹配、按条码批量匹配、按来源商品创建未启用商品）、完整库存快照导入（手动或按策略自动）、导入历史 |
 | 本地验证 | Java 定向单测 4/4（加密与密钥复用、manifest）；runner pytest 11/11；一次性 PostgreSQL 18 临时库：两份迁移可重复执行、主要 SQL 冒烟通过；POS UI typecheck 0 错误，定向 ESLint 0 错误/1 条 effect 警告 |
-| 已部署 | POS Compose 已加入内置 `connector-runner` 服务（随 POS 构建，内部访问 `backend:8080`，复用 `SHOPFRONT_INTEGRATION_TOKEN`）；部署结果以运行 SHA 与实际健康/抓取证据为准 |
-| 线上验证 | 未运行（无真实来源站点、无已部署环境） |
+| 已部署 | 是：`b8f74741`，Dokploy POS Compose 部署 Done；`/api/public/version` 前后端运行 SHA 一致；内置 `connector-runner` 容器 running (healthy)，日志持续 `claim HTTP 200` |
+| 线上验证 | 基础设施已验证：runner 轮询 POS 成功；已配置来源数 0，尚未接入真实来源站点/账号，端到端抓取与自动同步未验证 |
 
 入口：页面 `/settings/integrations`（Data sources 区）；管理员 API `/api/integrations/connectors/**`；runner 回传 API `/api/integrations/connectors/runner/**`；独立服务目录 [connector-runner](../../../../connector-runner/README.md)。
 

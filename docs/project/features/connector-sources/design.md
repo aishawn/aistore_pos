@@ -49,7 +49,8 @@ Settings → Integrations（POS UI）
 
 - POS 控制面：`pos-api/src/main/java/com/orithos/modules/integration/connector/`（`ConnectorService`、`ConnectorController`、`ConnectorRunnerController`、`ConnectorScheduler`、`ConnectorTenantExecutor`、`ConnectorSecretCipher`、`ConnectorAdapterCatalog`）。
 - 适配器清单：`pos-api/src/main/resources/connector/adapters.json`，当前只有 `generic-portal` v1，支持 `http-session` 与 `browser-session`，数据集 products/inventory/sales（sales 支持 JSON 嵌套行项目）。
-- 凭据加密优先使用 `CONNECTOR_SECRET_KEY`（base64 的 32 字节）；未设置时复用已有 `POS_API_WEBHOOK_ENCRYPTION_KEY` 或 `TOKEN_ENCRYPTION_KEY`，并通过带用途前缀的 SHA-256 派生连接器专用子密钥，不直接复用根密钥。runner 服务令牌优先 `CONNECTOR_RUNNER_TOKEN`，未设置时复用 `SHOPFRONT_INTEGRATION_TOKEN`。调度开关/周期为 `CONNECTOR_SCHEDULER_ENABLED`、`CONNECTOR_SCHEDULER_DELAY_MS`、`CONNECTOR_SCHEDULER_INITIAL_DELAY_MS`。
+- 凭据加密优先使用 `CONNECTOR_SECRET_KEY`（base64 的 32 字节）；未设置时复用已有 `POS_API_WEBHOOK_ENCRYPTION_KEY`、`TOKEN_ENCRYPTION_KEY` 或 `SHOPFRONT_INTEGRATION_TOKEN`，并通过带用途前缀的 SHA-256 派生连接器专用子密钥，不直接复用根密钥。runner 服务令牌优先 `CONNECTOR_RUNNER_TOKEN`，未设置时复用 `SHOPFRONT_INTEGRATION_TOKEN`。调度开关/周期为 `CONNECTOR_SCHEDULER_ENABLED`、`CONNECTOR_SCHEDULER_DELAY_MS`、`CONNECTOR_SCHEDULER_INITIAL_DELAY_MS`。
+- 部署：根 `docker-compose.yml` 内置 `connector-runner` 服务，随 POS 由 Dokploy 构建；runner 在 Compose 网络内调用 `http://backend:8080`，并复用已传入的 `SHOPFRONT_INTEGRATION_TOKEN`。`LegacyApiWriteProtectionFilter` 对 `/api/integrations/connectors/**` 放行，但管理接口仍要求 JWT + `settings.integrations`，runner 接口仍校验服务令牌与 run 令牌。
 - UI：`pos-ui/src/components/ConnectorSourcesPanel.tsx`，嵌入 `pos-ui/app/settings/integrations/page.tsx`；表单由适配器 manifest 的 configFields/credentialFields 生成。
 - Runner：`connector-runner/`（Python 3.13，FastAPI + httpx + BeautifulSoup + Playwright）。严格 https、DNS 解析后拒绝私网/回环/链路本地/保留地址并检查重定向；浏览器请求逐请求校验；只读、不落盘凭据/cookie、不绕过验证码或二次验证。每个数据集在摘要中报告 `complete`：单页或遇到空页为 true，达到 `maxPages` 仍未到空页为 false。
 

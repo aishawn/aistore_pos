@@ -15,6 +15,15 @@
 | UI 类型检查 | `npx tsc --noEmit`（pos-ui） | PASS，exit 0 | 不证明运行时接口联调 |
 | UI 定向 lint | `npx eslint src/components/ConnectorSourcesPanel.tsx app/settings/integrations/page.tsx` | 0 errors，1 warning（effect 调异步刷新触发的 setState-in-effect 提示） | 非错误，未阻止检查 |
 
+## 线上部署验证（2026-12-16）
+
+- Dokploy POS Compose 最新部署 `b8f74741d18d4f0308f51faac9eafbb2f070c5de` 状态 **Done**；镜像 `orithos-backend`、`orithos-frontend`、`orithos-connector-runner` 构建成功并启动。
+- `https://skr.orithos.com.au/api/public/version` 返回前后端运行 SHA 均为 `b8f74741d18d4f0308f51faac9eafbb2f070c5de`。
+- Dokploy 容器列表：`orithos-pos-qeyai0-connector-runner-1` 为 `running Up ... (healthy)`；日志显示每 5 秒请求 `POST http://backend:8080/api/integrations/connectors/runner/claim` 并返回 `HTTP/1.1 200`（部署 `4085d03e` 时该请求因退役接口保护返回 410，`b8f74741` 修复后转为 200）。
+- 使用只读管理员 API 检查 `/api/integrations/connectors/sources`：返回 200、`code=0`、来源数 0。没有用合成来源替换真实来源，因此端到端抓取、测试连接、定时同步与映射/导入验收为 **NOT RUN**。
+- 共享环境真实业务写入：0（仅管理端只读查询；未修改业务账本）。
+- 部署修复：runner 镜像安装 `libatomic1` 后才能运行 Playwright 安装器；连接器管理与 runner 路由从退役接口 gate 放行。
+
 ## 证据与适用范围
 
 - 测试 session：[2026-12-16 connector sources foundation](../../../test-sessions/2026-12-16-connector-sources-foundation.md)。

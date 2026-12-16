@@ -1416,7 +1416,11 @@ public class ConnectorService {
     private String validateConfig(JsonNode adapter, String strategy, List<String> datasets,
                                   Map<String, Object> config) {
         Map<String, Object> safe = config == null ? Map.of() : config;
-        rejectSecretKeys(safe, "");
+        Set<String> declaredPaths = new HashSet<>();
+        for (JsonNode field : adapter.path("configFields")) {
+            declaredPaths.add(field.path("path").asText());
+        }
+        rejectSecretKeys(safe, "", declaredPaths);
         String json;
         try {
             json = objectMapper.writeValueAsString(safe);
@@ -1542,19 +1546,20 @@ public class ConnectorService {
         return current;
     }
 
-    private static void rejectSecretKeys(Object value, String label) {
+    static void rejectSecretKeys(Object value, String label, Set<String> declaredPaths) {
         if (value instanceof Map<?, ?> map) {
             for (Map.Entry<?, ?> entry : map.entrySet()) {
                 String key = String.valueOf(entry.getKey());
-                if (SECRET_KEY.matcher(key).matches()) {
+                String path = label.isBlank() ? key : label + "." + key;
+                if (!declaredPaths.contains(path) && SECRET_KEY.matcher(key).matches()) {
                     throw new BusinessException(40000,
                             "Connection secrets must be entered as credentials, not in source settings ("
-                                    + (label.isBlank() ? key : label + "." + key) + ").");
+                                    + path + ").");
                 }
-                rejectSecretKeys(entry.getValue(), label.isBlank() ? key : label + "." + key);
+                rejectSecretKeys(entry.getValue(), path, declaredPaths);
             }
         } else if (value instanceof List<?> list) {
-            for (Object item : list) rejectSecretKeys(item, label);
+            for (Object item : list) rejectSecretKeys(item, label, declaredPaths);
         }
     }
 

@@ -12,15 +12,17 @@
 - 部署方式：根 `docker-compose.yml` 增加 `connector-runner` 服务，随 POS 一起由 Dokploy 构建部署；容器内通过 `http://backend:8080` 调 POS API，runner 令牌复用 Compose 已传入的 `SHOPFRONT_INTEGRATION_TOKEN`；无需新建 Dokploy 服务或新密钥。
 - M2a 映射与库存导入：Settings → Integrations 的 Products 面板列出暂存商品、条码/名称建议匹配、手工映射、按条码批量匹配、按来源名称创建 `NOT_ACTIVE` 商品；库存导入只应用最近完整快照中已映射且同一 outlet 的商品，支持手动与 `import_policy.inventory=AUTO` 自动应用，并记录 `connector_import_run` 历史；runner 每个数据集摘要新增 `complete`，达到 `maxPages` 仍未空页视为不完整。
 - 验证：Java 定向测试 `ConnectorSecretCipherTest`、`ConnectorAdapterCatalogTest` 共 4 个测试通过；runner pytest 11/11 通过；一次性本地 PostgreSQL 18 临时库重复执行两份迁移与新增 SQL 冒烟通过；POS UI typecheck 通过，定向 ESLint 0 错误/1 条 effect 警告。
+- 部署验证（2026-12-16）：Dokploy POS Compose 部署 `b8f74741` Done；`https://skr.orithos.com.au/api/public/version` 前后端运行 SHA 均为 `b8f74741`；`connector-runner` 容器 running (healthy)，日志显示每 5 秒向 `http://backend:8080/api/integrations/connectors/runner/claim` 请求并返回 HTTP 200。
+- 部署中修复的两个发布阻断：镜像缺少 `libatomic1` 导致 Playwright 安装失败（`4085d03e`）；`LegacyApiWriteProtectionFilter` 把 `/api/integrations/**` 列为退役接口使 runner claim 返回 410（`b8f74741`）。
 
 ## 问题与下一步
 
 | 问题 ID | 优先级 | 问题 / 证据 | 状态 | 负责人 | 下一步 / 关闭条件 |
 |---|---|---|---|---|---|
 | CONN-001 | P1 | 销售、商品价格/税与商品自动启用仍未入账：销售和价格/税只保存在暂存，自动导入仅支持 inventory | OPEN | 待指定 | 完成带完整性门禁和幂等键的销售/价格导入设计、实现与回归；未映射行保持待处理 |
-| CONN-002 | P1 | `connector-runner` 已加入 POS Compose 并随代码推送部署；尚需运行后确认 runner 容器健康、领取任务与真实来源只读验收（当前无真实来源凭据） | OPEN | 待指定 | 用实际运行 SHA、迁移结果、健康检查与真实来源只读运行证据关闭 |
+| CONN-002 | P1 | 部署已完成：`b8f74741` 前后端运行 SHA 一致，`connector-runner` 容器 healthy，claim 持续 HTTP 200；详见部署 session | CLOSED | 集成 owner | 已用运行 SHA、容器健康与 claim 日志关闭；真实来源验收见 CONN-004 |
 | CONN-003 | P1 | 只有 `generic-portal` v1；特殊站点结构需要新增适配器代码并随 runner 发布 | OPEN | 待指定 | 按真实来源逐个实现适配器与脱敏 fixture 回归，并在 UI manifest 中登记 |
-| CONN-004 | P1 | 无真实来源站点验证；本地测试只使用 HTTP fixture 与假 POS 客户端 | OPEN | 待指定 | 用已获授权的真实来源账号完成测试连接、一次手动同步、一次定时同步与只读对账 |
+| CONN-004 | P1 | 无真实来源站点验证；线上来源数为 0；本地测试只使用 HTTP fixture 与假 POS 客户端 | OPEN | 待指定 | 在 UI 配置一个已获授权的真实来源账号，完成测试连接、一次手动同步、一次定时同步与只读对账 |
 | CONN-005 | P2 | 暂存未定义原始 payload 保留期/清理任务 | OPEN | 待指定 | 实现保留期清理与账本保留策略分离，并在设计/验证中记录 |
 
 ## 验证闭环
