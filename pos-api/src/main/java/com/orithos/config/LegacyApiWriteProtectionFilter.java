@@ -122,6 +122,12 @@ public final class LegacyApiWriteProtectionFilter extends OncePerRequestFilter {
         if (path.equals("/api/integrations/shopfront") || path.startsWith("/api/integrations/shopfront/")) {
             return false;
         }
+        // Connector configuration uses authenticated store permissions and the
+        // runner callbacks use their own service/run tokens, so they are not
+        // part of the retired Classic integration bridge.
+        if (path.equals("/api/integrations/connectors") || path.startsWith("/api/integrations/connectors/")) {
+            return false;
+        }
         // Outlet-scoped Orithos ledger reports are live; keep Classic/reference
         // reporting routes (POST /api/reports, saved-report CRUD, etc.) gated.
         if ("GET".equalsIgnoreCase(method)

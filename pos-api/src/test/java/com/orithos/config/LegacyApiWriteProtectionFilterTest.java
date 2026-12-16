@@ -352,6 +352,26 @@ class LegacyApiWriteProtectionFilterTest {
     }
 
     @Test
+    void connectorRoutesPassThroughInNativePosOnlyMode() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (var route : new String[][]{
+                {"GET", "/api/integrations/connectors/adapters"},
+                {"POST", "/api/integrations/connectors/sources"},
+                {"PUT", "/api/integrations/connectors/sources/7"},
+                {"POST", "/api/integrations/connectors/runner/claim"},
+                {"POST", "/api/integrations/connectors/runner/runs/3/records"},
+                {"POST", "/api/integrations/connectors/runner/runs/3/finish"}
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest(route[0], route[1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), route[0] + " " + route[1]);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+    }
+
+    @Test
     void appUserManagementRemainsAvailableInNativePosOnlyMode() throws Exception {
         LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/users");
