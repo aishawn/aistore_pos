@@ -54,6 +54,7 @@ Dokploy Compose services:
 - POS: <https://dokploy.orithos.com.au/dashboard/project/ewJIOao2VS7KNdhRg7rzn/environment/9RNFH68veP4p9K47vtMfl/services/compose/V3BuMZuSCowVe-OKWIR6J>
 - AI services: <https://dokploy.orithos.com.au/dashboard/project/ewJIOao2VS7KNdhRg7rzn/environment/9RNFH68veP4p9K47vtMfl/services/compose/n9P_rkiIncyltEzhq6gRP>
 - Shopfront crawler: <https://dokploy.orithos.com.au/dashboard/project/ewJIOao2VS7KNdhRg7rzn/environment/9RNFH68veP4p9K47vtMfl/services/compose/JHfNJMWCJGqpq0_5aovzZ?tab=deployments>
+- Connector runner: the `connector-runner` service inside the POS Compose stack (same project as POS; internal health `:8000/healthz`). It reuses `SHOPFRONT_INTEGRATION_TOKEN` for POS authentication and no separate secret is required.
 
 Credentials are held only in ignored local env files or Dokploy Secrets. Do not copy values into Git, command output, screenshots, handoffs, or test reports. The owner authorizes relevant local or Dokploy environment changes; change only variables needed for the task, verify the target service/environment, and report names and results without values.
 

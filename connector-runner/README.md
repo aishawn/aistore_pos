@@ -30,7 +30,7 @@ POS-side variables (set only in the POS service; never in Git):
 
 | Variable | Meaning |
 |---|---|
-| `CONNECTOR_SECRET_KEY` | Optional base64-encoded 32-byte AES key for stored credentials. When omitted, the connector derives a dedicated subkey from `POS_API_WEBHOOK_ENCRYPTION_KEY` (or `TOKEN_ENCRYPTION_KEY`), so no new encryption secret is required |
+| `CONNECTOR_SECRET_KEY` | Optional base64-encoded 32-byte AES key for stored credentials. When omitted, the connector derives a dedicated subkey from `POS_API_WEBHOOK_ENCRYPTION_KEY`, `TOKEN_ENCRYPTION_KEY`, or `SHOPFRONT_INTEGRATION_TOKEN` (in that order), so no new encryption secret is required |
 | `CONNECTOR_RUNNER_TOKEN` | Optional override for the shared runner service token. When omitted, `SHOPFRONT_INTEGRATION_TOKEN` is reused |
 | `CONNECTOR_SCHEDULER_ENABLED` | `true` by default; set `false` to pause queueing |
 | `CONNECTOR_SCHEDULER_DELAY_MS` | Scheduler poll delay, default 30000 |
@@ -43,10 +43,13 @@ cd connector-runner
 python -m pytest -q
 ```
 
-The container exposes `GET /healthz`. Deploy it as a separate service (for
-example Dokploy) on the same network as the POS, with outbound access to the
-POS API and to the approved source sites. No inbound route other than health
-is required.
+The POS Compose stack (root `docker-compose.yml`) includes this worker as the
+`connector-runner` service. Dokploy builds it together with the POS app on the
+same Compose network; the worker calls `http://backend:8080` and receives the
+existing `SHOPFRONT_INTEGRATION_TOKEN` from the Compose environment. No new
+secret or separate Dokploy service is required. The container exposes
+`GET /healthz` internally on port 8000 and needs outbound access to the POS
+API and to the approved source sites; no inbound public route is required.
 
 ```powershell
 docker build -t orithos-connector-runner .

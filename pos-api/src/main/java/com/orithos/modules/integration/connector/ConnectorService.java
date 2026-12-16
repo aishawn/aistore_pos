@@ -150,7 +150,7 @@ public class ConnectorService {
         String credentialJson = validateCredential(adapter, request.credential(), true);
         if (!cipher.configured()) {
             throw new BusinessException(50300,
-                    "Credential encryption is not configured (CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY).");
+                    "Credential encryption is not configured (CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY/SHOPFRONT_INTEGRATION_TOKEN).");
         }
         Instant now = Instant.now();
         Long id = jdbc.queryForObject("""

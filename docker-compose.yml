@@ -161,6 +161,37 @@ services:
     volumes:
       - rfq-requests:/var/lib/orithos/rfq
 
+  # Read-only username/password connector worker. Reuses the existing POS
+  # service token (SHOPFRONT_INTEGRATION_TOKEN) unless CONNECTOR_RUNNER_TOKEN
+  # is provided, and talks to the backend over the Compose network.
+  connector-runner:
+    build:
+      context: ./connector-runner
+      dockerfile: Dockerfile
+    image: orithos-connector-runner:latest
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      POS_BASE_URL: ${CONNECTOR_RUNNER_POS_BASE_URL:-http://backend:8080}
+      CONNECTOR_RUNNER_TOKEN: ${CONNECTOR_RUNNER_TOKEN:-}
+      SHOPFRONT_INTEGRATION_TOKEN: ${SHOPFRONT_INTEGRATION_TOKEN:-}
+      CONNECTOR_RUNNER_POLL_SECONDS: ${CONNECTOR_RUNNER_POLL_SECONDS:-5}
+      CONNECTOR_RUNNER_HEARTBEAT_SECONDS: ${CONNECTOR_RUNNER_HEARTBEAT_SECONDS:-30}
+      CONNECTOR_RUNNER_BATCH_SIZE: ${CONNECTOR_RUNNER_BATCH_SIZE:-200}
+    expose:
+      - "8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
 volumes:
   rfq-requests:
   # Keep legacy crawler data available for rollback; remove only after an explicit backup and cleanup plan.

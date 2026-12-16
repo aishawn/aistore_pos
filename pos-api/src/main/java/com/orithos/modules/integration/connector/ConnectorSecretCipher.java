@@ -30,13 +30,17 @@ public class ConnectorSecretCipher {
     public ConnectorSecretCipher(
             @Value("${CONNECTOR_SECRET_KEY:}") String configured,
             @Value("${POS_API_WEBHOOK_ENCRYPTION_KEY:}") String webhookKey,
-            @Value("${TOKEN_ENCRYPTION_KEY:}") String tokenEncryptionKey) {
+            @Value("${TOKEN_ENCRYPTION_KEY:}") String tokenEncryptionKey,
+            @Value("${SHOPFRONT_INTEGRATION_TOKEN:}") String shopfrontIntegrationToken) {
         if (configured != null && !configured.isBlank()) {
             this.key = parseKey(configured);
         } else {
             String root = webhookKey != null && !webhookKey.isBlank()
                     ? webhookKey
-                    : (tokenEncryptionKey != null && !tokenEncryptionKey.isBlank() ? tokenEncryptionKey : null);
+                    : (tokenEncryptionKey != null && !tokenEncryptionKey.isBlank()
+                    ? tokenEncryptionKey
+                    : (shopfrontIntegrationToken != null && !shopfrontIntegrationToken.isBlank()
+                    ? shopfrontIntegrationToken : null));
             this.key = root == null ? null : deriveConnectorKey(root);
         }
     }
@@ -49,7 +53,7 @@ public class ConnectorSecretCipher {
         if (key == null) {
             throw new BusinessException(50300,
                     "Credential encryption is not configured "
-                            + "(set CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY).");
+                            + "(set CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY/SHOPFRONT_INTEGRATION_TOKEN).");
         }
         try {
             byte[] iv = new byte[IV_BYTES];
@@ -68,7 +72,7 @@ public class ConnectorSecretCipher {
         if (key == null) {
             throw new BusinessException(50300,
                     "Credential encryption is not configured "
-                            + "(set CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY).");
+                            + "(set CONNECTOR_SECRET_KEY or an existing webhook/TOKEN_ENCRYPTION_KEY/SHOPFRONT_INTEGRATION_TOKEN).");
         }
         try {
             String[] parts = value.split("\\.", 2);
