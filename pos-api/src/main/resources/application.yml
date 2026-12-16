@@ -145,6 +145,12 @@ app:
     timeout-seconds: ${AI_GATEWAY_TIMEOUT_SECONDS:20}
     conversation-memory-turns: ${AI_CONVERSATION_MEMORY_TURNS:6}
     conversation-memory-ttl-minutes: ${AI_CONVERSATION_MEMORY_TTL_MINUTES:120}
+    manager-brief:
+      # Pre-generate today's brief in the background; the endpoint skips stores that already have it.
+      warmup:
+        enabled: ${AI_MANAGER_BRIEF_WARMUP_ENABLED:true}
+        initial-delay-ms: ${AI_MANAGER_BRIEF_WARMUP_INITIAL_DELAY_MS:60000}
+        check-ms: ${AI_MANAGER_BRIEF_WARMUP_CHECK_MS:600000}
     report:
       username: ${AI_REPORT_RO_USER:orithos_ai_ro}
       # Never use a source-controlled fallback for the tenant reporting account.

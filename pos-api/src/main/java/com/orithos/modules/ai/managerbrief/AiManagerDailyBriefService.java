@@ -83,6 +83,33 @@ public class AiManagerDailyBriefService {
             return response(existing, tenant);
         }
 
+        AiManagerDailyBriefRow row = generate(tenant, outletId, zone, businessDate);
+        if (refresh) recordEvent(row.getId(), tenant, outletId, null, "REFRESHED");
+        recordEvent(row.getId(), tenant, outletId, null, "VIEWED");
+        return response(row, tenant);
+    }
+
+    /**
+     * Pre-generates the current business day's brief when it is missing. The warmup
+     * scheduler calls this so the first manager view reads the stored brief instead
+     * of waiting for model explanations. No user view/refresh event is recorded.
+     */
+    @Transactional
+    public boolean warm(TenantContext tenant) {
+        long outletId = requireOutlet(tenant);
+        ZoneId zone = businessTimezone.zoneForVendor(tenant.vendorId());
+        LocalDate businessDate = LocalDate.now(zone);
+        lock(tenant.vendorId(), outletId, businessDate);
+        if (mapper.findLatest(tenant.vendorId(), outletId, businessDate) != null) {
+            return false;
+        }
+        generate(tenant, outletId, zone, businessDate);
+        return true;
+    }
+
+    /** Builds and stores the next brief revision. Callers own the advisory lock and user events. */
+    private AiManagerDailyBriefRow generate(TenantContext tenant, long outletId, ZoneId zone,
+                                           LocalDate businessDate) {
         ReplenishmentWorkspaceView facts = replenishment.plan(tenant, 21, true, false);
         BriefBuild build = buildPayload(tenant, facts);
         AiManagerDailyBriefRow row = new AiManagerDailyBriefRow();
@@ -97,9 +124,7 @@ public class AiManagerDailyBriefService {
         row.setModelStatus(build.modelStatus());
         row.setCreatedAt(Instant.now());
         mapper.insert(row);
-        if (refresh) recordEvent(row.getId(), tenant, outletId, null, "REFRESHED");
-        recordEvent(row.getId(), tenant, outletId, null, "VIEWED");
-        return response(row, tenant);
+        return row;
     }
 
     @Transactional

@@ -25,7 +25,9 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
@@ -55,6 +57,53 @@ class AiManagerDailyBriefServiceTest {
         assertEquals(4, response.revision());
         verify(replenishment, never()).plan(any(), any(Integer.class), any(Boolean.class), any(Boolean.class));
         verify(mapper).insertEvent(row.getId(), 55L, 87L, 7L, null, "VIEWED");
+    }
+
+    @Test
+    void warmGeneratesTheDaysBriefWithoutRecordingAUserView() {
+        var mapper = mock(AiManagerDailyBriefMapper.class);
+        var replenishment = mock(ReplenishmentWorkspaceService.class);
+        var zones = mock(BusinessTimezoneService.class);
+        var provider = mock(ObjectProvider.class);
+        var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
+        var objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(replenishment.plan(TENANT, 21, true, false)).thenReturn(emptyFacts());
+        doAnswer(invocation -> {
+            AiManagerDailyBriefRow row = invocation.getArgument(0);
+            row.setId(41L);
+            return 1;
+        }).when(mapper).insert(any(AiManagerDailyBriefRow.class));
+
+        boolean warmed = service(mapper, replenishment, zones, objectMapper, provider, jdbc).warm(TENANT);
+
+        assertTrue(warmed);
+        verify(replenishment).plan(TENANT, 21, true, false);
+        verify(mapper).insert(any(AiManagerDailyBriefRow.class));
+        verify(mapper, never()).insertEvent(any(Long.class), any(Long.class), any(Long.class),
+                any(Long.class), any(), any());
+    }
+
+    @Test
+    void warmSkipsAnExistingBriefWithoutGeneratingOrRecordingAView() throws Exception {
+        var mapper = mock(AiManagerDailyBriefMapper.class);
+        var replenishment = mock(ReplenishmentWorkspaceService.class);
+        var zones = mock(BusinessTimezoneService.class);
+        var provider = mock(ObjectProvider.class);
+        var jdbc = mock(JdbcTemplate.class);
+        var objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
+        when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(mapper.findLatest(55L, 87L, today)).thenReturn(storedBrief(objectMapper, today, 1));
+
+        boolean warmed = service(mapper, replenishment, zones, objectMapper, provider, jdbc).warm(TENANT);
+
+        assertFalse(warmed);
+        verify(replenishment, never()).plan(any(), any(Integer.class), any(Boolean.class), any(Boolean.class));
+        verify(mapper, never()).insert(any(AiManagerDailyBriefRow.class));
+        verify(mapper, never()).insertEvent(any(Long.class), any(Long.class), any(Long.class),
+                any(Long.class), any(), any());
     }
 
     @Test
