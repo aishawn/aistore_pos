@@ -100,7 +100,8 @@ public class AiManagerDailyBriefService {
         ZoneId zone = businessTimezone.zoneForVendor(tenant.vendorId());
         LocalDate businessDate = LocalDate.now(zone);
         lock(tenant.vendorId(), outletId, businessDate);
-        if (mapper.findLatest(tenant.vendorId(), outletId, businessDate) != null) {
+        AiManagerDailyBriefRow existing = mapper.findLatest(tenant.vendorId(), outletId, businessDate);
+        if (existing != null && !(existing.getRevision() <= 1 && isProviderFailure(existing.getModelStatus()))) {
             return false;
         }
         generate(tenant, outletId, zone, businessDate);

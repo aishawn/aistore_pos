@@ -107,6 +107,57 @@ class AiManagerDailyBriefServiceTest {
     }
 
     @Test
+    void warmRetriesAFirstRevisionProviderFailure() throws Exception {
+        var mapper = mock(AiManagerDailyBriefMapper.class);
+        var replenishment = mock(ReplenishmentWorkspaceService.class);
+        var zones = mock(BusinessTimezoneService.class);
+        var provider = mock(ObjectProvider.class);
+        var jdbc = mock(JdbcTemplate.class);
+        stubStoreSignals(jdbc);
+        var objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
+        var failed = storedBrief(objectMapper, today, 1);
+        failed.setModelStatus("TEMPLATE_PROVIDER_FAILURE");
+        when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(mapper.findLatest(55L, 87L, today)).thenReturn(failed);
+        when(mapper.maxRevision(55L, 87L, today)).thenReturn(1);
+        when(replenishment.plan(TENANT, 21, true, false)).thenReturn(emptyFacts());
+        doAnswer(invocation -> {
+            AiManagerDailyBriefRow row = invocation.getArgument(0);
+            row.setId(43L);
+            return 1;
+        }).when(mapper).insert(any(AiManagerDailyBriefRow.class));
+
+        boolean warmed = service(mapper, replenishment, zones, objectMapper, provider, jdbc).warm(TENANT);
+
+        assertTrue(warmed);
+        verify(replenishment).plan(TENANT, 21, true, false);
+        verify(mapper, never()).insertEvent(any(Long.class), any(Long.class), any(Long.class),
+                any(Long.class), any(), any());
+    }
+
+    @Test
+    void warmDoesNotRetryARepeatedProviderFailure() throws Exception {
+        var mapper = mock(AiManagerDailyBriefMapper.class);
+        var replenishment = mock(ReplenishmentWorkspaceService.class);
+        var zones = mock(BusinessTimezoneService.class);
+        var provider = mock(ObjectProvider.class);
+        var jdbc = mock(JdbcTemplate.class);
+        var objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
+        var today = LocalDate.now(ZoneId.of("Australia/Melbourne"));
+        var failed = storedBrief(objectMapper, today, 2);
+        failed.setModelStatus("TEMPLATE_PROVIDER_FAILURE");
+        when(zones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(mapper.findLatest(55L, 87L, today)).thenReturn(failed);
+
+        boolean warmed = service(mapper, replenishment, zones, objectMapper, provider, jdbc).warm(TENANT);
+
+        assertFalse(warmed);
+        verify(replenishment, never()).plan(any(), any(Integer.class), any(Boolean.class), any(Boolean.class));
+        verify(mapper, never()).insert(any(AiManagerDailyBriefRow.class));
+    }
+
+    @Test
     void reopeningAfterAProviderFailureRegeneratesInsteadOfServingTheDegradedBrief() throws Exception {
         var mapper = mock(AiManagerDailyBriefMapper.class);
         var replenishment = mock(ReplenishmentWorkspaceService.class);
