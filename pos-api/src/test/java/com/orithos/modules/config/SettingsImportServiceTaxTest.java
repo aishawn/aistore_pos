@@ -98,6 +98,18 @@ class SettingsImportServiceTaxTest {
     }
 
     @Test
+    void preservesShopfrontExcludingGstZeroRate() throws Exception {
+        var catalogues = new ObjectMapper().readTree("""
+                {"tax_rates":[{"name":"Excluding GST","amount":0,"isDefault":false}]}
+                """);
+
+        service.promote("skr", 87L, false, catalogues);
+
+        verify(taxRates).insert(org.mockito.ArgumentMatchers.argThat(rate ->
+                "Excluding GST".equals(rate.getName()) && BigDecimal.ZERO.compareTo(rate.getAmount()) == 0));
+    }
+
+    @Test
     void updatesExistingPaymentMethodTypeFromShopfront() throws Exception {
         PaymentMethod eftpos = new PaymentMethod();
         eftpos.setName("EFTPOS");

@@ -4686,10 +4686,13 @@ public class ShopfrontIntegrationController {
             return new BigDecimal(matcher.group(1));
         }
         String key = name.trim().toLowerCase(Locale.ROOT);
-        if (key.contains("free") || key.equals("no gst") || key.equals("free")) {
+        if (key.contains("free") || key.equals("no gst") || key.equals("free")
+                || key.equals("excluding gst") || key.equals("ex gst")
+                || key.equals("gst exclusive")) {
             return BigDecimal.ZERO;
         }
-        // Including GST / Excluding GST / GST → standard AU 10%.
+        // Including GST / GST → standard AU 10%. Shopfront's "Excluding GST"
+        // label is configured as a 0% source rate and is preserved as such.
         return BigDecimal.TEN;
     }
 

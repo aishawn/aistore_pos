@@ -1493,6 +1493,8 @@ class ShopfrontIntegrationControllerTest {
         assertEquals(new java.math.BigDecimal("0.0"), ShopfrontIntegrationController.taxRateAmountFromName("0.0% GST"));
         assertEquals(java.math.BigDecimal.TEN, ShopfrontIntegrationController.taxRateAmountFromName("Including GST"));
         assertEquals(java.math.BigDecimal.ZERO, ShopfrontIntegrationController.taxRateAmountFromName("GST Free"));
+        assertEquals(java.math.BigDecimal.ZERO, ShopfrontIntegrationController.taxRateAmountFromName("Excluding GST"));
+        assertEquals(java.math.BigDecimal.ZERO, ShopfrontIntegrationController.taxRateAmountFromName("GST exclusive"));
     }
 
     @Test
