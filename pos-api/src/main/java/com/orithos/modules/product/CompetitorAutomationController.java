@@ -5,6 +5,7 @@ import com.orithos.common.BusinessException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -104,15 +105,25 @@ public class CompetitorAutomationController {
     }
 
     public record RunFinishRequest(
+            @Schema(description = "Outlet identifier.", example = "1")
             @NotNull @Positive Long outletId,
+            @Schema(description = "Run status.", example = "COMPLETED")
             String status,
+            @Schema(description = "Number of products targeted by the run.", example = "12")
             Integer productsTargeted,
+            @Schema(description = "Number of product families targeted.", example = "8")
             Integer familiesTargeted,
+            @Schema(description = "Number of requests issued to the source.", example = "12")
             Integer requestsIssued,
+            @Schema(description = "Number of observations inserted.", example = "6")
             Integer observationsInserted,
+            @Schema(description = "Number of observations skipped.", example = "3")
             Integer observationsSkipped,
+            @Schema(description = "Error code when the run failed.")
             String errorCode,
+            @Schema(description = "Operator-facing notes for the run.")
             String notes,
+            @Schema(description = "Egress IP address used by the run.", example = "203.0.113.10")
             String egressIp) {
         public RunFinishRequest {
             productsTargeted = productsTargeted == null ? 0 : productsTargeted;

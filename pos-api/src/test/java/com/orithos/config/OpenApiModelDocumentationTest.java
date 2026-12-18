@@ -7,11 +7,14 @@ import com.orithos.modules.apikey.ApiTokenService;
 import com.orithos.modules.apikey.ApiTokenView;
 import com.orithos.modules.ai.dto.AssistantResponse;
 import com.orithos.modules.ai.dto.AssistantCard;
+import com.orithos.modules.ai.command.AiCommandDtos;
 import com.orithos.modules.ai.forecast.ForecastDtos;
+import com.orithos.modules.ai.forecast.StockoutLossView;
 import com.orithos.modules.ai.grocery.GroceryRecommendCard;
 import com.orithos.modules.ai.invoice.InvoiceScanResponse;
 import com.orithos.modules.ai.invoice.InvoiceScanSessionDtos;
 import com.orithos.modules.ai.managerbrief.AiManagerDailyBriefResponse;
+import com.orithos.modules.ai.report.AiReportMetricsResponse;
 import com.orithos.modules.ai.replenishment.AssistantReplenishmentPreviewResponse;
 import com.orithos.modules.ai.replenishment.AssistantStoreOpportunitiesBriefResponse;
 import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceView;
@@ -29,17 +32,22 @@ import com.orithos.modules.bulkprice.BulkPriceEditService;
 import com.orithos.modules.customer.Customer;
 import com.orithos.modules.customer.CustomerDetail;
 import com.orithos.modules.customer.CustomerGroup;
+import com.orithos.modules.customer.CustomerGroupRevision;
+import com.orithos.modules.customer.CustomerRevision;
 import com.orithos.modules.customerpayment.CustomerPayment;
 import com.orithos.modules.customerpayment.CustomerPaymentAllocation;
 import com.orithos.modules.giftcard.GiftCard;
 import com.orithos.modules.giftcard.GiftCardMovement;
 import com.orithos.modules.integration.connector.ConnectorService;
 import com.orithos.modules.eftpos.dto.RegisterEftposBindingView;
+import com.orithos.modules.eftpos.dto.EftposAttemptView;
 import com.orithos.modules.order.CreateOrderRequest;
 import com.orithos.modules.order.CreateReceiveRequest;
 import com.orithos.modules.order.Order;
 import com.orithos.modules.order.OrderProduct;
 import com.orithos.modules.product.Product;
+import com.orithos.modules.product.CompetitorAutomationController;
+import com.orithos.modules.product.ProductRevision;
 import com.orithos.modules.product.ProductBarcode;
 import com.orithos.modules.product.ProductInventory;
 import com.orithos.modules.product.ProductPrice;
@@ -61,6 +69,8 @@ import com.orithos.modules.sale.SalePayment;
 import com.orithos.modules.sale.dto.CheckoutResponse;
 import com.orithos.modules.sale.dto.CheckoutRequest;
 import com.orithos.modules.sale.dto.RefundResponse;
+import com.orithos.modules.stocktake.StocktakeProduct;
+import com.orithos.modules.stocktake.StocktakeProductLine;
 import com.orithos.modules.supplier.Supplier;
 import com.orithos.modules.supplier.SupplierAdditionalContact;
 import com.orithos.modules.supplier.SupplierDetail;
@@ -76,6 +86,7 @@ import com.orithos.tenant.PlatformAdminAuditEntry;
 import com.orithos.tenant.AdminTenantController;
 import com.orithos.tenant.PlatformAlert;
 import com.orithos.tenant.PlatformFailureEvent;
+import com.orithos.tenant.PublicSignupController;
 import com.orithos.tenant.TenantProvisionAttemptDetails;
 import com.orithos.tenant.TenantProvisionAttemptStep;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -144,6 +155,16 @@ class OpenApiModelDocumentationTest {
                 AssistantCard.class, SecurityEvent.class, InvoiceScanSessionDtos.LineInput.class,
                 AiManagerDailyBriefResponse.class, TenantProvisionAttemptStep.class,
                 CompetitorPriceOverviewService.Summary.class,
+                PublicSignupController.SignupRequest.class,
+                AiReportMetricsResponse.PathMetric.class,
+                CompetitorPriceOverviewService.Comparison.class,
+                CompetitorPriceOverviewService.Overview.class,
+                AiCommandDtos.CommandResponse.class,
+                StocktakeProductLine.class, StocktakeProduct.class,
+                StockoutLossView.class, StockoutLossView.Item.class,
+                CompetitorAutomationController.RunFinishRequest.class,
+                ProductRevision.class, CustomerRevision.class, CustomerGroupRevision.class,
+                EftposAttemptView.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

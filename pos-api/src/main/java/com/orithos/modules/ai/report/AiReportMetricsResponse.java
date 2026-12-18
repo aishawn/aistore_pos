@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.report;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -28,14 +30,23 @@ public record AiReportMetricsResponse(
     ) {}
 
     public record PathMetric(
+            @Schema(description = "Report path or grouping key.", example = "sales_summary")
             String path,
+            @Schema(description = "Total report requests.", example = "120")
             long requests,
+            @Schema(description = "Allowed requests.", example = "115")
             long allowed,
+            @Schema(description = "Rejected requests.", example = "5")
             long rejected,
+            @Schema(description = "Allowed request ratio from 0 to 1.", example = "0.9583")
             double allowedRate,
+            @Schema(description = "Average latency in milliseconds.", example = "240.5")
             double averageLatencyMs,
+            @Schema(description = "50th percentile latency in milliseconds.", example = "210")
             Integer p50LatencyMs,
+            @Schema(description = "95th percentile latency in milliseconds.", example = "480")
             Integer p95LatencyMs,
+            @Schema(description = "Estimated token count from stored prompt/SQL character counts.", example = "12500")
             long estimatedTokens
     ) {}
 

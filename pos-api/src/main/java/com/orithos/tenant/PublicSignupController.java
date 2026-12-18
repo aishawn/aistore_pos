@@ -4,6 +4,7 @@ import com.orithos.common.ApiResult;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -32,14 +33,23 @@ public class PublicSignupController {
     }
 
     public record SignupRequest(
+            @Schema(description = "Organisation (tenant) display name.")
             @NotBlank String organisationName,
+            @Schema(description = "Desired tenant subdomain.", example = "skr")
             @NotBlank String subdomain,
+            @Schema(description = "Owner display name.")
             @NotBlank String ownerName,
+            @Schema(description = "Owner login username.", example = "admin")
             @NotBlank String username,
+            @Schema(description = "Owner email address.", example = "owner@example.com")
             @NotBlank String email,
+            @Schema(description = "Initial owner password.")
             @NotBlank String password,
+            @Schema(description = "Owner phone number.")
             String phone,
+            @Schema(description = "Initial outlets to provision.")
             List<TenantProvisionService.OutletSpec> outlets,
+            @Schema(description = "Whether to provision sample/dummy data.", example = "false")
             Boolean dummyData
     ) {}
 

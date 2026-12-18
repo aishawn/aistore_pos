@@ -427,9 +427,29 @@ public class CompetitorPriceOverviewService {
         return Math.round(value * 10000d) / 10000d;
     }
 
-    public record Overview(String generatedAt, long vendorId, long outletId, String timezone, int windowDays,
-                           int topN, Summary summary, List<SourceView> sources, List<RunView> runs,
-                           List<ItemView> items, long asOfEpochSeconds) {
+    public record Overview(
+            @Schema(description = "Timestamp when the overview was generated.", example = "2026-12-18T01:02:03Z")
+            String generatedAt,
+            @Schema(description = "Vendor identifier.", example = "55")
+            long vendorId,
+            @Schema(description = "Outlet identifier.", example = "87")
+            long outletId,
+            @Schema(description = "Business timezone.", example = "Australia/Melbourne")
+            String timezone,
+            @Schema(description = "Observation window in days.", example = "14")
+            int windowDays,
+            @Schema(description = "Maximum number of products returned.", example = "50")
+            int topN,
+            @Schema(description = "Overview summary counts.")
+            Summary summary,
+            @Schema(description = "Competitor sources.")
+            List<SourceView> sources,
+            @Schema(description = "Recent automated runs.")
+            List<RunView> runs,
+            @Schema(description = "Product comparison items.")
+            List<ItemView> items,
+            @Schema(description = "Generation time as epoch seconds.", example = "1766000000")
+            long asOfEpochSeconds) {
     }
 
     public record Summary(
@@ -624,9 +644,26 @@ public class CompetitorPriceOverviewService {
             Double gapPct) {
     }
 
-    public record Comparison(double ourQuantity, double ourUnitPrice, double ourPackPrice, String lowestSource,
-                             Double lowestUnitPrice, Double gapPct, Double dmUnitPrice, boolean dmBelowCost,
-                             List<SourcePrice> sources) {
+    public record Comparison(
+            @Schema(description = "Our pricing tier quantity used for comparison.", example = "1")
+            double ourQuantity,
+            @Schema(description = "Our unit price for the selected tier.", example = "24.99")
+            double ourUnitPrice,
+            @Schema(description = "Our pack price for the selected tier.", example = "24.99")
+            double ourPackPrice,
+            @Schema(description = "Source key with the lowest unit price.", example = "dan-murphys")
+            String lowestSource,
+            @Schema(description = "Lowest competitor unit price.", example = "22.72")
+            Double lowestUnitPrice,
+            @Schema(description = "Relative gap versus the lowest competitor price: ourUnitPrice / "
+                    + "lowestUnitPrice - 1. For example 0.10 means we are 10% higher.", example = "0.10")
+            Double gapPct,
+            @Schema(description = "Dan Murphy's unit price when matched.", example = "22.72")
+            Double dmUnitPrice,
+            @Schema(description = "Whether Dan Murphy's unit price is below cost plus 8%.", example = "false")
+            boolean dmBelowCost,
+            @Schema(description = "Per-source prices included in the comparison.")
+            List<SourcePrice> sources) {
     }
 
     public record ItemView(
