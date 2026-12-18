@@ -23,7 +23,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   第四轮开放库存列表与 Express 盘点后为 439 个；第五轮开放促销读取后为 441 个；第六轮开放礼品卡
   读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
   为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个；
-  第十九轮开放未来价格/成本只读后为 456 个），
+  第十九轮开放未来价格/成本只读后为 456 个；第二十轮开放厨房屏只读后为 458 个），
   覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
@@ -85,7 +85,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 仍由门禁返回 410 的主要功能域（不是本次文档变更造成的，而是现有原生账本边界）：
 
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
-- 礼品卡发放/核销/导入导出、促销写入、通知/推送设备、票据模板/货架标签、厨房屏
+- 礼品卡发放/核销/导入导出、促销写入、通知/推送设备、票据模板/货架标签、厨房屏写入
 - 未来成本/未来价格写入、限价、快捷菜单、安全事件、邮件日志、资源锁
 - 客户导出/对账单/合并/客户付款写入；部分供应链写入；部分报表与门店寄存器路由
 
@@ -114,8 +114,8 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `b8603c76`
-  的生产文档中 3400 个属性里 1420 个已有 description（41.8%），90 个有 example，其余生成式
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `21ada642`
+  的生产文档中 3401 个属性里 1421 个已有 description（41.8%），91 个有 example，其余生成式
   schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
@@ -878,6 +878,34 @@ OpenApiConfigTest 4 通过。
   3400 个属性，1420 个有 description（41.8%），90 个有 example。
 - 生产未执行未来价格/成本写入；只读验证创建并撤销了临时 `pricing:read` API Token。
 
+## 厨房屏只读列表与详情（2026-12-18 第二十轮）
+
+继续按先只读后写入的原则开放 P2 管理工具：
+
+- `GET /api/kitchen-screens`
+- `GET /api/kitchen-screens/{id}`
+
+实现要点：
+
+- 两个接口都要求 `settings.view`，按当前 vendor/outlet 过滤；跨 outlet 或不存在的 ID 返回
+  `404`。
+- API Token 沿用 `settings:read` 模块映射；写入仍由 `LegacyApiPolicy` 返回 410。
+- `KitchenScreen` 增加只读 `outletId` 字段及 OpenAPI 说明。`rules` 字段保持数据库 JSONB 的
+  字符串形式返回，本轮不改变 JSON 结构。
+- 上线前只读数据库检查：`kitchen_screen` 表当前为空。
+
+测试：KitchenScreenScopeTest 5、LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4 通过。
+
+线上只读验证（2026-12-18，运行版本 `21ada642`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `21ada642`。
+- `verify_kitchen_read_api.py` 11/11 通过：两店 `settings:read` token 可列出厨房屏；
+  `/api/kitchen-screens/1` 在不存在/跨 outlet 时返回 `404/40400`；未认证列表返回 `401`；
+  OpenAPI 中两个路径只发布 `GET`。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 356 个 path、458 个操作、600 个 schema、
+  3401 个属性，1421 个有 description（41.8%），91 个有 example。
+- 生产未执行厨房屏写入；只读验证创建并撤销了临时 `settings:read` API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -942,9 +970,9 @@ OpenApiConfigTest 4 通过。
 
 **P2：其余管理工具**
 
-- 未来成本/未来价格读写、限价、快捷菜单、厨房屏、货架标签、资源锁等；批量改价已在第十二轮开放，
-  未来价格/成本只读列表已在本轮开放，写入仍保持门禁。按实际客户需求排期，不为“接口数量完整”
-  而恢复。
+- 未来成本/未来价格读写、限价、快捷菜单、厨房屏写入、货架标签、资源锁等；批量改价已在第十二轮
+  开放，未来价格/成本与厨房屏只读接口已开放，写入仍保持门禁。按实际客户需求排期，不为“接口数量
+  完整”而恢复。
 
 每个域的验收清单：权限、vendor/outlet 隔离、输入校验、幂等性（写入）、审计、错误码、后端单测、
 前端调用点、OpenAPI 说明和线上只读回归。
