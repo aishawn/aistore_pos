@@ -79,7 +79,17 @@ mvn -q "-Dtest=OpenApiConfigTest,ApiDocumentationTest,LegacyApiWriteProtectionFi
 ```
 
 截至 2026-12-18：通过。前端 `npx --no-install tsc --noEmit` 通过；`app/api-docs/page.tsx` 定向
-ESLint 通过。生产部署后的 `/api-docs`、`/openapi.json` 再验证结果另行记录。
+ESLint 通过。
+
+生产验证（2026-12-18，提交/运行版本 `e29f3d08a4098eca265805b26aad61e522eef20e`）：
+
+- Demo 与 SKR 的 `/api/public/version` 均报告 frontend/backend 为 `e29f3d08`。
+- 两店 `/api/openapi.json` 均为 OpenAPI 3.0.1，标题 `Orithos POS API`、版本 `1.0.0`、相对
+  server `/`，337 个 path、437 个操作、437 个 summary、12 个带说明的标签和 `bearerAuth` 方案。
+- 已退役路由（如 `GET /api/stocktakes`、`GET /api/webhooks`、`GET /api/gift-cards`、
+  `GET /api/customers/export`、`POST /api/sales`）不再出现；`/api/products`、`POST /api/sales/checkout`
+  和 `POST /api/sales/{id}/refunds` 等活跃路由仍出现。
+- 两店 `/api-docs` 页面均已包含新的认证、响应信封、模块目录和旧 API 说明。
 
 ## 仍需完善
 
