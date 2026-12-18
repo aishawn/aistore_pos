@@ -19,7 +19,8 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   summary、description 或安全方案，103 个标签是控制器类名。更严重的是其中 175 个操作实际被
   `LegacyApiWriteProtectionFilter` 返回 HTTP 410，却被 OpenAPI 当成可调用接口发布。
 - **功能覆盖：覆盖门店日常主流程，但不是“全门店功能”且不是公开 API。** 初次检查时同一份生产文档中
-  437 个操作可调用（后续稳定性和退役清理后为 426 个），覆盖认证/账户、商品、价格、库存、销售收银、
+  437 个操作可调用（后续稳定性和退役清理后为 426 个；第三轮增加 scoped token 管理操作后又因并行
+  提交变化为 432 个），覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点、webhooks、礼品卡、促销、通知、
   票据模板、部分客户/供应链/报表写入等 175 个操作仍被原生账本保护闸门关闭，不能通过 API 使用。
 - **对外部集成：旧外部契约不恢复，内部 API 提供 self-serve scoped token。** `/api/pos/v1` 全部返回
@@ -106,7 +107,7 @@ ESLint 通过。
 
 ## 仍需完善
 
-- 仍保留的 426 个操作目前主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
+- 当前 432 个操作主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
 - 175 个受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - scoped API Token 已建立；下一步仍需决定是否开放 OAuth2 / 外部 IdP、更细粒度 scope、配额计费，
   以及 175 个受门禁域的原生实现优先级。
@@ -188,6 +189,9 @@ ESLint 通过。
   `x-api-token-scope` 或 `x-api-token-access`（`public` / `session-only` / `unavailable`）。
 - **UI**：`Settings → Account → Developer & API` 增加令牌列表、创建（模块 scope、过期时间）、
   一次性令牌展示、撤销、最近使用时间和活动审计查看。
+- **BFF 响应头**：门店域名的 Next catch-all 代理只转发白名单响应头。已将 `Retry-After`、
+  `X-RateLimit-Limit/Remaining`、`X-Daily-Quota-Limit/Remaining` 加入白名单，否则通过门店域名
+  调用时看不到限流头（生产验证时发现并修复）。
 
 本地验证：
 
@@ -202,7 +206,26 @@ ESLint 通过。
   `AI_ENABLED=false` 时 `AiProperties` 缺失和 OpenAI 模型自动配置仍要求 API key 的启动问题；
   AI 开启和关闭两种模式均已本地启动成功。
 - POS 前端 `next typegen`、`tsc --noEmit` 和定向 ESLint 通过。
-- 尚未做生产写入验证；上线后只做只读、令牌生命周期和限流边界验证。
+
+线上验证（2026-12-18，POS 运行版本 `9b7f14a5`，品牌站 `f46c58e`；只读、令牌生命周期和限流边界）：
+
+- 两店 OpenAPI 一致：331 个 path、432 个操作、168 个 GET；`x-api-token-scope` 325 个、
+  `public` 50 个、`session-only` 57 个。
+- 33/33 scoped token 检查通过：创建、GET products、只读令牌写拒绝 `403/40301`、users/auth/me/
+  token management 拒绝 `403/40302`、跨店 `403/40310`、撤销后 401、列表不含明文、审计包含
+  `created/request/scope_denied/revoked/auth_failed`、2 次/分钟令牌的 200/200/429 且存在
+  `Retry-After`。
+- 84/84 既有 API 健康回归通过；GET 扫描 Demo 为 151 个 200 + 17 个 400，SKR 为 150 个 200 +
+  16 个 400 + 2 个 404；没有 5xx / 401 / 403 / 410 / 429 / 超时。
+- 品牌站 `/api-docs` 与 Demo/SKR 的 `Settings → Account → Developer & API` 在 Playwright 中
+  通过：scoped API token 表单、scope 组、限流字段、短会话令牌示例和桌面/390px 无横向溢出。
+- 未对业务写接口做生产写入验证。
+
+上线说明：首次发布时，另一个会话的约 58 分钟只读 PostgreSQL 分析查询持有 `sale_item` 读锁，
+导致启动迁移等待、Hikari 连接池被等待中的 DDL 占用，登录和业务请求一度出现 503/超时。
+在取消/终止该查询及其触发的重复 forecast 只读查询后迁移完成；token 表的幂等 DDL 在阻塞期间
+已单独执行。服务随后恢复。建议后续为启动迁移增加 `lock_timeout`/重试或维护窗口，避免长查询
+阻塞启动。
 
 ## 后续方案
 
