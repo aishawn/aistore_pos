@@ -19,10 +19,12 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   summary、description 或安全方案，103 个标签是控制器类名。更严重的是其中 175 个操作实际被
   `LegacyApiWriteProtectionFilter` 返回 HTTP 410，却被 OpenAPI 当成可调用接口发布。
 - **功能覆盖：覆盖门店日常主流程，但不是“全门店功能”且不是公开 API。** 初次检查时同一份生产文档中
-  437 个操作可调用（后续稳定性和退役清理后为 426 个；第三轮增加 scoped token 管理操作后又因并行
-  提交变化为 432 个），覆盖认证/账户、商品、价格、库存、销售收银、
-  班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点、webhooks、礼品卡、促销、通知、
-  票据模板、部分客户/供应链/报表写入等 175 个操作仍被原生账本保护闸门关闭，不能通过 API 使用。
+  437 个操作可调用（后续稳定性和退役清理后为 426 个；第三轮增加 scoped token 管理操作后为 432 个；
+  第四轮开放库存列表与 Express 盘点后为 439 个），覆盖认证/账户、商品、价格、库存、销售收银、
+  班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
+  库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
+  webhooks、礼品卡、促销、通知、票据模板、部分客户/供应链/报表写入等仍被原生账本保护闸门关闭，
+  不能通过 API 使用。
 - **对外部集成：旧外部契约不恢复，内部 API 提供 self-serve scoped token。** `/api/pos/v1` 全部返回
   HTTP 410。门店内部 API 现在可以用长期、可撤销、按模块授权的 API Token 访问；但接入仍是门店
   范围，不构成合作伙伴级 SLA，合作伙伴接入由 Orithos 单独约定。
@@ -77,7 +79,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 
 仍由门禁返回 410 的主要功能域（不是本次文档变更造成的，而是现有原生账本边界）：
 
-- 库存盘点、库存列表/外部盘点导入、商品缺货、垃圾桶恢复
+- legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
 - webhooks、礼品卡、促销、通知/推送设备、票据模板/货架标签、厨房屏
 - 未来成本/未来价格、限价、批量改价、快捷菜单、安全事件、邮件日志、资源锁
 - 客户导出/对账单/合并/客户付款写入；部分供应链写入；部分报表与门店寄存器路由
@@ -107,10 +109,10 @@ ESLint 通过。
 
 ## 仍需完善
 
-- 当前 432 个操作主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
-- 175 个受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
+- 当前 439 个操作主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
+- 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - scoped API Token 已建立；下一步仍需决定是否开放 OAuth2 / 外部 IdP、更细粒度 scope、配额计费，
-  以及 175 个受门禁域的原生实现优先级。
+  以及仍受门禁域的原生实现优先级。
 
 ## 稳定性与准确性复查（2026-12-18 第二轮）
 
@@ -270,7 +272,24 @@ ESLint 通过。
   StocktakeControllerScopeTest 4、StocktakeServiceScopeTest 9、
   LegacyApiWriteProtectionFilterTest 18、OpenApiConfigTest 4；全部通过。
 
-线上验证与当前操作数将在本轮部署后补充。
+线上验证（2026-12-18，运行版本 `f89072b6`）：
+
+- Demo/SKR 的 `/api/public/version` 均报告 frontend/backend 为 `f89072b6`；两店 OpenAPI 一致：
+  338 个 path、439 个操作、172 个 GET；`x-api-token-scope` 332 个、`public` 50 个、
+  `session-only` 57 个。新增 7 个 stock 操作均带 scope。
+- Demo `GET /api/stock-list` 返回 11,565 个商品，SKR 返回 11,528 个；Demo 导出 CSV 为
+  977,394 字节，content-type 为 `text/csv`。
+- Demo 现有 Express 盘点 #1 的详情、product-search 均成功（搜索命中 20 个）；legacy
+  `GET /api/stocktakes` 与 `GET /api/external-stocktakes` 仍为 410；无认证的 Express
+  start/scan 返回 401，证明门禁已放行但认证仍被要求。
+- `inventory:read` token 可读 stock-list 与 Express 详情，尝试 PATCH stock-list 和 scan 均返回
+  `403/40301`；撤销后再次访问返回 401。
+- 品牌站 `/api-docs` 已更新，明确 legacy stocktake session management 与 external stocktake
+  import/export 仍是缺口。
+- 仓库内 `.local/api-audit/verify_stock_native_api.py`：26/26 通过。
+- 全量 GET 扫描（172 个 GET × 2 店）无 5xx/401/403/410/429；Demo 为 153×200、18×400 加 1 次
+  `/api/suppliers` 连接中断，SKR 为 153×200、17×400、2×404；随后 `/api/suppliers` 连续 3 次
+  复测均 200，确认是瞬时网络问题。
 
 ## 后续方案
 
