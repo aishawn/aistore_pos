@@ -29,6 +29,12 @@ The stock domain now exposes tenant-scoped `GET /api/stock-list`, `GET /api/stoc
 `/api/products/{id}/inventory` for the main stocktake workflow. Legacy stocktake list/CRUD and
 external-stocktake import/export remain retired until a separate native design is implemented.
 
+Bulk price editing is available through `GET /api/bulk-price-edit` and
+`PATCH /api/bulk-price-edit/prices`. Store sessions need `stock.products.view` /
+`stock.products.edit`; API tokens use `pricing:read` / `pricing:write`. The query and write are
+limited to the authenticated vendor and outlet, and successful changes are recorded in product
+revisions. Other legacy bulk-price-edit routes remain retired.
+
 Promotion definitions are available read-only through `GET /api/promotions` and
 `GET /api/promotions/{id}` with the `pricing:read` token scope. Promotion categories are available
 through `/api/promotion-categories`; reads require `settings.view`, writes require `settings.store`,

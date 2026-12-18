@@ -22,7 +22,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   437 个操作可调用（后续稳定性和退役清理后为 426 个；第三轮增加 scoped token 管理操作后为 432 个；
   第四轮开放库存列表与 Express 盘点后为 439 个；第五轮开放促销读取后为 441 个；第六轮开放礼品卡
   读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
-  为 451 个），覆盖认证/账户、商品、价格、库存、销售收银、
+  为 451 个；第十二轮开放批量改价后为 453 个），覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
   礼品卡发放/核销/导入导出、促销写入、通知、票据模板、部分客户/供应链/报表写入等仍被
@@ -84,7 +84,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
 - 礼品卡发放/核销/导入导出、促销写入、通知/推送设备、票据模板/货架标签、厨房屏
-- 未来成本/未来价格、限价、批量改价、快捷菜单、安全事件、邮件日志、资源锁
+- 未来成本/未来价格、限价、快捷菜单、安全事件、邮件日志、资源锁
 - 客户导出/对账单/合并/客户付款写入；部分供应链写入；部分报表与门店寄存器路由
 
 这些路由需要按域完成原生实现并经授权后再开放，不能仅从文档中删除或重新打开旧写入。
@@ -113,7 +113,7 @@ ESLint 通过。
 ## 仍需完善
 
 - OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；生产 3373 个属性中
-  1396 个已有 description（41.4%），其余生成式 schema 仍在逐步补齐。
+  1407 个已有 description（41.7%），其余生成式 schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
   `sale.completed`、`refund.completed`、`webhook.test` 事件已开放；其他业务事件仍待接入。
@@ -546,6 +546,47 @@ API Token/Webhook 相关定向测试通过。
   过滤保持通过。
 - 品牌站无需改动；`/api-docs` 已说明 OpenAPI 字段说明能力。
 
+## 批量改价原生 API（2026-12-18 第十二轮）
+
+- 开放 `GET /api/bulk-price-edit` 与 `PATCH /api/bulk-price-edit/prices`；其余
+  `/api/bulk-price-edit*` 路由仍返回 410。
+- 会话权限：读取需要 `stock.products.view`，写入需要 `stock.products.edit`；API Token 使用
+  `pricing:read` / `pricing:write`。
+- 查询与写入按当前 vendor+outlet 过滤 `product`、`product_inventory`、`product_price` 和首条价格
+  的 price set；产品列表、库存聚合和价格行均只取当前 outlet。
+- 更新时校验产品属于当前 vendor/outlet，且选中 `priceId` 的行必须匹配产品、outlet 和 quantity；
+  未传 `priceId` 时按 product+outlet+quantity 查找。数量不匹配返回 `40900`。修改成功写入
+  `product_revision`（action `UPDATED`、summary `Updated Price (qty N)`）。
+- 控制器覆写 query 的 `vendorId`/`outletId`，忽略客户端传入值；查询对象中的这两个字段标记为
+  隐藏，不作为公开筛选参数。
+
+本地验证（临时 PostgreSQL 18）：
+
+- 种子数据包含 vendor 1 的 outlet 1/2 和 vendor 999 的 outlet 3。`pricing:read` token 只看到
+  outlet 1 的 1 个产品；同 token PATCH 返回 `40301`。
+- `pricing:write` PATCH 成功将 product 901 的价格更新为 12.50；outlet 2 与 vendor 999 的价格
+  行保持 20.00/30.00；跨 outlet 产品返回 `40400`，quantity 不匹配返回 `40900`。
+- legacy `POST /api/bulk-price-edit` 返回 `410/41001`；产品修订记录出现
+  `Updated Price (qty 1)`。
+- 测试：BulkPriceEditServiceTest 5、BulkPriceEditControllerScopeTest 2、
+  LegacyApiWriteProtectionFilterTest 22、OpenApiConfigTest 4、OpenApiModelDocumentationTest 2、
+  ApiDocumentationTest 2；全部通过。
+
+线上只读验证（2026-12-18，运行版本 `6c63ca09`）：
+
+- Demo/SKR OpenAPI 一致：351 个 path、453 个操作；598 个 schema、3373 个属性；1407 个属性有
+  description（41.7%），81 个有 example；`GET /api/bulk-price-edit` 为 `pricing:read`，
+  `PATCH /api/bulk-price-edit/prices` 为 `pricing:write`。
+- Demo admin/`pricing:read` token 均能列出 11565 条；SKR 为 11528 条；read token PATCH 返回
+  `403/40301`；legacy POST 返回 `410/41001`；未认证返回 401。
+- 品牌站已更新为 `future price and cost changes`，不再列出 bulk price changes。
+- 验证脚本：`verify_bulk_price_api.py` 12/12、`verify_openapi_docs.py` 34/34、
+  `verify_webhook_api.py` 22/22。
+- 生产未执行价格写入；写入、审计和跨 outlet 拒绝由本地完整上下文验证。
+
+- 已知后续：`ProductController` 的直接价格、条码、标签、供应商和竞争价等子资源写入仍需单独做
+  vendor/outlet 范围审计，不能因为批量改价已开放而视为已完成。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -609,8 +650,8 @@ API Token/Webhook 相关定向测试通过。
 
 **P2：其余管理工具**
 
-- 未来成本/未来价格、限价、批量改价、快捷菜单、厨房屏、货架标签、资源锁等。按实际客户需求排期，
-  不为“接口数量完整”而恢复。
+- 未来成本/未来价格、限价、快捷菜单、厨房屏、货架标签、资源锁等；批量改价已在第十二轮开放。
+  按实际客户需求排期，不为“接口数量完整”而恢复。
 
 每个域的验收清单：权限、vendor/outlet 隔离、输入校验、幂等性（写入）、审计、错误码、后端单测、
 前端调用点、OpenAPI 说明和线上只读回归。

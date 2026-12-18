@@ -10,6 +10,8 @@
 
 库存域当前活跃的库存列表与盘点流程已通过原生 `/api/products`、`/api/products/{id}/inventory`、`/api/stock-list` 和 Express 盘点接口提供（均按 vendor/outlet 隔离，支持 `inventory:read` / `inventory:write` API Token）。legacy `/api/stocktakes` 列表/完整 CRUD 和 `/api/external-stocktakes*` 仍返回 410，需后续原生设计。
 
+批量改价已通过原生 `GET /api/bulk-price-edit` 和 `PATCH /api/bulk-price-edit/prices` 开放，按 vendor/outlet 隔离；会话用户需要 `stock.products.view` / `stock.products.edit`，API Token 需要 `pricing:read` / `pricing:write`。价格修改写入产品修订审计，其他 legacy bulk-price-edit 路由仍返回 410。
+
 促销读取与促销类别管理已按 vendor/outlet 隔离并提供 `pricing:read` / `pricing:write` API Token（促销类别读取需要 `settings.view`，写入需要 `settings.store`）。促销写入（创建、修改、删除、启停、克隆）仍返回 410，需要后续价格/折扣计算和幂等设计。
 
 礼品卡查询、详情和流水已按 vendor/outlet 隔离，需要 `customers.gift_cards` 权限或 `customers:read` API Token。礼品卡发放、核销/退款关联、导入和导出仍返回 410。
