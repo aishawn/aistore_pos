@@ -740,7 +740,7 @@ ProductControllerPriceReviewTest 3，全部通过。
 PurchaseReceiptServiceTest 10、OrderServiceTenantScopeTest 1、AiCommandParserTest 5、
 AiCommandRepositoryTest 2、AiCommandReplenishmentPreviewTest 3，共 39 个定向测试通过。
 
-生产只读检查（2026-12-18，未执行写入）：
+生产只读数据库检查（2026-12-18，未执行写入）：
 
 - `order_product` 与 `product.outlet_id` 不一致的行数为 0；没有开放采购订单存在跨 outlet 产品行。
 - 存在 23 个 SKR（vendor 55/outlet 87）产品引用 vendor 1/outlet 1 的类别行，以及 29 个
@@ -749,6 +749,16 @@ AiCommandRepositoryTest 2、AiCommandReplenishmentPreviewTest 3，共 39 个定�
 - 直接发票接收的 `InvoiceScanService.saveClassic` 仍是私有且不可达的遗留路径（公开 `save` 固定
   返回 `50101`）；若未来恢复，必须改为按目标 outlet 校验产品。
 - 其他后台/回填写入路径仍需继续审计。
+
+线上只读验证（2026-12-18，运行版本 `05272439`）：
+
+- Demo 与 SKR 的 `/api/public/version` 均报告 frontend/backend 为 `05272439`。
+- `verify_product_scope_api.py` 18/18、`verify_openapi_docs.py` 34/34、`verify_catalog_assoc_api.py`
+  8/8 通过；现有产品详情、价格、库存与 OpenAPI 读路径未回归。
+- OpenAPI 仍为 352 个 path、454 个操作、600 个 schema、3392 个属性；1412 个有 description
+  （41.6%），82 个有 example。
+- 生产未执行 AI 命令、采购/收货或分类写入，因此这些拒绝路径由 39 个定向测试和只读数据库检查
+  覆盖；线上只读验证创建并撤销了临时 `catalog:read` API Token。
 
 ## 后续方案
 
