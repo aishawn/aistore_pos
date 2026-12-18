@@ -116,6 +116,38 @@ function canRetryTransientRoute(method: string, path: string): boolean {
   return normalizedMethod === "POST" && path === "/api/auth/login";
 }
 
+/**
+ * A Docker Compose redeploy recreates the frontend and backend containers, so a
+ * request from an already-open page can hit a gateway 502 for the ~20 seconds
+ * Spring Boot needs to start. Retry replayable requests across that window so a
+ * form that was open during a deploy recovers on its own.
+ */
+const TRANSIENT_RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 8000, 8000];
+const TRANSIENT_GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+function isReplayableRequest(method: string, path: string): boolean {
+  const normalizedMethod = method.toUpperCase();
+  return ["GET", "HEAD", "OPTIONS"].includes(normalizedMethod) || canRetryTransientRoute(normalizedMethod, path);
+}
+
+function waitForTransientRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason ?? new Error("The request was aborted"));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error("The request was aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** The development preview has no backend session to refresh or expire. */
 export function isLocalPreviewSession(): boolean {
   if (typeof window === "undefined" || typeof document === "undefined") return false;
@@ -212,17 +244,32 @@ async function request<T>(
   path: string,
   opts: { query?: Record<string, QueryValue>; body?: unknown; signal?: AbortSignal; headers?: HeadersInit } = {},
   retriedAfterRefresh = false,
-  retriedAfterRoute = false,
+  transientRetry = 0,
 ): Promise<T> {
   getToken();
-  const res = await fetch(buildUrl(path, opts.query), {
-    method,
-    headers: { "Content-Type": "application/json", ...Object.fromEntries(new Headers(opts.headers).entries()) },
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-    cache: "no-store",
-    credentials: "same-origin",
-    signal: opts.signal,
-  });
+  const replayable = isReplayableRequest(method, path);
+  const canRetryTransient = () => replayable
+    && !opts.signal?.aborted
+    && transientRetry < TRANSIENT_RETRY_DELAYS_MS.length;
+
+  let res: Response;
+  try {
+    res = await fetch(buildUrl(path, opts.query), {
+      method,
+      headers: { "Content-Type": "application/json", ...Object.fromEntries(new Headers(opts.headers).entries()) },
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      cache: "no-store",
+      credentials: "same-origin",
+      signal: opts.signal,
+    });
+  } catch (error) {
+    // A redeploy can also drop the connection before any HTTP response arrives.
+    if (canRetryTransient()) {
+      await waitForTransientRetry(TRANSIENT_RETRY_DELAYS_MS[transientRetry], opts.signal);
+      return request<T>(method, path, opts, retriedAfterRefresh, transientRetry + 1);
+    }
+    throw error;
+  }
 
   let json: { code: number; message: string; data: T } | null = null;
   try {
@@ -231,9 +278,13 @@ async function request<T>(
     /* non-JSON response */
   }
 
-  const transientRoute = [404, 502, 503, 504].includes(res.status);
-  if (transientRoute && !retriedAfterRoute && canRetryTransientRoute(method, path)) {
-    return request<T>(method, path, opts, retriedAfterRefresh, true);
+  // 404 is replayed only for the auth routes that historically needed it while
+  // a new build replaced an old route; everything else retries gateway errors.
+  const transientResponse = TRANSIENT_GATEWAY_STATUSES.has(res.status)
+    || (res.status === 404 && canRetryTransientRoute(method, path));
+  if (transientResponse && canRetryTransient()) {
+    await waitForTransientRetry(TRANSIENT_RETRY_DELAYS_MS[transientRetry], opts.signal);
+    return request<T>(method, path, opts, retriedAfterRefresh, transientRetry + 1);
   }
 
   const authExpired = !isLocalPreviewSession()
@@ -247,7 +298,7 @@ async function request<T>(
     const refreshResult = await refreshAccessToken();
     refreshDeferred = refreshResult === "transient";
     if (refreshResult === "ok") {
-      return request<T>(method, path, opts, true, retriedAfterRoute);
+      return request<T>(method, path, opts, true, transientRetry);
     }
   }
   if (authExpired && !canReplay && !retriedAfterRefresh && !isAuthExemptPath(path)) {
