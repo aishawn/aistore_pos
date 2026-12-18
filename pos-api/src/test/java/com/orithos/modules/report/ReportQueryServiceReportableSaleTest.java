@@ -72,5 +72,7 @@ class ReportQueryServiceReportableSaleTest {
         assertTrue(sql.getAllValues().get(0).contains("= CAST(? AS DATE)"));
         assertTrue(sql.getAllValues().get(1).contains(">= CAST(? AS DATE)"));
         assertTrue(sql.getAllValues().get(1).contains("<= CAST(? AS DATE)"));
+        assertTrue(sql.getAllValues().get(1).contains("GROUP BY d"));
+        assertFalse(sql.getAllValues().get(1).contains("GROUP BY COALESCE"));
     }
 }

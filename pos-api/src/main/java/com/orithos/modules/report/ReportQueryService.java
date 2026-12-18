@@ -802,8 +802,7 @@ public class ReportQueryService {
                                DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) >= CAST(? AS DATE)
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
                                DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= CAST(? AS DATE)
-                GROUP BY COALESCE(s.business_date, DATE(s.local_sold_at),
-                                  DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?))
+                GROUP BY d
                 """, timezone, outletId, timezone, sqlDate(fromInclusive), timezone,
                 sqlDate(toInclusive), timezone);
         Map<LocalDate, Map<String, Object>> byDate = new LinkedHashMap<>();
