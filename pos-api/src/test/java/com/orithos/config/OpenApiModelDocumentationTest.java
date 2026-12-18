@@ -5,6 +5,11 @@ import com.orithos.modules.apikey.ApiTokenAuditEntry;
 import com.orithos.modules.apikey.ApiTokenController;
 import com.orithos.modules.apikey.ApiTokenService;
 import com.orithos.modules.apikey.ApiTokenView;
+import com.orithos.modules.customer.Customer;
+import com.orithos.modules.customer.CustomerDetail;
+import com.orithos.modules.customer.CustomerGroup;
+import com.orithos.modules.customerpayment.CustomerPayment;
+import com.orithos.modules.customerpayment.CustomerPaymentAllocation;
 import com.orithos.modules.giftcard.GiftCard;
 import com.orithos.modules.giftcard.GiftCardMovement;
 import com.orithos.modules.product.Product;
@@ -14,6 +19,11 @@ import com.orithos.modules.product.ProductPrice;
 import com.orithos.modules.promotion.Promotion;
 import com.orithos.modules.promotion.PromotionCategory;
 import com.orithos.modules.promotion.PromotionCriteria;
+import com.orithos.modules.sale.Sale;
+import com.orithos.modules.sale.SaleItem;
+import com.orithos.modules.sale.SalePayment;
+import com.orithos.modules.sale.dto.CheckoutResponse;
+import com.orithos.modules.sale.dto.RefundResponse;
 import com.orithos.modules.webhook.WebhookController;
 import com.orithos.posapi.PosApiWebhookService;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -35,6 +45,9 @@ class OpenApiModelDocumentationTest {
     void keyRequestAndResponseModelsDocumentEveryField() {
         List<Class<?>> models = List.of(
                 Product.class, ProductPrice.class, ProductBarcode.class, ProductInventory.class,
+                CustomerDetail.class, Customer.class, CustomerGroup.class,
+                CustomerPayment.class, CustomerPaymentAllocation.class,
+                Sale.class, SaleItem.class, SalePayment.class, CheckoutResponse.class, RefundResponse.class,
                 GiftCard.class, GiftCardMovement.class,
                 Promotion.class, PromotionCriteria.class, PromotionCategory.class,
                 com.orithos.modules.stocklist.StockListRow.class,
@@ -68,6 +81,14 @@ class OpenApiModelDocumentationTest {
                 ApiTokenView.class.getDeclaredField("status"));
         assertEquals("active", tokenStatus.example());
         assertTrue(tokenStatus.allowableValues().length >= 3);
+
+        Schema saleStatus = Sale.class.getDeclaredField("status").getAnnotation(Schema.class);
+        assertEquals("COMPLETED", saleStatus.example());
+        assertTrue(saleStatus.allowableValues().length >= 4);
+
+        Schema paymentStatus = CustomerPayment.class.getDeclaredField("status").getAnnotation(Schema.class);
+        assertEquals("COMPLETED", paymentStatus.example());
+        assertTrue(paymentStatus.allowableValues().length >= 2);
     }
 
     private static Schema schemaAnnotation(Class<?> type, Field field) {
