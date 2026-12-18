@@ -118,7 +118,9 @@ ESLint 通过。
   schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
-  `sale.completed`、`refund.completed`、`webhook.test` 事件已开放；其他业务事件仍待接入。
+  `sale.completed`、`refund.completed`、`customer.created`、`customer.updated`、
+  `customer.deleted`、`purchase.order.created`、`purchase.receipt.completed`、`webhook.test`
+  事件已开放；其他业务事件仍待接入。
 - scoped API Token 已建立；下一步仍需决定是否开放 OAuth2 / 外部 IdP、更细粒度 scope、配额计费，
   以及仍受门禁域的原生实现优先级。
 
@@ -811,6 +813,35 @@ SetupCatalogWritePermissionTest 1 通过；设置/客户对账单相关回归集
 - 生产未执行目录写入或业务写入，也未调用会为 SKR 自动创建默认 statement 的 statements 列表；
   只读验证只创建并撤销了临时 API Token。
 
+## 客户与采购 Webhook 事件（2026-12-18 第十八轮）
+
+- `CustomerController` 的创建、更新、删除成功后发布 `customer.created`、`customer.updated`、
+  `customer.deleted`。payload 不包含联系方式，只包含 `customerId`、`name`（创建/更新）和
+  `outletId`。创建/删除事件使用 vendor + customerId 的稳定 eventId；更新使用随机 eventId。
+- `OrderController.create` 成功后发布 `purchase.order.created`，payload 包含 `orderId`、`type`、
+  `status`、`outletId`、`supplierId`、`invoiceNumber`、`orderDate` 和 `totalCost`。
+- `OrderController.receiveLines` 在收货结果 `replayed=false` 时发布 `purchase.receipt.completed`，
+  payload 包含 `receiptId`、`orderId`、`status`、`outletId` 和 `receivedAt`；幂等重放不重复发布。
+  事件 ID 按 vendor + receiptId 稳定生成。
+- `WebhookController` 的订阅事件说明列出当前已发布事件；具体订阅仍由调用方选择。
+
+测试：CustomerControllerWebhookTest 3、OrderControllerWebhookTest 3、PosApiWebhookServiceTest 6、
+PurchaseReceiptServiceTest 10、OrderControllerNativeWriteGateTest 2、WebhookControllerScopeTest 9、
+OpenApiConfigTest 4 通过。
+
+线上只读验证（2026-12-18，运行版本 `ed9db6fe`）：
+
+- Demo 与 SKR 的 `/api/public/version` 均报告 frontend/backend 为 `ed9db6fe`。
+- 生产 OpenAPI 的 `WebhookRegistrationRequest.events` 说明包含新增的 `customer.created`、
+  `customer.updated`、`customer.deleted`、`purchase.order.created`、`purchase.receipt.completed`
+  及既有事件；`/api/customers`、`/api/orders`、`/api/orders/{id}/receipts` 操作仍在。
+- 无认证访问 `/api/webhooks` 仍返回 `401`。
+- `verify_product_scope_api.py` 18/18、`verify_openapi_docs.py` 34/34 通过；OpenAPI 保持
+  352 个 path、454 个操作、600 个 schema、3398 个属性，1418 个有 description（41.7%），
+  88 个有 example。
+- 生产未执行客户或采购写入，也未执行 webhook 注册/投递写入；事件发布条件、payload 和稳定
+  eventId 由单测覆盖。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -866,7 +897,8 @@ SetupCatalogWritePermissionTest 1 通过；设置/客户对账单相关回归集
 - Webhook：注册、列表、停用、重试记录；需要签名、重放保护和投递审计。第七轮已开放管理、签名、
   投递审计、`product.created`/`product.updated`/`product.deleted` 和 `webhook.test` 事件，第九轮
   补入 `inventory.adjusted`/`inventory.replaced`，第十轮补入 `sale.completed`/`refund.completed`；
-  其他业务事件仍待接入。
+  第十八轮补入 `customer.created`/`customer.updated`/`customer.deleted` 和
+  `purchase.order.created`/`purchase.receipt.completed`；其他业务事件仍待接入。
 - 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。第六轮已开放查询和流水，发放/核销/
   导入导出仍保持退役。
 - 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。第五轮已开放读取与类别管理，促销
