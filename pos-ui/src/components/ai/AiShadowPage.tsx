@@ -228,8 +228,8 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
     [pricingLines, query],
   );
   const skippedCount = replenishmentLines.filter((line) => !((line.suggestedUnits ?? 0) > 0)).length;
-  const replenishmentMode = snapshot?.replenishment?.mode
-    ?? snapshot?.readiness?.replenishment?.mode;
+  const replenishmentMode = snapshot?.readiness?.replenishment?.mode
+    ?? snapshot?.replenishment?.mode;
   const executable = replenishmentMode === "EXECUTABLE";
   const recommendationId = snapshot?.replenishment?.recommendationId ?? null;
   const submitDraft = () => {

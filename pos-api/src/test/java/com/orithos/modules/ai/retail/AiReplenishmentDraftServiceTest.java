@@ -1,13 +1,33 @@
 package com.orithos.modules.ai.retail;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orithos.common.BusinessException;
+import com.orithos.modules.order.CreateOrderRequest;
+import com.orithos.modules.order.Order;
+import com.orithos.modules.order.OrderService;
+import com.orithos.security.AuthUser;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class AiReplenishmentDraftServiceTest {
 
@@ -52,6 +72,84 @@ class AiReplenishmentDraftServiceTest {
         assertThat(selection.selected().getFirst().line().skuId()).isEqualTo("SKU-101");
         assertThat(selection.selected().getLast().line().skuId()).isEqualTo("SKU-2");
         assertThat(selection.selected()).noneMatch(candidate -> candidate.line().skuId().equals("SKU-1"));
+    }
+
+    @Test
+    void rejectsDraftCreationWhileReplenishmentIsStillShadow() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        RetailShadowService shadowService = mock(RetailShadowService.class);
+        RetailShadowPosLookup posLookup = mock(RetailShadowPosLookup.class);
+        OrderService orderService = mock(OrderService.class);
+        when(shadowService.tenantFor(55L)).thenReturn("skr");
+        when(shadowService.snapshot(55L, 87L, true)).thenReturn(snapshot("SHADOW"));
+        AiReplenishmentDraftService service = new AiReplenishmentDraftService(
+                jdbc, shadowService, posLookup, orderService, new ObjectMapper());
+
+        assertThatThrownBy(() -> service.create(55L, 87L, "key-1", "rec_test",
+                new AuthUser(7L, "shawn", true, 87L, 55L)))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("SHADOW");
+        verify(orderService, never()).create(any());
+        verify(jdbc, never()).update(anyString(), any(Object[].class));
+    }
+
+    @Test
+    void createsOneDraftPurchaseOrderPerSupplierForExecutableLines() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        RetailShadowService shadowService = mock(RetailShadowService.class);
+        RetailShadowPosLookup posLookup = mock(RetailShadowPosLookup.class);
+        OrderService orderService = mock(OrderService.class);
+        when(shadowService.tenantFor(55L)).thenReturn("skr");
+        when(shadowService.snapshot(55L, 87L, true)).thenReturn(snapshot("EXECUTABLE"));
+        when(posLookup.supplierIds(anyLong(), anyString(), anyList()))
+                .thenReturn(Map.of("SUP-1", 501L, "SUP-2", 502L));
+        when(jdbc.update(anyString(), any(Object[].class))).thenReturn(1);
+        AtomicInteger ids = new AtomicInteger();
+        when(orderService.create(any(CreateOrderRequest.class))).thenAnswer(invocation -> {
+            CreateOrderRequest request = invocation.getArgument(0);
+            Order order = new Order();
+            order.setId((long) ids.incrementAndGet());
+            order.setInvoiceNumber(request.getInvoiceNumber());
+            order.setFromId(request.getFromId());
+            order.setTotalCost(request.getLines().stream()
+                    .map(line -> line.getUnitPrice().multiply(line.getQuantity()))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add));
+            return order;
+        });
+        AiReplenishmentDraftService service = new AiReplenishmentDraftService(
+                jdbc, shadowService, posLookup, orderService, new ObjectMapper());
+
+        AiReplenishmentDraftDtos.Result result = service.create(55L, 87L, "key-1", "rec_test",
+                new AuthUser(7L, "shawn", true, 87L, 55L));
+
+        assertThat(result.includedLines()).isEqualTo(2);
+        assertThat(result.supplierCount()).isEqualTo(2);
+        assertThat(result.skippedNonLanded()).isEqualTo(1);
+        assertThat(result.orders()).hasSize(2);
+        assertThat(result.orders()).extracting(AiReplenishmentDraftDtos.DraftOrder::supplierId)
+                .containsExactlyInAnyOrder(501L, 502L);
+        assertThat(result.orders()).allMatch(order -> order.invoiceNumber().startsWith("AI-20261222-rec_test-"));
+        verify(orderService, times(2)).create(any(CreateOrderRequest.class));
+        verify(jdbc, times(2)).update(anyString(), any(Object[].class));
+    }
+
+    private static RetailShadowDtos.Snapshot snapshot(String mode) {
+        RetailShadowDtos.Summary summary = new RetailShadowDtos.Summary(
+                3, 36.0, "90.00", 0, 0, 1, 0, 0, 0, 0, Map.of());
+        List<RetailShadowDtos.Line> lines = List.of(
+                line("SKU-1", "REORDER", true, "30.00", "LANDED_EX_GST", "10.00", "SUP-1", 101L),
+                line("SKU-2", "REORDER", true, "20.00", "LANDED_EX_GST", "5.00", "SUP-2", 102L),
+                line("SKU-3", "REORDER", true, "40.00", "CATALOGUE_EX_GST", "10.00", "SUP-1", 103L));
+        RetailShadowDtos.Replenishment replenishment = new RetailShadowDtos.Replenishment(
+                "rec_test", "PENDING_APPROVAL", "2026-12-22", mode, summary, lines);
+        return new RetailShadowDtos.Snapshot(
+                true, RetailShadowDtos.STATE_READY, null, "skr", "main", "2026-12-22",
+                "2026-12-22T00:00:00Z",
+                Map.of(
+                        "forecast", new RetailShadowDtos.Capability("READY", "CERTIFIED", 1d, List.of()),
+                        "replenishment", new RetailShadowDtos.Capability("READY", mode, 1d, List.of()),
+                        "pricing", new RetailShadowDtos.Capability("READY", "ADVISORY", 1d, List.of())),
+                null, replenishment, null, List.of(), List.of(), null);
     }
 
     private static RetailShadowDtos.Line line(
