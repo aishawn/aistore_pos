@@ -760,6 +760,40 @@ AiCommandRepositoryTest 2、AiCommandReplenishmentPreviewTest 3，共 39 个定�
 - 生产未执行 AI 命令、采购/收货或分类写入，因此这些拒绝路径由 39 个定向测试和只读数据库检查
   覆盖；线上只读验证创建并撤销了临时 `catalog:read` API Token。
 
+## 设置目录 API 的 outlet 范围收紧（2026-12-18 第十七轮）
+
+以下六个设置页使用的 API 虽然在运行时门禁之外，但此前没有 outlet 过滤；本轮按当前登录 outlet
+收紧读取、写入和克隆路径：
+
+- `/api/barcode-templates`
+- `/api/receipts`
+- `/api/statements`
+- `/api/transferees`
+- `/api/customer-displays`
+- `/api/price-sets`
+
+具体变化：
+
+- 列表查询和详情查询只返回当前 outlet 的行；通过其他 outlet 的 ID 读取、更新、删除或克隆时返回
+  `404`。
+- 创建时忽略客户端提交的 `outletId` 并写入当前 outlet；更新时只匹配当前 outlet 的行。
+- `statements` 的默认行按 outlet 分别创建；SKR 不会再看到或复用 Demo 的默认 statement。
+- `price-sets` 的 `parentId` 必须是当前 outlet 的 price set；跨 outlet 父级返回
+  `40400`。
+- `CustomerStatementService` 解析 statement 模板时也传入当前 outlet。
+- 六个模型增加只读 `outletId` 字段及 OpenAPI 描述。写入接口继续要求 `settings.store`；API Token
+  仍由 `settings:read` / `settings:write` 授权。
+
+上线前只读数据库检查（2026-12-18）：
+
+- `statement` 仅有 1 行，属于 outlet 1；`barcode_template`、`receipt`、`transferee`、
+  `customer_display`、`price_set` 当前为空。
+- 因此本改动在现有数据的直接影响是 SKR 首次读取 statements 时会创建自己的默认行；其他目录在
+  两店均为空，不存在需要迁移的历史 outlet 数据。
+
+测试：SettingsCatalogScopeTest 6、SetupCatalogOutletScopeTest 3、
+SetupCatalogWritePermissionTest 1 通过；设置/客户对账单相关回归集合通过。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
