@@ -153,7 +153,11 @@ public class StocktakeController {
         return ApiResult.ok(p);
     }
 
-    public record CountRequest(Long productId, java.math.BigDecimal counted) {}
+    public record CountRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Product identifier.", example = "42")
+            Long productId,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Counted quantity.", example = "24")
+            java.math.BigDecimal counted) {}
 
     @PutMapping("/{id}/count")
     public ApiResult<Void> count(@PathVariable Long id, @RequestBody CountRequest req) {

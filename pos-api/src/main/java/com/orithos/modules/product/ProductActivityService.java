@@ -165,7 +165,11 @@ public class ProductActivityService {
         return b;
     }
 
-    public record Chart(List<BigDecimal> sales, List<BigDecimal> purchases) {}
+    public record Chart(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Sales values.")
+            List<BigDecimal> sales,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Purchase values.")
+            List<BigDecimal> purchases) {}
 
     public record InventoryEvent(
             @io.swagger.v3.oas.annotations.media.Schema(description = "Timestamp of the inventory event.")

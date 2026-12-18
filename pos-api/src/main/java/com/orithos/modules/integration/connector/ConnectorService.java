@@ -70,7 +70,11 @@ public class ConnectorService {
             @Schema(description = "Import policy options.")
             Map<String, Object> importPolicy) {}
 
-    public record RecordsRequest(String dataset, List<Map<String, Object>> records) {}
+    public record RecordsRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Dataset name.")
+            String dataset,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Records in the dataset.")
+            List<Map<String, Object>> records) {}
 
     public record FinishRequest(
             @Schema(description = "Run finish status.", example = "COMPLETED")

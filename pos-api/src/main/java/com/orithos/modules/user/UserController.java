@@ -173,7 +173,12 @@ public class UserController {
 
     public record DashboardRequest(String dashboard) {}
 
-    public record SetUserPasswordRequest(String password, Boolean requireChange) {}
+    public record SetUserPasswordRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "New password.")
+            String password,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Whether the user must change the password.",
+                    example = "true")
+            Boolean requireChange) {}
 
     public record UpdateUserRequest(
             @io.swagger.v3.oas.annotations.media.Schema(description = "Display name.")

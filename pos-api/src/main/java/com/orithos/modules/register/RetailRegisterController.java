@@ -134,7 +134,11 @@ public class RetailRegisterController {
             Map<Long, BigDecimal> countedTenders,
             @Schema(description = "Closure note.")
             String note) {}
-    public record CashReasonOptions(List<String> cashInReasons, List<String> cashOutReasons) {}
+    public record CashReasonOptions(
+            @Schema(description = "Cash-in reason options.")
+            List<String> cashInReasons,
+            @Schema(description = "Cash-out reason options.")
+            List<String> cashOutReasons) {}
     public record StoreDateTimeOptions(
             @Schema(description = "Business timezone.", example = "Australia/Melbourne")
             String timezone,

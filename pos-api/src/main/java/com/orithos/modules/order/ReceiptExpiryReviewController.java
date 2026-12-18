@@ -73,7 +73,11 @@ public class ReceiptExpiryReviewController {
             @Schema(description = "Coverage summary for the review.")
             Coverage coverage) {}
 
-    public record Coverage(long receivedLines, long linesWithoutBatches) {}
+    public record Coverage(
+            @Schema(description = "Number of received lines.", example = "120")
+            long receivedLines,
+            @Schema(description = "Number of received lines without batch data.", example = "3")
+            long linesWithoutBatches) {}
 
     public record Batch(Long orderId, Long receiptLineId, Long productId, String productName,
                         String batchCode, LocalDate expiryDate, BigDecimal receivedUnits,

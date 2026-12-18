@@ -42,7 +42,11 @@ public class SupplyChainService {
         this.json = json;
     }
 
-    public record CartResult(Long orderId, SupplyPlanView plan) {
+    public record CartResult(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Draft purchase order identifier.", example = "501")
+            Long orderId,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Supply plan after the cart action.")
+            SupplyPlanView plan) {
     }
 
     @Transactional

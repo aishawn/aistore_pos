@@ -170,8 +170,12 @@ public class AuthController {
         return ApiResult.ok(new LoginStaffResponse(userService.loginOptions(tenant.vendorId()), requirePassword));
     }
 
-    public record LoginStaffResponse(List<com.orithos.modules.user.mapper.LoginStaffOption> staff,
-                                    boolean requirePassword) {}
+    public record LoginStaffResponse(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Staff accounts available for login.")
+            List<com.orithos.modules.user.mapper.LoginStaffOption> staff,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Whether a password is required for login.",
+                    example = "true")
+            boolean requirePassword) {}
 
     private static boolean loginRequiresPassword(String value) {
         return !("false".equalsIgnoreCase(value) || "0".equals(value) || "no".equalsIgnoreCase(value));

@@ -508,7 +508,9 @@ public class CompetitorPriceController {
             @Size(max = 1024) String priceNote) {}
 
     public record BulkReviewRequest(
+            @Schema(description = "Competitor observation identifiers to review.")
             @NotNull @Size(min = 1, max = 200) List<@Positive Long> ids,
+            @Schema(description = "Optional review note.")
             @Size(max = 1024) String note) {}
 
     public record SuggestionInteractionRequest(

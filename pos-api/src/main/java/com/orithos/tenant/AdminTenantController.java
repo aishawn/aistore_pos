@@ -106,7 +106,11 @@ public class AdminTenantController {
         public StatusBody(String status) { this(status, null); }
     }
 
-    public record TrialBody(@NotNull @Min(1) @Max(90) Integer days, String reason) {
+    public record TrialBody(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Trial length in days.", example = "14")
+            @NotNull @Min(1) @Max(90) Integer days,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Reason for the trial.")
+            String reason) {
         public TrialBody(Integer days) { this(days, null); }
     }
 

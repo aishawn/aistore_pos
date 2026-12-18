@@ -70,5 +70,9 @@ public class SupplierProductImportService {
         return result;
     }
 
-    public record ImportRequest(Long supplierId, String productList) {}
+    public record ImportRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Supplier identifier.", example = "9")
+            Long supplierId,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Supplier product list content.")
+            String productList) {}
 }

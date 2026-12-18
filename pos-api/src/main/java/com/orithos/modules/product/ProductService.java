@@ -191,7 +191,11 @@ public class ProductService {
         }
     }
 
-    public record BarcodeAvailability(boolean available, String productName) {}
+    public record BarcodeAvailability(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Whether the barcode is available.", example = "true")
+            boolean available,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Product using the barcode, when unavailable.")
+            String productName) {}
 
     /** Returns whether {@code barcode} can be assigned, optionally ignoring an existing link on {@code excludeProductId}. */
     public BarcodeAvailability checkBarcodeAvailability(String barcode, Long excludeProductId) {
