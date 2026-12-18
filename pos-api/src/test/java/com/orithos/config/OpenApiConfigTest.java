@@ -46,6 +46,9 @@ class OpenApiConfigTest {
         paths.addPathItem("/api/stocktakes/{id}/product-search", new PathItem().get(new Operation()));
         paths.addPathItem("/api/stocktakes/{id}/scan", new PathItem().post(new Operation()));
         paths.addPathItem("/api/external-stocktakes", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/promotions",
+                new PathItem().get(new Operation()).post(new Operation()));
+        paths.addPathItem("/api/promotions/{id}", new PathItem().get(new Operation()));
         openApi.setPaths(paths);
 
         OpenApiCustomizer customizer = new OpenApiConfig().orithosOpenApiCustomizer(true);
@@ -65,6 +68,9 @@ class OpenApiConfigTest {
         assertTrue(openApi.getPaths().containsKey("/api/stocktakes/{id}/express"));
         assertTrue(openApi.getPaths().containsKey("/api/stocktakes/{id}/product-search"));
         assertTrue(openApi.getPaths().containsKey("/api/stocktakes/{id}/scan"));
+        assertTrue(openApi.getPaths().containsKey("/api/promotions"));
+        assertTrue(openApi.getPaths().containsKey("/api/promotions/{id}"));
+        assertNull(openApi.getPaths().get("/api/promotions").getPost());
         assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/snapshot"));
         assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/products:split-aliases"));
         assertFalse(openApi.getPaths().containsKey("/api/tenant/sample-data/purge"));
@@ -101,6 +107,10 @@ class OpenApiConfigTest {
         assertEquals("inventory:read", openApi.getPaths().get("/api/stocktakes/{id}/express").getGet()
                 .getExtensions().get("x-api-token-scope"));
         assertEquals("inventory:write", openApi.getPaths().get("/api/stocktakes/{id}/scan").getPost()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("pricing:read", openApi.getPaths().get("/api/promotions").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("pricing:read", openApi.getPaths().get("/api/promotions/{id}").getGet()
                 .getExtensions().get("x-api-token-scope"));
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
     }

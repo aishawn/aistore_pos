@@ -9,4 +9,5 @@ public class PromotionCategory {
     private Integer mdbId;
     private Boolean showOnOrder;
     private Boolean includeInIntegrations;
+    private Long outletId;
 }

@@ -17,5 +17,6 @@ public class Promotion {
     private Boolean mixCriteria;
     private Boolean active;
     private Integer saleMaxApplicationCount;
+    private Long outletId;
     private List<PromotionCriteria> criteria;
 }

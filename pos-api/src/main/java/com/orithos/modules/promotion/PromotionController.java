@@ -1,7 +1,10 @@
 package com.orithos.modules.promotion;
 
 import com.orithos.common.ApiResult;
+import com.orithos.common.BusinessException;
 import com.orithos.common.PageResult;
+import com.orithos.security.CurrentUser;
+import com.orithos.security.PermissionAccess;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -12,9 +15,11 @@ import java.util.List;
 public class PromotionController {
 
     private final PromotionMapper mapper;
+    private final PermissionAccess permissions;
 
-    public PromotionController(PromotionMapper mapper) {
+    public PromotionController(PromotionMapper mapper, PermissionAccess permissions) {
         this.mapper = mapper;
+        this.permissions = permissions;
     }
 
     @GetMapping
@@ -23,16 +28,26 @@ public class PromotionController {
                                                  @RequestParam(required = false) Boolean active,
                                                  @RequestParam(defaultValue = "1") int page,
                                                  @RequestParam(defaultValue = "20") int size) {
+        permissions.requirePermission("settings.view");
+        Scope scope = requireScope();
+        page = Math.max(1, page);
+        size = Math.max(1, Math.min(size, 200));
         int offset = Math.max(0, (page - 1) * size);
-        var items = mapper.page(name, promotionCategoryId, active, size, offset);
-        return ApiResult.ok(PageResult.of(items, mapper.count(name, promotionCategoryId, active), page, size));
+        var items = mapper.pageForOutlet(name, promotionCategoryId, active,
+                scope.vendorId(), scope.outletId(), size, offset);
+        return ApiResult.ok(PageResult.of(items,
+                mapper.countForOutlet(name, promotionCategoryId, active,
+                        scope.vendorId(), scope.outletId()), page, size));
     }
 
     @GetMapping("/{id}")
     public ApiResult<Promotion> get(@PathVariable Long id) {
-        Promotion p = mapper.findById(id);
+        permissions.requirePermission("settings.view");
+        Scope scope = requireScope();
+        Promotion p = mapper.findByIdAndOutlet(id, scope.vendorId(), scope.outletId());
         if (p != null) {
-            p.setCriteria(mapper.findCriteriaByPromotionId(id));
+            p.setCriteria(mapper.findCriteriaByPromotionIdForOutlet(
+                    id, scope.vendorId(), scope.outletId()));
         }
         return ApiResult.ok(p);
     }
@@ -87,5 +102,17 @@ public class PromotionController {
         }
         source.setCriteria(criteria);
         return ApiResult.ok(source);
+    }
+
+    private static Scope requireScope() {
+        Long vendorId = CurrentUser.vendorId();
+        Long outletId = CurrentUser.outletId();
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        return new Scope(vendorId, outletId);
+    }
+
+    private record Scope(Long vendorId, Long outletId) {
     }
 }

@@ -16,4 +16,5 @@ public class PromotionCriteria {
     private String quantityType;
     private Boolean mixedOnly;
     private Boolean optional;
+    private Long outletId;
 }

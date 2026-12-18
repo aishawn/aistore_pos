@@ -291,6 +291,34 @@ ESLint 通过。
   `/api/suppliers` 连接中断，SKR 为 153×200、17×400、2×404；随后 `/api/suppliers` 连续 3 次
   复测均 200，确认是瞬时网络问题。
 
+## 促销读取与类别写入隔离（2026-12-18 第五轮）
+
+P1 的 webhook、礼品卡、促销三个域在生产库中目前都为空，促销页面已重定向到商品页；因此本轮先
+选择风险最低的促销读取做原生接口，避免在未定义事件投递或余额/核销语义前开放 webhook 投递或
+礼品卡写入。
+
+- 启用 `GET /api/promotions`、`GET /api/promotions/{id}`，按当前 vendor + outlet 查询，要求
+  `settings.view`，API Token 使用 `pricing:read`；促销写接口（POST/PUT/DELETE/activate/clone）
+  仍返回 410。
+- `/api/promotion-categories` 本来就未退役，但读写此前没有租户隔离；现在列表/详情按当前
+  vendor + outlet 查询，读取要求 `settings.view`、写入要求 `settings.store`，API Token 分别使用
+  `pricing:read`/`pricing:write`。
+- 类别写入现在会写入当前 `outlet_id`；类别插入/更新中的 SMALLINT 布尔字段改为 CASE 1/0，避免
+  PostgreSQL 类型错误。促销读取使用动态 SQL 组合可选条件，避免 null 参数类型推断问题。
+- 促销、促销条件和促销类别的响应增加 `outletId`。
+
+本地验证（临时 PostgreSQL 18 + 完整 Spring Boot 上下文，AI disabled 启动）：
+
+- 定向测试：PromotionControllerScopeTest 4、PromotionCategoryControllerScopeTest 5、
+  PromotionPersistenceScopeTest 3、SetupCatalogWritePermissionTest 1、
+  LegacyApiWriteProtectionFilterTest 19、OpenApiConfigTest 4；全部通过。
+- 促销列表只返回当前 outlet 的促销，active 布尔筛选可用；详情带条件；其他 outlet 的促销返回 null。
+- 类别列表只返回当前 outlet；创建、更新、删除成功；outlet 2 的类别更新返回 40400。
+- 促销写请求仍为 410。
+- `pricing:read` token 可读促销、写类别返回 403/40301；`pricing:write` token 可写类别且可读促销。
+
+线上验证与当前操作数将在本轮部署后补充。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -345,7 +373,8 @@ ESLint 通过。
 
 - Webhook：注册、列表、停用、重试记录；需要签名、重放保护和投递审计。
 - 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。
-- 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。
+- 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。第五轮已开放读取与类别管理，促销
+  写入仍保持退役。
 
 **P2：其余管理工具**
 

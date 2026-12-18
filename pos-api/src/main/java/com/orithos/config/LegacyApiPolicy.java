@@ -196,6 +196,9 @@ final class LegacyApiPolicy {
         if (isNativeStockList(path, method) || isNativeExpressStocktake(path, method)) {
             return false;
         }
+        if (isNativePromotionRead(path, method)) {
+            return false;
+        }
         return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
@@ -216,5 +219,10 @@ final class LegacyApiPolicy {
             return true;
         }
         return "POST".equalsIgnoreCase(method) && path.matches("/api/stocktakes/[0-9]+/scan");
+    }
+
+    private static boolean isNativePromotionRead(String path, String method) {
+        return "GET".equalsIgnoreCase(method)
+                && (path.equals("/api/promotions") || path.matches("/api/promotions/[0-9]+"));
     }
 }

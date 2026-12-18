@@ -61,7 +61,7 @@ final class ApiDocumentation {
             new ApiTag("Catalog & inventory",
                     "Products, classifications, supplier product offers, inventory levels, adjustments, and inventory history."),
             new ApiTag("Pricing & promotions",
-                    "Price lists, price sets, tax rates, buying periods, competitor prices, and promotion categories."),
+                    "Price lists, price sets, tax rates, buying periods, competitor prices, promotion categories, and promotion definitions."),
             new ApiTag("Sales & checkout",
                     "Sell screen, checkout quotes, sales history, refunds, and receipt expiry review."),
             new ApiTag("Registers & payments",
