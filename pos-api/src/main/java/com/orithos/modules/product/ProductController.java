@@ -212,6 +212,9 @@ public class ProductController {
     public ApiResult<ProductService.BarcodeAvailability> checkBarcode(
             @RequestParam String code,
             @RequestParam(required = false) Long excludeProductId) {
+        if (excludeProductId != null) {
+            requireProductForOutlet(excludeProductId);
+        }
         return ApiResult.ok(productService.checkBarcodeAvailability(code, excludeProductId));
     }
 
@@ -376,9 +379,13 @@ public class ProductController {
     @PostMapping("/{id}/adjust-inventory")
     public ApiResult<Void> adjustInventory(@PathVariable Long id, @RequestBody AdjustInventoryRequest body) {
         Long vendorId = requireVendorId();
-        requireProductForVendor(id, vendorId);
+        Long outletId = requireOutletId();
+        requireProductForOutlet(id);
         if (body == null || body.outletId() == null || body.quantity() == null) {
             throw new BusinessException("Outlet and inventory quantity are required.");
+        }
+        if (!outletId.equals(body.outletId())) {
+            throw new BusinessException(40400, "Product or outlet is not available to this outlet.");
         }
         if (mapper.adjustInventoryForVendor(id, vendorId, body.outletId(), body.quantity()) == 0) {
             throw new BusinessException("Product or outlet is not available to this vendor.");
@@ -387,7 +394,7 @@ public class ProductController {
         extra.put("outletId", body.outletId());
         extra.put("delta", body.quantity());
         publishInventoryEvent(vendorId, id, "inventory.adjusted",
-                mapper.findInventoryByProductId(id, vendorId), extra);
+                mapper.findInventoryByProductIdForOutlet(id, vendorId, outletId), extra);
         return ApiResult.ok();
     }
 
@@ -397,8 +404,9 @@ public class ProductController {
     @GetMapping("/{id}/inventory")
     public ApiResult<List<ProductInventory>> listInventory(@PathVariable Long id) {
         Long vendorId = requireVendorId();
-        requireProductForVendor(id, vendorId);
-        return ApiResult.ok(mapper.findInventoryByProductId(id, vendorId));
+        Long outletId = requireOutletId();
+        requireProductForOutlet(id);
+        return ApiResult.ok(mapper.findInventoryByProductIdForOutlet(id, vendorId, outletId));
     }
 
     @PutMapping("/{id}/inventory")
@@ -406,10 +414,14 @@ public class ProductController {
     public ApiResult<List<ProductInventory>> setInventory(@PathVariable Long id,
                                                           @RequestBody SetInventoryRequest body) {
         Long vendorId = requireVendorId();
-        requireProductForVendor(id, vendorId);
+        Long outletId = requireOutletId();
+        requireProductForOutlet(id);
         if (body != null && body.rows() != null) {
             for (InventoryRow row : body.rows()) {
                 if (row.outletId() == null) continue;
+                if (!outletId.equals(row.outletId())) {
+                    throw new BusinessException(40400, "Product or outlet is not available to this outlet.");
+                }
                 ProductInventory inv = new ProductInventory();
                 inv.setOutletId(row.outletId());
                 inv.setQuantity(row.quantity() != null ? row.quantity() : BigDecimal.ZERO);
@@ -423,7 +435,7 @@ public class ProductController {
                 }
             }
         }
-        List<ProductInventory> inventory = mapper.findInventoryByProductId(id, vendorId);
+        List<ProductInventory> inventory = mapper.findInventoryByProductIdForOutlet(id, vendorId, outletId);
         publishInventoryEvent(vendorId, id, "inventory.replaced", inventory, null);
         return ApiResult.ok(inventory);
     }
@@ -457,14 +469,6 @@ public class ProductController {
 
     private Product requireProductForOutlet(Long id) {
         Product product = mapper.findByIdAndOutlet(id, requireVendorId(), requireOutletId());
-        if (product == null) {
-            throw new BusinessException(40400, "Product not found.");
-        }
-        return product;
-    }
-
-    private Product requireProductForVendor(Long id, Long vendorId) {
-        Product product = mapper.findByIdAndVendor(id, vendorId);
         if (product == null) {
             throw new BusinessException(40400, "Product not found.");
         }
@@ -506,7 +510,9 @@ public class ProductController {
     @PostMapping("/{id}/tags")
     public ApiResult<Void> associateTag(@PathVariable Long id, @RequestBody TagRequest body) {
         requireProductForOutlet(id);
-        mapper.insertTag(id, body.tagId());
+        if (body == null || mapper.insertTag(id, body.tagId()) == 0) {
+            throw new BusinessException(40400, "Tag not found.");
+        }
         return ApiResult.ok();
     }
 
@@ -518,7 +524,9 @@ public class ProductController {
         mapper.deleteTagsByProduct(id);
         if (body != null && body.tagIds() != null) {
             for (Long tagId : body.tagIds()) {
-                if (tagId != null) mapper.insertTag(id, tagId);
+                if (tagId != null && mapper.insertTag(id, tagId) == 0) {
+                    throw new BusinessException(40400, "Tag not found.");
+                }
             }
         }
         return ApiResult.ok();
@@ -536,7 +544,9 @@ public class ProductController {
         mapper.deleteSuppliersByProduct(id);
         if (body != null && body.supplierIds() != null) {
             for (Long supplierId : body.supplierIds()) {
-                if (supplierId != null) mapper.insertSupplier(id, supplierId);
+                if (supplierId != null && mapper.insertSupplier(id, supplierId) == 0) {
+                    throw new BusinessException(40400, "Supplier not found.");
+                }
             }
         }
         return ApiResult.ok();

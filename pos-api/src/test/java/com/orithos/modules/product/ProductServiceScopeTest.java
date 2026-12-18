@@ -84,4 +84,16 @@ class ProductServiceScopeTest {
         verify(mapper, never()).softDelete(any());
         verify(mapper, never()).updateStatus(any(), any());
     }
+
+    @Test
+    void barcodeAvailabilityIsCheckedWithinTheAuthenticatedOutlet() {
+        when(mapper.findProductIdByBarcodeForOutlet("4006381333931", OUTLET_ID)).thenReturn(null);
+
+        ProductService.BarcodeAvailability availability =
+                service.checkBarcodeAvailability("4006381333931", null);
+
+        assertEquals(true, availability.available());
+        verify(mapper).findProductIdByBarcodeForOutlet("4006381333931", OUTLET_ID);
+        verify(mapper, never()).findProductIdByBarcode("4006381333931");
+    }
 }

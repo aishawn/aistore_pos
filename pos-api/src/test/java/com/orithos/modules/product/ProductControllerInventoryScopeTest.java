@@ -50,12 +50,12 @@ class ProductControllerInventoryScopeTest {
     }
 
     @Test
-    void inventoryReadRejectsProductOwnedByAnotherVendor() {
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(null);
+    void inventoryReadRejectsProductOutsideTheCurrentOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(null);
 
         assertThrows(BusinessException.class, () -> controller.listInventory(PRODUCT_ID));
 
-        verify(mapper, never()).findInventoryByProductId(PRODUCT_ID, VENDOR_ID);
+        verify(mapper, never()).findInventoryByProductIdForOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID);
     }
 
     @Test
@@ -69,8 +69,8 @@ class ProductControllerInventoryScopeTest {
     }
 
     @Test
-    void inventoryAdjustmentRejectsProductOwnedByAnotherVendor() {
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(null);
+    void inventoryAdjustmentRejectsProductOutsideTheCurrentOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(null);
 
         assertThrows(BusinessException.class, () -> controller.adjustInventory(PRODUCT_ID,
                 new ProductController.AdjustInventoryRequest(OUTLET_ID, BigDecimal.ONE)));
@@ -79,8 +79,8 @@ class ProductControllerInventoryScopeTest {
     }
 
     @Test
-    void inventoryReplacementRejectsProductOwnedByAnotherVendor() {
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(null);
+    void inventoryReplacementRejectsProductOutsideTheCurrentOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(null);
 
         assertThrows(BusinessException.class, () -> controller.setInventory(PRODUCT_ID,
                 new ProductController.SetInventoryRequest(List.of(new ProductController.InventoryRow(
@@ -91,23 +91,25 @@ class ProductControllerInventoryScopeTest {
     }
 
     @Test
-    void inventoryAdjustmentRejectsOutletOutsideVendor() {
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(new Product());
-        when(mapper.adjustInventoryForVendor(PRODUCT_ID, VENDOR_ID, 999L, BigDecimal.ONE)).thenReturn(0);
+    void inventoryAdjustmentRejectsOutletOutsideCurrentOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
 
         assertThrows(BusinessException.class, () -> controller.adjustInventory(PRODUCT_ID,
                 new ProductController.AdjustInventoryRequest(999L, BigDecimal.ONE)));
+
+        verify(mapper, never()).adjustInventoryForVendor(PRODUCT_ID, VENDOR_ID, 999L, BigDecimal.ONE);
     }
 
     @Test
-    void inventoryReplacementRejectsOutletOutsideVendor() {
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(new Product());
-        when(mapper.upsertInventoryForVendor(org.mockito.ArgumentMatchers.eq(PRODUCT_ID),
-                org.mockito.ArgumentMatchers.eq(VENDOR_ID), org.mockito.ArgumentMatchers.any())).thenReturn(0);
+    void inventoryReplacementRejectsOutletOutsideCurrentOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
 
         assertThrows(BusinessException.class, () -> controller.setInventory(PRODUCT_ID,
                 new ProductController.SetInventoryRequest(List.of(new ProductController.InventoryRow(
                         999L, BigDecimal.TEN, null, null, null, null, null)))));
+
+        verify(mapper, never()).upsertInventoryForVendor(org.mockito.ArgumentMatchers.eq(PRODUCT_ID),
+                org.mockito.ArgumentMatchers.eq(VENDOR_ID), org.mockito.ArgumentMatchers.any());
     }
 
     @Test
@@ -121,12 +123,14 @@ class ProductControllerInventoryScopeTest {
     }
 
     @Test
-    void inventoryReadSqlReturnsOnlyVendorOutlets() throws Exception {
+    void inventoryReadSqlReturnsOnlyTheCurrentVendorOutlet() throws Exception {
         Method method = List.of(ProductMapper.class.getDeclaredMethods()).stream()
-                .filter(candidate -> candidate.getName().equals("findInventoryByProductId"))
+                .filter(candidate -> candidate.getName().equals("findInventoryByProductIdForOutlet"))
                 .findFirst()
                 .orElseThrow();
-        assertTrue(String.join(" ", method.getAnnotation(Select.class).value()).contains("o.vendor_id = #{vendorId}"));
+        String sql = String.join(" ", method.getAnnotation(Select.class).value());
+        assertTrue(sql.contains("o.vendor_id = #{vendorId}"));
+        assertTrue(sql.contains("o.id = #{outletId}"));
     }
 
     @Test

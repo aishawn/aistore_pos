@@ -199,14 +199,16 @@ public class ProductService {
         if (code.isEmpty()) {
             return new BarcodeAvailability(true, null);
         }
-        Long ownerId = mapper.findProductIdByBarcode(code);
+        Long outletId = requireOutlet();
+        Long vendorId = requireVendor();
+        Long ownerId = mapper.findProductIdByBarcodeForOutlet(code, outletId);
         if (ownerId == null) {
             return new BarcodeAvailability(true, null);
         }
         if (excludeProductId != null && excludeProductId.equals(ownerId)) {
             return new BarcodeAvailability(true, null);
         }
-        Product owner = mapper.findById(ownerId);
+        Product owner = mapper.findByIdAndOutlet(ownerId, vendorId, outletId);
         return new BarcodeAvailability(false, owner != null ? owner.getName() : null);
     }
 

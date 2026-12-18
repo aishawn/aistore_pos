@@ -107,6 +107,9 @@ public interface ProductMapper {
     @Select("SELECT product_id FROM product_barcode WHERE code = #{code} LIMIT 1")
     Long findProductIdByBarcode(@Param("code") String code);
 
+    @Select("SELECT product_id FROM product_barcode WHERE code = #{code} AND outlet_id = #{outletId} LIMIT 1")
+    Long findProductIdByBarcodeForOutlet(@Param("code") String code, @Param("outletId") Long outletId);
+
     @Delete("DELETE FROM product_barcode WHERE id = #{id}")
     int deleteBarcode(@Param("id") Long id);
 
@@ -115,7 +118,9 @@ public interface ProductMapper {
 
     // ---- tags ----
     @Insert("INSERT INTO product_tag (product_id, tag_id, outlet_id) "
-            + "SELECT p.id, #{tagId}, p.outlet_id FROM product p WHERE p.id = #{productId}")
+            + "SELECT p.id, t.id, p.outlet_id FROM product p "
+            + "JOIN tag t ON t.id = #{tagId} AND t.outlet_id = p.outlet_id AND t.deleted_at IS NULL "
+            + "WHERE p.id = #{productId}")
     int insertTag(@Param("productId") Long productId, @Param("tagId") Long tagId);
 
     @Select("SELECT tag_id FROM product_tag WHERE product_id = #{productId}")
@@ -131,7 +136,9 @@ public interface ProductMapper {
     int deleteSuppliersByProduct(@Param("productId") Long productId);
 
     @Insert("INSERT INTO product_supplier (product_id, supplier_id, outlet_id) "
-            + "SELECT p.id, #{supplierId}, p.outlet_id FROM product p WHERE p.id = #{productId}")
+            + "SELECT p.id, s.id, p.outlet_id FROM product p "
+            + "JOIN supplier s ON s.id = #{supplierId} AND s.outlet_id = p.outlet_id "
+            + "AND s.deleted_at IS NULL WHERE p.id = #{productId}")
     int insertSupplier(@Param("productId") Long productId, @Param("supplierId") Long supplierId);
 
     @Delete("DELETE FROM product_supplier WHERE supplier_id = #{supplierId} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
@@ -172,6 +179,21 @@ public interface ProductMapper {
             + "ORDER BY o.name")
     List<ProductInventory> findInventoryByProductId(@Param("productId") Long productId,
                                                     @Param("vendorId") Long vendorId);
+
+    @Select("SELECT o.id AS outletId, o.name AS outletName, "
+            + "COALESCE(pi.quantity, 0) AS quantity, "
+            + "pi.reorder_level AS reorderLevel, "
+            + "pi.reorder_amount AS reorderAmount, "
+            + "pi.reorder_limit AS reorderLimit, "
+            + "pi.max_quantity AS maxQuantity, "
+            + "COALESCE(pi.on_order, 0) AS onOrder, "
+            + "COALESCE(pi.reorder_rounding, 'NONE') AS reorderRounding "
+            + "FROM outlet o "
+            + "LEFT JOIN product_inventory pi ON pi.outlet_id = o.id AND pi.product_id = #{productId} "
+            + "WHERE o.id = #{outletId} AND o.vendor_id = #{vendorId} AND o.deleted_at IS NULL")
+    List<ProductInventory> findInventoryByProductIdForOutlet(@Param("productId") Long productId,
+                                                             @Param("vendorId") Long vendorId,
+                                                             @Param("outletId") Long outletId);
 
     @Update("INSERT INTO product_inventory (product_id, outlet_id, quantity, reorder_level, reorder_amount, "
             + "reorder_limit, max_quantity, reorder_rounding) "

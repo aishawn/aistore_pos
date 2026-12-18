@@ -93,6 +93,24 @@ class ProductControllerRelationScopeTest {
     }
 
     @Test
+    void tagWriteRejectsATagFromAnotherOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
+        when(mapper.insertTag(PRODUCT_ID, 12L)).thenReturn(0);
+
+        assertThrows(BusinessException.class, () -> controller.associateTag(
+                PRODUCT_ID, new ProductController.TagRequest(12L)));
+    }
+
+    @Test
+    void supplierWriteRejectsASupplierFromAnotherOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
+        when(mapper.insertSupplier(PRODUCT_ID, 13L)).thenReturn(0);
+
+        assertThrows(BusinessException.class, () -> controller.setSuppliers(
+                PRODUCT_ID, new ProductController.SetSuppliersRequest(List.of(13L))));
+    }
+
+    @Test
     void competitionPriceDeleteRequiresTheOwningOutlet() {
         when(competitionMapper.findProductIdById(88L)).thenReturn(PRODUCT_ID);
         when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(null);

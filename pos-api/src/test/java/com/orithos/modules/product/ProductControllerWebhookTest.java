@@ -97,9 +97,10 @@ class ProductControllerWebhookTest {
         ProductInventory inventory = new ProductInventory();
         inventory.setOutletId(OUTLET_ID);
         inventory.setQuantity(BigDecimal.TEN);
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(new Product());
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
         when(mapper.adjustInventoryForVendor(PRODUCT_ID, VENDOR_ID, OUTLET_ID, BigDecimal.ONE)).thenReturn(1);
-        when(mapper.findInventoryByProductId(PRODUCT_ID, VENDOR_ID)).thenReturn(List.of(inventory));
+        when(mapper.findInventoryByProductIdForOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID))
+                .thenReturn(List.of(inventory));
 
         controller.adjustInventory(PRODUCT_ID,
                 new ProductController.AdjustInventoryRequest(OUTLET_ID, BigDecimal.ONE));
@@ -119,11 +120,12 @@ class ProductControllerWebhookTest {
         ProductInventory inventory = new ProductInventory();
         inventory.setOutletId(OUTLET_ID);
         inventory.setQuantity(BigDecimal.TEN);
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(new Product());
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
         when(mapper.upsertInventoryForVendor(org.mockito.ArgumentMatchers.eq(PRODUCT_ID),
                 org.mockito.ArgumentMatchers.eq(VENDOR_ID),
                 org.mockito.ArgumentMatchers.any(ProductInventory.class))).thenReturn(1);
-        when(mapper.findInventoryByProductId(PRODUCT_ID, VENDOR_ID)).thenReturn(List.of(inventory));
+        when(mapper.findInventoryByProductIdForOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID))
+                .thenReturn(List.of(inventory));
 
         controller.setInventory(PRODUCT_ID,
                 new ProductController.SetInventoryRequest(List.of(
