@@ -7,21 +7,39 @@ import java.util.Map;
 
 /** JSON shape aligned with OdooReplenishmentPage ReplenishmentData. */
 public record ReplenishmentWorkspaceView(
+        @Schema(description = "Outlet (company) display name used for the workspace.")
         String company,
+        @Schema(description = "Number of history days loaded.", example = "56")
         int historyDays,
+        @Schema(description = "Effective period length in days; matches coverageDays in this version.",
+                example = "21")
         int periodDays,
+        @Schema(description = "Effective coverage days used for suggestions (21 by default, capped at 180).",
+                example = "21")
         int coverageDays,
+        @Schema(description = "Products in the workspace.")
         List<ReplenishmentWorkspaceProduct> products,
+        @Schema(description = "Whether the response is filtered to exception products.", example = "false")
         boolean exceptionMode,
+        @Schema(description = "Number of exception products; 0 when exceptionMode is false.", example = "0")
         int exceptionCount,
+        @Schema(description = "Whether the product list was truncated.", example = "false")
         boolean truncated,
+        @Schema(description = "Sales history metadata.")
         SalesHistory salesHistory,
+        @Schema(description = "Number of products flagged for review.", example = "3")
         int reviewRequiredCount,
+        @Schema(description = "Issue counts keyed by issue code.")
         Map<String, Integer> reviewIssueCounts,
+        @Schema(description = "Workspace generation timestamp (ISO-8601).", example = "2026-12-18T01:02:03Z")
         String generatedAt,
+        @Schema(description = "Inventory history metadata.")
         InventoryHistory inventoryHistory,
+        @Schema(description = "Forecast model metadata.")
         Forecast forecast,
+        @Schema(description = "Purchase draft workflow state.")
         PurchaseWorkflow purchaseWorkflow,
+        @Schema(description = "Catalogue coverage summary.")
         CatalogueCoverage catalogueCoverage
 ) {
     public record ReplenishmentWorkspaceProduct(

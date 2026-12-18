@@ -5,8 +5,13 @@ import com.orithos.modules.apikey.ApiTokenAuditEntry;
 import com.orithos.modules.apikey.ApiTokenController;
 import com.orithos.modules.apikey.ApiTokenService;
 import com.orithos.modules.apikey.ApiTokenView;
+import com.orithos.modules.ai.dto.AssistantResponse;
+import com.orithos.modules.ai.invoice.InvoiceScanResponse;
+import com.orithos.modules.ai.invoice.InvoiceScanSessionDtos;
 import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceView;
+import com.orithos.modules.ai.retail.AiReplenishmentDraftDtos;
 import com.orithos.modules.ai.sommelier.dto.RecommendCard;
+import com.orithos.modules.ai.sommelier.dto.WineCatalogueRow;
 import com.orithos.modules.ai.sommelier.dto.WineAssistantResponse;
 import com.orithos.modules.bulkprice.BulkPriceEditRow;
 import com.orithos.modules.bulkprice.BulkPriceEditService;
@@ -77,6 +82,10 @@ class OpenApiModelDocumentationTest {
                 CompetitorAutomationService.AutomatedObservation.class,
                 SupplyPlanView.class, SupplyPlanView.SupplierGroup.class,
                 SupplyPlanView.EmailDraft.class, SupplyPlanView.Line.class,
+                InvoiceScanSessionDtos.SessionView.class, InvoiceScanResponse.class,
+                AssistantResponse.class, WineCatalogueRow.class,
+                CompetitorPriceOverviewService.SourceView.class,
+                AiReplenishmentDraftDtos.Result.class, ReplenishmentWorkspaceView.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

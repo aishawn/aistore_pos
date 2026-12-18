@@ -437,11 +437,46 @@ public class CompetitorPriceOverviewService {
                           String lastObservedAt) {
     }
 
-    public record SourceView(long id, String sourceKey, String name, String sourceType, String baseUrl,
-                             String accessMode, boolean enabled, String postcode, String fulfillment,
-                             int refreshDays, int observationCount, int verifiedCount, int pendingCount,
-                             String lastObservedAt, String lastRunDate, String lastRunStatus,
-                             int lastRunInserted, String lastRunError) {
+    public record SourceView(
+            @Schema(description = "Competitor source identifier.", example = "3")
+            long id,
+            @Schema(description = "Stable key of the competitor source.", example = "dan-murphys")
+            String sourceKey,
+            @Schema(description = "Competitor source display name.", example = "Dan Murphy's")
+            String name,
+            @Schema(description = "Competitor source type, such as RETAILER or MANUFACTURER.", example = "RETAILER")
+            String sourceType,
+            @Schema(description = "Base URL of the competitor site.", example = "https://www.danmurphys.com.au")
+            String baseUrl,
+            @Schema(description = "Store access mode: UNREVIEWED, MANUAL_ONLY, AUTOMATION_ALLOWED or BLOCKED.",
+                    example = "MANUAL_ONLY")
+            String accessMode,
+            @Schema(description = "Whether this source is enabled for the current outlet.", example = "true")
+            boolean enabled,
+            @Schema(description = "Postcode configured for this source at the current outlet.", example = "3004")
+            String postcode,
+            @Schema(description = "Fulfillment context configured for this source.", example = "IN_STORE")
+            String fulfillment,
+            @Schema(description = "Days between automated refreshes.", example = "7")
+            int refreshDays,
+            @Schema(description = "Observations in the window with VERIFIED or PENDING_REVIEW status.",
+                    example = "25")
+            int observationCount,
+            @Schema(description = "Verified observations in the window.", example = "18")
+            int verifiedCount,
+            @Schema(description = "Observations in the window awaiting review.", example = "7")
+            int pendingCount,
+            @Schema(description = "Timestamp of the latest observation in the window (ISO-8601 UTC).",
+                    example = "2026-12-18T01:02:03Z")
+            String lastObservedAt,
+            @Schema(description = "Date of the latest automated run.", example = "2026-12-18")
+            String lastRunDate,
+            @Schema(description = "Status of the latest automated run.", example = "COMPLETED")
+            String lastRunStatus,
+            @Schema(description = "Observations inserted by the latest run.", example = "6")
+            int lastRunInserted,
+            @Schema(description = "Error code from the latest run, if any.")
+            String lastRunError) {
     }
 
     public record RunView(long id, long sourceId, String sourceKey, String sourceName, String runDate,

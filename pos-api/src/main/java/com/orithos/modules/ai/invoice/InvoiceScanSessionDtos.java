@@ -1,5 +1,6 @@
 package com.orithos.modules.ai.invoice;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -88,30 +89,55 @@ public final class InvoiceScanSessionDtos {
 
     @Data
     public static class SessionView {
+        @Schema(description = "Invoice scan session identifier.", example = "501")
         private Long id;
+        @Schema(description = "Workflow status: draft, matched, po_created, received or failed.", example = "draft")
         private String status;
+        @Schema(description = "Capture source: upload, camera, pdf or api.", example = "upload")
         private String sourceType;
+        @Schema(description = "Supplier name read from or entered for the invoice.")
         private String supplierName;
+        @Schema(description = "Supplier ABN recorded for the invoice.", example = "12345678901")
         private String supplierAbn;
+        @Schema(description = "Supplier invoice number.", example = "INV-2026-001")
         private String invoiceNumber;
+        @Schema(description = "Invoice date.", example = "2026-12-18")
         private LocalDate invoiceDate;
+        @Schema(description = "Payment due date.", example = "2026-12-31")
         private LocalDate dueDate;
+        @Schema(description = "Invoice total payable including GST.", example = "1250.00")
         private BigDecimal totalPayable;
+        @Schema(description = "GST amount included in the invoice total.", example = "113.64")
         private BigDecimal gstIncluded;
+        @Schema(description = "Matched Orithos supplier identifier, when linked.", example = "9")
         private Long supplierId;
+        @Schema(description = "Outlet recorded on the scan.", example = "1")
         private Long outletId;
+        @Schema(description = "Linked Orithos purchase order identifier.", example = "501")
         private Long purchaseOrderId;
+        @Schema(description = "Linked purchase order display name.")
         private String purchaseOrderName;
+        @Schema(description = "Linked Orithos purchase receipt identifier.", example = "77")
         private Long receiptId;
+        @Schema(description = "Linked purchase receipt display name.")
         private String receiptName;
+        @Schema(description = "Uploaded source filename.", example = "invoice.pdf")
         private String sourceFilename;
+        @Schema(description = "Uploaded source content type.", example = "application/pdf")
         private String sourceContentType;
+        @Schema(description = "Supplier-facing or invoice notes.")
         private String notes;
+        @Schema(description = "Internal notes for staff.")
         private String internalNotes;
+        @Schema(description = "Other scan session identifiers that look like duplicate invoices.")
         private List<Long> duplicateIds = new ArrayList<>();
+        @Schema(description = "Session creation timestamp.")
         private Instant createdAt;
+        @Schema(description = "Last update timestamp.")
         private Instant updatedAt;
+        @Schema(description = "Timestamp when the scan was confirmed or linked.")
         private Instant confirmedAt;
+        @Schema(description = "Invoice lines.")
         private List<LineView> lines = new ArrayList<>();
     }
 
