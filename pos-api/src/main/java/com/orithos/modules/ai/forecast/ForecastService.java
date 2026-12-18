@@ -39,16 +39,6 @@ public class ForecastService {
     private static final double BEST_SELLER_MIN_DAILY_UNITS = 1.0;
     private static final double INTERMITTENT_MAX_OCCURRENCE_RATE = 0.30;
     private static final int SEGMENT_MIN_HISTORY_DAYS = 28;
-    // A zero end-of-day snapshot is a stockout proxy only for products that
-    // recently sold. Partial capture coverage is labelled in the payload; a
-    // series with no verified snapshot history gets no censoring flags rather
-    // than a fabricated all-false availability record.
-    private static final int STOCKOUT_LOOKBACK_DAYS = 90;
-    private static final int STOCKOUT_MIN_COMPLETE_DAYS = 14;
-    private static final int STOCKOUT_ACTIVE_LOOKBACK_DAYS = 28;
-    private static final int STOCKOUT_MIN_ACTIVE_SALES_DAYS = 5;
-    private static final String STOCKOUT_QUALITY_PARTIAL = "PARTIAL_NATIVE_DAILY_SNAPSHOTS";
-    private static final String STOCKOUT_QUALITY_INSUFFICIENT = "INSUFFICIENT_NATIVE_DAILY_SNAPSHOTS";
     private static final Logger log = LoggerFactory.getLogger(ForecastService.class);
     private final JdbcTemplate jdbc;
     private final ForecastClient client;
@@ -95,12 +85,6 @@ public class ForecastService {
                 maxHistoryDays);
         log.info("AI forecast history loaded vendorId={} outletId={} products={} elapsedMs={}",
                 tenant.vendorId(), tenant.requireOutletId(), grouped.size(), elapsedMs(startedAt));
-        int completeSnapshotDays = completeSnapshotDays(tenant);
-        boolean stockoutHistoryUsable = completeSnapshotDays >= STOCKOUT_MIN_COMPLETE_DAYS;
-        Map<Long, Set<LocalDate>> knownZeroStockDays = stockoutHistoryUsable
-                ? knownZeroStockDays(tenant) : Map.of();
-        String stockoutDataQuality = stockoutHistoryUsable
-                ? STOCKOUT_QUALITY_PARTIAL : STOCKOUT_QUALITY_INSUFFICIENT;
         for (Map.Entry<Long, List<Daily>> entry : grouped.entrySet()) {
             if (entry.getValue().size() < 2) continue;
             Map<LocalDate, Double> byDate = new HashMap<>();
@@ -109,14 +93,15 @@ public class ForecastService {
             LocalDate start = end.minusDays(maxHistoryDays - 1L);
             List<LocalDate> dates = new ArrayList<>();
             List<Double> units = new ArrayList<>();
+            List<Boolean> stockoutFlags = new ArrayList<>();
+            Map<LocalDate, Boolean> stockoutByDate = new HashMap<>();
+            for (Daily daily : entry.getValue()) stockoutByDate.put(daily.date(), daily.stockoutFlag());
             for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
                 dates.add(day); units.add(byDate.getOrDefault(day, 0d));
+                stockoutFlags.add(stockoutByDate.getOrDefault(day, false));
             }
-            List<Boolean> stockoutFlags = stockoutHistoryUsable
-                    ? stockoutFlags(dates, byDate, knownZeroStockDays.getOrDefault(entry.getKey(), Set.of()))
-                    : List.of();
             series.add(new ForecastDtos.Series(entry.getKey(), dates, units, stockoutFlags,
-                    segmentModel(units), stockoutDataQuality));
+                    segmentModel(units)));
         }
         if (series.isEmpty()) throw new BusinessException(40431, "No valid daily sales history is available.");
         String sourceVersion = loadSourceVersion(tenant);
@@ -271,55 +256,6 @@ public class ForecastService {
         if (daily >= BEST_SELLER_MIN_DAILY_UNITS) return "seasonal_naive_ew_v1";
         if (occurrence < INTERMITTENT_MAX_OCCURRENCE_RATE) return "tsb_v1";
         return "two_stage_occurrence_v1";
-    }
-
-    static List<Boolean> stockoutFlags(List<LocalDate> dates, Map<LocalDate, Double> unitsByDate,
-                                        Set<LocalDate> knownZeroStockDays) {
-        List<Boolean> flags = new ArrayList<>(dates.size());
-        for (LocalDate day : dates) {
-            flags.add(knownZeroStockDays.contains(day) && recentSaleDays(unitsByDate, day) >= STOCKOUT_MIN_ACTIVE_SALES_DAYS);
-        }
-        return flags;
-    }
-
-    private static int recentSaleDays(Map<LocalDate, Double> unitsByDate, LocalDate day) {
-        int saleDays = 0;
-        for (int back = 1; back <= STOCKOUT_ACTIVE_LOOKBACK_DAYS; back++) {
-            Double units = unitsByDate.get(day.minusDays(back));
-            if (units != null && units > 0d) saleDays++;
-        }
-        return saleDays;
-    }
-
-    private int completeSnapshotDays(TenantContext tenant) {
-        Integer days = jdbc.queryForObject("""
-                SELECT COUNT(DISTINCT c.business_date)
-                FROM inventory_snapshot_capture c
-                JOIN outlet o ON o.id = c.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
-                WHERE c.outlet_id = ? AND c.capture_status = 'COMPLETE'
-                  AND c.business_date >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
-                """, Integer.class, tenant.vendorId(), tenant.requireOutletId(),
-                businessTimezone.zoneForVendor(tenant.vendorId()).getId(), STOCKOUT_LOOKBACK_DAYS);
-        return days == null ? 0 : days;
-    }
-
-    private Map<Long, Set<LocalDate>> knownZeroStockDays(TenantContext tenant) {
-        Map<Long, Set<LocalDate>> result = new HashMap<>();
-        jdbc.query("""
-                SELECT snap.product_id, snap.business_date
-                FROM inventory_daily_snapshot snap
-                JOIN inventory_snapshot_capture c
-                  ON c.outlet_id = snap.outlet_id AND c.business_date = snap.business_date
-                 AND c.capture_status = 'COMPLETE'
-                JOIN outlet o ON o.id = snap.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
-                WHERE snap.outlet_id = ? AND snap.quantity <= 0
-                  AND snap.business_date >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
-                """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> result
-                        .computeIfAbsent(rs.getLong("product_id"), ignored -> new HashSet<>())
-                        .add(rs.getDate("business_date").toLocalDate()),
-                tenant.vendorId(), tenant.requireOutletId(),
-                businessTimezone.zoneForVendor(tenant.vendorId()).getId(), STOCKOUT_LOOKBACK_DAYS);
-        return result;
     }
 
     private static long elapsedMs(long startedAt) {

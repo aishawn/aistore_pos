@@ -7,13 +7,9 @@ public final class ForecastDtos {
     private ForecastDtos() { }
 
     public record Series(long productId, List<LocalDate> dates, List<Double> units,
-                         List<Boolean> stockoutFlags, String selectedModel, String stockoutDataQuality) {
+                         List<Boolean> stockoutFlags, String selectedModel) {
         public Series(long productId, List<LocalDate> dates, List<Double> units, List<Boolean> stockoutFlags) {
-            this(productId, dates, units, stockoutFlags, null, null);
-        }
-        public Series(long productId, List<LocalDate> dates, List<Double> units, List<Boolean> stockoutFlags,
-                      String selectedModel) {
-            this(productId, dates, units, stockoutFlags, selectedModel, null);
+            this(productId, dates, units, stockoutFlags, null);
         }
     }
     public record Request(long vendorId, long outletId, int horizonDays, String sourceVersion,

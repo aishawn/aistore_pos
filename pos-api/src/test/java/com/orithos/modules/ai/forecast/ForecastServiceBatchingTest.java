@@ -2,10 +2,7 @@ package com.orithos.modules.ai.forecast;
 
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDate;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -57,22 +54,5 @@ class ForecastServiceBatchingTest {
         assertEquals("two_stage_occurrence_v1", ForecastService.segmentModel(ordinary));
         assertEquals("tsb_v1", ForecastService.segmentModel(intermittent));
         assertNull(ForecastService.segmentModel(List.of(4.0, 4.0)));
-    }
-
-    @Test
-    void censorsOnlyVerifiedZeroStockDaysForRecentlyActiveProducts() {
-        LocalDate start = LocalDate.of(2026, 1, 1);
-        List<LocalDate> dates = java.util.stream.IntStream.range(0, 10)
-                .mapToObj(start::plusDays).toList();
-        Map<LocalDate, Double> sales = Map.of(
-                start.plusDays(1), 1d, start.plusDays(2), 1d, start.plusDays(3), 1d,
-                start.plusDays(4), 1d, start.plusDays(5), 1d);
-        Set<LocalDate> knownZeros = Set.of(start.plusDays(2), start.plusDays(7));
-
-        List<Boolean> flags = ForecastService.stockoutFlags(dates, sales, knownZeros);
-
-        assertEquals(false, flags.get(2));
-        assertEquals(true, flags.get(7));
-        assertEquals(false, flags.get(8));
     }
 }
