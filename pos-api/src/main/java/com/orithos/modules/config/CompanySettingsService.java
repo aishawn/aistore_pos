@@ -2,6 +2,7 @@ package com.orithos.modules.config;
 
 import com.orithos.common.BusinessException;
 import com.orithos.security.CurrentUser;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -177,5 +178,15 @@ public class CompanySettingsService {
         }
     }
 
-    public record SettingView(String name, String value, String datatype, boolean orithosOwned, boolean persisted) {}
+    public record SettingView(
+            @Schema(description = "Setting name.", example = "company.timezone")
+            String name,
+            @Schema(description = "Setting value.", example = "Australia/Melbourne")
+            String value,
+            @Schema(description = "Setting data type.", example = "string")
+            String datatype,
+            @Schema(description = "Whether the setting is owned by Orithos.", example = "true")
+            boolean orithosOwned,
+            @Schema(description = "Whether the setting is persisted in the store database.", example = "true")
+            boolean persisted) {}
 }

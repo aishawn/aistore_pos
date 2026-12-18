@@ -25,15 +25,32 @@ public final class ForecastDtos {
     }
     public record Request(long vendorId, long outletId, int horizonDays, String sourceVersion,
                           java.time.LocalDate forecastStartDate, List<Series> series) { }
-    public record Point(LocalDate date, double p50, double p80, double p90) { }
+    public record Point(
+            @Schema(description = "Forecast date.", example = "2026-12-19")
+            LocalDate date,
+            @Schema(description = "50th percentile forecast value.", example = "120.0")
+            double p50,
+            @Schema(description = "80th percentile forecast value.", example = "140.0")
+            double p80,
+            @Schema(description = "90th percentile forecast value.", example = "155.0")
+            double p90) { }
     public record Item(long productId, List<Point> forecast, String dataQuality, String confidence,
                        String model, String selectionStatus, String selectionMetric) {
         public Item(long productId, List<Point> forecast, String dataQuality, String confidence) {
             this(productId, forecast, dataQuality, confidence, null, null, null);
         }
     }
-    public record Response(String model, String modelVersion, String sourceVersion,
-                           int horizonDays, List<Item> items) { }
+    public record Response(
+            @Schema(description = "Selected forecast model.", example = "holts")
+            String model,
+            @Schema(description = "Forecast model version.")
+            String modelVersion,
+            @Schema(description = "Source data version.")
+            String sourceVersion,
+            @Schema(description = "Forecast horizon in days.", example = "14")
+            int horizonDays,
+            @Schema(description = "Forecast items.")
+            List<Item> items) { }
     public record RevenueResponse(
             @Schema(description = "Selected forecast model.", example = "holts")
             String model,

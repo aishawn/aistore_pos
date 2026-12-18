@@ -110,7 +110,15 @@ public class SupplyChainController {
     public record DecisionBody(String status) {
     }
 
-    public record PreferenceBody(Long supplierId, Integer priority, BigDecimal switchThreshold, String channel) {
+    public record PreferenceBody(
+            @Schema(description = "Supplier identifier.", example = "9")
+            Long supplierId,
+            @Schema(description = "Supplier preference priority.", example = "1")
+            Integer priority,
+            @Schema(description = "Price difference threshold for switching suppliers.", example = "0.05")
+            BigDecimal switchThreshold,
+            @Schema(description = "Preferred order channel: API, EMAIL or OTHER.", example = "EMAIL")
+            String channel) {
     }
 
     public record PriceBody(

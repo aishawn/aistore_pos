@@ -103,10 +103,15 @@ public final class InvoiceScanSessionDtos {
 
     @Data
     public static class LinkPurchaseRequest {
+        @Schema(description = "Linked Orithos purchase order identifier.", example = "501")
         private Long purchaseOrderId;
+        @Schema(description = "Linked purchase order display name.")
         private String purchaseOrderName;
+        @Schema(description = "Linked purchase receipt identifier.", example = "77")
         private Long receiptId;
+        @Schema(description = "Linked purchase receipt display name.")
         private String receiptName;
+        @Schema(description = "Link status: matched, po_created, received or failed.", example = "po_created")
         private String status;
     }
 

@@ -72,8 +72,17 @@ public class ConnectorService {
 
     public record RecordsRequest(String dataset, List<Map<String, Object>> records) {}
 
-    public record FinishRequest(String status, String errorCode, String errorMessage,
-                                Boolean retryable, Map<String, Object> summary) {}
+    public record FinishRequest(
+            @Schema(description = "Run finish status.", example = "COMPLETED")
+            String status,
+            @Schema(description = "Error code when the run failed.")
+            String errorCode,
+            @Schema(description = "Error message when the run failed.")
+            String errorMessage,
+            @Schema(description = "Whether the run can be retried.", example = "false")
+            Boolean retryable,
+            @Schema(description = "Summary counts for the run.")
+            Map<String, Object> summary) {}
 
     private static final int LEASE_SECONDS = 180;
     private static final int MAX_ATTEMPTS = 3;

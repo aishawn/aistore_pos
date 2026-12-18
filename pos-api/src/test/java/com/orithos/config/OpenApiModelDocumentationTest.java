@@ -18,7 +18,22 @@ import com.orithos.modules.backorder.ProductBackorder;
 import com.orithos.modules.customer.CustomerStatement;
 import com.orithos.modules.externalstocktake.ExternalStocktake;
 import com.orithos.modules.ai.configstore.AiSlotValue;
+import com.orithos.modules.ai.configstore.AiSlot;
 import com.orithos.modules.ai.configstore.AiIntent;
+import com.orithos.modules.ai.dto.UiAction;
+import com.orithos.modules.ai.grocery.GroceryRecommendRequest;
+import com.orithos.modules.auth.dto.InviteUserRequest;
+import com.orithos.modules.config.CompanySettingsService;
+import com.orithos.modules.config.Setting;
+import com.orithos.modules.config.Statement;
+import com.orithos.modules.config.Transferee;
+import com.orithos.modules.customer.CustomerStatementsPreview;
+import com.orithos.modules.order.PurchaseReceiptResult;
+import com.orithos.modules.product.ProductOnHandSummary;
+import com.orithos.modules.register.Register;
+import com.orithos.modules.register.RegisterClosurePayment;
+import com.orithos.modules.sale.dto.CheckoutQuoteResponse;
+import com.orithos.modules.sell.dto.ParkSaleRequest;
 import com.orithos.modules.user.UserController;
 import com.orithos.modules.pricing.PriceListItem;
 import com.orithos.modules.ai.sommelier.dto.WineCatalogueResponse;
@@ -229,6 +244,18 @@ class OpenApiModelDocumentationTest {
                 RetailRegisterController.StoreDateTimeOptions.class,
                 RetailRegisterController.SalePolicy.class, RecommendResponse.class,
                 AssistantRequest.class,
+                AiSlot.class, Transferee.class, Register.class, Statement.class, Setting.class,
+                AiCommandDtos.CommandItem.class, RegisterClosurePayment.class,
+                InviteUserRequest.class, CompanySettingsService.SettingView.class,
+                ForecastDtos.Response.class, ForecastDtos.Point.class, PurchaseReceiptResult.class,
+                ParkSaleRequest.class, CompetitorAutomationController.ObservationBatch.class,
+                InvoiceScanSessionDtos.LinkPurchaseRequest.class, ConnectorService.FinishRequest.class,
+                CheckoutQuoteResponse.class, UiAction.class,
+                CompetitorPriceController.SourcePreferenceRequest.class,
+                CompetitorPriceController.ReviewRequest.class, RetailShadowDtos.Run.class,
+                ProductOnHandSummary.class, SupplyChainController.PreferenceBody.class,
+                AiReportMetricsResponse.Highlights.class, GroceryRecommendRequest.class,
+                CustomerStatementsPreview.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

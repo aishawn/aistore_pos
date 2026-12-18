@@ -135,10 +135,15 @@ public class CompetitorAutomationController {
     }
 
     public record ObservationBatch(
+            @Schema(description = "Outlet identifier.", example = "1")
             @NotNull @Positive Long outletId,
+            @Schema(description = "Automation run identifier.", example = "77")
             @NotNull @Positive Long runId,
+            @Schema(description = "Competitor source identifier.", example = "3")
             @NotNull @Positive Long sourceId,
+            @Schema(description = "Automated observations captured by the run.")
             List<CompetitorAutomationService.AutomatedObservation> observations,
+            @Schema(description = "Egress IP address used by the run.", example = "203.0.113.10")
             String egressIp) {
     }
 

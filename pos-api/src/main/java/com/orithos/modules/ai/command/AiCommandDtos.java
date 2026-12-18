@@ -14,8 +14,21 @@ public final class AiCommandDtos {
     public record ParseRequest(@NotBlank String text, String threadId, String surface) {}
     public record ConfirmRequest(@NotBlank String confirmationText, String confirmationMode,
                                  String expectedVersion) {}
-    public record CommandItem(Long id, String name, String field, Object before, Object after,
-                              String reason, String status) {}
+    public record CommandItem(
+            @Schema(description = "Item identifier.", example = "42")
+            Long id,
+            @Schema(description = "Item display name.")
+            String name,
+            @Schema(description = "Changed field name.", example = "price")
+            String field,
+            @Schema(description = "Value before the change.")
+            Object before,
+            @Schema(description = "Value after the change.")
+            Object after,
+            @Schema(description = "Reason for the change.")
+            String reason,
+            @Schema(description = "Item status.", example = "READY")
+            String status) {}
     public record CommandResponse(
             @Schema(description = "Command identifier.", example = "3f2c1a4e-5b6d-4c7e-8f90-123456789abc")
             UUID commandId,

@@ -411,9 +411,13 @@ public class CompetitorPriceController {
     private record Scope(Long vendorId, Long outletId) {}
 
     public record SourcePreferenceRequest(
+            @Schema(description = "Postcode used for the competitor price check.", example = "3004")
             @NotBlank @Pattern(regexp = "[0-9A-Za-z -]{3,12}") String postcode,
+            @Schema(description = "Fulfillment context, such as IN_STORE or ONLINE_SHIP.", example = "IN_STORE")
             @NotBlank String fulfillment,
+            @Schema(description = "Whether the source is enabled for the outlet.", example = "true")
             boolean enabled,
+            @Schema(description = "Days between automated refreshes.", example = "7")
             Integer refreshDays) {}
 
     public record CustomSourceRequest(@NotBlank String name,
@@ -492,9 +496,13 @@ public class CompetitorPriceController {
             @NotBlank String observedTimezone) {}
 
     public record ReviewRequest(
+            @Schema(description = "Product-match review result: PASS or FAIL.", example = "PASS")
             @NotBlank @Pattern(regexp = "PASS|FAIL") String matchStatus,
+            @Schema(description = "Price review result: PASS or FAIL.", example = "PASS")
             @NotBlank @Pattern(regexp = "PASS|FAIL") String priceStatus,
+            @Schema(description = "Reviewer note for the product match.")
             @Size(max = 1024) String matchNote,
+            @Schema(description = "Reviewer note for the price.")
             @Size(max = 1024) String priceNote) {}
 
     public record BulkReviewRequest(

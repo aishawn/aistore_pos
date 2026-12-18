@@ -58,9 +58,13 @@ public record AiReportMetricsResponse(
 
     /** Ops cards: last-24h activity + top intents (aggregates only, no Q/A text). */
     public record Highlights(
+            @Schema(description = "Number of report requests in the last 24 hours.", example = "120")
             long last24hRequests,
+            @Schema(description = "Number of rejected report requests in the last 24 hours.", example = "5")
             long last24hRejected,
+            @Schema(description = "Rejected request ratio in the last 24 hours (0 to 1).", example = "0.0417")
             double last24hRejectedRate,
+            @Schema(description = "Top intents by request count.")
             List<PathMetric> topIntents
     ) {}
 }

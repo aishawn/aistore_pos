@@ -247,5 +247,13 @@ public final class RetailShadowDtos {
             int marginsImproved) { }
 
     /** One persisted replenishment run, used for the 7-day stability check. */
-    public record Run(String asOf, int skusToOrder, double unitsToOrder, String orderValueExGst) { }
+    public record Run(
+            @Schema(description = "Business date or timestamp the run reflects.", example = "2026-12-18")
+            String asOf,
+            @Schema(description = "Number of SKUs to order.", example = "12")
+            int skusToOrder,
+            @Schema(description = "Total units to order.", example = "120.0")
+            double unitsToOrder,
+            @Schema(description = "Order value excluding GST.", example = "1840.00")
+            String orderValueExGst) { }
 }
