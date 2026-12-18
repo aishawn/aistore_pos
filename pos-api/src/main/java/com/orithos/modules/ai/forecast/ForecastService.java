@@ -223,16 +223,23 @@ public class ForecastService {
             dates.add(day);
             revenue.add(revenueByDate.getOrDefault(day, 0d));
         }
+        Set<LocalDate> tradingClosures = tradingClosures(tenant,
+                today.minusDays(maxHistoryDays + horizon + 1L), today.plusDays(horizon + 1L));
+        List<Boolean> closedFlags = dates.stream().map(tradingClosures::contains).toList();
         String sourceVersion = loadSourceVersion(tenant);
         requireVerifiedSourceVersion(sourceVersion);
         ForecastDtos.Response response = client.forecast(new ForecastDtos.Request(
                 tenant.vendorId(), tenant.requireOutletId(), horizon, sourceVersion, today,
                 List.of(new ForecastDtos.Series(
-                        tenant.requireOutletId(), dates, revenue, List.of(), "seasonal_naive_v1"))));
+                        tenant.requireOutletId(), dates, revenue, List.of(), closedFlags,
+                        "seasonal_naive_v1", null))));
         if (response == null || response.items() == null || response.items().size() != 1) {
             throw new BusinessException(50331, "Forecast service returned an incomplete revenue forecast.");
         }
-        ForecastDtos.Item item = response.items().getFirst();
+        List<ForecastDtos.Item> revenueItems = applyTradingClosures(response.items(), tradingClosures);
+        response = new ForecastDtos.Response(response.model(), response.modelVersion(),
+                response.sourceVersion(), response.horizonDays(), revenueItems);
+        ForecastDtos.Item item = revenueItems.getFirst();
         if (item == null || item.productId() != tenant.requireOutletId() || item.forecast() == null
                 || item.forecast().size() != horizon) {
             throw new BusinessException(50331, "Forecast service returned an invalid revenue forecast.");
