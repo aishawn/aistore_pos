@@ -5,6 +5,9 @@ import com.orithos.modules.apikey.ApiTokenAuditEntry;
 import com.orithos.modules.apikey.ApiTokenController;
 import com.orithos.modules.apikey.ApiTokenService;
 import com.orithos.modules.apikey.ApiTokenView;
+import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceView;
+import com.orithos.modules.ai.sommelier.dto.RecommendCard;
+import com.orithos.modules.ai.sommelier.dto.WineAssistantResponse;
 import com.orithos.modules.bulkprice.BulkPriceEditRow;
 import com.orithos.modules.bulkprice.BulkPriceEditService;
 import com.orithos.modules.customer.Customer;
@@ -20,6 +23,8 @@ import com.orithos.modules.product.Product;
 import com.orithos.modules.product.ProductBarcode;
 import com.orithos.modules.product.ProductInventory;
 import com.orithos.modules.product.ProductPrice;
+import com.orithos.modules.product.CompetitorPriceObservation;
+import com.orithos.modules.product.CompetitorSourceView;
 import com.orithos.modules.promotion.Promotion;
 import com.orithos.modules.promotion.PromotionCategory;
 import com.orithos.modules.promotion.PromotionCriteria;
@@ -60,6 +65,9 @@ class OpenApiModelDocumentationTest {
                 Promotion.class, PromotionCriteria.class, PromotionCategory.class,
                 Supplier.class, SupplierDetail.class, SupplierAdditionalContact.class,
                 Order.class, OrderProduct.class, Order.ReceivedBatch.class,
+                CompetitorPriceObservation.class, CompetitorSourceView.class,
+                ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct.class,
+                RecommendCard.class, WineAssistantResponse.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

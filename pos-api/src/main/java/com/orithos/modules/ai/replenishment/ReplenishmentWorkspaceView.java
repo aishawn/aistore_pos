@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.replenishment;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.List;
 import java.util.Map;
 
@@ -23,35 +25,76 @@ public record ReplenishmentWorkspaceView(
         CatalogueCoverage catalogueCoverage
 ) {
     public record ReplenishmentWorkspaceProduct(
+            @Schema(description = "Product identifier.", example = "42")
             long id,
+            @Schema(description = "Product display name.")
             String name,
+            @Schema(description = "Stock keeping unit.", example = "SKU-001")
             String sku,
+            @Schema(description = "Unit label used for quantities.", example = "Units")
             String unit,
+            @Schema(description = "Units sold in the recent 7-day period.", example = "12")
             double soldUnits,
+            @Schema(description = "Units sold in the most recent 28-day period.", example = "64")
             double recentUnits,
+            @Schema(description = "Units sold in the 28 days before the recent period.", example = "55")
             double previousUnits,
+            @Schema(description = "Effective demand in units per day used for the recommendation.", example = "2.4")
             double unitsPerDay,
+            @Schema(description = "Percentage change between the recent and previous 28-day periods.", example = "16.4")
             Double trendPercent,
+            @Schema(description = "Trend direction: new, up, down or steady.", example = "up")
             String trend,
+            @Schema(description = "Units currently on hand.", example = "24")
             double onHand,
+            @Schema(description = "Available stock used for the suggestion (on hand plus on order).", example = "30")
             double forecastStock,
+            @Schema(description = "Days of cover based on on-hand stock and effective daily demand.", example = "10.0")
             Double daysOfStock,
+            @Schema(description = "Replenishment recommendation status, such as READY, NO_DEMAND or REVIEW_DATA.",
+                    example = "READY")
             String recommendationStatus,
+            @Schema(description = "Data-quality issue codes affecting the product.")
             List<String> dataIssues,
+            @Schema(description = "Suggested order quantity after coverage, case and minimum-order rules.",
+                    example = "24")
             double suggestedQuantity,
+            @Schema(description = "Human-readable primary reason for the suggestion.")
             String reason,
+            @Schema(description = "Structured components contributing to the suggestion reason.")
             List<String> reasonParts,
+            @Schema(description = "Calculation method used: forecast model or rules-based demand.")
             String method,
+            @Schema(description = "Landed unit cost used for the suggestion.", example = "12.50")
             Double unitCost,
+            @Schema(description = "Current selling unit price.", example = "19.99")
             Double unitPrice,
+            @Schema(description = "Stockout risk level: HIGH, MEDIUM, LOW or UNKNOWN.", example = "LOW")
             String risk,
+            @Schema(description = "Attention level: REVIEW, HIGH, MEDIUM or LOW.", example = "LOW")
             String attentionLevel,
+            @Schema(description = "Issue codes driving the attention level.")
             List<String> attentionReasons,
-            Long supplierId, String supplierName, Double caseQuantity, double onOrder, Integer leadTimeDays,
+            @Schema(description = "Supplier identifier.", example = "9")
+            Long supplierId,
+            @Schema(description = "Supplier display name.")
+            String supplierName,
+            @Schema(description = "Units per case.", example = "6")
+            Double caseQuantity,
+            @Schema(description = "Units already on order.", example = "6")
+            double onOrder,
+            @Schema(description = "Supplier lead time in days.", example = "5")
+            Integer leadTimeDays,
+            @Schema(description = "Forecast quality classification, such as VALID, CENSORED_DEMAND or INSUFFICIENT_HISTORY.",
+                    example = "VALID")
             String forecastQuality,
+            @Schema(description = "Forecast confidence label.", example = "HIGH")
             String forecastConfidence,
+            @Schema(description = "Selection status reported by the forecast model.")
             String selectionStatus,
+            @Schema(description = "Model metric used to select the forecast.")
             String selectionMetric,
+            @Schema(description = "Overall recommendation confidence label.", example = "HIGH")
             String confidence
     ) {
         public ReplenishmentWorkspaceProduct(
