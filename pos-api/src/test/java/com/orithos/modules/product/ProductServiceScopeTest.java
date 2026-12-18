@@ -67,7 +67,8 @@ class ProductServiceScopeTest {
         product.setCaseQuantity(BigDecimal.ONE);
         when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(null);
 
-        assertThrows(BusinessException.class, () -> service.update(product));
+        BusinessException error = assertThrows(BusinessException.class, () -> service.update(product));
+        assertEquals(40400, error.getCode());
 
         verify(mapper, never()).update(any());
     }
@@ -76,7 +77,9 @@ class ProductServiceScopeTest {
     void deleteRejectsProductsOutsideTheAuthenticatedOutlet() {
         when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(null);
 
-        assertThrows(BusinessException.class, () -> service.delete(PRODUCT_ID));
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.delete(PRODUCT_ID));
+        assertEquals(40400, error.getCode());
 
         verify(mapper, never()).softDelete(any());
         verify(mapper, never()).updateStatus(any(), any());

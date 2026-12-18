@@ -12,6 +12,8 @@
 
 批量改价已通过原生 `GET /api/bulk-price-edit` 和 `PATCH /api/bulk-price-edit/prices` 开放，按 vendor/outlet 隔离；会话用户需要 `stock.products.view` / `stock.products.edit`，API Token 需要 `pricing:read` / `pricing:write`。价格修改写入产品修订审计，其他 legacy bulk-price-edit 路由仍返回 410。
 
+产品主数据创建/更新/删除及其价格、条码、标签、供应商、竞争价子资源写入按当前 vendor/outlet 校验；越界产品返回 404。库存 adjust/list/set 端点仍按 vendor 范围，条码全局唯一性和部分子 ID 校验继续跟进。
+
 促销读取与促销类别管理已按 vendor/outlet 隔离并提供 `pricing:read` / `pricing:write` API Token（促销类别读取需要 `settings.view`，写入需要 `settings.store`）。促销写入（创建、修改、删除、启停、克隆）仍返回 410，需要后续价格/折扣计算和幂等设计。
 
 礼品卡查询、详情和流水已按 vendor/outlet 隔离，需要 `customers.gift_cards` 权限或 `customers:read` API Token。礼品卡发放、核销/退款关联、导入和导出仍返回 410。

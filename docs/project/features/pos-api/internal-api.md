@@ -112,8 +112,8 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；生产 3373 个属性中
-  1407 个已有 description（41.7%），其余生成式 schema 仍在逐步补齐。
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；生产 3374 个属性中
+  1408 个已有 description（41.7%），其余生成式 schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
   `sale.completed`、`refund.completed`、`webhook.test` 事件已开放；其他业务事件仍待接入。
@@ -584,8 +584,44 @@ API Token/Webhook 相关定向测试通过。
   `verify_webhook_api.py` 22/22。
 - 生产未执行价格写入；写入、审计和跨 outlet 拒绝由本地完整上下文验证。
 
-- 已知后续：`ProductController` 的直接价格、条码、标签、供应商和竞争价等子资源写入仍需单独做
-  vendor/outlet 范围审计，不能因为批量改价已开放而视为已完成。
+- 已知后续：第十三轮已加固产品主 CRUD 与价格、条码、标签、供应商、竞争价等子资源；库存端点仍
+  按 vendor 范围，barcode 全局唯一性检查和标签/供应商子 ID 校验仍需继续审计。
+
+## 产品目录 outlet 隔离加固（2026-12-18 第十三轮）
+
+- `Product` 增加只读 `outletId`；产品 INSERT 写入当前 `outlet_id`。`ProductService.create`
+  强制使用当前 vendor/outlet，并改为按 outlet 检查商品名称唯一性。
+- 产品更新/删除/批量删除/合并使用当前 vendor+outlet 查询；越界产品返回 `40400`。
+- 产品详情、成本来源、活动、销售/采购/调拨记录、库存日志和修订历史均先验证产品属于当前 outlet。
+- 产品子资源写接口均先验证产品归属：
+  - 条码、标签、供应商关联写入时使用产品自身的 `outlet_id`。
+  - 条码删除限定 product_id；产品价格读写全部按当前 outlet 过滤。
+  - 竞争价删除先解析所属产品，再验证当前 outlet。
+- 本地完整上下文验证：
+  - 种子数据包含 vendor 1 的 outlet 1/2 和 vendor 999 的 outlet 3；`catalog:write` token
+    无法读取、更新或改价/加条码到 outlet 2 的产品。
+  - 产品 901 的列表只返回 outlet 1 的价格 10，不返回 outlet 2 的隐藏价格 11；更新后 outlet 1
+    为 12.34，outlet 2 仍为 11.00。
+  - 新产品创建返回 `outletId=1`；名称与 outlet 2 已有产品同名仍可创建（名称唯一性已按 outlet）；
+    条码、标签、供应商子表行的 `outlet_id` 均为 1。
+- 测试：ProductServiceScopeTest 3、ProductControllerRelationScopeTest 5、
+  ProductControllerInventoryScopeTest 10、ProductControllerWebhookTest 5、
+  ProductControllerPriceReviewTest 3、OpenApiModelDocumentationTest 2；以及产品/发票扫描/库存列表/
+  AI 命令/产品导入的相邻回归测试通过。
+
+线上只读验证（2026-12-18，运行版本 `ac8ed2b4`）：
+
+- Demo/SKR 运行版本一致；Demo 产品 22680、SKR 产品 22645。
+- 两店的 `catalog:read` token 能读取自己的产品详情和价格；读取另一店产品详情返回空数据；
+  读取另一店的 `/prices` 与 `/revisions` 返回 `40400`；未认证返回 401。
+- `verify_product_scope_api.py` 14/14、`verify_openapi_docs.py` 34/34、
+  `verify_webhook_api.py` 22/22 通过。
+- OpenAPI：351 个 path、453 个操作、598 个 schema、3374 个属性；1408 个有 description
+  （41.7%），81 个有 example；Product 38/38 字段有说明。
+- 生产未执行产品写入；创建、更新、子资源归属和跨 outlet 拒绝由本地完整上下文验证。
+
+- 仍需继续：库存 adjust/list/set 端点仍按 vendor 检查；条码可用性检查仍是全库查询；标签和供应商
+  子 ID 尚未校验属于当前 outlet；其他调用产品写入的后台服务需继续审计。
 
 ## 后续方案
 

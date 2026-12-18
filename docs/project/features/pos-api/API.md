@@ -35,6 +35,11 @@ Bulk price editing is available through `GET /api/bulk-price-edit` and
 limited to the authenticated vendor and outlet, and successful changes are recorded in product
 revisions. Other legacy bulk-price-edit routes remain retired.
 
+Product catalog writes (create, update, delete, prices, barcodes, tags, suppliers, and competition
+prices) are validated against the authenticated vendor and outlet. Inventory adjust/list/set
+endpoints remain vendor-scoped; global barcode availability checks and some child-id validation
+still need follow-up.
+
 Promotion definitions are available read-only through `GET /api/promotions` and
 `GET /api/promotions/{id}` with the `pricing:read` token scope. Promotion categories are available
 through `/api/promotion-categories`; reads require `settings.view`, writes require `settings.store`,
