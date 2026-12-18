@@ -1333,6 +1333,38 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**70.7%**），**793** 个有 example。相比上一轮增加 **122 个说明**和 **88 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 注册、盘点与审计模型说明（2026-12-18 第三十五轮）
+
+为以下高缺口模型补充全部字段的 description 和示例：
+
+- `PublicSignupController.SignupRequest`
+- `AiReportMetricsResponse.PathMetric`
+- `CompetitorPriceOverviewService.Overview`、`Comparison`
+- `AiCommandDtos.CommandResponse`
+- `StocktakeProductLine`、`StocktakeProduct`
+- `StockoutLossView`（含 `Item`）
+- `CompetitorAutomationController.RunFinishRequest`
+- `ProductRevision`、`CustomerRevision`、`CustomerGroupRevision`
+- `EftposAttemptView`
+
+说明覆盖自助注册请求、报表路径指标、竞品概览与对比、AI 命令响应、盘点商品行、缺货损失
+估算、自动采集运行收尾、商品/客户/客户组修订审计和 EFTPOS 支付尝试。上述模型已加入
+`OpenApiModelDocumentationTest` 的逐字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口
+路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`AiCommand*`、`StockoutLossServiceTest`、
+`AiReportMetricsServiceTest`、`EftposServiceTest`、`CompetitorAutomationParkingTest`、
+`CompetitorPriceOverviewServiceTest`、`StocktakeControllerScopeTest`、
+`StocktakeServiceScopeTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `b23be952`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `b23be952`。
+- `verify_openapi_docs.py` **111/111** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2480** 个有 description
+  （**73.9%**），**881** 个有 example。相比上一轮增加 **106 个说明**和 **88 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
