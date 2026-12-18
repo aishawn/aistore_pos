@@ -1299,6 +1299,40 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**67.1%**），**705** 个有 example。相比上一轮增加 **115 个说明**和 **96 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 租户开通、收银班次与结账模型说明（2026-12-18 第三十四轮）
+
+为以下高缺口模型补充全部字段的 description 和示例：
+
+- `AdminTenantController.AdminProvisionRequest`
+- `ConnectorService.SourceRequest`
+- `ReplenishmentSuggestion`
+- `CheckoutRequest`（含 `Item`）
+- `Outlet`、`RegisterSession`
+- `TicketTemplatePage`
+- `AssistantCard`
+- `SecurityEvent`
+- `InvoiceScanSessionDtos.LineInput`
+- `AiManagerDailyBriefResponse`
+- `TenantProvisionAttemptStep`
+- `CompetitorPriceOverviewService.Summary`
+
+说明覆盖租户开通请求、连接器数据源、补货建议、结账请求与行项目、门店与收银班次、票据页面、
+助手卡片、安全事件、发票扫描行输入、日报顶层字段、开通步骤和竞品概览汇总。上述模型已加入
+`OpenApiModelDocumentationTest` 的逐字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口
+路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`InvoiceScanSession*`、`AiManagerDailyBrief*`、
+`Outlet*`、`SetupCatalogOutletScopeTest`、`RegisterSessionServiceTest`、`Checkout*`、
+`AdminTenantLifecycleTest`、`TenantProvisionAttemptServiceTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `216a1c0f`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `216a1c0f`。
+- `verify_openapi_docs.py` **98/98** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2374** 个有 description
+  （**70.7%**），**793** 个有 example。相比上一轮增加 **122 个说明**和 **88 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
