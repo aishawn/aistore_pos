@@ -1108,6 +1108,32 @@ LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4、CustomerController
 本轮提交：`5da1826a`（开放接口与限价范围）、`a14ca09f`（日期 CAST）、`e617708f`（GROUP BY
 别名）、`94f6131d`（移除多余绑定参数，最终运行版本）。
 
+## OpenAPI 查询参数展开（2026-12-18 第二十七轮）
+
+修复查询对象在 OpenAPI 中被发布为单个 `q` 对象参数的问题（与 Spring MVC 实际的查询参数绑定
+不一致）：
+
+- `/api/products`、`/api/products/on-hand-summary`、`/api/bulk-price-edit`、`/api/stock-list`、
+  `/api/stock-list/export` 使用 `@ParameterObject` 展开查询对象，并隐藏仅由服务端填充的
+  `vendorId`/`outletId` 及派生 getter（如 `offset`、`statusList`）。
+- `/api/capped-pricing` 改为显式 `sourceType`、`page`、`size` 请求参数，并补充参数说明；
+  `outletId` 继续只由服务端填充。
+- 运行时绑定不变；未改变任何权限、范围或返回格式。
+
+验证（运行版本 `cc0e8c1a`）：
+
+- `verify_openapi_query_params.py` **22/22** 通过：两店 OpenAPI 中 6 个路径的查询参数已展开，
+  缺失/禁止项为空；`capped-pricing` 的 3 个参数都有 description；使用 API Token 携带
+  `page`/`size`/`search`/`sourceType` 调用 products、on-hand-summary、bulk-price-edit、
+  stock-list、stock-list/export、capped-pricing 仍返回 200 且形状正确（export 为 CSV）。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 现为 379 个 path、481 个操作、596 个 schema、
+  3357 个属性，1508 个有 description（44.9%），136 个有 example。减少的 4 个 schema 与 49 个
+  属性来自不再被引用的查询对象 schema（ProductQuery、BulkPriceEditQuery、StockListQuery、
+  CappedPriceQuery）及其派生/租户字段；查询参数现在展示在操作参数中。
+- 本地测试：BulkPriceEdit、ProductController、ProductQuery、StockList、CappedPrice 相关测试，
+  以及 OpenApiConfigTest、LegacyApiWriteProtectionFilterTest 通过。
+- 本轮未执行业务写入；只读验证创建并撤销了临时 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
