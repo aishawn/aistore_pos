@@ -176,6 +176,7 @@ final class LegacyApiPolicy {
                 || path.matches("/api/customers/[0-9]+")
                 || path.matches("/api/customers/[0-9]+/(recent-sales|revisions)")
                 || path.equals("/api/customers/statements/preview")
+                || path.equals("/api/customers/export")
                 || path.equals("/api/customers/groups")
                 || path.matches("/api/customers/groups/[0-9]+")
                 || path.matches("/api/customers/groups/[0-9]+/revisions")

@@ -176,8 +176,10 @@ public class CustomerController {
                                          @RequestParam(required = false) Long groupId,
                                          @RequestParam(required = false) String groupIds) {
         GroupFilter filter = parseGroupFilter(groupIds, groupId);
+        Long outletId = requireOutlet();
         byte[] csv = exportService.exportCsv(
-                level, normalizeSearch(name), filter.ids(), filter.includeNoGroup(), filter.active());
+                level, normalizeSearch(name), filter.ids(), filter.includeNoGroup(), filter.active(),
+                outletId);
         String filename = "simple".equalsIgnoreCase(level) ? "customers-simple.csv" : "customers-full.csv";
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")

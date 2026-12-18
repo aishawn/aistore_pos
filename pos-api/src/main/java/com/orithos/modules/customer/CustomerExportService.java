@@ -1,7 +1,9 @@
 package com.orithos.modules.customer;
 
 import com.orithos.common.CsvUtils;
+import com.orithos.common.BusinessException;
 import com.orithos.modules.customer.mapper.CustomerMapper;
+import com.orithos.security.PermissionAccess;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -10,18 +12,25 @@ import java.util.List;
 public class CustomerExportService {
 
     private final CustomerMapper customerMapper;
+    private final PermissionAccess permissions;
 
-    public CustomerExportService(CustomerMapper customerMapper) {
+    public CustomerExportService(CustomerMapper customerMapper, PermissionAccess permissions) {
         this.customerMapper = customerMapper;
+        this.permissions = permissions;
     }
 
     public byte[] exportCsv(String level,
                             String name,
                             List<Long> groupIds,
                             boolean includeNoGroup,
-                            boolean filterGroups) {
+                            boolean filterGroups,
+                            Long outletId) {
+        permissions.requirePermission("customers.view");
+        if (outletId == null) {
+            throw new BusinessException(40100, "An outlet is required.");
+        }
         List<CustomerExportRow> rows = customerMapper.export(
-                name, groupIds, includeNoGroup, filterGroups);
+                name, groupIds, includeNoGroup, filterGroups, outletId);
 
         StringBuilder sb = new StringBuilder();
         boolean full = "full".equalsIgnoreCase(level);

@@ -85,7 +85,8 @@ class OpenApiConfigTest {
         assertNull(openApi.getPaths().get("/api/webhooks/{id}").getPut());
         assertFalse(openApi.getPaths().containsKey("/api/stocktakes"));
         assertFalse(openApi.getPaths().containsKey("/api/external-stocktakes"));
-        assertFalse(openApi.getPaths().containsKey("/api/customers/export"));
+        assertTrue(openApi.getPaths().containsKey("/api/customers/export"));
+        assertNull(openApi.getPaths().get("/api/customers/export").getPost());
         assertTrue(openApi.getPaths().containsKey("/api/customers/statements/preview"));
         assertFalse(openApi.getPaths().containsKey("/api/sales"));
         assertTrue(openApi.getPaths().containsKey("/api/products"));

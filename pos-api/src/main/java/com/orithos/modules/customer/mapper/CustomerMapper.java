@@ -257,6 +257,7 @@ public interface CustomerMapper {
         FROM customer c
         LEFT JOIN customer_group g ON g.id = c.customer_group_id AND g.deleted_at IS NULL
         WHERE c.deleted_at IS NULL
+          AND c.outlet_id = #{outletId}
           AND (CAST(#{name,jdbcType=VARCHAR} AS text) IS NULL OR c.name LIKE CONCAT('%', #{name,jdbcType=VARCHAR}, '%') ESCAPE '!'
             OR c.code LIKE CONCAT('%', #{name,jdbcType=VARCHAR}, '%') ESCAPE '!'
             OR c.email LIKE CONCAT('%', #{name,jdbcType=VARCHAR}, '%') ESCAPE '!'
@@ -282,7 +283,8 @@ public interface CustomerMapper {
     List<CustomerExportRow> export(@Param("name") String name,
                                  @Param("groupIds") List<Long> groupIds,
                                  @Param("includeNoGroup") boolean includeNoGroup,
-                                 @Param("filterGroups") boolean filterGroups);
+                                 @Param("filterGroups") boolean filterGroups,
+                                 @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("""
