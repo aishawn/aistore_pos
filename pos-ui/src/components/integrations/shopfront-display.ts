@@ -255,7 +255,13 @@ export function addPosMetrics(
       [counts.paymentMethods, "payment method"],
       [counts.registers, "register"],
     ]);
-    if (parts.length) add({ label: "In Orithos", value: parts.join(" · ") });
+    if (parts.length) {
+      add({
+        label: "In Orithos",
+        value: parts.join(" · "),
+        hint: "Includes records created locally in Orithos.",
+      });
+    }
   }
 
   if (area.key === "customers" && counts.health && !hasMetric(area, "Imported")) {
