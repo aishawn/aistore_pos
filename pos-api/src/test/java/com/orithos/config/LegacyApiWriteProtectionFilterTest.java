@@ -498,4 +498,34 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeWebhookManagementPassesThroughWhileLegacyWebhookRoutesStayRetired() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String[] route : new String[][]{
+                {"GET", "/api/webhooks"},
+                {"POST", "/api/webhooks"},
+                {"DELETE", "/api/webhooks/12"},
+                {"GET", "/api/webhooks/12/deliveries"},
+                {"POST", "/api/webhooks/12/test"}
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest(route[0], route[1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), route[0] + " " + route[1]);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"GET", "/api/webhooks/12"},
+                {"PUT", "/api/webhooks/12"},
+                {"PUT", "/api/webhooks/12/activate"},
+                {"PUT", "/api/webhooks/12/deactivate"},
+                {"PUT", "/api/webhooks/12/regenerate-signature"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

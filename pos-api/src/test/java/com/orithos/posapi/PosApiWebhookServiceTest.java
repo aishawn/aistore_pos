@@ -2,9 +2,14 @@ package com.orithos.posapi;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,5 +54,17 @@ class PosApiWebhookServiceTest {
         assertThrows(IllegalArgumentException.class, () -> PosApiWebhookService.validateEndpoint(
                 "https://user@hooks.example.test/events", host -> new java.net.InetAddress[]{
                         java.net.InetAddress.getByAddress(new byte[]{8, 8, 8, 8})}));
+    }
+
+    @Test
+    void derivesASeparateEncryptionKeyWhenOnlyJwtSecretIsConfigured() {
+        byte[] fallback = PosApiWebhookService.key("", "jwt-secret");
+        byte[] rawJwtSha = PosApiWebhookService.key("jwt-secret", "");
+
+        assertNotNull(fallback);
+        assertNotNull(PosApiWebhookService.key("explicit-webhook-key", "jwt-secret"));
+        assertArrayEquals(fallback, PosApiWebhookService.key("", "jwt-secret"));
+        assertFalse(Arrays.equals(fallback, rawJwtSha));
+        assertNull(PosApiWebhookService.key("", " "));
     }
 }

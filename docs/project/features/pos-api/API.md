@@ -42,6 +42,13 @@ scope and the `customers.gift_cards` store permission. The queries are bound to 
 vendor and outlet. Gift card issuance, redemption/refund linkage, import and export remain retired
 until their amount, idempotency, and audit rules are designed.
 
+Webhook registration, listing, deactivation, delivery audit, and a test event are available through
+`/api/webhooks`; store admins need `settings.integrations`, while API tokens use
+`integrations:read`/`integrations:write`. Signing secrets are encrypted at rest and shown only once.
+Current events are `product.created`, `product.updated`, `product.deleted`, and `webhook.test`; sales,
+payment, and inventory events are not wired yet. Legacy webhook update and activation routes remain
+retired.
+
 The public developer entry point is the brand site at <https://orithos.com.au/api-docs>; the POS
 `/api-docs` route now redirects there. Each store's `/openapi.json` remains the live generated OpenAPI
 document. Spring controller routes that the native-pos-only gate answers with HTTP 410 are excluded from

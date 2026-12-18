@@ -4,6 +4,7 @@ import com.orithos.common.AustraliaTime;
 import com.orithos.common.BusinessException;
 import com.orithos.modules.product.mapper.ProductCompetitionPriceMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.AuthUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,7 +37,8 @@ class ProductControllerPriceReviewTest {
         activityService = mock(ProductActivityService.class);
         controller = new ProductController(mapper, mock(ProductService.class),
                 mock(ProductCompetitionPriceMapper.class), mock(ProductImportService.class),
-                activityService, mock(ProductCostLedger.class));
+                activityService, mock(ProductCostLedger.class),
+                mock(PosApiWebhookService.class));
         authenticate();
     }
 

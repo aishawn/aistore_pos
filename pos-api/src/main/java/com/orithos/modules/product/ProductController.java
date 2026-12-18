@@ -7,6 +7,7 @@ import com.orithos.common.PageResult;
 import com.orithos.common.PriceQuantityUtils;
 import com.orithos.modules.product.mapper.ProductCompetitionPriceMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.CurrentUser;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -35,19 +36,22 @@ public class ProductController {
     private final ProductImportService importService;
     private final ProductActivityService activityService;
     private final ProductCostLedger costLedger;
+    private final PosApiWebhookService webhooks;
 
     public ProductController(ProductMapper mapper,
                              ProductService productService,
                              ProductCompetitionPriceMapper competitionPriceMapper,
                              ProductImportService importService,
                              ProductActivityService activityService,
-                             ProductCostLedger costLedger) {
+                             ProductCostLedger costLedger,
+                             PosApiWebhookService webhooks) {
         this.mapper = mapper;
         this.productService = productService;
         this.competitionPriceMapper = competitionPriceMapper;
         this.importService = importService;
         this.activityService = activityService;
         this.costLedger = costLedger;
+        this.webhooks = webhooks;
     }
 
     @GetMapping
@@ -277,7 +281,9 @@ public class ProductController {
 
     @PostMapping
     public ApiResult<Product> create(@RequestBody Product p) {
-        return ApiResult.ok(productService.create(p));
+        Product created = productService.create(p);
+        publishProductEvent("product.created", created);
+        return ApiResult.ok(created);
     }
 
     @PutMapping("/{id}")
@@ -286,13 +292,37 @@ public class ProductController {
         p.setId(id);
         Product saved = productService.update(p);
         enrichProduct(id, saved);
+        publishProductEvent("product.updated", saved);
         return ApiResult.ok(saved);
     }
 
     @DeleteMapping("/{id}")
     public ApiResult<Void> delete(@PathVariable Long id) {
         productService.delete(id);
+        publishProductDeleted(id);
         return ApiResult.ok();
+    }
+
+    private void publishProductEvent(String event, Product product) {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null || product == null || product.getId() == null) return;
+        publishWebhook(vendorId, event, product);
+    }
+
+    private void publishProductDeleted(Long id) {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null || id == null) return;
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("id", id);
+        webhooks.publish(vendorId, "product.deleted", payload);
+    }
+
+    private void publishWebhook(Long vendorId, String event, Product product) {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("id", product.getId());
+        payload.put("name", product.getName());
+        payload.put("status", product.getStatus());
+        webhooks.publish(vendorId, event, payload);
     }
 
     @PostMapping("/bulk-delete")

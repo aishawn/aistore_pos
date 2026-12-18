@@ -3,6 +3,7 @@ package com.orithos.modules.product;
 import com.orithos.common.BusinessException;
 import com.orithos.modules.product.mapper.ProductCompetitionPriceMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.AuthUser;
 import org.apache.ibatis.annotations.Update;
 import org.apache.ibatis.annotations.Select;
@@ -36,7 +37,8 @@ class ProductControllerInventoryScopeTest {
         mapper = mock(ProductMapper.class);
         controller = new ProductController(mapper, mock(ProductService.class),
                 mock(ProductCompetitionPriceMapper.class), mock(ProductImportService.class),
-                mock(ProductActivityService.class), mock(ProductCostLedger.class));
+                mock(ProductActivityService.class), mock(ProductCostLedger.class),
+                mock(PosApiWebhookService.class));
         var principal = new AuthUser(9L, "tenant-user", false, OUTLET_ID, VENDOR_ID);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));

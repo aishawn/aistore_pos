@@ -21,7 +21,12 @@ class OpenApiConfigTest {
     void generatedDocumentDescribesTheNativeApiAndDropsRetiredOperations() {
         OpenAPI openApi = new OpenAPI();
         Paths paths = new Paths();
-        paths.addPathItem("/api/webhooks", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/webhooks",
+                new PathItem().get(new Operation()).post(new Operation()));
+        paths.addPathItem("/api/webhooks/{id}",
+                new PathItem().delete(new Operation()).put(new Operation()));
+        paths.addPathItem("/api/webhooks/{id}/deliveries", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/webhooks/{id}/test", new PathItem().post(new Operation()));
         paths.addPathItem("/api/stocktakes", new PathItem().get(new Operation()));
         paths.addPathItem("/api/customers/export", new PathItem().get(new Operation()));
         paths.addPathItem("/api/products", new PathItem().get(new Operation()));
@@ -60,7 +65,11 @@ class OpenApiConfigTest {
         OpenApiCustomizer customizer = new OpenApiConfig().orithosOpenApiCustomizer(true);
         customizer.customise(openApi);
 
-        assertFalse(openApi.getPaths().containsKey("/api/webhooks"));
+        assertTrue(openApi.getPaths().containsKey("/api/webhooks"));
+        assertTrue(openApi.getPaths().containsKey("/api/webhooks/{id}"));
+        assertTrue(openApi.getPaths().containsKey("/api/webhooks/{id}/deliveries"));
+        assertTrue(openApi.getPaths().containsKey("/api/webhooks/{id}/test"));
+        assertNull(openApi.getPaths().get("/api/webhooks/{id}").getPut());
         assertFalse(openApi.getPaths().containsKey("/api/stocktakes"));
         assertFalse(openApi.getPaths().containsKey("/api/external-stocktakes"));
         assertFalse(openApi.getPaths().containsKey("/api/customers/export"));
@@ -130,17 +139,28 @@ class OpenApiConfigTest {
                 .getExtensions().get("x-api-token-scope"));
         assertEquals("customers:read", openApi.getPaths().get("/api/gift-cards/movements").getGet()
                 .getExtensions().get("x-api-token-scope"));
+        assertEquals("integrations:read", openApi.getPaths().get("/api/webhooks").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("integrations:write", openApi.getPaths().get("/api/webhooks").getPost()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("integrations:write", openApi.getPaths().get("/api/webhooks/{id}").getDelete()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("integrations:read", openApi.getPaths().get("/api/webhooks/{id}/deliveries").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("integrations:write", openApi.getPaths().get("/api/webhooks/{id}/test").getPost()
+                .getExtensions().get("x-api-token-scope"));
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
     }
 
     @Test
     void legacyOperationsRemainDocumentedWhenTheNativeOnlyGateIsOff() {
         OpenAPI openApi = new OpenAPI();
-        openApi.setPaths(new Paths().addPathItem("/api/webhooks", new PathItem().get(new Operation())));
+        openApi.setPaths(new Paths().addPathItem("/api/gift-cards/export",
+                new PathItem().get(new Operation())));
 
         new OpenApiConfig().orithosOpenApiCustomizer(false).customise(openApi);
 
-        assertTrue(openApi.getPaths().containsKey("/api/webhooks"));
+        assertTrue(openApi.getPaths().containsKey("/api/gift-cards/export"));
     }
 
     @Test

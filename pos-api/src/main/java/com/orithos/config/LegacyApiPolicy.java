@@ -202,6 +202,9 @@ final class LegacyApiPolicy {
         if (isNativeGiftCardRead(path, method)) {
             return false;
         }
+        if (isNativeWebhook(path, method)) {
+            return false;
+        }
         return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
@@ -234,5 +237,21 @@ final class LegacyApiPolicy {
                 && (path.equals("/api/gift-cards")
                         || path.equals("/api/gift-cards/movements")
                         || path.matches("/api/gift-cards/[0-9]+"));
+    }
+
+    private static boolean isNativeWebhook(String path, String method) {
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/webhooks")) {
+            return true;
+        }
+        if ("GET".equalsIgnoreCase(method) && path.equals("/api/webhooks")) {
+            return true;
+        }
+        if ("DELETE".equalsIgnoreCase(method) && path.matches("/api/webhooks/[0-9]+")) {
+            return true;
+        }
+        if ("GET".equalsIgnoreCase(method) && path.matches("/api/webhooks/[0-9]+/deliveries")) {
+            return true;
+        }
+        return "POST".equalsIgnoreCase(method) && path.matches("/api/webhooks/[0-9]+/test");
     }
 }

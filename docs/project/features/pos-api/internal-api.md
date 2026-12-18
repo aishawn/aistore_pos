@@ -24,7 +24,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   读取后为 444 个），覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
-  webhooks、礼品卡发放/核销/导入导出、促销写入、通知、票据模板、部分客户/供应链/报表写入等仍被
+  礼品卡发放/核销/导入导出、促销写入、通知、票据模板、部分客户/供应链/报表写入等仍被
   原生账本保护闸门关闭，
   不能通过 API 使用。
 - **对外部集成：旧外部契约不恢复，内部 API 提供 self-serve scoped token。** `/api/pos/v1` 全部返回
@@ -82,7 +82,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 仍由门禁返回 410 的主要功能域（不是本次文档变更造成的，而是现有原生账本边界）：
 
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
-- webhooks、礼品卡发放/核销/导入导出、促销写入、通知/推送设备、票据模板/货架标签、厨房屏
+- 礼品卡发放/核销/导入导出、促销写入、通知/推送设备、票据模板/货架标签、厨房屏
 - 未来成本/未来价格、限价、批量改价、快捷菜单、安全事件、邮件日志、资源锁
 - 客户导出/对账单/合并/客户付款写入；部分供应链写入；部分报表与门店寄存器路由
 
@@ -367,6 +367,42 @@ P1 的 webhook、礼品卡、促销三个域在生产库中目前都为空，促
   redemption 仍是缺口。
 - 仓库内 `.local/api-audit/verify_giftcard_api.py`：22/22 通过。
 
+## Webhook 管理、签名与投递审计（2026-12-18 第七轮）
+
+- 启用 `GET/POST /api/webhooks`、`DELETE /api/webhooks/{id}`、
+  `GET /api/webhooks/{id}/deliveries`、`POST /api/webhooks/{id}/test`。
+- 会话用户需要 `settings.integrations`；API Token 使用 `integrations:read` /
+  `integrations:write`。API Token 只能查看和撤销自己创建的 webhook；会话管理员可管理当前 vendor
+  的全部 webhook，会话创建的 webhook 以 `token_id=0` 表示。
+- 创建时生成 `whsec_` 签名密钥，数据库只保存 SHA-256 hash 和 AES-GCM ciphertext，明文只在创建
+  响应返回一次。加密 key 优先使用 `POS_API_WEBHOOK_ENCRYPTION_KEY` 或
+  `TOKEN_ENCRYPTION_KEY`；两者都未配置时，从 `JWT_SECRET` 用带独立 label 的 HMAC-SHA256 派生，
+  不与 JWT 签名密钥直接复用。
+- 投递复用并补强 `PosApiWebhookService`：HTTPS-only、解析地址后拒绝私网/回环/链路本地地址、
+  `X-Orithos-Signature` HMAC-SHA256、`X-Orithos-Event` 事件 ID、事件 ID 去重、最多 8 次重试、
+  30 秒调度和 Delivery 状态记录。API Token 撤销或过期后不再投递；session-owned webhook 由管理员
+  显式撤销。
+- 事件发布目前覆盖 `product.created`、`product.updated`、`product.deleted`（在商品写接口成功后
+  入队）和 `webhook.test`（`POST /api/webhooks/{id}/test`）。销售、支付、库存等其他业务事件尚未
+  接入。
+- legacy webhook 的详情、更新、activate/deactivate、regenerate-signature 路由仍返回 410。
+
+本地验证（临时 PostgreSQL 18 + 完整 Spring Boot 上下文，AI disabled 启动）：
+
+- 定向测试：WebhookControllerScopeTest 9、PosApiWebhookServiceTest 5、
+  ProductControllerWebhookTest 3、ProductControllerInventoryScopeTest 10、
+  ProductControllerPriceReviewTest 3、LegacyApiWriteProtectionFilterTest 21、
+  OpenApiConfigTest 4、SetupCatalogWritePermissionTest 1；全部通过。
+- 用 `integrations:write` API Token 创建 webhook，列表返回 1 条且不回显 secret；会话管理员也能
+  列出；`integrations:read` Token 创建返回 `403/40301`；无认证返回 401。
+- 创建商品生成了 `product.created` delivery，`webhook.test` 生成了第二条 delivery；配置的
+  endpoint 为公开 HTTPS 地址，验证了入队路径。
+- 数据库中 `secret_hash` 为 64 字符，`secret_ciphertext` 不含 `whsec_` 明文；撤销 API Token 后，
+  管理员向该 webhook 发送测试事件返回 `40400`，webhook 行仍为 active，但不再被判定为可投递。
+- legacy `PUT /api/webhooks/{id}` 仍为 `410/41001`。
+
+线上验证与当前操作数将在本轮部署后补充。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -419,7 +455,9 @@ P1 的 webhook、礼品卡、促销三个域在生产库中目前都为空，促
 
 **P1：Webhook / 礼品卡 / 促销**
 
-- Webhook：注册、列表、停用、重试记录；需要签名、重放保护和投递审计。
+- Webhook：注册、列表、停用、重试记录；需要签名、重放保护和投递审计。第七轮已开放管理、签名、
+  投递审计、`product.created`/`product.updated`/`product.deleted` 和 `webhook.test` 事件；
+  销售、支付、库存等其他业务事件仍待接入。
 - 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。第六轮已开放查询和流水，发放/核销/
   导入导出仍保持退役。
 - 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。第五轮已开放读取与类别管理，促销

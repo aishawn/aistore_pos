@@ -75,7 +75,7 @@ final class ApiDocumentation {
             new ApiTag("AI & insights",
                     "Assistant, forecasts, replenishment, invoice capture, retail shadow, and wine guidance."),
             new ApiTag("Integrations & sync",
-                    "Shopfront sync, data-source connectors, and sync health. Service callbacks use dedicated integration tokens."),
+                    "Shopfront sync, data-source connectors, sync health, and webhook registration/delivery. Service callbacks use dedicated integration tokens."),
             new ApiTag("Settings & configuration",
                     "Store, company, push and import settings, receipts, label templates, displays, and outlets."),
             new ApiTag("Platform & public",
