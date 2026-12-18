@@ -1241,6 +1241,35 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**60.0%**），**514** 个有 example。相比上一轮增加 **131 个说明**和 **87 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 零售影子、供应商优惠与日报卡片模型说明（2026-12-18 第三十二轮）
+
+为 11 个高缺口模型补充全部字段的 description 和示例：
+
+- `RetailShadowDtos.Snapshot`、`RetailShadowDtos.PricingLine`
+- `CompetitorPriceOverviewService.RunView`、`SourcePrice`、`ItemView`
+- `AiManagerDailyBriefResponse.Card`
+- `RegisterClosure`
+- `InvoiceScanSessionDtos.PatchRequest`
+- `SupplyChainRows.DealRow`、`SupplyChainController.DealBody`
+- `ReplenishmentWorkspaceView.InventoryHistory`
+
+说明覆盖零售影子快照状态与定价建议、竞品采集运行/来源价格/对比明细、经理日报卡片、收银结账
+现金汇总、发票扫描草稿修改、供应商优惠规则、补货库存历史覆盖率等字段。上述模型已加入
+`OpenApiModelDocumentationTest` 的逐字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口
+路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`AiManagerDailyBrief*`、`RetailShadow*`、
+`RegisterClosureMapperTest`、`PurchaseOptimizerTest`、`InvoiceScanSession*`、
+`CompetitorPriceOverviewServiceTest`、`ReplenishmentWorkspaceControllerTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `1d5b55d3`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `1d5b55d3`。
+- `verify_openapi_docs.py` **74/74** 通过，新增 11 个模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2137** 个有 description
+  （**63.7%**），**609** 个有 example。相比上一轮增加 **122 个说明**和 **95 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
