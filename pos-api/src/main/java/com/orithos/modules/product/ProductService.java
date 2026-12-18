@@ -8,6 +8,7 @@ import com.orithos.common.PriceQuantityUtils;
 import com.orithos.common.QuantityUtils;
 import com.orithos.common.SqlConstraintUtils;
 import com.orithos.modules.product.mapper.ProductMapper;
+import com.orithos.security.CurrentUser;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,16 +53,19 @@ public class ProductService {
         if (name == null || name.isBlank()) {
             throw new BusinessException("Product name is required.");
         }
+        Long outletId = requireOutlet();
         String trimmed = name.trim();
         long count = excludeId == null
-                ? mapper.countActiveByName(trimmed)
-                : mapper.countActiveByNameExcluding(trimmed, excludeId);
+                ? mapper.countActiveByNameForOutlet(trimmed, outletId)
+                : mapper.countActiveByNameForOutletExcluding(trimmed, outletId, excludeId);
         if (count > 0) {
             throw new BusinessException(DUPLICATE_NAME_CODE, "A product with this name already exists.");
         }
     }
 
     public Product create(Product p) {
+        requireVendor();
+        p.setOutletId(requireOutlet());
         ensureUniqueActiveName(p.getName(), null);
         CaseQuantityUtils.validate(p.getCaseQuantity());
         QuantityUtils.validateNonNegative(p.getCost(), "Cost");
@@ -86,9 +90,11 @@ public class ProductService {
     }
 
     public Product update(Product p) {
-        Product before = mapper.findById(p.getId());
+        Long vendorId = requireVendor();
+        Long outletId = requireOutlet();
+        Product before = mapper.findByIdAndOutlet(p.getId(), vendorId, outletId);
         if (before == null) {
-            throw new BusinessException("Product not found.");
+            throw new BusinessException(40400, "Product not found.");
         }
         if (p.getName() != null) {
             ensureUniqueActiveName(p.getName(), p.getId());
@@ -104,14 +110,14 @@ public class ProductService {
             throw constraintOrRethrow(e);
         }
         if (p.getPrice() != null) {
-            Long priceId = mapper.findDefaultPriceId(p.getId());
+            Long priceId = mapper.findDefaultPriceIdForOutlet(p.getId(), outletId);
             if (priceId != null) {
-                mapper.updatePriceById(priceId, p.getPrice());
+                mapper.updatePriceByIdForOutlet(priceId, outletId, p.getPrice());
             } else {
-                mapper.insertDefaultPrice(p.getId(), p.getPrice());
+                mapper.insertDefaultPriceForOutlet(p.getId(), outletId, p.getPrice());
             }
         }
-        Product after = mapper.findById(p.getId());
+        Product after = mapper.findByIdAndOutlet(p.getId(), vendorId, outletId);
         revisionService.logUpdated(before, after);
         return after;
     }
@@ -120,9 +126,11 @@ public class ProductService {
      * Two-step delete: non-inactive products are deactivated first; inactive products are soft-deleted.
      */
     public void delete(Long id) {
-        Product product = mapper.findById(id);
+        Long vendorId = requireVendor();
+        Long outletId = requireOutlet();
+        Product product = mapper.findByIdAndOutlet(id, vendorId, outletId);
         if (product == null) {
-            throw new BusinessException("Product not found.");
+            throw new BusinessException(40400, "Product not found.");
         }
         if ("INACTIVE".equalsIgnoreCase(product.getStatus())) {
             mapper.softDelete(id);
@@ -154,6 +162,22 @@ public class ProductService {
 
     public long getRevisionCount(Long id) {
         return revisionService.count(id);
+    }
+
+    private static Long requireVendor() {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null) {
+            throw new BusinessException(40100, "Authenticated store is required.");
+        }
+        return vendorId;
+    }
+
+    private static Long requireOutlet() {
+        Long outletId = CurrentUser.outletId();
+        if (outletId == null) {
+            throw new BusinessException(40100, "Authenticated outlet is required.");
+        }
+        return outletId;
     }
 
     public void associateBarcode(Long productId, String barcode) {

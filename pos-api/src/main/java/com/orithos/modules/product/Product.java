@@ -10,6 +10,8 @@ import java.util.List;
 public class Product {
     @Schema(description = "Primary product identifier.", example = "1001")
     private Long id;
+    @Schema(description = "Outlet that owns the product.", accessMode = Schema.AccessMode.READ_ONLY)
+    private Long outletId;
     @Schema(description = "Product display name.", example = "Example Gin 700mL")
     private String name;
     @Schema(description = "Product type label.", example = "STANDARD")

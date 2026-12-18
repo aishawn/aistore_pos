@@ -316,7 +316,7 @@
         INSERT INTO product ( name, type, status, description, category_id, brand_id, family_id,
                              tax_rate_id, cost_tax_rate_id, cost, case_cost, case_quantity, cost_percentage,
                              prevent_manual_discounts, request_price, request_quantity,
-                             track_inventory, show_shortcuts, abv, volume_ml, region, vintage, image)
+                             track_inventory, show_shortcuts, abv, volume_ml, region, vintage, image, outlet_id)
         VALUES ( #{p.name}, #{p.type}, #{p.status}, #{p.description}, #{p.categoryId},
                 #{p.brandId}, #{p.familyId}, #{p.taxRateId}, #{p.costTaxRateId}, #{p.cost}, #{p.caseCost},
                 #{p.caseQuantity}, CAST(CASE WHEN #{p.costPercentage} THEN 1 ELSE 0 END AS SMALLINT),
@@ -325,7 +325,7 @@
                 CAST(CASE WHEN #{p.requestQuantity} THEN 1 ELSE 0 END AS SMALLINT),
                 CAST(CASE WHEN #{p.trackInventory} THEN 1 ELSE 0 END AS SMALLINT),
                 CAST(CASE WHEN #{p.showShortcuts} THEN 1 ELSE 0 END AS SMALLINT),
-                #{p.abv}, #{p.volumeMl}, #{p.region}, #{p.vintage}, #{p.image})
+                #{p.abv}, #{p.volumeMl}, #{p.region}, #{p.vintage}, #{p.image}, #{p.outletId})
     </insert>
 
     <update id="update">

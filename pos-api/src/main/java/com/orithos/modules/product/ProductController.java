@@ -219,6 +219,7 @@ public class ProductController {
     @GetMapping("/{id}/cost")
     public ApiResult<Map<String, Object>> cost(@PathVariable Long id) {
         Long vendorId = requireVendorId();
+        requireProductForOutlet(id);
         Map<String, Object> provenance = costLedger.provenance(vendorId, id);
         if (provenance == null) {
             throw new BusinessException(40410, "Product not found.");
@@ -227,26 +228,31 @@ public class ProductController {
     }
 
     @GetMapping("/{id}/activity-chart")    public ApiResult<ProductActivityService.Chart> activityChart(@PathVariable Long id) {
+        requireProductForOutlet(id);
         return ApiResult.ok(activityService.chart(id));
     }
 
     @GetMapping("/{id}/sales")
     public ApiResult<List<ProductActivityMapper.SaleLine>> productSales(@PathVariable Long id) {
+        requireProductForOutlet(id);
         return ApiResult.ok(activityService.sales(id));
     }
 
     @GetMapping("/{id}/purchases")
     public ApiResult<List<ProductActivityMapper.OrderLine>> productPurchases(@PathVariable Long id) {
+        requireProductForOutlet(id);
         return ApiResult.ok(activityService.purchases(id));
     }
 
     @GetMapping("/{id}/transfers")
     public ApiResult<List<ProductActivityMapper.OrderLine>> productTransfers(@PathVariable Long id) {
+        requireProductForOutlet(id);
         return ApiResult.ok(activityService.transfers(id));
     }
 
     @GetMapping("/{id}/inventory-log")
     public ApiResult<List<ProductActivityService.InventoryEvent>> inventoryLog(@PathVariable Long id) {
+        requireProductForOutlet(id);
         return ApiResult.ok(activityService.inventoryLog(id));
     }
 
@@ -254,14 +260,14 @@ public class ProductController {
     public ApiResult<PageResult<ProductRevision>> revisions(@PathVariable Long id,
                                                             @RequestParam(defaultValue = "1") int page,
                                                             @RequestParam(defaultValue = "50") int size) {
+        requireProductForOutlet(id);
         var items = productService.getRevisions(id, page, size);
         return ApiResult.ok(PageResult.of(items, productService.getRevisionCount(id), page, size));
     }
 
     @GetMapping("/{id}")
     public ApiResult<Product> get(@PathVariable Long id) {
-        Long vendorId = requireVendorId();
-        Product product = mapper.findByIdAndVendor(id, vendorId);
+        Product product = mapper.findByIdAndOutlet(id, requireVendorId(), requireOutletId());
         if (product != null) {
             enrichProduct(id, product);
         }
@@ -273,7 +279,7 @@ public class ProductController {
         product.setSupplierIds(mapper.findSupplierIdsByProductId(id));
         product.setBarcodes(mapper.findBarcodesByProductId(id));
         product.setStockQuantity(mapper.sumInventoryByProductId(id, CurrentUser.vendorId()));
-        product.setPrices(mapper.findPricesByProductId(id));
+        product.setPrices(mapper.findPricesForOutlet(id, requireOutletId()));
         if (product.getFamilyId() != null) {
             product.setFamilyMemberNames(mapper.findFamilyMemberNames(product.getFamilyId(), id));
         }
@@ -328,6 +334,11 @@ public class ProductController {
     @PostMapping("/bulk-delete")
     @Transactional
     public ApiResult<Void> bulkDelete(@RequestBody List<Long> ids) {
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id != null) requireProductForOutlet(id);
+            }
+        }
         productService.bulkDelete(ids);
         return ApiResult.ok();
     }
@@ -342,9 +353,11 @@ public class ProductController {
     @PutMapping("/{id}/merge")
     @Transactional
     public ApiResult<Void> merge(@PathVariable Long id, @RequestBody MergeRequest body) {
+        requireProductForOutlet(id);
         if (body != null && body.sourceIds() != null) {
             for (Long src : body.sourceIds()) {
                 if (src == null || src.equals(id)) continue;
+                requireProductForOutlet(src);
                 mapper.reassignSaleItem(id, src);
                 mapper.reassignOrderProduct(id, src);
                 mapper.reassignStocktakeProduct(id, src);
@@ -434,6 +447,22 @@ public class ProductController {
         return vendorId;
     }
 
+    private Long requireOutletId() {
+        Long outletId = CurrentUser.outletId();
+        if (outletId == null) {
+            throw new BusinessException(40100, "Authenticated outlet is required.");
+        }
+        return outletId;
+    }
+
+    private Product requireProductForOutlet(Long id) {
+        Product product = mapper.findByIdAndOutlet(id, requireVendorId(), requireOutletId());
+        if (product == null) {
+            throw new BusinessException(40400, "Product not found.");
+        }
+        return product;
+    }
+
     private Product requireProductForVendor(Long id, Long vendorId) {
         Product product = mapper.findByIdAndVendor(id, vendorId);
         if (product == null) {
@@ -455,15 +484,17 @@ public class ProductController {
     // ---- barcodes ----
     @PostMapping("/{id}/barcodes")
     public ApiResult<Void> associateBarcode(@PathVariable Long id, @RequestBody BarcodeRequest body) {
+        requireProductForOutlet(id);
         productService.associateBarcode(id, body.barcode());
         return ApiResult.ok();
     }
 
     @DeleteMapping("/{id}/barcodes")
     public ApiResult<Void> deleteBarcodes(@PathVariable Long id, @RequestBody List<Long> barcodeIds) {
+        requireProductForOutlet(id);
         if (barcodeIds != null) {
             for (Long barcodeId : barcodeIds) {
-                if (barcodeId != null) mapper.deleteBarcode(barcodeId);
+                if (barcodeId != null) mapper.deleteBarcodeForProduct(id, barcodeId);
             }
         }
         return ApiResult.ok();
@@ -474,6 +505,7 @@ public class ProductController {
     // ---- tags ----
     @PostMapping("/{id}/tags")
     public ApiResult<Void> associateTag(@PathVariable Long id, @RequestBody TagRequest body) {
+        requireProductForOutlet(id);
         mapper.insertTag(id, body.tagId());
         return ApiResult.ok();
     }
@@ -482,6 +514,7 @@ public class ProductController {
     @PutMapping("/{id}/tags")
     @Transactional
     public ApiResult<Void> setTags(@PathVariable Long id, @RequestBody SetTagsRequest body) {
+        requireProductForOutlet(id);
         mapper.deleteTagsByProduct(id);
         if (body != null && body.tagIds() != null) {
             for (Long tagId : body.tagIds()) {
@@ -499,6 +532,7 @@ public class ProductController {
     @PutMapping("/{id}/suppliers")
     @Transactional
     public ApiResult<Void> setSuppliers(@PathVariable Long id, @RequestBody SetSuppliersRequest body) {
+        requireProductForOutlet(id);
         mapper.deleteSuppliersByProduct(id);
         if (body != null && body.supplierIds() != null) {
             for (Long supplierId : body.supplierIds()) {
@@ -513,13 +547,15 @@ public class ProductController {
     // ---- prices ----
     @PutMapping("/{id}/price")
     public ApiResult<Void> setDefaultPrice(@PathVariable Long id, @RequestBody SetPriceRequest body) {
+        requireProductForOutlet(id);
         if (body == null || body.price() == null) return ApiResult.ok();
         PriceQuantityUtils.validatePrice(body.price());
-        Long priceId = mapper.findDefaultPriceId(id);
+        Long outletId = requireOutletId();
+        Long priceId = mapper.findDefaultPriceIdForOutlet(id, outletId);
         if (priceId != null) {
-            mapper.updatePriceById(priceId, body.price());
+            mapper.updatePriceByIdForOutlet(priceId, outletId, body.price());
         } else {
-            mapper.insertDefaultPrice(id, body.price());
+            mapper.insertDefaultPriceForOutlet(id, outletId, body.price());
         }
         return ApiResult.ok();
     }
@@ -527,10 +563,11 @@ public class ProductController {
     public record SetPriceRequest(BigDecimal price) {}
     @PostMapping("/{id}/prices")
     public ApiResult<Void> addPrice(@PathVariable Long id, @RequestBody PriceRequest body) {
+        requireProductForOutlet(id);
         PriceQuantityUtils.validateRow(
                 body != null ? body.quantity() : null,
                 body != null ? body.price() : null);
-        mapper.insertPrice(id, body.quantity(), body.price());
+        mapper.insertPriceForOutlet(id, requireOutletId(), body.quantity(), body.price());
         return ApiResult.ok();
     }
 
@@ -538,7 +575,8 @@ public class ProductController {
 
     @GetMapping("/{id}/prices")
     public ApiResult<List<ProductPrice>> listPrices(@PathVariable Long id) {
-        return ApiResult.ok(mapper.findPricesByProductId(id));
+        requireProductForOutlet(id);
+        return ApiResult.ok(mapper.findPricesForOutlet(id, requireOutletId()));
     }
 
     /** Replace the full price-point table for this product. */
@@ -546,33 +584,38 @@ public class ProductController {
     @Transactional
     public ApiResult<List<ProductPrice>> setPrices(@PathVariable Long id,
                                                    @RequestBody SetPricesRequest body) {
+        requireProductForOutlet(id);
+        Long outletId = requireOutletId();
         List<PriceRow> incoming = body != null && body.prices() != null ? body.prices() : List.of();
-        List<ProductPrice> existing = mapper.findPricesByProductId(id);
+        List<ProductPrice> existing = mapper.findPricesForOutlet(id, outletId);
         List<Long> keepIds = new ArrayList<>();
 
         for (PriceRow row : incoming) {
             if (row.quantity() == null || row.price() == null) continue;
             PriceQuantityUtils.validateRow(row.quantity(), row.price());
             if (row.id() != null) {
-                mapper.updatePriceRow(row.id(), row.quantity(), row.price());
+                if (mapper.updatePriceRowForOutlet(row.id(), id, outletId, row.quantity(), row.price()) == 0) {
+                    throw new BusinessException(40400, "Price not found.");
+                }
                 keepIds.add(row.id());
             } else {
-                mapper.insertPrice(id, row.quantity(), row.price());
+                mapper.insertPriceForOutlet(id, outletId, row.quantity(), row.price());
             }
         }
 
         for (ProductPrice ep : existing) {
             if (ep.getId() != null && !keepIds.contains(ep.getId())) {
-                mapper.deletePriceById(id, ep.getId());
+                mapper.deletePriceByIdForOutlet(id, ep.getId(), outletId);
             }
         }
 
-        return ApiResult.ok(mapper.findPricesByProductId(id));
+        return ApiResult.ok(mapper.findPricesForOutlet(id, outletId));
     }
 
     @DeleteMapping("/{id}/prices/{priceId}")
     public ApiResult<Void> deletePrice(@PathVariable Long id, @PathVariable Long priceId) {
-        mapper.deletePriceById(id, priceId);
+        requireProductForOutlet(id);
+        mapper.deletePriceByIdForOutlet(id, priceId, requireOutletId());
         return ApiResult.ok();
     }
 
@@ -583,12 +626,14 @@ public class ProductController {
     // ---- competition prices ----
     @GetMapping("/{id}/competition-prices")
     public ApiResult<List<ProductCompetitionPrice>> listCompetitionPrices(@PathVariable Long id) {
+        requireProductForOutlet(id);
         return ApiResult.ok(competitionPriceMapper.findByProduct(id));
     }
 
     @PostMapping("/{id}/competition-prices")
     public ApiResult<ProductCompetitionPrice> addProductCompetitionPrice(@PathVariable Long id,
                                                                          @RequestBody ProductCompetitionPrice body) {
+        requireProductForOutlet(id);
         body.setProductId(id);
         if (body.getCreatedAt() == null) body.setCreatedAt(LocalDateTime.now());
         competitionPriceMapper.insert(body);
@@ -597,13 +642,19 @@ public class ProductController {
 
     @DeleteMapping("/competition-prices/{priceId}")
     public ApiResult<Void> removeProductCompetitionPrice(@PathVariable Long priceId) {
-        competitionPriceMapper.deleteById(priceId);
+        Long productId = competitionPriceMapper.findProductIdById(priceId);
+        if (productId == null) {
+            throw new BusinessException(40400, "Competition price not found.");
+        }
+        requireProductForOutlet(productId);
+        competitionPriceMapper.deleteByIdForProduct(productId, priceId);
         return ApiResult.ok();
     }
 
     // ---- associate product (placeholder) ----
     @PostMapping("/{id}/associate")
     public ApiResult<Void> associateProduct(@PathVariable Long id, @RequestBody AssociateRequest body) {
+        requireProductForOutlet(id);
         // TODO: needs product_association model
         return ApiResult.ok();
     }

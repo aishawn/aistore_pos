@@ -59,12 +59,12 @@ class ProductControllerInventoryScopeTest {
     }
 
     @Test
-    void productDetailLookupUsesAuthenticatedVendor() {
-        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(null);
+    void productDetailLookupUsesAuthenticatedOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(null);
 
         controller.get(PRODUCT_ID);
 
-        verify(mapper).findByIdAndVendor(PRODUCT_ID, VENDOR_ID);
+        verify(mapper).findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID);
         verify(mapper, never()).findById(PRODUCT_ID);
     }
 

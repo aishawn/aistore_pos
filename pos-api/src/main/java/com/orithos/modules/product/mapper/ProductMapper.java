@@ -96,7 +96,8 @@ public interface ProductMapper {
                                    @Param("quantity") BigDecimal quantity);
 
     // ---- barcodes ----
-    @Insert("INSERT INTO product_barcode (product_id, code) VALUES (#{productId}, #{barcode})")
+    @Insert("INSERT INTO product_barcode (product_id, code, outlet_id) "
+            + "SELECT p.id, #{barcode}, p.outlet_id FROM product p WHERE p.id = #{productId}")
     int insertBarcode(@Param("productId") Long productId,
                       @Param("barcode") String barcode);
 
@@ -109,8 +110,12 @@ public interface ProductMapper {
     @Delete("DELETE FROM product_barcode WHERE id = #{id}")
     int deleteBarcode(@Param("id") Long id);
 
+    @Delete("DELETE FROM product_barcode WHERE id = #{id} AND product_id = #{productId}")
+    int deleteBarcodeForProduct(@Param("productId") Long productId, @Param("id") Long id);
+
     // ---- tags ----
-    @Insert("INSERT INTO product_tag (product_id, tag_id) VALUES (#{productId}, #{tagId})")
+    @Insert("INSERT INTO product_tag (product_id, tag_id, outlet_id) "
+            + "SELECT p.id, #{tagId}, p.outlet_id FROM product p WHERE p.id = #{productId}")
     int insertTag(@Param("productId") Long productId, @Param("tagId") Long tagId);
 
     @Select("SELECT tag_id FROM product_tag WHERE product_id = #{productId}")
@@ -125,7 +130,8 @@ public interface ProductMapper {
     @Delete("DELETE FROM product_supplier WHERE product_id = #{productId}")
     int deleteSuppliersByProduct(@Param("productId") Long productId);
 
-    @Insert("INSERT INTO product_supplier (product_id, supplier_id) VALUES (#{productId}, #{supplierId})")
+    @Insert("INSERT INTO product_supplier (product_id, supplier_id, outlet_id) "
+            + "SELECT p.id, #{supplierId}, p.outlet_id FROM product p WHERE p.id = #{productId}")
     int insertSupplier(@Param("productId") Long productId, @Param("supplierId") Long supplierId);
 
     @Delete("DELETE FROM product_supplier WHERE supplier_id = #{supplierId} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
@@ -222,6 +228,36 @@ public interface ProductMapper {
     List<ProductPrice> findPricesForOutlet(@Param("productId") Long productId,
                                            @Param("outletId") Long outletId);
 
+    @Select("SELECT id FROM product_price WHERE product_id = #{productId} "
+            + "AND outlet_id = #{outletId} ORDER BY quantity LIMIT 1")
+    Long findDefaultPriceIdForOutlet(@Param("productId") Long productId, @Param("outletId") Long outletId);
+
+    @Update("UPDATE product_price SET price = #{price} WHERE id = #{priceId} AND outlet_id = #{outletId}")
+    int updatePriceByIdForOutlet(@Param("priceId") Long priceId, @Param("outletId") Long outletId,
+                                 @Param("price") BigDecimal price);
+
+    @Insert("INSERT INTO product_price (product_id, quantity, price, outlet_id) "
+            + "VALUES (#{productId}, 1, #{price}, #{outletId})")
+    int insertDefaultPriceForOutlet(@Param("productId") Long productId, @Param("outletId") Long outletId,
+                                    @Param("price") BigDecimal price);
+
+    @Insert("INSERT INTO product_price (product_id, quantity, price, outlet_id) "
+            + "VALUES (#{productId}, #{quantity}, #{price}, #{outletId})")
+    int insertPriceForOutlet(@Param("productId") Long productId, @Param("outletId") Long outletId,
+                             @Param("quantity") BigDecimal quantity, @Param("price") BigDecimal price);
+
+    @Update("UPDATE product_price SET quantity = #{quantity}, price = #{price} "
+            + "WHERE id = #{priceId} AND product_id = #{productId} AND outlet_id = #{outletId}")
+    int updatePriceRowForOutlet(@Param("priceId") Long priceId, @Param("productId") Long productId,
+                                @Param("outletId") Long outletId,
+                                @Param("quantity") BigDecimal quantity,
+                                @Param("price") BigDecimal price);
+
+    @Delete("DELETE FROM product_price WHERE id = #{priceId} AND product_id = #{productId} "
+            + "AND outlet_id = #{outletId}")
+    int deletePriceByIdForOutlet(@Param("productId") Long productId, @Param("priceId") Long priceId,
+                                 @Param("outletId") Long outletId);
+
     @Select("SELECT name FROM product WHERE family_id = #{familyId} AND id != #{productId} "
             + "AND deleted_at IS NULL ORDER BY name LIMIT 6")
     List<String> findFamilyMemberNames(@Param("familyId") Long familyId,
@@ -301,6 +337,18 @@ public interface ProductMapper {
             + "WHERE LOWER(TRIM(name)) = LOWER(TRIM(#{name})) "
             + "AND deleted_at IS NULL AND id != #{excludeId}")
     long countActiveByNameExcluding(@Param("name") String name, @Param("excludeId") Long excludeId);
+
+    @Select("SELECT COUNT(*) FROM product "
+            + "WHERE LOWER(TRIM(name)) = LOWER(TRIM(#{name})) "
+            + "AND deleted_at IS NULL AND outlet_id = #{outletId}")
+    long countActiveByNameForOutlet(@Param("name") String name, @Param("outletId") Long outletId);
+
+    @Select("SELECT COUNT(*) FROM product "
+            + "WHERE LOWER(TRIM(name)) = LOWER(TRIM(#{name})) "
+            + "AND deleted_at IS NULL AND outlet_id = #{outletId} AND id != #{excludeId}")
+    long countActiveByNameForOutletExcluding(@Param("name") String name,
+                                             @Param("outletId") Long outletId,
+                                             @Param("excludeId") Long excludeId);
 
     /** Sell-pad folder browse — see ProductMapper.xml. */
     List<Product> browseForSell(@Param("stem") String stem, @Param("q") String q,

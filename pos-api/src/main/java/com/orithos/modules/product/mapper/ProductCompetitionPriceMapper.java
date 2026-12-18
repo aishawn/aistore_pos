@@ -23,4 +23,10 @@ public interface ProductCompetitionPriceMapper {
 
     @Delete("DELETE FROM product_competition_price WHERE id = #{id}")
     int deleteById(@Param("id") Long id);
+
+    @Select("SELECT product_id FROM product_competition_price WHERE id = #{id} LIMIT 1")
+    Long findProductIdById(@Param("id") Long id);
+
+    @Delete("DELETE FROM product_competition_price WHERE id = #{id} AND product_id = #{productId}")
+    int deleteByIdForProduct(@Param("productId") Long productId, @Param("id") Long id);
 }
