@@ -132,7 +132,7 @@ export function UserMenu({
         <ExternalLink size={14} className="text-[var(--oh-muted)]" aria-hidden="true" />
       </a>
       <Link
-        href="/api-docs"
+        href={process.env.NEXT_PUBLIC_API_DOCS_URL || "https://orithos.com.au/api-docs"}
         target="_blank"
         rel="noreferrer"
         tabIndex={open ? undefined : -1}

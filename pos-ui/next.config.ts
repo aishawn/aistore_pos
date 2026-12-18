@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const backendUrl = process.env.BACKEND_URL || "http://localhost:8080";
+const apiDocsUrl = process.env.NEXT_PUBLIC_API_DOCS_URL || "https://orithos.com.au/api-docs";
 
 const liveStatusPages = [
   "/security",
@@ -72,7 +73,10 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: lanDevOrigins(),
   // Browser calls same-origin /api/*; Next.js proxies to the Spring Boot backend.
   async redirects() {
-    return [{ source: "/m", destination: "/recommend", permanent: false }];
+    return [
+      { source: "/m", destination: "/recommend", permanent: false },
+      { source: "/api-docs", destination: apiDocsUrl, permanent: false },
+    ];
   },
   async rewrites() {
     return {

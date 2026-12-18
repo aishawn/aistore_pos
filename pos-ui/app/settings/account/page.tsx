@@ -158,7 +158,7 @@ function DeveloperApiPanel() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Link href="/api-docs" className="inline-flex min-h-10 items-center rounded border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-sm font-semibold text-[var(--oh-text)] no-underline hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)]">
+          <Link href={process.env.NEXT_PUBLIC_API_DOCS_URL || "https://orithos.com.au/api-docs"} target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-sm font-semibold text-[var(--oh-text)] no-underline hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)]">
             API documentation
           </Link>
           <a href="/openapi.json" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-sm font-semibold text-[var(--oh-text)] no-underline hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)]">

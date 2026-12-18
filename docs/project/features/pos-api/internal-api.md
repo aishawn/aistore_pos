@@ -3,6 +3,14 @@
 本页记录 Orithos POS 门店应用内部 API 的文档与功能覆盖检查。这里区分两件事：面向已登录门店应用的
 内部 API，以及已退役的 `/api/pos/v1` 外部 API。内部 API 不是对外合作伙伴 API。
 
+## 文档入口迁移（2026-12-18）
+
+面向开发者的公开 API 文档入口已迁到品牌站 <https://orithos.com.au/api-docs>，页面源码位于
+`orithos-brand`，包含试用接入步骤、Quick start、认证约定、当前 API 覆盖范围和合作伙伴入口。POS 的
+`/api-docs` 页面已移除，旧地址由 Next.js 307 重定向到品牌站；门店的 `/openapi.json` 仍保留为实时
+机器可读契约。POS 的 `Settings → Account → Developer & API` 中的 API 文档链接也指向品牌站。
+下文“本轮完成”和“验证”中提到的门店 `/api-docs` 是迁移前的历史记录。
+
 ## 结论
 
 - **文档完整性：不完整，已补强。** 修改前，生产 Demo 的 `/api/openapi.json` 标题是

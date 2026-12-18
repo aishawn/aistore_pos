@@ -2,7 +2,7 @@
 
 项目设计、进展、效果、测试和问题的统一入口：[项目事实库](docs/project/README.md)。先读 [AI 全景](docs/project/features/ai/README.md) 或 [管理层摘要](docs/project/reports/2026-11-03-management-summary.md)；下文包含历史架构描述，当前业务边界以 [Product Boundaries](docs/PRODUCT_BOUNDARIES.md) 和适用版本证据为准。
 
-Orithos POS 内部 API 与已退役外部 POS API 的说明见 [API feature 文档](docs/project/features/pos-api/README.md)。旧 `/api/pos/v1` 外部 API 已停用并返回 HTTP 410；门店业务页面使用租户范围内的 Orithos 原生 API。API 状态页位于 POS 的 `/api-docs`。
+Orithos POS 内部 API 与已退役外部 POS API 的说明见 [API feature 文档](docs/project/features/pos-api/README.md)。旧 `/api/pos/v1` 外部 API 已停用并返回 HTTP 410；门店业务页面使用租户范围内的 Orithos 原生 API。公开 API 文档位于品牌站 <https://orithos.com.au/api-docs>；POS 的 `/api-docs` 重定向至该页，门店的 `/openapi.json` 保留为实时机器可读契约。
 
 面向澳洲瓶装酒与精品零售的收银与进销存系统。收银员在同一套界面完成开单、结账、库存、采购和报表；店员还可以用自然语言问数、按酒标推荐在售葡萄酒，以及把供应商税票扫成收货单。
 

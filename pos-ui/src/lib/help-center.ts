@@ -11,7 +11,7 @@ export function getHelpCenterUrl(pathname: string): string {
     topic = 'purchasing';
   } else if (pathname.startsWith('/reports') || pathname.startsWith('/close') || pathname.startsWith('/history')) {
     topic = 'reports';
-  } else if (pathname.startsWith('/utilities/vendor-connections') || pathname.startsWith('/api-docs')) {
+  } else if (pathname.startsWith('/utilities/vendor-connections')) {
     topic = 'integrations';
   } else if (pathname.startsWith('/customers') || pathname.startsWith('/promotions') || pathname.startsWith('/giftcards')) {
     topic = 'customers';
