@@ -44,10 +44,11 @@ public class ForecastService {
     // series with no verified snapshot history gets no censoring flags rather
     // than a fabricated all-false availability record.
     private static final int STOCKOUT_LOOKBACK_DAYS = 90;
-    // Keep the established 28-day native-snapshot gate for using stockout
-    // censoring. Below this coverage the endpoint must not spend its request
-    // budget loading a year of snapshot rows.
-    private static final int STOCKOUT_MIN_COMPLETE_DAYS = 28;
+    // Advisory forecasts may use partial native snapshots once there are two
+    // weeks of complete captures and every censored row belongs to a recently
+    // active product. Automatic replenishment still requires the longer
+    // production acceptance window.
+    private static final int STOCKOUT_MIN_COMPLETE_DAYS = 14;
     private static final int STOCKOUT_ACTIVE_LOOKBACK_DAYS = 28;
     private static final int STOCKOUT_MIN_ACTIVE_SALES_DAYS = 5;
     private static final String STOCKOUT_QUALITY_PARTIAL = "PARTIAL_NATIVE_DAILY_SNAPSHOTS";
