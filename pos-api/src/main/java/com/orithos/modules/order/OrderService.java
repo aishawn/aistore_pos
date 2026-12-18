@@ -116,8 +116,8 @@ public class OrderService {
             if (line == null || line.getProductId() == null || !order.getOutletId().equals(line.getOutletId())) {
                 throw new BusinessException("Purchase order line not found.");
             }
-            if (productMapper.findByIdAndVendor(line.getProductId(), vendorId) == null) {
-                throw new BusinessException("Purchase order product is outside this tenant.");
+            if (productMapper.findByIdAndOutlet(line.getProductId(), vendorId, order.getOutletId()) == null) {
+                throw new BusinessException("Purchase order product is outside this outlet.");
             }
             BigDecimal ordered = nz(line.getOrderedQuantity());
             BigDecimal received = nz(line.getReceivedQuantity());
@@ -588,8 +588,8 @@ public class OrderService {
                     || line.getQuantity().signum() <= 0) {
                 continue;
             }
-            if (productMapper.findByIdAndVendor(line.getProductId(), vendorId) == null) {
-                throw new BusinessException("Product not found.");
+            if (productMapper.findByIdAndOutlet(line.getProductId(), vendorId, outletId) == null) {
+                throw new BusinessException("Product not found in this outlet.");
             }
             BigDecimal cases = line.getQuantity();
             BigDecimal pack = line.getCaseQuantity() != null && line.getCaseQuantity().signum() > 0
@@ -637,8 +637,8 @@ public class OrderService {
             row.setOrderId(orderId);
             row.setOutletId(outletId);
             row.setProductId(line.getProductId());
-            if (productMapper.findByIdAndVendor(line.getProductId(), vendorId) == null) {
-                throw new BusinessException("Product not found.");
+            if (productMapper.findByIdAndOutlet(line.getProductId(), vendorId, outletId) == null) {
+                throw new BusinessException("Product not found in this outlet.");
             }
             row.setSupplierId(supplierId);
             row.setSupplierCode(trimToNull(line.getDescription()));

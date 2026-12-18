@@ -83,7 +83,9 @@ public class ClassificationService {
         Classification existing = requireVisible(ct, id, outletId);
         existing.setName(body.getName().trim());
         existing.setMdbId(body.getMdbId());
-        mapper.updateById(ct.table(), existing);
+        if (mapper.update(ct.table(), existing, outletId) == 0) {
+            throw new BusinessException(40401, "Classification not found.");
+        }
         existing.setType(ct.table());
         existing.setProductCount(mapper.countProducts(ct, id, outletId));
         return existing;
@@ -98,7 +100,9 @@ public class ClassificationService {
                     "This classification is linked to products and cannot be deleted. "
                             + "Remove the product associations first.");
         }
-        mapper.softDeleteById(ct.table(), id);
+        if (mapper.softDelete(ct.table(), id, outletId) == 0) {
+            throw new BusinessException(40401, "Classification not found.");
+        }
     }
 
     @Transactional

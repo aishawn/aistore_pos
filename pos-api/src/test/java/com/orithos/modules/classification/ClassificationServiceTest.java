@@ -105,10 +105,64 @@ class ClassificationServiceTest {
         existing.setName("BAKERY");
         when(mapper.findVisible(ClassificationType.CATEGORY, 5L, 3L)).thenReturn(existing);
         when(mapper.countProducts(ClassificationType.CATEGORY, 5L, 3L)).thenReturn(0);
+        when(mapper.softDelete("category", 5L, 3L)).thenReturn(1);
 
         service.delete("category", 5L);
 
-        verify(mapper).softDeleteById("category", 5L);
+        verify(mapper).softDelete("category", 5L, 3L);
+        verify(mapper, never()).softDeleteById("category", 5L);
+    }
+
+    @Test
+    void updateUsesCurrentOutletScope() {
+        Classification existing = new Classification();
+        existing.setId(5L);
+        existing.setName("BAKERY");
+        when(mapper.findVisible(ClassificationType.CATEGORY, 5L, 3L)).thenReturn(existing);
+        when(mapper.update(eq("category"), any(Classification.class), eq(3L))).thenReturn(1);
+        when(mapper.countProducts(ClassificationType.CATEGORY, 5L, 3L)).thenReturn(2);
+
+        Classification body = new Classification();
+        body.setName("Bakery");
+        service.update("category", 5L, body);
+
+        verify(mapper).update(eq("category"), eq(existing), eq(3L));
+        verify(mapper, never()).updateById(any(), any());
+        assertEquals("Bakery", existing.getName());
+        assertEquals(2, existing.getProductCount());
+    }
+
+    @Test
+    void updateRejectsClassificationOwnedByAnotherOutlet() {
+        Classification existing = new Classification();
+        existing.setId(5L);
+        existing.setName("BAKERY");
+        when(mapper.findVisible(ClassificationType.CATEGORY, 5L, 3L)).thenReturn(existing);
+        when(mapper.update(eq("category"), any(Classification.class), eq(3L))).thenReturn(0);
+
+        Classification body = new Classification();
+        body.setName("Bakery");
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.update("category", 5L, body));
+
+        assertEquals(40401, error.getCode());
+        verify(mapper, never()).updateById(any(), any());
+    }
+
+    @Test
+    void deleteRejectsClassificationOwnedByAnotherOutlet() {
+        Classification existing = new Classification();
+        existing.setId(5L);
+        existing.setName("BAKERY");
+        when(mapper.findVisible(ClassificationType.CATEGORY, 5L, 3L)).thenReturn(existing);
+        when(mapper.countProducts(ClassificationType.CATEGORY, 5L, 3L)).thenReturn(0);
+        when(mapper.softDelete("category", 5L, 3L)).thenReturn(0);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.delete("category", 5L));
+
+        assertEquals(40401, error.getCode());
+        verify(mapper, never()).softDeleteById(any(), any());
     }
 
     @Test

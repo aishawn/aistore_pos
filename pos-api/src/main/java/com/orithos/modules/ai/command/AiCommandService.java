@@ -6,16 +6,13 @@ import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
 import com.orithos.modules.customer.CustomerDetail;
 import com.orithos.modules.customer.CustomerService;
-import com.orithos.modules.customer.mapper.CustomerMapper;
 import com.orithos.modules.product.Product;
-import com.orithos.modules.product.ProductPrice;
 import com.orithos.modules.product.ProductService;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.replenishment.ReplenishmentPlan;
 import com.orithos.modules.ai.replenishment.ReplenishmentSuggestion;
-import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.security.AdminAccess;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Value;
@@ -41,7 +38,6 @@ public class AiCommandService {
     private final TenantContextFactory tenantContextFactory;
     private final ProductMapper productMapper;
     private final ProductService productService;
-    private final CustomerMapper customerMapper;
     private final CustomerService customerService;
     private final NativeAiReportQueryService nativeReports;
     private final NativeReplenishmentService replenishmentClient;
@@ -52,8 +48,7 @@ public class AiCommandService {
 
     public AiCommandService(AiCommandRepository repository, ObjectMapper mapper,
                             TenantContextFactory tenantContextFactory, ProductMapper productMapper,
-                            ProductService productService, CustomerMapper customerMapper,
-                            CustomerService customerService, JdbcTemplate jdbc,
+                            ProductService productService, CustomerService customerService, JdbcTemplate jdbc,
                             NativeAiReportQueryService nativeReports,
                             NativeReplenishmentService replenishmentClient,
                             AiCommandParser commandParser,
@@ -64,7 +59,6 @@ public class AiCommandService {
         this.tenantContextFactory = tenantContextFactory;
         this.productMapper = productMapper;
         this.productService = productService;
-        this.customerMapper = customerMapper;
         this.customerService = customerService;
         this.jdbc = jdbc;
         this.nativeReports = nativeReports;
@@ -104,6 +98,7 @@ public class AiCommandService {
         }
         if (parsed.items() == null) parsed = new Parsed(parsed.type(), parsed.confidence(), parsed.summary(),
                 List.of(), parsed.changes(), parsed.excluded() == null ? List.of() : parsed.excluded());
+        validateResolvedScope(tenant, parsed);
         AiCommandStatus initialStatus = initialStatus(parsed);
         UUID id = UUID.randomUUID();
         Instant expires = Instant.now().plus(10, ChronoUnit.MINUTES);
@@ -174,7 +169,7 @@ public class AiCommandService {
                 "confirmed by user", null);
         List<String> writes = new ArrayList<>();
         try {
-            execute(parsed, writes);
+            execute(tenant, parsed, writes);
             repository.updateStatus(id, AiCommandStatus.APPLIED.name(), UUID.randomUUID().toString());
             repository.audit(id, tenant.vendorId(), tenant.userId(), row.outletId(), "APPLIED",
                     String.join(",", writes), null);
@@ -206,12 +201,36 @@ public class AiCommandService {
         }
     }
 
-    private void execute(Parsed parsed, List<String> writes) {
+    private void validateResolvedScope(TenantContext tenant, Parsed parsed) {
+        if (parsed == null || parsed.items() == null || parsed.items().isEmpty()) {
+            return;
+        }
+        if (parsed.type() != AiCommandType.UPDATE_PRODUCT
+                && parsed.type() != AiCommandType.PREVIEW_PRICE_CHANGE
+                && parsed.type() != AiCommandType.UPDATE_CUSTOMER) {
+            return;
+        }
+        Long outletId = tenant.requireOutletId();
+        for (CommandItem item : parsed.items()) {
+            if (item == null || item.id() == null) {
+                continue;
+            }
+            if (parsed.type() == AiCommandType.UPDATE_CUSTOMER) {
+                customerService.getDetail(item.id());
+            } else if (productMapper.findByIdAndOutlet(item.id(), tenant.vendorId(), outletId) == null) {
+                throw new BusinessException(40422, "Orithos product was not found in this outlet.");
+            }
+        }
+    }
+
+    void execute(TenantContext tenant, Parsed parsed, List<String> writes) {
+        Long vendorId = tenant.vendorId();
+        Long outletId = tenant.requireOutletId();
         switch (parsed.type) {
             case UPDATE_PRODUCT -> {
                 if (parsed.items.size() > MAX_PRODUCTS) throw new BusinessException(40023, "Too many products.");
                 for (CommandItem item : parsed.items) {
-                    Product before = productMapper.findById(item.id());
+                    Product before = productMapper.findByIdAndOutlet(item.id(), vendorId, outletId);
                     if (before == null || !Objects.equals(String.valueOf(before.getName()), String.valueOf(item.before()))) {
                         throw new StaleException("Product “" + item.name() + "” changed after preview.");
                     }
@@ -224,26 +243,32 @@ public class AiCommandService {
             case UPDATE_CUSTOMER -> {
                 if (parsed.items.size() > MAX_CUSTOMERS) throw new BusinessException(40025, "Too many customers.");
                 for (CommandItem item : parsed.items) {
-                    CustomerDetail before = customerMapper.findDetailById(item.id());
+                    CustomerDetail before = customerService.getDetail(item.id());
                     if (before == null || !Objects.equals(before.getName(), item.name())) {
                         throw new StaleException("Customer “" + item.name() + "” changed after preview.");
                     }
-                    CustomerDetail update = customerService.getDetail(item.id());
-                    applyCustomerChange(update, item.field(), String.valueOf(item.after()));
-                    customerService.update(item.id(), update);
+                    applyCustomerChange(before, item.field(), String.valueOf(item.after()));
+                    customerService.update(item.id(), before);
                     writes.add("customer:" + item.id());
                 }
             }
             case PREVIEW_PRICE_CHANGE -> {
                 for (CommandItem item : parsed.items) {
-                    Product p = productMapper.findById(item.id());
+                    Product p = productMapper.findByIdAndOutlet(item.id(), vendorId, outletId);
                     if (p == null) throw new StaleException("Product no longer exists.");
-                    BigDecimal before = firstPrice(item.id());
+                    var prices = productMapper.findPricesForOutlet(item.id(), outletId);
+                    BigDecimal before = prices == null || prices.isEmpty() ? null : prices.getFirst().getPrice();
                     if (before == null || !before.toPlainString().equals(String.valueOf(item.before()))) {
                         throw new StaleException("Price for “" + item.name() + "” changed after preview.");
                     }
-                    productMapper.updatePriceById(productMapper.findDefaultPriceId(item.id()),
-                            new BigDecimal(String.valueOf(item.after())));
+                    Long priceId = productMapper.findDefaultPriceIdForOutlet(item.id(), outletId);
+                    if (priceId == null) {
+                        throw new StaleException("Price for “" + item.name() + "” no longer exists.");
+                    }
+                    if (productMapper.updatePriceByIdForOutlet(priceId, outletId,
+                            new BigDecimal(String.valueOf(item.after()))) != 1) {
+                        throw new StaleException("Price for “" + item.name() + "” changed after preview.");
+                    }
                     writes.add("price:" + item.id());
                 }
             }
@@ -310,9 +335,15 @@ public class AiCommandService {
         }
         Matcher customer = Pattern.compile("(?i)(?:客户|customer)\\s+(.+?)\\s+(?:的)?\\s*(电话|手机|phone|邮箱|email|姓名|name)\\s*(?:改成|设置为|to)\\s*(.+)").matcher(text);
         if (customer.find()) {
-            List<Long> ids = jdbc.queryForList("SELECT id FROM customer WHERE deleted_at IS NULL AND LOWER(TRIM(name)) = LOWER(TRIM(?)) LIMIT 2", Long.class, customer.group(1).trim());
+            List<Long> ids = jdbc.queryForList("""
+                    SELECT c.id FROM customer c
+                    JOIN outlet o ON o.id = c.outlet_id
+                    WHERE c.deleted_at IS NULL AND c.outlet_id = ? AND o.vendor_id = ?
+                      AND o.deleted_at IS NULL AND LOWER(TRIM(c.name)) = LOWER(TRIM(?))
+                    LIMIT 2
+                    """, Long.class, tenant.requireOutletId(), tenant.vendorId(), customer.group(1).trim());
             if (ids.size() != 1) throw new BusinessException(40423, "Customer name must match exactly one customer.");
-            CustomerDetail c = customerMapper.findDetailById(ids.getFirst());
+            CustomerDetail c = customerService.getDetail(ids.getFirst());
             String field = switch (customer.group(2).toLowerCase(Locale.ROOT)) {
                 case "电话", "手机", "phone" -> "phone";
                 case "邮箱", "email" -> "email";
@@ -540,11 +571,6 @@ public class AiCommandService {
                 List.of(), Map.of("field", "name"), List.of(excluded));
     }
 
-    private BigDecimal firstPrice(Long productId) {
-        List<ProductPrice> prices = productMapper.findPricesByProductId(productId);
-        return prices == null || prices.isEmpty() ? null : prices.getFirst().getPrice();
-    }
-
     private NativeProductMatch findNativeProduct(TenantContext tenant, String query) {
         if (nativeReports == null) throw new BusinessException(50320, "Orithos product source is unavailable.");
         NativeAiReportQueryService.ProductSearchResult result = nativeReports.searchProducts(tenant, query, 3);
@@ -612,7 +638,7 @@ public class AiCommandService {
                          List<CommandItem> items, Map<String, Object> changes,
                          List<CommandItem> excluded) {}
 
-    private static class StaleException extends RuntimeException {
+    static class StaleException extends RuntimeException {
         StaleException(String message) { super(message); }
     }
 }

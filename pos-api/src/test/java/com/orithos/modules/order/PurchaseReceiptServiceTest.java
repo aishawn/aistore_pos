@@ -121,7 +121,7 @@ class PurchaseReceiptServiceTest {
             return 1;
         });
         when(orders.lockOrderProduct(71L, 12L)).thenReturn(line);
-        when(products.findByIdAndVendor(81L, 5L)).thenReturn(new Product());
+        when(products.findByIdAndOutlet(81L, 5L, 3L)).thenReturn(new Product());
         when(orders.insertReceiptLine(any())).thenAnswer(invocation -> {
             ((PurchaseReceiptLine) invocation.getArgument(0)).setId(55L);
             return 1;
@@ -169,7 +169,7 @@ class PurchaseReceiptServiceTest {
             return 1;
         });
         when(orders.lockOrderProduct(71L, 12L)).thenReturn(line(new BigDecimal("8")));
-        when(products.findByIdAndVendor(81L, 5L)).thenReturn(new Product());
+        when(products.findByIdAndOutlet(81L, 5L, 3L)).thenReturn(new Product());
 
         assertThrows(BusinessException.class, () -> service.receivePurchaseOrder(12L, "receive-1", request));
         verify(products, never()).adjustInventory(any(), any(), any());
@@ -198,6 +198,23 @@ class PurchaseReceiptServiceTest {
         assertThrows(BusinessException.class, () -> service.receivePurchaseOrder(12L, "receive-1", request));
         verify(orders, never()).findReceiptByKey(any(), any());
         verifyNoInteractions(products);
+    }
+
+    @Test
+    void receiptRejectsAProductOutsideTheOrderOutlet() {
+        when(orders.lockReceiptIdempotencyKey(5L, "receive-1")).thenReturn(1);
+        when(orders.lockPurchaseOrderForVendor(12L, 5L)).thenReturn(order("SENT"));
+        when(orders.findReceiptByKey(5L, "receive-1")).thenReturn(null);
+        when(orders.insertReceipt(any())).thenAnswer(invocation -> {
+            ((PurchaseReceipt) invocation.getArgument(0)).setId(44L);
+            return 1;
+        });
+        when(orders.lockOrderProduct(71L, 12L)).thenReturn(line(new BigDecimal("0")));
+        when(products.findByIdAndOutlet(81L, 5L, 3L)).thenReturn(null);
+
+        assertThrows(BusinessException.class, () -> service.receivePurchaseOrder(12L, "receive-1", request));
+        verify(products, never()).findByIdAndVendor(81L, 5L);
+        verify(products, never()).adjustInventory(any(), any(), any());
     }
 
     private static Order order(String status) {
