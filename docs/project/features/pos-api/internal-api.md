@@ -329,6 +329,31 @@ P1 的 webhook、礼品卡、促销三个域在生产库中目前都为空，促
 - 品牌站 `/api-docs` 已更新，写明 promotion definitions 可用、promotion write management 仍是缺口。
 - 仓库内 `.local/api-audit/verify_promotion_api.py`：23/23 通过。
 
+## 礼品卡读取与流水隔离（2026-12-18 第六轮）
+
+- 启用 `GET /api/gift-cards`、`GET /api/gift-cards/{id}`、`GET /api/gift-cards/movements`；严格按
+  当前 vendor + outlet 过滤，需要 `customers.gift_cards` 权限，API Token 使用 `customers:read`。
+- 礼品卡写入、发放、核销/退款关联、导入，以及 `export`、`import-template` 仍返回 410；这些能力
+  需要金额/幂等/审计设计后再开放。
+- 读取只返回绑定当前 outlet 且 outlet 属于当前 vendor 的礼品卡和流水；`gift_card.outlet_id`
+  为 NULL 的旧数据不进入原生读取。
+- 列表支持 `code`、`redeemedExpiredOnly` 和分页；流水查询同时要求 `gift_card_movement.outlet_id`
+  与 `gift_card.outlet_id` 都等于当前 outlet。后续如需跨门店消费历史，应单独设计披露范围。
+- 已将 `outletId` 从礼品卡列表的原生查询参数中移除，门店范围只来自认证上下文。
+
+本地验证（临时 PostgreSQL 18 + 完整 Spring Boot 上下文，AI disabled 启动）：
+
+- 定向测试：GiftCardControllerScopeTest 5、GiftCardPersistenceScopeTest 2、
+  LegacyApiWriteProtectionFilterTest 20、OpenApiConfigTest 4；全部通过。
+- 种子数据包含 outlet 1 的 3 张卡和 outlet 2 的 1 张卡：outlet 1 列表返回 3 张，code 过滤返回
+  1 张；`redeemedExpiredOnly=true` 返回已核销/已过期 2 张，false 返回未核销未过期 1 张。
+- 当前 outlet 的详情成功，outlet 2 的详情返回 null；流水只返回 outlet 1 的 2 条，outlet 2 的
+  流水不出现；`gift_card_movement` 响应包含 `giftCardCode`。
+- `GET /api/gift-cards/export` 与 legacy 写入仍为 410；`customers:read` token 可读列表、详情和
+  流水，`pricing:read` token 访问礼品卡返回 `403/40301`。
+
+线上验证与当前操作数将在本轮部署后补充。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -382,7 +407,8 @@ P1 的 webhook、礼品卡、促销三个域在生产库中目前都为空，促
 **P1：Webhook / 礼品卡 / 促销**
 
 - Webhook：注册、列表、停用、重试记录；需要签名、重放保护和投递审计。
-- 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。
+- 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。第六轮已开放查询和流水，发放/核销/
+  导入导出仍保持退役。
 - 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。第五轮已开放读取与类别管理，促销
   写入仍保持退役。
 

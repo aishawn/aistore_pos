@@ -36,6 +36,12 @@ and both are scoped to the current vendor and outlet. Promotion writes (create, 
 activate/deactivate, clone) remain retired until pricing/discount calculation and idempotency are
 designed.
 
+Gift card queries and movements are available through `GET /api/gift-cards`,
+`GET /api/gift-cards/{id}`, and `GET /api/gift-cards/movements` with the `customers:read` token
+scope and the `customers.gift_cards` store permission. The queries are bound to the authenticated
+vendor and outlet. Gift card issuance, redemption/refund linkage, import and export remain retired
+until their amount, idempotency, and audit rules are designed.
+
 The public developer entry point is the brand site at <https://orithos.com.au/api-docs>; the POS
 `/api-docs` route now redirects there. Each store's `/openapi.json` remains the live generated OpenAPI
 document. Spring controller routes that the native-pos-only gate answers with HTTP 410 are excluded from

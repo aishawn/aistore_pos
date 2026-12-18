@@ -12,4 +12,6 @@
 
 促销读取与促销类别管理已按 vendor/outlet 隔离并提供 `pricing:read` / `pricing:write` API Token（促销类别读取需要 `settings.view`，写入需要 `settings.store`）。促销写入（创建、修改、删除、启停、克隆）仍返回 410，需要后续价格/折扣计算和幂等设计。
 
+礼品卡查询、详情和流水已按 vendor/outlet 隔离，需要 `customers.gift_cards` 权限或 `customers:read` API Token。礼品卡发放、核销/退款关联、导入和导出仍返回 410。
+
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。

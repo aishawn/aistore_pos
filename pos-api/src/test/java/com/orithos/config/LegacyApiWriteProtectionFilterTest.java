@@ -469,4 +469,33 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeGiftCardReadsPassThroughWhileWritesAndFileRoutesStayRetired() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String[] route : new String[][]{
+                {"GET", "/api/gift-cards"},
+                {"GET", "/api/gift-cards/12"},
+                {"GET", "/api/gift-cards/movements"}
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest(route[0], route[1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), route[0] + " " + route[1]);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"GET", "/api/gift-cards/export"},
+                {"GET", "/api/gift-cards/import-template"},
+                {"POST", "/api/gift-cards"},
+                {"PUT", "/api/gift-cards/12"},
+                {"POST", "/api/gift-cards/12/movements"},
+                {"POST", "/api/gift-cards/import"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

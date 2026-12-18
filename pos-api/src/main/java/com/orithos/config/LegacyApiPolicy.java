@@ -199,6 +199,9 @@ final class LegacyApiPolicy {
         if (isNativePromotionRead(path, method)) {
             return false;
         }
+        if (isNativeGiftCardRead(path, method)) {
+            return false;
+        }
         return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
@@ -224,5 +227,12 @@ final class LegacyApiPolicy {
     private static boolean isNativePromotionRead(String path, String method) {
         return "GET".equalsIgnoreCase(method)
                 && (path.equals("/api/promotions") || path.matches("/api/promotions/[0-9]+"));
+    }
+
+    private static boolean isNativeGiftCardRead(String path, String method) {
+        return "GET".equalsIgnoreCase(method)
+                && (path.equals("/api/gift-cards")
+                        || path.equals("/api/gift-cards/movements")
+                        || path.matches("/api/gift-cards/[0-9]+"));
     }
 }

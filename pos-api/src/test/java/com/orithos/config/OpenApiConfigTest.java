@@ -49,6 +49,12 @@ class OpenApiConfigTest {
         paths.addPathItem("/api/promotions",
                 new PathItem().get(new Operation()).post(new Operation()));
         paths.addPathItem("/api/promotions/{id}", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/gift-cards",
+                new PathItem().get(new Operation()).post(new Operation()));
+        paths.addPathItem("/api/gift-cards/{id}",
+                new PathItem().get(new Operation()).put(new Operation()));
+        paths.addPathItem("/api/gift-cards/movements", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/gift-cards/export", new PathItem().get(new Operation()));
         openApi.setPaths(paths);
 
         OpenApiCustomizer customizer = new OpenApiConfig().orithosOpenApiCustomizer(true);
@@ -71,6 +77,12 @@ class OpenApiConfigTest {
         assertTrue(openApi.getPaths().containsKey("/api/promotions"));
         assertTrue(openApi.getPaths().containsKey("/api/promotions/{id}"));
         assertNull(openApi.getPaths().get("/api/promotions").getPost());
+        assertTrue(openApi.getPaths().containsKey("/api/gift-cards"));
+        assertTrue(openApi.getPaths().containsKey("/api/gift-cards/{id}"));
+        assertTrue(openApi.getPaths().containsKey("/api/gift-cards/movements"));
+        assertFalse(openApi.getPaths().containsKey("/api/gift-cards/export"));
+        assertNull(openApi.getPaths().get("/api/gift-cards").getPost());
+        assertNull(openApi.getPaths().get("/api/gift-cards/{id}").getPut());
         assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/snapshot"));
         assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/products:split-aliases"));
         assertFalse(openApi.getPaths().containsKey("/api/tenant/sample-data/purge"));
@@ -111,6 +123,12 @@ class OpenApiConfigTest {
         assertEquals("pricing:read", openApi.getPaths().get("/api/promotions").getGet()
                 .getExtensions().get("x-api-token-scope"));
         assertEquals("pricing:read", openApi.getPaths().get("/api/promotions/{id}").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("customers:read", openApi.getPaths().get("/api/gift-cards").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("customers:read", openApi.getPaths().get("/api/gift-cards/{id}").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("customers:read", openApi.getPaths().get("/api/gift-cards/movements").getGet()
                 .getExtensions().get("x-api-token-scope"));
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
     }

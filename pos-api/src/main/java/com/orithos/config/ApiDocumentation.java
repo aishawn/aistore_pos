@@ -67,7 +67,7 @@ final class ApiDocumentation {
             new ApiTag("Registers & payments",
                     "Register sessions, closures, payment methods, EFTPOS connectors, and sale keys."),
             new ApiTag("Customers & accounts",
-                    "Customers, customer groups, account payment history, and statements."),
+                    "Customers, customer groups, gift cards, account payment history, and statements."),
             new ApiTag("Purchasing & suppliers",
                     "Suppliers, purchase orders, receiving, and supply-chain planning."),
             new ApiTag("Reports & analytics",
