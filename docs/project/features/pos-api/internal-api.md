@@ -1185,6 +1185,33 @@ GST 口径，手工观测请求字段及浏览器自动采集结果。`OpenApiMo
   （**52.6%**），**337** 个有 example。相比上一轮增加 **113 个说明**和 **95 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 助手、发票扫描与补货模型说明（2026-12-18 第三十轮）
+
+为 7 个高缺口模型补充全部字段的 description 和示例：
+
+- `AssistantResponse`
+- `InvoiceScanSessionDtos.SessionView`、`InvoiceScanResponse`
+- `WineCatalogueRow`
+- `CompetitorPriceOverviewService.SourceView`
+- `AiReplenishmentDraftDtos.Result`
+- `ReplenishmentWorkspaceView`
+
+说明覆盖助手回答来源/数据新鲜度/报告期间状态、发票扫描会话状态与行、红酒目录属性、竞品来源
+运行统计、AI 补货草稿幂等与跳过原因、补货工作区元数据。`OpenApiModelDocumentationTest` 已把
+上述模型加入“每个字段必须有 description”的检查集合。本轮只改 OpenAPI 模型说明，不改变任何
+接口路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`InvoiceScan*`、`ReplenishmentWorkspaceControllerTest`、
+`AiReplenishmentDraftServiceTest`、`WineCatalogueServiceTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `c68d046d`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `c68d046d`。
+- `verify_openapi_docs.py` **53/53** 通过，新增 7 个模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**1884** 个有 description
+  （**56.1%**），**427** 个有 example。相比上一轮增加 **119 个说明**和 **90 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
