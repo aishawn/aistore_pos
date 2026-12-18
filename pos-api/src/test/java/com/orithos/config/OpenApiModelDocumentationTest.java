@@ -1,6 +1,17 @@
 package com.orithos.config;
 
 import com.orithos.modules.apikey.ApiScopeCatalog;
+import com.orithos.modules.auth.dto.TokenResponse;
+import com.orithos.modules.eftpos.dto.UpsertRegisterEftposBindingRequest;
+import com.orithos.modules.order.CreateCreditRequest;
+import com.orithos.modules.order.CreateReturnRequest;
+import com.orithos.modules.order.CreateTransferRequest;
+import com.orithos.modules.product.ProductFilterOptions;
+import com.orithos.modules.payment.PaymentMethod;
+import com.orithos.modules.register.RegisterCashMovement;
+import com.orithos.modules.ticket.TicketTemplate;
+import com.orithos.modules.ai.invoice.InvoiceScanLine;
+import com.orithos.modules.ai.sommelier.dto.IdentifyImageResponse;
 import com.orithos.modules.apikey.ApiTokenAuditEntry;
 import com.orithos.modules.apikey.ApiTokenController;
 import com.orithos.modules.apikey.ApiTokenService;
@@ -165,6 +176,13 @@ class OpenApiModelDocumentationTest {
                 CompetitorAutomationController.RunFinishRequest.class,
                 ProductRevision.class, CustomerRevision.class, CustomerGroupRevision.class,
                 EftposAttemptView.class,
+                UpsertRegisterEftposBindingRequest.class, ProductFilterOptions.class,
+                RetailShadowDtos.Metrics.class, RetailShadowDtos.DataGate.class,
+                CreateTransferRequest.class, CreateReturnRequest.class, CreateCreditRequest.class,
+                TokenResponse.UserInfo.class, TicketTemplate.class, RegisterCashMovement.class,
+                PaymentMethod.class, InvoiceScanLine.class, IdentifyImageResponse.class,
+                CompetitorPriceController.SourcePermissionRequest.class,
+                ReplenishmentWorkspaceView.SalesHistory.class, SupplyChainController.PriceBody.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

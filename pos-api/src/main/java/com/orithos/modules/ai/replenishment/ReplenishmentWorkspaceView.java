@@ -132,12 +132,19 @@ public record ReplenishmentWorkspaceView(
     }
 
     public record SalesHistory(
+            @Schema(description = "Business timezone used for sales history.", example = "Australia/Melbourne")
             String timezone,
+            @Schema(description = "Whether the timezone was verified.", example = "true")
             boolean timezoneVerified,
+            @Schema(description = "Sales history data source.", example = "ORITHOS_COMPLETED_POS_SALES")
             String source,
+            @Schema(description = "First business date in the sales history.", example = "2026-10-24")
             java.time.LocalDate startDate,
+            @Schema(description = "Exclusive end date of the sales history.", example = "2026-12-19")
             java.time.LocalDate endDateExclusive,
+            @Schema(description = "Whether only complete days are included.", example = "false")
             boolean completeDaysOnly,
+            @Schema(description = "How refunds are treated in sales history.", example = "SIGNED_NET_UNITS")
             String refunds
     ) { }
 

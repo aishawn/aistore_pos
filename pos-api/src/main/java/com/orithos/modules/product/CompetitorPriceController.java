@@ -421,12 +421,20 @@ public class CompetitorPriceController {
             @NotBlank String baseUrl) {}
 
     public record SourcePermissionRequest(
+            @Schema(description = "Store access mode: UNREVIEWED, MANUAL_ONLY, AUTOMATION_ALLOWED or BLOCKED.",
+                    example = "MANUAL_ONLY")
             @NotBlank @Pattern(regexp = "UNREVIEWED|MANUAL_ONLY|AUTOMATION_ALLOWED|BLOCKED") String accessMode,
+            @Schema(description = "URL of the reviewed competitor terms.")
             String termsUrl,
+            @Schema(description = "Summary of the terms review.")
             String reviewSummary,
+            @Schema(description = "Fields the terms permit collecting.")
             String permittedFields,
+            @Schema(description = "Retention terms recorded for collected data.")
             String retentionTerms,
+            @Schema(description = "Rate-limit terms recorded for the source.")
             String rateLimitTerms,
+            @Schema(description = "Whether the reviewer confirmed the terms review.", example = "true")
             boolean confirmedReview) {}
 
     public record ObservationRequest(

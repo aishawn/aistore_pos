@@ -73,26 +73,42 @@ public final class RetailShadowDtos {
 
     /** Daily monitor for the 28-day inventory chain and run integrity. */
     public record DataGate(
+            @Schema(description = "Daily data gate status.", example = "READY")
             String status,
+            @Schema(description = "Number of inventory days captured.", example = "28")
             Integer inventoryDays,
+            @Schema(description = "Number of inventory days required.", example = "28")
             Integer requiredDays,
+            @Schema(description = "Days remaining until the inventory gate is satisfied.", example = "0")
             Integer daysRemaining,
+            @Schema(description = "Expected date when the gate will be satisfied.", example = "2026-12-18")
             String expectedCompletionDate,
+            @Schema(description = "Date of the latest inventory snapshot.", example = "2026-12-18")
             String latestSnapshotDate,
+            @Schema(description = "Expected business date.", example = "2026-12-18")
             String expectedBusinessDate,
+            @Schema(description = "Warnings for the data gate.")
             List<String> warnings) { }
 
     /** One platform capability gate (forecast / replenishment / pricing). */
     public record Capability(String status, String mode, double score, List<String> blockers) { }
 
     public record Metrics(
+            @Schema(description = "Inventory history days captured.", example = "28.0")
             Double inventoryDays,
+            @Schema(description = "Inventory history days required.", example = "28.0")
             Double inventoryRequiredDays,
+            @Schema(description = "Cost coverage ratio from 0 to 1.", example = "0.95")
             Double costCoverage,
+            @Schema(description = "Supplier coverage ratio from 0 to 1.", example = "0.90")
             Double supplierCoverage,
+            @Schema(description = "Lead-time coverage ratio from 0 to 1.", example = "0.85")
             Double leadTimeCoverage,
+            @Schema(description = "Price coverage ratio from 0 to 1.", example = "0.98")
             Double priceCoverage,
+            @Schema(description = "Age of the latest snapshot in hours.", example = "2.5")
             Double snapshotAgeHours,
+            @Schema(description = "Number of SKUs that can be forecasted.", example = "1200")
             Integer forecastableSkus) { }
 
     public record Replenishment(

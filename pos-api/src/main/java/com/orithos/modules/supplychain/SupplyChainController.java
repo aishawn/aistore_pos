@@ -113,8 +113,21 @@ public class SupplyChainController {
     public record PreferenceBody(Long supplierId, Integer priority, BigDecimal switchThreshold, String channel) {
     }
 
-    public record PriceBody(Long productId, Long supplierId, String supplierSku, BigDecimal basePrice,
-                            BigDecimal caseSize, LocalDate effectiveFrom, LocalDate effectiveTo) {
+    public record PriceBody(
+            @Schema(description = "Product identifier.", example = "42")
+            Long productId,
+            @Schema(description = "Supplier identifier.", example = "9")
+            Long supplierId,
+            @Schema(description = "Supplier SKU for the product.", example = "SUP-001")
+            String supplierSku,
+            @Schema(description = "Base cost per case.", example = "75.00")
+            BigDecimal basePrice,
+            @Schema(description = "Units per case.", example = "6")
+            BigDecimal caseSize,
+            @Schema(description = "Price effective start date.", example = "2026-12-01")
+            LocalDate effectiveFrom,
+            @Schema(description = "Price effective end date.", example = "2026-12-31")
+            LocalDate effectiveTo) {
     }
 
     public record DealBody(
