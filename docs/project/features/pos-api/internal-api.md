@@ -22,7 +22,8 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   437 个操作可调用（后续稳定性和退役清理后为 426 个；第三轮增加 scoped token 管理操作后为 432 个；
   第四轮开放库存列表与 Express 盘点后为 439 个；第五轮开放促销读取后为 441 个；第六轮开放礼品卡
   读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
-  为 451 个；第十二轮开放批量改价后为 453 个），覆盖认证/账户、商品、价格、库存、销售收银、
+  为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个），
+  覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
   礼品卡发放/核销/导入导出、促销写入、通知、票据模板、部分客户/供应链/报表写入等仍被
@@ -112,8 +113,8 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；生产 3374 个属性中
-  1408 个已有 description（41.7%），其余生成式 schema 仍在逐步补齐。
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `98ad4445`
+  的生产文档中 3392 个属性里 1412 个已有 description（41.6%），其余生成式 schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
   `sale.completed`、`refund.completed`、`webhook.test` 事件已开放；其他业务事件仍待接入。
@@ -694,6 +695,24 @@ ProductControllerPriceReviewTest 3，全部通过。
 
 生产未执行写入；本轮写入验证仅使用本地临时数据库。剩余：其他后台/内部产品写入调用方仍需
 继续审计（包括 AI 命令、发票扫描、采购/收货，以及分类的更新/删除路径）。
+
+线上只读验证（2026-12-18，运行版本 `98ad4445`）：
+
+- Demo 与 SKR 的 `/api/public/version` 均报告 frontend/backend 为 `98ad4445`；两店
+  `catalog:read` token 可分别读取自己的产品列表、详情和当前 outlet 库存。
+- 两店 OpenAPI 中的 `Product.stockQuantity` 描述为
+  `On-hand quantity for the product's outlet.`，示例为 `5`；两店 OpenAPI 内容一致。
+- Demo 产品 22114 的详情 `stockQuantity=164.0`、当前 outlet 库存合计 `164.0`；SKR 产品 11129
+  的详情与库存均为 `164.0`。
+- `verify_product_scope_api.py` 18/18、`verify_openapi_docs.py` 34/34、
+  `verify_catalog_assoc_api.py` 8/8 通过。
+- OpenAPI 当前为 352 个 path、454 个操作、600 个 schema、3392 个属性；1412 个有 description
+  （41.6%），82 个有 example。操作与 schema 数量的增加来自并行合并的补货改动。
+- 生产只读数据库核对发现 34 个产品存在跨 outlet 库存行，但非当前 outlet 的数量均为 `0`，
+  因此当前生产数据不会出现 vendor 汇总与当前 outlet 汇总的数值差异；非零跨 outlet 差异由
+  本地完整上下文验证。
+- 生产未执行产品、库存、分类关联或价格写入；本轮只读验证创建并撤销了临时 `catalog:read`
+  API Token。
 
 ## 后续方案
 
