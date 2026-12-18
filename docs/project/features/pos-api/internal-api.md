@@ -1397,6 +1397,41 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**77.4%**），**972** 个有 example。相比上一轮增加 **118 个说明**和 **91 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 对账单、缺货与盘点等模型说明（2026-12-18 第三十七轮）
+
+为以下高缺口模型补充全部字段的 description 和示例：
+
+- `CustomerStatement`、`ProductBackorder`、`ExternalStocktake`
+- `AiSlotValue`、`AiIntent`
+- `UserController.UpdateUserRequest`
+- `PriceListItem`
+- `AiManagerDailyBriefResponse.DataQuality`
+- `WineCatalogueResponse.WineCatalogueSummary`
+- `TokenResponse`、`AiReportMetricsResponse`
+- `Stocktake`、`Report`、`HostConnection`
+- `FuturePrice`、`FutureCost`
+- `ProductActivityMapper.SaleLine`
+
+说明覆盖客户对账单余额、缺货补货、外部盘点、AI 槽位/意图配置、用户更新请求、价目表项、
+日报数据质量、红酒目录统计、登录令牌响应、报表指标、盘点主档、报表保存项、Host 连接、
+未来价格/成本以及销售活动行。相关模型已加入 `OpenApiModelDocumentationTest` 的逐字段
+检查；`SaleLine` 为包内模型，已在源码中添加字段说明。本轮只改 OpenAPI 模型说明，不改变
+任何接口路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`AiConfigController*`、
+`AiAssistantReadOnlyReportControllerTest`、`AiReportMetricsServiceTest`、
+`NativeAiReportQueryServiceTest`、`NativeReportQueryNodeTest`、`WineCatalogueServiceTest`、
+`AuthControllerWorkContextTest`、`CustomerStatementPreviewScopeTest`、`ReportQueryService*`、
+`Stocktake*`、`FuturePriceCostScopeTest`、`TokenStoreTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `51447706`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `51447706`。
+- `verify_openapi_docs.py` **143/143** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2692** 个有 description
+  （**80.2%**），**1050** 个有 example。相比上一轮增加 **94 个说明**和 **78 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
