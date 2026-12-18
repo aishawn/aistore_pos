@@ -174,6 +174,12 @@ public class SupplyChainController {
             Long supplierId) {
     }
 
-    public record EventBody(LocalDate eventDate, String name, BigDecimal adjustmentPercent) {
+    public record EventBody(
+            @Schema(description = "Event date.", example = "2026-12-25")
+            LocalDate eventDate,
+            @Schema(description = "Event display name.")
+            String name,
+            @Schema(description = "Demand adjustment percent points.", example = "15")
+            BigDecimal adjustmentPercent) {
     }
 }

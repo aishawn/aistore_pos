@@ -11,9 +11,20 @@ import java.util.UUID;
 public final class AiCommandDtos {
     private AiCommandDtos() {}
 
-    public record ParseRequest(@NotBlank String text, String threadId, String surface) {}
-    public record ConfirmRequest(@NotBlank String confirmationText, String confirmationMode,
-                                 String expectedVersion) {}
+    public record ParseRequest(
+            @Schema(description = "Natural-language command text.", example = "Set the price of Amstel to 24.99")
+            @NotBlank String text,
+            @Schema(description = "Optional conversation thread identifier.")
+            String threadId,
+            @Schema(description = "Optional UI surface where the command was entered.", example = "products")
+            String surface) {}
+    public record ConfirmRequest(
+            @Schema(description = "Confirmation text entered by the user.")
+            @NotBlank String confirmationText,
+            @Schema(description = "Confirmation mode, such as TEXT or QUICK_REPLY.")
+            String confirmationMode,
+            @Schema(description = "Command version the confirmation applies to.")
+            String expectedVersion) {}
     public record CommandItem(
             @Schema(description = "Item identifier.", example = "42")
             Long id,

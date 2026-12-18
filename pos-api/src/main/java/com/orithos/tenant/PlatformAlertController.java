@@ -28,7 +28,13 @@ public class PlatformAlertController {
         return ApiResult.ok(PageResult.of(alerts.search(normalized, tenantId, safePage, safeSize), alerts.count(normalized, tenantId), safePage, safeSize));
     }
 
-    public record StatusRequest(String status, String assignee, String note) {}
+    public record StatusRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Alert status.", example = "ACKNOWLEDGED")
+            String status,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Assignee name.")
+            String assignee,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Status note.")
+            String note) {}
     @PostMapping("/{fingerprint}")
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Void> update(@PathVariable String fingerprint, @RequestBody StatusRequest request) {

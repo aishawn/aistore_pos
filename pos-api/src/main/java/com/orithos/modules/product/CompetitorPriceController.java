@@ -421,7 +421,9 @@ public class CompetitorPriceController {
             Integer refreshDays) {}
 
     public record CustomSourceRequest(@NotBlank String name,
+            @Schema(description = "Source type: MANUFACTURER or RETAILER.", example = "RETAILER")
             @NotBlank @Pattern(regexp = "MANUFACTURER|RETAILER") String sourceType,
+            @Schema(description = "Base URL of the competitor source.", example = "https://example.com")
             @NotBlank String baseUrl) {}
 
     public record SourcePermissionRequest(

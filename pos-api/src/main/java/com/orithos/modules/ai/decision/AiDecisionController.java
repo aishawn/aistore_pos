@@ -52,5 +52,11 @@ public class AiDecisionController {
         return ApiResult.ok(null);
     }
 
-    public record BacktestRequest(String type, String baselineVersion, String candidateVersion) { }
+    public record BacktestRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Backtest type.")
+            String type,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Baseline model version.")
+            String baselineVersion,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Candidate model version.")
+            String candidateVersion) { }
 }

@@ -13,7 +13,16 @@ public record PurchaseReceiptRequest(List<Line> lines) {
 
     public enum DateType { USE_BY, BEST_BEFORE }
 
-    public record Batch(String code, LocalDate expiryDate, BigDecimal quantity, DateType dateType) {
+    public record Batch(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Batch code.")
+            String code,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Batch expiry date.", example = "2027-06-30")
+            LocalDate expiryDate,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Batch quantity.", example = "12")
+            BigDecimal quantity,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Expiry date type: USE_BY or BEST_BEFORE.",
+                    example = "USE_BY")
+            DateType dateType) {
         public Batch(String code, LocalDate expiryDate, BigDecimal quantity) {
             this(code, expiryDate, quantity, null);
         }

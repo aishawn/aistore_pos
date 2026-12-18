@@ -120,8 +120,20 @@ public class RetailRegisterController {
     }
 
     public record OpenRequest(BigDecimal openingFloat) {}
-    public record CashMovementRequest(String type, BigDecimal amount, String reason) {}
-    public record CloseRequest(BigDecimal countedCash, Map<Long, BigDecimal> countedTenders, String note) {}
+    public record CashMovementRequest(
+            @Schema(description = "Movement type: CASH_IN or CASH_OUT.", example = "CASH_IN")
+            String type,
+            @Schema(description = "Movement amount.", example = "50.00")
+            BigDecimal amount,
+            @Schema(description = "Reason for the cash movement.")
+            String reason) {}
+    public record CloseRequest(
+            @Schema(description = "Counted cash amount.", example = "945.00")
+            BigDecimal countedCash,
+            @Schema(description = "Counted amounts keyed by payment method identifier.")
+            Map<Long, BigDecimal> countedTenders,
+            @Schema(description = "Closure note.")
+            String note) {}
     public record CashReasonOptions(List<String> cashInReasons, List<String> cashOutReasons) {}
     public record StoreDateTimeOptions(
             @Schema(description = "Business timezone.", example = "Australia/Melbourne")

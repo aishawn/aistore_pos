@@ -649,7 +649,13 @@ public class CompetitorAutomationService {
     private record OutletContext(long id, long vendorId, ZoneId zone) {
     }
 
-    public record LookupRow(Long productId, String familyKey, String result) {
+    public record LookupRow(
+            @Schema(description = "Store product identifier.", example = "42")
+            Long productId,
+            @Schema(description = "Product family key used for matching.")
+            String familyKey,
+            @Schema(description = "Lookup result status.", example = "MATCHED")
+            String result) {
     }
 
     private record SourceConfig(long id, String sourceKey, String accessMode, String postcode,

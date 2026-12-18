@@ -6,7 +6,9 @@ import java.util.List;
 
 @Data
 public class SellSearchResponse {
+    @io.swagger.v3.oas.annotations.media.Schema(description = "Product search hits.")
     private List<ProductHit> products;
+    @io.swagger.v3.oas.annotations.media.Schema(description = "Customer search hits.")
     private List<CustomerHit> customers;
 
     @Data
@@ -21,7 +23,9 @@ public class SellSearchResponse {
     public static class CustomerHit {
         private Long id;
         private String name;
+        @io.swagger.v3.oas.annotations.media.Schema(description = "Customer group display name.")
         private String groupName;
+        @io.swagger.v3.oas.annotations.media.Schema(description = "Customer loyalty points.", example = "120")
         private BigDecimal loyaltyPoints;
     }
 }

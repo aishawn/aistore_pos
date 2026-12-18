@@ -202,7 +202,9 @@ public final class InvoiceScanSessionDtos {
     public static class ListResponse {
         private List<SessionView> items = new ArrayList<>();
         private long total;
+        @Schema(description = "Maximum rows per page.", example = "50")
         private int limit;
+        @Schema(description = "Row offset for pagination.", example = "0")
         private int offset;
     }
 }

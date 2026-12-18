@@ -548,7 +548,13 @@ public class CompetitorPriceOverviewService {
             String egressIp) {
     }
 
-    public record Tier(double quantity, double unitPrice, double packPrice) {
+    public record Tier(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Pricing tier quantity.", example = "1")
+            double quantity,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Unit price.", example = "24.99")
+            double unitPrice,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Pack price.", example = "149.94")
+            double packPrice) {
     }
 
     public record Quote(

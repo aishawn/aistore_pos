@@ -39,9 +39,13 @@ public final class SupplyChainRows {
 
     @Data
     public static class SupplierRow {
+        @Schema(description = "Supplier identifier.", example = "9")
         private Long id;
+        @Schema(description = "Supplier display name.")
         private String name;
+        @Schema(description = "Supplier email address.")
         private String email;
+        @Schema(description = "Freight cost per case.", example = "2.50")
         private BigDecimal freightPerCase;
     }
 

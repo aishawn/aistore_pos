@@ -167,5 +167,13 @@ public class ProductActivityService {
 
     public record Chart(List<BigDecimal> sales, List<BigDecimal> purchases) {}
 
-    public record InventoryEvent(LocalDateTime occurredAt, String type, String reference, BigDecimal quantity) {}
+    public record InventoryEvent(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Timestamp of the inventory event.")
+            LocalDateTime occurredAt,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Inventory event type.")
+            String type,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Inventory event reference.")
+            String reference,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Inventory quantity.", example = "24")
+            BigDecimal quantity) {}
 }

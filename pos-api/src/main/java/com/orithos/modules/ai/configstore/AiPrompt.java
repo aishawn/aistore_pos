@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.configstore;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalDateTime;
 
 /** Stored prompt template (classify / respond). */
@@ -7,7 +9,9 @@ public class AiPrompt {
     private Long id;
     private String code;
     private String name;
+    @Schema(description = "Prompt template content.")
     private String content;
+    @Schema(description = "Whether the prompt is enabled.", example = "true")
     private Boolean enabled;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
