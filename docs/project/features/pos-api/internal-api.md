@@ -1151,9 +1151,10 @@ description”的检查集合。本轮只改 OpenAPI 模型说明，不改变任
 测试：`OpenApiModelDocumentationTest`、`Competitor*`、`Sommelier*`、
 `ReplenishmentWorkspaceControllerTest` 通过。
 
-线上只读验证（2026-12-18，运行版本 `d59a5693`）：
+线上只读验证（2026-12-18，运行版本 `ead1626e`；首次模型说明提交 `d59a5693`，
+字段取值修正提交 `ead1626e`）：
 
-- Demo 与 SKR 的 frontend/backend 均为 `d59a5693`。
+- Demo 与 SKR 的 frontend/backend 均为 `ead1626e`。
 - `verify_openapi_docs.py` **39/39** 通过，新增的 5 个模型均有 0 个缺说明字段。
 - OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**1652** 个有 description
   （**49.2%**），**242** 个有 example。相比上一轮增加 **144 个说明**和 **106 个示例**。
