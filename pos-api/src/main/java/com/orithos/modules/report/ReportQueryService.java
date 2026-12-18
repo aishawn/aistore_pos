@@ -804,7 +804,7 @@ public class ReportQueryService {
                                DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= CAST(? AS DATE)
                 GROUP BY d
                 """, timezone, outletId, timezone, sqlDate(fromInclusive), timezone,
-                sqlDate(toInclusive), timezone);
+                sqlDate(toInclusive));
         Map<LocalDate, Map<String, Object>> byDate = new LinkedHashMap<>();
         for (Map<String, Object> row : rows) {
             LocalDate d = toLocalDate(row.get("d"));

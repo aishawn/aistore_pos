@@ -16,6 +16,7 @@ import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class ReportQueryServiceReportableSaleTest {
 
@@ -65,9 +66,13 @@ class ReportQueryServiceReportableSaleTest {
         service.thisMonthSales(87L, day);
 
         ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(jdbc, times(3)).queryForList(sql.capture(), any(Object[].class));
-        for (String query : sql.getAllValues()) {
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc, times(3)).queryForList(sql.capture(), args.capture());
+        for (int i = 0; i < sql.getAllValues().size(); i++) {
+            String query = sql.getAllValues().get(i);
             assertTrue(query.contains("CAST(? AS DATE)"), query);
+            assertEquals(query.chars().filter(c -> c == '?').count(),
+                    args.getAllValues().get(i).length, "placeholder/argument mismatch: " + query);
         }
         assertTrue(sql.getAllValues().get(0).contains("= CAST(? AS DATE)"));
         assertTrue(sql.getAllValues().get(1).contains(">= CAST(? AS DATE)"));
