@@ -1432,6 +1432,43 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**80.2%**），**1050** 个有 example。相比上一轮增加 **94 个说明**和 **78 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 采购周期、零售影子与助手请求模型说明（2026-12-18 第三十八轮）
+
+为以下 23 个高缺口模型补充全部字段的 description 和示例：
+
+- `BuyingPeriod`、`ProductActivityMapper.OrderLine`、`SaleLine`
+- `RetailShadowMark`、`ShopfrontProductOfferService.Offer`
+- `ProductController.InventoryRow`
+- `UserController.CreateUserRequest`
+- `AiReportSnapshotResponse`
+- `SupplySettingsView`、`SupplyChainRows.PrefRow`、`RuleRow`
+- `CompetitorPriceController.SuggestionInteractionRequest`
+- `ReceiptExpiryReviewController.Review`
+- `RetailShadowDtos.Replenishment`、`Pricing`、`PricingSummary`
+- `RetailShadowMarksController.MarkRequest`
+- `AiReplenishmentDraftDtos.DraftOrder`
+- `DailySalesReport`
+- `RetailRegisterController.StoreDateTimeOptions`、`SalePolicy`
+- `RecommendResponse`、`AssistantRequest`
+
+覆盖采购周期、商品销售/采购活动行、零售影子标记与建议分节、门店优惠、库存行、创建用户、
+AI 报告快照、供应设置、推荐交互、到期复核、日报、收银选项和助手请求等字段。上述模型已加入
+`OpenApiModelDocumentationTest` 的逐字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口
+路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`AiAssistant*`、`Assistant*`、`PosAssistant*`、
+`AiReplenishmentDraftServiceTest`、`RetailShadow*`、`Sommelier*`、`BuyingPeriodControllerTest`、
+`ProductActivityServicePerformanceTest`、`ProductController*`、`Register*`、
+`DailySalesReportTest`、`PurchaseOptimizerTest`、`UserService*` 通过。
+
+线上只读验证（2026-12-18，运行版本 `b54b2f66`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `b54b2f66`。
+- `verify_openapi_docs.py` **166/166** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2797** 个有 description
+  （**83.3%**），**1137** 个有 example。相比上一轮增加 **105 个说明**和 **87 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
