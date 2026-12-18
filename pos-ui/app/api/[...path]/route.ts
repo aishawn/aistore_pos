@@ -34,6 +34,11 @@ const FORWARDED_RESPONSE_HEADERS = [
   "content-type",
   "etag",
   "last-modified",
+  "retry-after",
+  "x-ratelimit-limit",
+  "x-ratelimit-remaining",
+  "x-daily-quota-limit",
+  "x-daily-quota-remaining",
 ] as const;
 
 const BACKEND_PROXY_TIMEOUT_MS = (() => {
