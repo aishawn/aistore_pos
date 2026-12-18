@@ -147,7 +147,7 @@ const number = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 });
 const currency = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
 const MAX_RFQ_LINES = 100;
 const MAX_RFQ_QUANTITY = 100_000;
-const REPLENISHMENT_CACHE_PREFIX = "orithos-replenishment-cache-v3:";
+const REPLENISHMENT_CACHE_PREFIX = "orithos-replenishment-cache-v4:";
 const REPLENISHMENT_CACHE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const EXTRA_COLUMNS = ["forecast", "trend", "onOrder", "cover"] as const;
 type ExtraColumn = (typeof EXTRA_COLUMNS)[number];
@@ -1172,6 +1172,8 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         {product.attentionLevel && product.attentionLevel !== "LOW" && (
                           <span className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold leading-tight ${attentionClass(product.attentionLevel)}`} title={product.attentionReasons?.join(", ")}>{attentionLabel(product.attentionLevel)}</span>
                         )}
+                        {product.confidence && <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium leading-tight text-slate-700">{product.confidence.toLowerCase()} confidence</span>}
+                        {product.forecastQuality === "CENSORED_DEMAND" && <span className="inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium leading-tight text-sky-800" title="Historical stockout days are treated as censored demand.">Stockout-adjusted</span>}
                       </div>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)] align-top">{number.format(product.soldUnits)}</td>
