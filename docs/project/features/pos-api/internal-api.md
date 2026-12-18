@@ -111,7 +111,8 @@ ESLint 通过。
 
 ## 仍需完善
 
-- 当前 450 个操作主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；其余生成式 schema
+  仍在逐步补齐（本地生成的 3314 个属性中 1243 个已有 description）。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`/`webhook.test` 事件已开放；销售、支付、库存等其他
   业务事件仍待接入。
@@ -419,6 +420,38 @@ P1 的 webhook、礼品卡、促销三个域在生产库中目前都为空，促
 - 生产验证未创建 webhook、未发送测试事件、未触发外部投递；创建、密钥加密存储、事件入队和 token
   状态过滤由本地完整上下文验证，签名与 SSRF 校验由单测覆盖。实际外部 HTTPS 成功投递和重试状态
   迁移未在本地验证。
+
+## OpenAPI 字段说明、枚举、示例与错误响应（2026-12-18 第八轮）
+
+- 新增统一 `ApiError` schema：`code`、`message`、可空 `data`，并说明业务失败可能返回 HTTP 200
+  与非零 code。
+- 新增组件响应 `DefaultError`、`BadRequest`、`Unauthorized`、`Forbidden`、`NotFound`、
+  `Conflict`、`TooManyRequests`、`InternalError`。
+  - 每个操作添加 `default` 错误响应。
+  - 非公开操作添加 401/403；带 `x-api-token-scope` 的操作添加 429。
+  - 429 响应声明 `Retry-After`、`X-RateLimit-Limit`、`X-RateLimit-Remaining`、
+    `X-Daily-Quota-Limit`、`X-Daily-Quota-Remaining` 响应头。
+- 为关键模型补充字段级 `@Schema`、枚举和示例：Product/ProductPrice/ProductBarcode/
+  ProductInventory、GiftCard/GiftCardMovement、Promotion/PromotionCriteria/PromotionCategory、
+  StockListRow、ApiTokenView/ApiTokenAuditEntry/ApiTokenService.Created/ApiTokenController.CreateRequest、
+  ApiScopeCatalog.Module/ScopeGroup、Webhook 注册/投递/测试模型。
+- 对全部组件 schema 的通用字段（id、name、status、type、code、message、vendorId、outletId、
+  时间戳、active、quantity、price、cost、total、page、size、items、data、API Token 与 Webhook 常见字段）
+  增加 fallback description；不覆盖已有说明。
+- 新增唯一 schema 名称，修复 `Created`/`CreateRequest` 名称冲突：
+  `ApiTokenCreated`、`WebhookRegistrationCreated`、`ApiTokenCreateRequest`、
+  `WebhookRegistrationRequest`。
+
+本地生成的 OpenAPI（当前分支 449 个操作）：
+
+- 591 个 schema、3314 个属性；1243 个属性有 description（37.5%），43 个有 example。
+- 关键模型字段覆盖：Product 37/37、GiftCard 8/8、Promotion 13/13、StockListRow 11/11、
+  ApiTokenView 11/11；Product.status 等字段带 enum 与 example。
+- 449 个操作都有 `default`；398 个非公开操作有 401/403；341 个带 scope 的操作有 429。
+- 本地生成结果与生产操作数存在差异（生产 450 个操作），线上部署后以生产文档为准。
+
+测试：OpenApiConfigTest 4、OpenApiModelDocumentationTest 2、ApiDocumentationTest 2，以及
+API Token/Webhook 相关定向测试通过。
 
 ## 后续方案
 

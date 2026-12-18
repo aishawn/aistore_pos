@@ -6,6 +6,7 @@ import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -120,10 +121,28 @@ public class WebhookController {
         return Set.copyOf(events);
     }
 
-    public record CreateRequest(String endpointUrl, Set<String> events) {
+    @Schema(name = "WebhookRegistrationRequest",
+            description = "Request to register a signed outbound webhook.")
+    public record CreateRequest(
+            @Schema(description = "Public HTTPS endpoint that receives signed POST deliveries.",
+                    example = "https://example.com/orithos/webhook")
+            String endpointUrl,
+            @Schema(description = "Event names to subscribe to; `*` subscribes to every event.")
+            Set<String> events) {
     }
 
-    public record Created(Long id, String endpointUrl, Set<String> events, String secret) {
+    @Schema(name = "WebhookRegistrationCreated",
+            description = "Newly created webhook registration. The signing secret is returned once.")
+    public record Created(
+            @Schema(description = "Webhook registration identifier.", example = "7")
+            Long id,
+            @Schema(description = "Registered HTTPS endpoint.", example = "https://example.com/orithos/webhook")
+            String endpointUrl,
+            @Schema(description = "Subscribed event names.")
+            Set<String> events,
+            @Schema(description = "Signing secret; returned only once at creation.",
+                    example = "whsec_...")
+            String secret) {
     }
 
     private record Actor(Long vendorId, Long tokenId) {

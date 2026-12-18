@@ -6,6 +6,7 @@ import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
 import com.orithos.tenant.TenantHolder;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
@@ -115,18 +116,25 @@ public class ApiTokenController {
         return vendorId;
     }
 
+    @Schema(name = "ApiTokenCreateRequest",
+            description = "Request to create a scoped API token bound to the current store and outlet.")
     public record CreateRequest(
             @NotBlank(message = "Token name is required.")
             @Size(max = 120, message = "Token name must be 120 characters or fewer.")
+            @Schema(description = "Human-readable token name.", example = "Warehouse integration")
             String name,
             @NotEmpty(message = "At least one API scope is required.")
+            @Schema(description = "Module scopes to grant; write includes read.")
             Set<String> scopes,
             @Min(value = 0, message = "expiresInDays must be between 0 and 3650.")
             @Max(value = 3650, message = "expiresInDays must be between 0 and 3650.")
+            @Schema(description = "Days until expiry; 0 or null for no expiry.", example = "90")
             Integer expiresInDays,
             @Min(value = 1, message = "rateLimitPerMinute must be a positive integer.")
+            @Schema(description = "Per-minute request limit for this token.", example = "120")
             Integer rateLimitPerMinute,
             @Min(value = 1, message = "dailyQuota must be a positive integer.")
+            @Schema(description = "Daily request quota for this token.", example = "10000")
             Integer dailyQuota) {
     }
 }

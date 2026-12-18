@@ -49,6 +49,10 @@ Current events are `product.created`, `product.updated`, `product.deleted`, and 
 payment, and inventory events are not wired yet. Legacy webhook update and activation routes remain
 retired.
 
+The generated OpenAPI document now defines the shared `ApiError` envelope, standard error
+responses, rate-limit headers, and field-level descriptions/examples for the main store models.
+Remaining generated schemas continue to be documented incrementally.
+
 The public developer entry point is the brand site at <https://orithos.com.au/api-docs>; the POS
 `/api-docs` route now redirects there. Each store's `/openapi.json` remains the live generated OpenAPI
 document. Spring controller routes that the native-pos-only gate answers with HTTP 410 are excluded from

@@ -42,7 +42,14 @@ public class ApiTokenService {
         this.audit = audit;
     }
 
-    public record Created(ApiTokenView view, String token) {
+    @io.swagger.v3.oas.annotations.media.Schema(name = "ApiTokenCreated",
+            description = "Newly created API token. The raw token is returned once.")
+    public record Created(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Created token metadata.")
+            ApiTokenView view,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Raw API token; returned only once at creation.",
+                    example = "orithos_sk_...")
+            String token) {
     }
 
     /**

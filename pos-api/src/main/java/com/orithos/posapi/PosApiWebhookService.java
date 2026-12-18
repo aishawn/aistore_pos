@@ -3,6 +3,7 @@ package com.orithos.posapi;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.orithos.common.BusinessException;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -351,15 +352,46 @@ public class PosApiWebhookService {
     public record Registration(long id, String secret, Set<String> events) {
     }
 
-    public record RegistrationView(long id, String endpointUrl, Set<String> events,
-                                   boolean active, LocalDateTime createdAt) {
+    public record RegistrationView(
+            @Schema(description = "Webhook registration identifier.")
+            long id,
+            @Schema(description = "HTTPS endpoint that receives deliveries.")
+            String endpointUrl,
+            @Schema(description = "Subscribed event names.")
+            Set<String> events,
+            @Schema(description = "Whether the registration is active.")
+            boolean active,
+            @Schema(description = "Creation timestamp.")
+            LocalDateTime createdAt) {
     }
 
-    public record DeliveryView(long id, long webhookId, UUID eventId, String eventType,
-                               int attempts, String status, LocalDateTime nextAttemptAt,
-                               LocalDateTime deliveredAt) {
+    public record DeliveryView(
+            @Schema(description = "Delivery row identifier.")
+            long id,
+            @Schema(description = "Webhook registration identifier.")
+            long webhookId,
+            @Schema(description = "Unique event identifier; also sent as X-Orithos-Event.")
+            UUID eventId,
+            @Schema(description = "Delivered event name.")
+            String eventType,
+            @Schema(description = "Number of delivery attempts.")
+            int attempts,
+            @Schema(description = "Delivery status: pending, retry, delivered, or failed.")
+            String status,
+            @Schema(description = "Next scheduled delivery attempt.")
+            LocalDateTime nextAttemptAt,
+            @Schema(description = "Successful delivery timestamp.")
+            LocalDateTime deliveredAt) {
     }
 
-    public record TestDelivery(long deliveryId, UUID eventId, String eventType, String status) {
+    public record TestDelivery(
+            @Schema(description = "Delivery row identifier.")
+            long deliveryId,
+            @Schema(description = "Unique event identifier.")
+            UUID eventId,
+            @Schema(description = "Event name, always webhook.test.")
+            String eventType,
+            @Schema(description = "Initial delivery status.")
+            String status) {
     }
 }

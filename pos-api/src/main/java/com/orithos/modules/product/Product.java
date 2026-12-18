@@ -1,5 +1,6 @@
 package com.orithos.modules.product;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -7,54 +8,83 @@ import java.util.List;
 
 @Data
 public class Product {
+    @Schema(description = "Primary product identifier.", example = "1001")
     private Long id;
+    @Schema(description = "Product display name.", example = "Example Gin 700mL")
     private String name;
+    @Schema(description = "Product type label.", example = "STANDARD")
     private String type;
+    @Schema(description = "Lifecycle status.", example = "ACTIVE",
+            allowableValues = {"ACTIVE", "NOT_SELLING", "NOT_PURCHASING", "NOT_ACTIVE", "INACTIVE"})
     private String status;
+    @Schema(description = "Optional long-form product description.")
     private String description;
+    @Schema(description = "Category identifier.")
     private Long categoryId;
+    @Schema(description = "Brand identifier.")
     private Long brandId;
+    @Schema(description = "Product family identifier.")
     private Long familyId;
+    @Schema(description = "Tax rate identifier applied to sales.")
     private Long taxRateId;
+    @Schema(description = "Purchase cost tax rate identifier.")
     private Long costTaxRateId;
+    @Schema(description = "Unit cost excluding tax.", example = "10.00")
     private BigDecimal cost;
+    @Schema(description = "Cost for one case.")
     private BigDecimal caseCost;
+    @Schema(description = "Units contained in one case.", example = "6")
     private BigDecimal caseQuantity;
+    @Schema(description = "Whether cost is expressed as a percentage.")
     private Boolean costPercentage;
+    @Schema(description = "Whether the catalogue link has been confirmed against Shopfront.")
     private Boolean shopfrontCatalogConfirmed;
+    @Schema(description = "Source timestamp of the latest Shopfront catalogue update.")
     private String shopfrontSourceUpdatedAt;
+    @Schema(description = "Whether manual discounts are disabled for this product.")
     private Boolean preventManualDiscounts;
+    @Schema(description = "Whether the product allows a requested price.")
     private Boolean requestPrice;
+    @Schema(description = "Whether the product allows a requested quantity.")
     private Boolean requestQuantity;
+    @Schema(description = "Whether inventory is tracked for this product.")
     private Boolean trackInventory;
-    /** Whether this product appears as a sell-screen shortcut key. Default off. */
+    @Schema(description = "Whether this product appears as a sell-screen shortcut key. Defaults to false.")
     private Boolean showShortcuts;
-    /** Alcohol by volume percent. Required when the product is liquor. */
+    @Schema(description = "Alcohol by volume percent; required for liquor products.", example = "40.00")
     private BigDecimal abv;
-    /** Container size in millilitres. */
+    @Schema(description = "Container size in millilitres.", example = "700")
     private Integer volumeMl;
-    /** Wine region or place of origin. */
+    @Schema(description = "Wine region or place of origin.")
     private String region;
-    /** Vintage year, or NV. */
+    @Schema(description = "Vintage year, or NV for non-vintage.")
     private String vintage;
+    @Schema(description = "Image URL or storage reference.")
     private String image;
+    @Schema(description = "Creation timestamp.", accessMode = Schema.AccessMode.READ_ONLY)
     private LocalDateTime createdAt;
     // joined / computed for list display
+    @Schema(description = "Category name for list display.", accessMode = Schema.AccessMode.READ_ONLY)
     private String categoryName;
+    @Schema(description = "Brand name for list display.", accessMode = Schema.AccessMode.READ_ONLY)
     private String brandName;
+    @Schema(description = "Default selling price for list display.", accessMode = Schema.AccessMode.READ_ONLY)
     private BigDecimal price;
-    /** Populated on read; accepted on update to replace tag associations. */
+    @Schema(description = "Tag identifiers; populated on read and accepted on update to replace associations.")
     private List<Long> tagIds;
-    /** Populated on read; accepted on update to replace supplier associations. */
+    @Schema(description = "Supplier identifiers; populated on read and accepted on update to replace associations.")
     private List<Long> supplierIds;
-    /** Populated on read. */
+    @Schema(description = "Barcodes for this product; populated on read.", accessMode = Schema.AccessMode.READ_ONLY)
     private List<ProductBarcode> barcodes;
-    /** Total quantity across all outlets. */
+    @Schema(description = "Total on-hand quantity across the vendor's outlets.",
+            accessMode = Schema.AccessMode.READ_ONLY)
     private BigDecimal stockQuantity;
-    /** Populated on read. */
+    @Schema(description = "Price rows for this product; populated on read.", accessMode = Schema.AccessMode.READ_ONLY)
     private List<ProductPrice> prices;
-    /** Other products in the same family (excludes self). Populated on read. */
+    @Schema(description = "Other products in the same family, excluding this product.",
+            accessMode = Schema.AccessMode.READ_ONLY)
     private List<String> familyMemberNames;
-    /** Units sold per day for the last 30 Adelaide business days (list views). */
+    @Schema(description = "Units sold per day for the last 30 store business days.",
+            accessMode = Schema.AccessMode.READ_ONLY)
     private List<BigDecimal> performance30d;
 }

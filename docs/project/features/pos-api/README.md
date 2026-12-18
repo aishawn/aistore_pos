@@ -16,4 +16,6 @@
 
 Webhook 注册、列表、停用、投递记录和测试事件已提供；管理需要 `settings.integrations` 或具备 `integrations:read`/`integrations:write` 的 API Token。签名密钥加密存储，仅创建时展示一次；当前事件覆盖 `product.created`、`product.updated`、`product.deleted` 和 `webhook.test`，其他业务事件仍待接入。
 
+OpenAPI 文档已补充统一 `ApiError` 错误响应、每个操作的 default/401/403/429 响应、关键模型的字段说明/枚举/示例，以及通用字段 fallback description；其余生成式 schema 仍在逐步补齐。
+
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。

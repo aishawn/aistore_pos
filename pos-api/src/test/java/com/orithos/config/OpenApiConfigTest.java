@@ -4,6 +4,10 @@ import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.Paths;
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.media.ObjectSchema;
+import io.swagger.v3.oas.models.media.Schema;
+import io.swagger.v3.oas.models.media.StringSchema;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.web.method.HandlerMethod;
@@ -20,6 +24,13 @@ class OpenApiConfigTest {
     @Test
     void generatedDocumentDescribesTheNativeApiAndDropsRetiredOperations() {
         OpenAPI openApi = new OpenAPI();
+        Components components = new Components();
+        Schema<?> exampleModel = new ObjectSchema();
+        exampleModel.addProperty("name", new StringSchema());
+        exampleModel.addProperty("status", new StringSchema());
+        exampleModel.addProperty("documented", new StringSchema().description("Existing description."));
+        components.addSchemas("ExampleModel", exampleModel);
+        openApi.setComponents(components);
         Paths paths = new Paths();
         paths.addPathItem("/api/webhooks",
                 new PathItem().get(new Operation()).post(new Operation()));
@@ -149,6 +160,34 @@ class OpenApiConfigTest {
                 .getExtensions().get("x-api-token-scope"));
         assertEquals("integrations:write", openApi.getPaths().get("/api/webhooks/{id}/test").getPost()
                 .getExtensions().get("x-api-token-scope"));
+        assertNotNull(openApi.getComponents().getSchemas().get("ApiError"));
+        Schema<?> apiError = openApi.getComponents().getSchemas().get("ApiError");
+        assertNotNull(((Schema<?>) apiError.getProperties().get("code")).getDescription());
+        assertNotNull(((Schema<?>) apiError.getProperties().get("message")).getExample());
+        assertTrue(openApi.getComponents().getResponses().containsKey("TooManyRequests"));
+        assertNotNull(openApi.getComponents().getResponses().get("TooManyRequests")
+                .getHeaders().get("Retry-After"));
+
+        Schema<?> exampleSchema = openApi.getComponents().getSchemas().get("ExampleModel");
+        assertEquals("Display name.",
+                ((Schema<?>) exampleSchema.getProperties().get("name")).getDescription());
+        assertEquals("Existing description.",
+                ((Schema<?>) exampleSchema.getProperties().get("documented")).getDescription());
+
+        assertTrue(openApi.getPaths().get("/api/products").getGet().getResponses()
+                .containsKey("default"));
+        assertTrue(openApi.getPaths().get("/api/products").getGet().getResponses()
+                .containsKey("401"));
+        assertTrue(openApi.getPaths().get("/api/products").getGet().getResponses()
+                .containsKey("403"));
+        assertTrue(openApi.getPaths().get("/api/sales/checkout").getPost().getResponses()
+                .containsKey("429"));
+        assertTrue(openApi.getPaths().get("/api/public/version").getGet().getResponses()
+                .containsKey("default"));
+        assertFalse(openApi.getPaths().get("/api/public/version").getGet().getResponses()
+                .containsKey("401"));
+        assertFalse(openApi.getPaths().get("/api/public/version").getGet().getResponses()
+                .containsKey("429"));
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
     }
 

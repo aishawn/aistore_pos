@@ -1,5 +1,6 @@
 package com.orithos.modules.apikey;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -18,11 +19,27 @@ import java.util.Set;
  */
 public final class ApiScopeCatalog {
 
-    public record Module(String key, String label, String description) {
+    public record Module(
+            @Schema(description = "Module key used in scope names.", example = "catalog")
+            String key,
+            @Schema(description = "Human-readable module label.")
+            String label,
+            @Schema(description = "Module description.")
+            String description) {
     }
 
-    public record ScopeGroup(String key, String label, String description,
-                             String readScope, String writeScope) {
+    public record ScopeGroup(
+            @Schema(description = "Module key used in scope names.", example = "catalog")
+            String key,
+            @Schema(description = "Human-readable module label.")
+            String label,
+            @Schema(description = "Module description.")
+            String description,
+            @Schema(description = "Scope granting read access to this module.", example = "catalog:read")
+            String readScope,
+            @Schema(description = "Scope granting write access to this module; write includes read.",
+                    example = "catalog:write")
+            String writeScope) {
     }
 
     private static final List<Module> MODULES = List.of(
