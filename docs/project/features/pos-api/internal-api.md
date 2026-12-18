@@ -113,8 +113,9 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `98ad4445`
-  的生产文档中 3392 个属性里 1412 个已有 description（41.6%），其余生成式 schema 仍在逐步补齐。
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `d4855551`
+  的生产文档中 3398 个属性里 1418 个已有 description（41.7%），88 个有 example，其余生成式
+  schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
   `sale.completed`、`refund.completed`、`webhook.test` 事件已开放；其他业务事件仍待接入。
@@ -781,8 +782,10 @@ AiCommandRepositoryTest 2、AiCommandReplenishmentPreviewTest 3，共 39 个定�
 - `price-sets` 的 `parentId` 必须是当前 outlet 的 price set；跨 outlet 父级返回
   `40400`。
 - `CustomerStatementService` 解析 statement 模板时也传入当前 outlet。
-- 六个模型增加只读 `outletId` 字段及 OpenAPI 描述。写入接口继续要求 `settings.store`；API Token
-  仍由 `settings:read` / `settings:write` 授权。
+- 六个模型增加只读 `outletId` 字段及 OpenAPI 描述。写入接口继续要求 `settings.store`。API Token
+  沿用现有模块映射：`barcode-templates`、`receipts`、`transferees`、`customer-displays` 使用
+  `settings:read`/`settings:write`；`statements` 使用 `customers:read`/`customers:write`；
+  `price-sets` 使用 `pricing:read`/`pricing:write`。
 
 上线前只读数据库检查（2026-12-18）：
 
@@ -793,6 +796,20 @@ AiCommandRepositoryTest 2、AiCommandReplenishmentPreviewTest 3，共 39 个定�
 
 测试：SettingsCatalogScopeTest 6、SetupCatalogOutletScopeTest 3、
 SetupCatalogWritePermissionTest 1 通过；设置/客户对账单相关回归集合通过。
+
+线上只读验证（2026-12-18，运行版本 `d4855551`）：
+
+- Demo 与 SKR 的 `/api/public/version` 均报告 frontend/backend 为 `d4855551`。
+- `verify_settings_scope_api.py` 22/22 通过：六个模型的 `outletId` 已在 OpenAPI 中说明；持有
+  `settings:read`、`pricing:read`、`customers:read` 的临时 token 在两店可读取五个目录列表；
+  Demo 的 statement 列表只有 outlet 1 的一行且详情可读；SKR 读取 Demo 的 statement id 1 返回
+  `404/40400`。
+- `verify_product_scope_api.py` 18/18、`verify_openapi_docs.py` 34/34、
+  `verify_catalog_assoc_api.py` 8/8 通过。
+- OpenAPI 为 352 个 path、454 个操作、600 个 schema、3398 个属性；1418 个有 description
+  （41.7%），88 个有 example。新增的 6 个 `outletId` 属性均有说明和示例。
+- 生产未执行目录写入或业务写入，也未调用会为 SKR 自动创建默认 statement 的 statements 列表；
+  只读验证只创建并撤销了临时 API Token。
 
 ## 后续方案
 
