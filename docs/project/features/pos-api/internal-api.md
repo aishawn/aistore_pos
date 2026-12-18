@@ -1510,6 +1510,41 @@ AI 报告快照、供应设置、推荐交互、到期复核、日报、收银�
   （**86.4%**），**1226** 个有 example。相比上一轮增加 **103 个说明**和 **89 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 目录、导入与便利功能模型说明（2026-12-18 第四十轮）
+
+为以下 30 个高缺口模型补充全部字段的 description 和示例：
+
+- `QuickMenuItem`、`PriceList`、`ExpressStocktakeDetail`、`CustomerDisplay`
+- `Receipt`、`Notification`、`TaxRate`、`StockListUpdate`
+- `SupplyChainRows.EventRow`、`Classification`
+- `WineCatalogueResponse`、`WineProfileProductOption`
+- `RegisterPaymentMethodView`、`ReceiveLineRequest`
+- `MailLog`、`HostIdentifier`、`CustomerRecentSaleLine`
+- `SellActionResponse`、`SellActionRequest`、`RefundRequest`
+- `LookupBatch`、`Forecast`、`PurchaseWorkflow`、`CatalogueCoverage`
+- `EftposConnectorCallbackRequest`、`CustomerStatementLine`
+- `RetailShadowDtos.Capability`
+- `SupplierProductImportResult`、`ProductImportResult`、`RuleBody`
+
+覆盖快捷菜单、价目表、快捷盘点详情、顾客显示屏、收据模板、通知、税率、库存列表更新、供应
+事件、分类统计、红酒目录/简介选项、收银支付方式、收货行、邮件日志、Host 标识、客户最近
+销售行、销售动作、退款、自动采集批次、预测/工作流/覆盖度、EFTPOS 回调、对账单行、能力
+状态及导入结果。上述模型已加入 `OpenApiModelDocumentationTest` 的逐字段检查。本轮只改
+OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`WineCatalogueServiceTest`、`ClassificationServiceTest`、
+`CustomerStatementPreviewScopeTest`、`EftposServiceTest`、`PurchaseReceiptServiceTest`、
+`RegisterPaymentMethodControllerTest`、`StockList*Test`、`SupplierProductImportServiceTest`、
+`TaxRateControllerTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `176010a6`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `176010a6`。
+- `verify_openapi_docs.py` **222/222** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2990** 个有 description
+  （**89.1%**），**1324** 个有 example。相比上一轮增加 **90 个说明**和 **98 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
