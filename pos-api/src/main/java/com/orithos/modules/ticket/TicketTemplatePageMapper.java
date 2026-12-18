@@ -6,11 +6,18 @@ import java.util.List;
 @Mapper
 public interface TicketTemplatePageMapper {
 
-    @Select("SELECT * FROM ticket_template_page WHERE (#{ticketTemplateId} IS NULL OR ticket_template_id = #{ticketTemplateId}) ORDER BY id DESC")
-    List<TicketTemplatePage> findAll(@Param("ticketTemplateId") Long ticketTemplateId);
+    @Select("<script>SELECT p.* FROM ticket_template_page p"
+            + " JOIN ticket_template t ON t.id = p.ticket_template_id"
+            + " WHERE t.outlet_id = #{outletId} AND p.outlet_id = #{outletId}"
+            + "<if test='ticketTemplateId != null'> AND p.ticket_template_id = #{ticketTemplateId}</if>"
+            + " ORDER BY p.id DESC</script>")
+    List<TicketTemplatePage> findAll(@Param("outletId") Long outletId,
+                                     @Param("ticketTemplateId") Long ticketTemplateId);
 
-    @Select("SELECT * FROM ticket_template_page WHERE id = #{id}")
-    TicketTemplatePage findById(Long id);
+    @Select("SELECT p.* FROM ticket_template_page p"
+            + " JOIN ticket_template t ON t.id = p.ticket_template_id"
+            + " WHERE p.id = #{id} AND t.outlet_id = #{outletId} AND p.outlet_id = #{outletId}")
+    TicketTemplatePage findById(@Param("id") Long id, @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO ticket_template_page (ticket_template_id, name, horizontal_panels, vertical_panels, page_width, page_height, page_margin, horizontal_panel_spacing, vertical_panel_spacing, cutting_width) "

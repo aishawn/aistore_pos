@@ -6,11 +6,14 @@ import java.util.List;
 @Mapper
 public interface ProductBackorderMapper {
 
-    @Select("SELECT * FROM product_backorder WHERE (#{productId} IS NULL OR product_id = #{productId}) ORDER BY created_at DESC")
-    List<ProductBackorder> findAll(@Param("productId") Long productId);
+    @Select("<script>SELECT * FROM product_backorder WHERE outlet_id = #{outletId}"
+            + "<if test='productId != null'> AND product_id = #{productId}</if>"
+            + " ORDER BY created_at DESC, id DESC</script>")
+    List<ProductBackorder> findAll(@Param("outletId") Long outletId,
+                                   @Param("productId") Long productId);
 
-    @Select("SELECT * FROM product_backorder WHERE id = #{id}")
-    ProductBackorder findById(Long id);
+    @Select("SELECT * FROM product_backorder WHERE id = #{id} AND outlet_id = #{outletId}")
+    ProductBackorder findById(@Param("id") Long id, @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO product_backorder (product_id, customer_id, outlet_id, on_order_id, quantity, recurring_period, next_due_date, notes) "

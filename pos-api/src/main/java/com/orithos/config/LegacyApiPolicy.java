@@ -216,6 +216,9 @@ final class LegacyApiPolicy {
         if (isNativeBulkPriceEdit(path, method)) {
             return false;
         }
+        if (isNativeManagementRead(path, method)) {
+            return false;
+        }
         return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
@@ -284,5 +287,18 @@ final class LegacyApiPolicy {
             return true;
         }
         return "PATCH".equalsIgnoreCase(method) && path.equals("/api/bulk-price-edit/prices");
+    }
+
+    /**
+     * Outlet-scoped read endpoints for management tools. Their list/detail handlers
+     * derive the outlet from the authenticated principal; writes remain retired.
+     */
+    private static boolean isNativeManagementRead(String path, String method) {
+        if (!"GET".equalsIgnoreCase(method)) {
+            return false;
+        }
+        return path.matches("/api/(product-backorders|push-devices|shelf-tickets"
+                + "|ticket-templates|ticket-template-pages|order-reviews)(/[0-9]+)?")
+                || path.equals("/api/quick-menu");
     }
 }

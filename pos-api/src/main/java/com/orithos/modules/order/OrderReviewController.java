@@ -1,7 +1,12 @@
 package com.orithos.modules.order;
 
 import com.orithos.common.ApiResult;
+import com.orithos.common.BusinessException;
+import com.orithos.security.CurrentUser;
+import com.orithos.security.PermissionAccess;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -10,19 +15,27 @@ import java.util.List;
 public class OrderReviewController {
 
     private final OrderReviewMapper mapper;
+    private final PermissionAccess permissions;
 
-    public OrderReviewController(OrderReviewMapper mapper) {
+    public OrderReviewController(OrderReviewMapper mapper, PermissionAccess permissions) {
         this.mapper = mapper;
+        this.permissions = permissions;
     }
 
     @GetMapping
     public ApiResult<List<OrderReview>> list(@RequestParam(required = false) Long orderId) {
-        return ApiResult.ok(mapper.findAll(orderId));
+        permissions.requirePermission("stock.purchases");
+        return ApiResult.ok(mapper.findAll(requireOutlet(), orderId));
     }
 
     @GetMapping("/{id}")
     public ApiResult<OrderReview> get(@PathVariable Long id) {
-        return ApiResult.ok(mapper.findById(id));
+        permissions.requirePermission("stock.purchases");
+        OrderReview review = mapper.findById(id, requireOutlet());
+        if (review == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Order review not found");
+        }
+        return ApiResult.ok(review);
     }
 
     @PostMapping
@@ -45,5 +58,13 @@ public class OrderReviewController {
     public ApiResult<Void> delete(@PathVariable Long id) {
         mapper.delete(id);
         return ApiResult.ok();
+    }
+
+    private static Long requireOutlet() {
+        Long outletId = CurrentUser.outletId();
+        if (outletId == null) {
+            throw new BusinessException(40100, "Authenticated outlet is required.");
+        }
+        return outletId;
     }
 }

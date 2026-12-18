@@ -7,8 +7,10 @@ import java.util.List;
 @Mapper
 public interface QuickMenuItemMapper {
 
-    @Select("SELECT * FROM quick_menu_item WHERE (#{userId} IS NULL OR user_id = #{userId}) ORDER BY position")
-    List<QuickMenuItem> findAll(@Param("userId") Long userId);
+    @Select("<script>SELECT * FROM quick_menu_item WHERE outlet_id = #{outletId}"
+            + "<if test='userId != null'> AND user_id = #{userId}</if>"
+            + " ORDER BY position, id</script>")
+    List<QuickMenuItem> findAll(@Param("outletId") Long outletId, @Param("userId") Long userId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO quick_menu_item (user_id, name, url, external, position) "

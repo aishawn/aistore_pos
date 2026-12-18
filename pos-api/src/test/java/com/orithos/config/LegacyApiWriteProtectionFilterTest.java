@@ -601,4 +601,56 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeManagementReadsPassThroughWhileWritesStayRetired() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String path : new String[]{
+                "/api/product-backorders",
+                "/api/product-backorders/12",
+                "/api/quick-menu",
+                "/api/push-devices",
+                "/api/push-devices/12",
+                "/api/shelf-tickets",
+                "/api/shelf-tickets/12",
+                "/api/ticket-templates",
+                "/api/ticket-templates/12",
+                "/api/ticket-template-pages",
+                "/api/ticket-template-pages/12",
+                "/api/order-reviews",
+                "/api/order-reviews/12"
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), "GET " + path);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"POST", "/api/product-backorders"},
+                {"PUT", "/api/product-backorders/12"},
+                {"DELETE", "/api/product-backorders/12"},
+                {"POST", "/api/quick-menu"},
+                {"DELETE", "/api/quick-menu/12"},
+                {"POST", "/api/push-devices"},
+                {"PUT", "/api/push-devices/12"},
+                {"DELETE", "/api/push-devices/12"},
+                {"POST", "/api/shelf-tickets"},
+                {"DELETE", "/api/shelf-tickets/12"},
+                {"POST", "/api/ticket-templates"},
+                {"PUT", "/api/ticket-templates/12"},
+                {"DELETE", "/api/ticket-templates/12"},
+                {"POST", "/api/ticket-template-pages"},
+                {"PUT", "/api/ticket-template-pages/12"},
+                {"DELETE", "/api/ticket-template-pages/12"},
+                {"POST", "/api/order-reviews"},
+                {"PUT", "/api/order-reviews/12"},
+                {"DELETE", "/api/order-reviews/12"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

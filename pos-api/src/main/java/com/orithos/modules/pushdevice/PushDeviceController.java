@@ -1,7 +1,12 @@
 package com.orithos.modules.pushdevice;
 
 import com.orithos.common.ApiResult;
+import com.orithos.common.BusinessException;
+import com.orithos.security.CurrentUser;
+import com.orithos.security.PermissionAccess;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 
@@ -10,19 +15,27 @@ import java.util.List;
 public class PushDeviceController {
 
     private final PushDeviceMapper mapper;
+    private final PermissionAccess permissions;
 
-    public PushDeviceController(PushDeviceMapper mapper) {
+    public PushDeviceController(PushDeviceMapper mapper, PermissionAccess permissions) {
         this.mapper = mapper;
+        this.permissions = permissions;
     }
 
     @GetMapping
     public ApiResult<List<PushDevice>> list() {
-        return ApiResult.ok(mapper.findAll());
+        permissions.requirePermission("settings.view");
+        return ApiResult.ok(mapper.findAll(requireOutlet()));
     }
 
     @GetMapping("/{id}")
     public ApiResult<PushDevice> get(@PathVariable Long id) {
-        return ApiResult.ok(mapper.findById(id));
+        permissions.requirePermission("settings.view");
+        PushDevice device = mapper.findById(id, requireOutlet());
+        if (device == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Push device not found");
+        }
+        return ApiResult.ok(device);
     }
 
     @PostMapping
@@ -42,5 +55,13 @@ public class PushDeviceController {
     public ApiResult<Void> delete(@PathVariable Long id) {
         mapper.delete(id);
         return ApiResult.ok();
+    }
+
+    private static Long requireOutlet() {
+        Long outletId = CurrentUser.outletId();
+        if (outletId == null) {
+            throw new BusinessException(40100, "Authenticated outlet is required.");
+        }
+        return outletId;
     }
 }

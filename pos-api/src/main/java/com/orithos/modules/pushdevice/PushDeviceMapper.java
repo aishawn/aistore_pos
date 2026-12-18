@@ -7,11 +7,11 @@ import java.util.List;
 @Mapper
 public interface PushDeviceMapper {
 
-    @Select("SELECT * FROM push_device ORDER BY created_at DESC, id DESC")
-    List<PushDevice> findAll();
+    @Select("SELECT * FROM push_device WHERE outlet_id = #{outletId} ORDER BY created_at DESC, id DESC")
+    List<PushDevice> findAll(@Param("outletId") Long outletId);
 
-    @Select("SELECT * FROM push_device WHERE id = #{id}")
-    PushDevice findById(Long id);
+    @Select("SELECT * FROM push_device WHERE id = #{id} AND outlet_id = #{outletId}")
+    PushDevice findById(@Param("id") Long id, @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO push_device (name, endpoint, notifications) "
