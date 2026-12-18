@@ -100,17 +100,30 @@ public final class InvoiceScanSessionDtos {
 
     @Data
     public static class LineView {
+        @Schema(description = "Invoice line identifier.", example = "901")
         private Long id;
+        @Schema(description = "Zero-based line position within the scan.", example = "0")
         private int lineIndex;
+        @Schema(description = "Line description printed on the invoice.")
         private String description;
+        @Schema(description = "Brand printed on the invoice line.")
         private String brand;
+        @Schema(description = "Units per pack.", example = "6")
         private BigDecimal packQty;
+        @Schema(description = "Number of cases or packs on the line.", example = "4")
         private BigDecimal qtyCases;
+        @Schema(description = "Unit price on the invoice line.", example = "75.00")
         private BigDecimal unitPrice;
+        @Schema(description = "Line total on the invoice.", example = "300.00")
         private BigDecimal lineTotal;
+        @Schema(description = "Matched Orithos product identifier.", example = "42")
         private Long productId;
+        @Schema(description = "Matched product display name.")
         private String productName;
+        @Schema(description = "Product match status: unmatched, suggested, confirmed or skipped.",
+                example = "suggested")
         private String matchStatus;
+        @Schema(description = "Product match confidence.", example = "0.92")
         private BigDecimal confidence;
     }
 

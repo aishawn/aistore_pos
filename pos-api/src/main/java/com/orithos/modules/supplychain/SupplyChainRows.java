@@ -47,17 +47,30 @@ public final class SupplyChainRows {
 
     @Data
     public static class PriceRow {
+        @Schema(description = "Supplier price identifier.", example = "701")
         private Long id;
+        @Schema(description = "Outlet that owns the price.", example = "1")
         private Long outletId;
+        @Schema(description = "Product identifier.", example = "42")
         private Long productId;
+        @Schema(description = "Product display name.")
         private String productName;
+        @Schema(description = "Supplier identifier.", example = "9")
         private Long supplierId;
+        @Schema(description = "Supplier display name.")
         private String supplierName;
+        @Schema(description = "Supplier SKU for the product.", example = "SUP-001")
         private String supplierSku;
+        @Schema(description = "Base cost per case.", example = "75.00")
         private BigDecimal basePrice;
+        @Schema(description = "Units per case.", example = "6")
         private BigDecimal caseSize;
+        @Schema(description = "Price effective start date.", example = "2026-12-01")
         private LocalDate effectiveFrom;
+        @Schema(description = "Price effective end date.", example = "2026-12-31")
         private LocalDate effectiveTo;
+        @Schema(description = "Source of the price record, such as MANUAL, PRICE_FILE or LAST_COST.",
+                example = "MANUAL")
         private String source;
     }
 

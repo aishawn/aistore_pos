@@ -6,6 +6,7 @@ import com.orithos.modules.apikey.ApiTokenController;
 import com.orithos.modules.apikey.ApiTokenService;
 import com.orithos.modules.apikey.ApiTokenView;
 import com.orithos.modules.ai.dto.AssistantResponse;
+import com.orithos.modules.ai.forecast.ForecastDtos;
 import com.orithos.modules.ai.grocery.GroceryRecommendCard;
 import com.orithos.modules.ai.invoice.InvoiceScanResponse;
 import com.orithos.modules.ai.invoice.InvoiceScanSessionDtos;
@@ -16,9 +17,12 @@ import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceView;
 import com.orithos.modules.ai.retail.AiReplenishmentDraftDtos;
 import com.orithos.modules.ai.retail.RetailShadowDtos;
 import com.orithos.modules.ai.sommelier.dto.RecommendCard;
+import com.orithos.modules.ai.sommelier.CustomerWineProfile;
+import com.orithos.modules.ai.sommelier.dto.RecommendRequest;
 import com.orithos.modules.ai.sommelier.dto.WineCatalogueRow;
 import com.orithos.modules.ai.sommelier.dto.WineAssistantResponse;
 import com.orithos.modules.bulkprice.BulkPriceEditRow;
+import com.orithos.modules.cappedpricing.CappedPriceRow;
 import com.orithos.modules.bulkprice.BulkPriceEditService;
 import com.orithos.modules.customer.Customer;
 import com.orithos.modules.customer.CustomerDetail;
@@ -27,6 +31,9 @@ import com.orithos.modules.customerpayment.CustomerPayment;
 import com.orithos.modules.customerpayment.CustomerPaymentAllocation;
 import com.orithos.modules.giftcard.GiftCard;
 import com.orithos.modules.giftcard.GiftCardMovement;
+import com.orithos.modules.eftpos.dto.RegisterEftposBindingView;
+import com.orithos.modules.order.CreateOrderRequest;
+import com.orithos.modules.order.CreateReceiveRequest;
 import com.orithos.modules.order.Order;
 import com.orithos.modules.order.OrderProduct;
 import com.orithos.modules.product.Product;
@@ -42,6 +49,7 @@ import com.orithos.modules.promotion.Promotion;
 import com.orithos.modules.promotion.PromotionCategory;
 import com.orithos.modules.promotion.PromotionCriteria;
 import com.orithos.modules.register.RegisterClosure;
+import com.orithos.modules.register.RegisterSessionSummary;
 import com.orithos.modules.sale.Sale;
 import com.orithos.modules.sale.SaleItem;
 import com.orithos.modules.sale.SalePayment;
@@ -53,6 +61,7 @@ import com.orithos.modules.supplier.SupplierDetail;
 import com.orithos.modules.supplychain.SupplyPlanView;
 import com.orithos.modules.supplychain.SupplyChainController;
 import com.orithos.modules.supplychain.SupplyChainRows;
+import com.orithos.modules.user.entity.User;
 import com.orithos.modules.webhook.WebhookController;
 import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.tenant.PlatformAdminAuditEntry;
@@ -114,6 +123,11 @@ class OpenApiModelDocumentationTest {
                 InvoiceScanSessionDtos.PatchRequest.class,
                 SupplyChainRows.DealRow.class, SupplyChainController.DealBody.class,
                 ReplenishmentWorkspaceView.InventoryHistory.class,
+                RecommendRequest.class, CustomerWineProfile.class, CreateReceiveRequest.class,
+                CreateOrderRequest.class, User.class, CappedPriceRow.class,
+                SupplyChainRows.PriceRow.class, InvoiceScanSessionDtos.LineView.class,
+                ForecastDtos.RevenueResponse.class, RegisterSessionSummary.class,
+                RegisterSessionSummary.Tender.class, RegisterEftposBindingView.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

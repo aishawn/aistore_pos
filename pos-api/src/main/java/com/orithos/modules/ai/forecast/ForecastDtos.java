@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.forecast;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalDate;
 import java.util.List;
 
@@ -32,7 +34,25 @@ public final class ForecastDtos {
     }
     public record Response(String model, String modelVersion, String sourceVersion,
                            int horizonDays, List<Item> items) { }
-    public record RevenueResponse(String model, String modelVersion, String sourceVersion, String target,
-                                  int horizonDays, List<Point> forecast, String dataQuality, String confidence,
-                                  String selectionStatus, String selectionMetric) { }
+    public record RevenueResponse(
+            @Schema(description = "Selected forecast model.", example = "holts")
+            String model,
+            @Schema(description = "Forecast model version.")
+            String modelVersion,
+            @Schema(description = "Source data version.")
+            String sourceVersion,
+            @Schema(description = "Forecast target, such as revenue.", example = "revenue")
+            String target,
+            @Schema(description = "Forecast horizon in days.", example = "14")
+            int horizonDays,
+            @Schema(description = "Forecast points.")
+            List<Point> forecast,
+            @Schema(description = "Forecast data quality label.", example = "VALID")
+            String dataQuality,
+            @Schema(description = "Forecast confidence label.", example = "HIGH")
+            String confidence,
+            @Schema(description = "Model selection status.")
+            String selectionStatus,
+            @Schema(description = "Metric used to select the model.")
+            String selectionMetric) { }
 }
