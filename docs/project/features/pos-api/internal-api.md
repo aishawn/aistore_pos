@@ -1577,6 +1577,38 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**91.7%**），**1379** 个有 example。相比上一轮增加 **88 个说明**和 **55 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 请求、认证与盘点模型说明（2026-12-18 第四十二轮）
+
+为以下 22 个剩余双字段缺口模型补齐说明与示例：
+
+- `TrialBody`、`TranscriptionResponse`
+- `SimilarRequest`、`AskRequest`、`AskResponse`
+- `SetUserPasswordRequest`、`ChangePasswordRequest`、`LoginStaffResponse`
+- `ScanProductRequest`、`CountRequest`、`Coverage`、`Chart`
+- `RetailPaymentMethodResponse`、`CashReasonOptions`
+- `ReportTable`、`RecordsRequest`、`ImportRequest`
+- `EftposDispatchClaim`、`CartResult`、`BulkReviewRequest`
+- `BarcodeAvailability`、`AssistantCardCta`
+
+覆盖试用、语音转写、相似/问答请求、密码设置与修改、登录员工列表、盘点扫描与计数、到期复核
+覆盖度、商品活动图、支付方式、现金原因、报表表头、连接器记录、供应商导入、EFTPOS 派发、
+采购车结果、批量审核、条码可用性及助手卡片 CTA。上述 22 个模型已加入
+`verify_openapi_docs.py` 的线上字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口路径、
+参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`AuthControllerWorkContextTest`、`EftposServiceTest`、
+`PurchaseReceiptServiceTest`、`SupplierProductImportServiceTest`、`RegisterControllerScopeTest`、
+`StocktakeControllerScopeTest`、`StocktakeServiceScopeTest`、`ProductServiceScopeTest`、
+`ProductControllerInventoryScopeTest`、`SommelierControllerTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `7f9544cb`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `7f9544cb`。
+- `verify_openapi_docs.py` **283/283** 通过。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**3120** 个有 description
+  （**92.9%**），**1396** 个有 example。相比上一轮增加 **42 个说明**和 **17 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
