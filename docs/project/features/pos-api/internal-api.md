@@ -88,7 +88,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货写入、垃圾桶恢复
 - 礼品卡发放/核销/导入写入、促销写入、通知读写、推送设备/票据模板/货架标签/厨房屏写入
-- 未来成本/未来价格写入、限价、快捷菜单写入、安全事件、邮件日志、资源锁
+- 未来成本/未来价格写入、限价写入、快捷菜单写入、安全事件、邮件日志、资源锁
 - 客户合并/客户付款写入（对账单预览与客户导出已开放）；部分供应链写入（订单审核读取已开放，
   写入仍退役）；部分报表与门店寄存器路由
 
@@ -1063,6 +1063,50 @@ LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4、CustomerController
   `shelf_ticket`、`ticket_template`、`ticket_template_page`、`notification`、`mail_log`、
   `security_event` 均为 0 行（只读查询），所以列表为空是预期结果；本轮未执行任何业务写入，
   只读验证创建并撤销了临时 API Token。
+
+## 仪表盘报表与限价只读接口（2026-12-18 第二十六轮）
+
+开放 6 个只读接口（写入仍由门禁返回 410）：
+
+- `GET /api/reports/daily-sales`、`GET /api/reports/weekly-sales`、
+  `GET /api/reports/last-week-sales`、`GET /api/reports/last-month-sales`、
+  `GET /api/reports/this-month-sales`：权限 `reports.dashboard`，Token scope `reports:read`；
+  使用登录用户或 API Token 绑定的 outlet，租户上下文继续由 `TenantContextFactory` 解析。
+- `GET /api/capped-pricing`：权限 `stock.products.view`，Token scope `pricing:read`；分页列表
+  按 `product.outlet_id` 与 `product_price.outlet_id` 过滤，`outletId` 只由服务端填充且不在
+  OpenAPI 中公开。
+
+修复与实现细节：
+
+- 这些仪表盘报表此前在原生 API 下不可用：`sqlDate` 以 `yyyy-MM-dd` 字符串绑定，PostgreSQL
+  无法执行 `date = varchar` 或 `date >= varchar` 比较；改为 `CAST(? AS DATE)`。
+- `salesByDayRange` 的 `GROUP BY` 改为按 SELECT 别名 `d` 分组，避免 PostgreSQL 把两个位置的
+  时区参数视为不同表达式而报 `s.business_date must appear in GROUP BY`，并移除改动后多余的
+  时区绑定参数；回归测试同时校验占位符数量与绑定参数数量一致。
+- 相同日期比较修复也覆盖 `ReportQueryService` 中 `salesByDay`、`averageOrderValue`、
+  `deadStock` 的 AI 报表查询。
+- 写入继续 410：`/api/reports` 集合（保存报表 CRUD、POST 运行）、
+  `PATCH /api/capped-pricing/current-price`、`POST /api/capped-pricing/import`，以及
+  `/api/capped-pricing` 的 POST。
+
+测试：`ReportDashboardReadScopeTest` 2、`ReportQueryServiceReportableSaleTest` 3、
+`CappedPriceReadScopeTest` 4、`LegacyApiWriteProtectionFilterTest` 26、`OpenApiConfigTest` 4、
+`ApiDocumentationTest` 2、`OpenApiModelDocumentationTest` 2 通过；`*Report*Test` 全部通过。
+
+线上只读验证（2026-12-18，运行版本 `94f6131d`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `94f6131d`。
+- `verify_report_capped_read_api.py` **37/37** 通过：两店 5 个报表 GET 均返回 `200/code 0` 的
+  预期形状（日报为带 `totalSales` 的对象，周/本月为数组，上周/上月为对象）；`pricing:read`
+  token 访问报表返回 `403/40301`；`capped-pricing` 返回分页对象且 `outletId` 不出现在查询
+  参数中；`/api/reports` 集合与写入操作不在 OpenAPI；未认证返回 401。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 379 个 path、481 个操作、600 个 schema、
+  3406 个属性，1526 个有 description（44.8%），136 个有 example。相比上一轮增加 6 个
+  path/操作。
+- 本轮未执行业务写入；只读验证创建并撤销了临时 API Token。
+
+本轮提交：`5da1826a`（开放接口与限价范围）、`a14ca09f`（日期 CAST）、`e617708f`（GROUP BY
+别名）、`94f6131d`（移除多余绑定参数，最终运行版本）。
 
 ## 后续方案
 
