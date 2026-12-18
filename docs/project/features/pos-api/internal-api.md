@@ -22,7 +22,8 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   437 个操作可调用（后续稳定性和退役清理后为 426 个；第三轮增加 scoped token 管理操作后为 432 个；
   第四轮开放库存列表与 Express 盘点后为 439 个；第五轮开放促销读取后为 441 个；第六轮开放礼品卡
   读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
-  为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个），
+  为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个；
+  第十九轮开放未来价格/成本只读后为 456 个），
   覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
@@ -85,7 +86,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
 - 礼品卡发放/核销/导入导出、促销写入、通知/推送设备、票据模板/货架标签、厨房屏
-- 未来成本/未来价格、限价、快捷菜单、安全事件、邮件日志、资源锁
+- 未来成本/未来价格写入、限价、快捷菜单、安全事件、邮件日志、资源锁
 - 客户导出/对账单/合并/客户付款写入；部分供应链写入；部分报表与门店寄存器路由
 
 这些路由需要按域完成原生实现并经授权后再开放，不能仅从文档中删除或重新打开旧写入。
@@ -113,8 +114,8 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `d4855551`
-  的生产文档中 3398 个属性里 1418 个已有 description（41.7%），88 个有 example，其余生成式
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `b8603c76`
+  的生产文档中 3400 个属性里 1420 个已有 description（41.8%），90 个有 example，其余生成式
   schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
@@ -842,6 +843,41 @@ OpenApiConfigTest 4 通过。
 - 生产未执行客户或采购写入，也未执行 webhook 注册/投递写入；事件发布条件、payload 和稳定
   eventId 由单测覆盖。
 
+## 未来价格与成本只读列表（2026-12-18 第十九轮）
+
+按先只读后写入的原则开放两个 P2 管理工具的列表读取：
+
+- `GET /api/future-prices`
+- `GET /api/future-costs`
+
+实现要点：
+
+- 两个列表都要求 `stock.products.view`，并只查询当前 vendor/outlet；`productId` 仍可作为可选
+  过滤条件。页码/大小归一化为 `page >= 1`、`1 <= size <= 200`。
+- API Token 沿用现有 `pricing:read` 模块映射；`pricing:write` 不能绕过写入门禁。
+- `FuturePrice` 与 `FutureCost` 增加只读 `outletId` 字段及 OpenAPI 说明。
+- 对应的 `POST`、`DELETE` 和 `/apply` 写入路由继续由 `LegacyApiPolicy` 返回 410；本轮没有
+  恢复未来价格/成本写入。
+
+上线前只读数据库检查（2026-12-18）：`future_price` 与 `future_cost` 两表当前均为空，因此读取
+开放不涉及现有记录回填。
+
+测试：FuturePriceCostScopeTest 5、LegacyApiWriteProtectionFilterTest 23、OpenApiConfigTest 4 通过。
+
+上线验证中发现并修复：首次上线的 `25353725` 在 `productId` 为空时返回
+`503/50320`，原因是 PostgreSQL 无法推断 `(#{productId} IS NULL OR product_id = #{productId})`
+中绑定参数的类型。`b8603c76` 改为 MyBatis `<if test="productId != null">` 动态拼接过滤条件，
+并补强 SQL 断言后重新部署。
+
+线上只读验证（2026-12-18，运行版本 `b8603c76`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `b8603c76`。
+- `verify_future_read_api.py` 13/13 通过：两店 `pricing:read` token 读取 future-prices/future-costs
+  均返回 `200/code=0`；两个 endpoint 仍要求认证；OpenAPI 中各自只发布 `GET`。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 354 个 path、456 个操作、600 个 schema、
+  3400 个属性，1420 个有 description（41.8%），90 个有 example。
+- 生产未执行未来价格/成本写入；只读验证创建并撤销了临时 `pricing:read` API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -906,8 +942,9 @@ OpenApiConfigTest 4 通过。
 
 **P2：其余管理工具**
 
-- 未来成本/未来价格、限价、快捷菜单、厨房屏、货架标签、资源锁等；批量改价已在第十二轮开放。
-  按实际客户需求排期，不为“接口数量完整”而恢复。
+- 未来成本/未来价格读写、限价、快捷菜单、厨房屏、货架标签、资源锁等；批量改价已在第十二轮开放，
+  未来价格/成本只读列表已在本轮开放，写入仍保持门禁。按实际客户需求排期，不为“接口数量完整”
+  而恢复。
 
 每个域的验收清单：权限、vendor/outlet 隔离、输入校验、幂等性（写入）、审计、错误码、后端单测、
 前端调用点、OpenAPI 说明和线上只读回归。
