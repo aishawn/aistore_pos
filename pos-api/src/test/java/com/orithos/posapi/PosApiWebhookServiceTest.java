@@ -67,4 +67,12 @@ class PosApiWebhookServiceTest {
         assertFalse(Arrays.equals(fallback, rawJwtSha));
         assertNull(PosApiWebhookService.key("", " "));
     }
+
+    @Test
+    void stableEventIdsAreDeterministicPerEventAndSubject() {
+        var sale17 = PosApiWebhookService.stableEventId("sale.completed", "7:17");
+        assertEquals(sale17, PosApiWebhookService.stableEventId("sale.completed", "7:17"));
+        assertNotEquals(sale17, PosApiWebhookService.stableEventId("sale.completed", "7:18"));
+        assertNotEquals(sale17, PosApiWebhookService.stableEventId("refund.completed", "7:17"));
+    }
 }

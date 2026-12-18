@@ -116,7 +116,7 @@ ESLint 通过。
   1248 个已有 description（37.0%），其余生成式 schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
-  `webhook.test` 事件已开放；销售和支付事件仍待接入。
+  `sale.completed`、`refund.completed`、`webhook.test` 事件已开放；其他业务事件仍待接入。
 - scoped API Token 已建立；下一步仍需决定是否开放 OAuth2 / 外部 IdP、更细粒度 scope、配额计费，
   以及仍受门禁域的原生实现优先级。
 
@@ -495,6 +495,25 @@ API Token/Webhook 相关定向测试通过。
 - 生产没有执行库存写入，因此 `inventory.adjusted`/`inventory.replaced` 的实际线上入队未验证；
   本地完整上下文已验证两种事件各生成 delivery，事件类型正确。
 
+## Webhook 销售与退款事件扩展（2026-12-18 第十轮）
+
+- `POST /api/sales/checkout` 在结账服务成功返回且 `completed=true` 时发布 `sale.completed`；
+  部分付款或未完成 tender 不发布。payload 包含 `saleId`、`invoiceId`、`status`、`outletId`、
+  `totalPrice`、`totalTax`、`tenderType`、`paymentMethod`、`amountDue`、`gst`、`completed`。
+- `POST /api/sales/{id}/refunds` 在退款服务返回后发布 `refund.completed`；payload 包含
+  `refundSaleId`、`originalSaleId`、`invoiceId`、`amount`、`gst`、`cashPaid`、`reason`、`outletId`。
+- 幂等重放：
+  - `PosApiWebhookService.publish` 新增可传入 eventId 的重载；Three-arg 版本仍随机生成 eventId。
+  - checkout 使用 `sale.completed + vendorId + saleId`，refund 使用 `refund.completed + vendorId +
+    refundSaleId` 派生稳定 UUID；重复请求命中 `(webhook_id,event_id)` 唯一约束，不会产生重复
+    Delivery。
+- 结账/退款服务调用返回后再发布事件，事件行不会早于业务事务提交；原有
+  `product.*`、`inventory.*`、`webhook.test` 事件保持不变。
+- 测试：SaleControllerWebhookTest 4、SaleControllerWriteSurfaceTest 1、CheckoutServiceFlowTest 13、
+  RefundServiceTest 5、PosApiWebhookServiceTest 6；全部通过。
+- 尚未用本地完整结账流程验证 delivery 入队；生产只读验证也无法触发结账写入。现有验证覆盖
+  控制器事件发布条件、payload、稳定 eventId 与底层 webhook 服务。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -549,7 +568,8 @@ API Token/Webhook 相关定向测试通过。
 
 - Webhook：注册、列表、停用、重试记录；需要签名、重放保护和投递审计。第七轮已开放管理、签名、
   投递审计、`product.created`/`product.updated`/`product.deleted` 和 `webhook.test` 事件，第九轮
-  补入 `inventory.adjusted`/`inventory.replaced`；销售和支付事件仍待接入。
+  补入 `inventory.adjusted`/`inventory.replaced`，第十轮补入 `sale.completed`/`refund.completed`；
+  其他业务事件仍待接入。
 - 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。第六轮已开放查询和流水，发放/核销/
   导入导出仍保持退役。
 - 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。第五轮已开放读取与类别管理，促销

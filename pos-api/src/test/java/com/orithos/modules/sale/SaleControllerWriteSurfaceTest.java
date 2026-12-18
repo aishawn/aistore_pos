@@ -1,6 +1,7 @@
 package com.orithos.modules.sale;
 
 import com.orithos.config.NativePosGate;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.PermissionAccess;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +21,8 @@ class SaleControllerWriteSurfaceTest {
                 mock(CheckoutService.class),
                 new NativePosGate("1", "postgres", "postgres", "uat", false, mock(JdbcTemplate.class)),
                 mock(RefundService.class),
-                mock(PermissionAccess.class));
+                mock(PermissionAccess.class),
+                mock(PosApiWebhookService.class));
 
         assertGone(() -> controller.create(new Sale()));
         assertGone(() -> controller.update(17L, new Sale()));

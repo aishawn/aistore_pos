@@ -129,6 +129,11 @@ public class PosApiWebhookService {
     }
 
     public void publish(long vendor, String event, Object payload) {
+        publish(vendor, event, payload, UUID.randomUUID());
+    }
+
+    /** Enqueue an event with a caller-supplied event id so repeated workflows can be deduplicated. */
+    public void publish(long vendor, String event, Object payload, UUID eventId) {
         try {
             var rows = jdbc.query("SELECT w.id,w.events FROM pos_api_webhook w "
                             + "LEFT JOIN api_access_token t ON t.id=w.token_id AND t.vendor_id=w.vendor_id "
@@ -136,17 +141,22 @@ public class PosApiWebhookService {
                             + "AND (w.token_id=0 OR (t.id IS NOT NULL AND t.revoked_at IS NULL "
                             + "AND (t.expires_at IS NULL OR t.expires_at > CURRENT_TIMESTAMP)))",
                     (rs, rowNum) -> Map.entry(rs.getLong("id"), rs.getString("events")), vendor);
-            UUID eventId = UUID.randomUUID();
-            String json = eventJson(eventId, event, payload);
+            UUID id = eventId == null ? UUID.randomUUID() : eventId;
+            String json = eventJson(id, event, payload);
             for (var row : rows) {
                 if (!matchesEvent(row.getValue(), event)) continue;
                 jdbc.update("INSERT INTO pos_api_webhook_delivery(webhook_id,event_id,event_type,payload_json) "
                                 + "VALUES(?,?,?,?) ON CONFLICT DO NOTHING",
-                        row.getKey(), eventId, event, json);
+                        row.getKey(), id, event, json);
             }
         } catch (Exception ignored) {
             // Webhook enqueueing must never break the originating store operation.
         }
+    }
+
+    public static UUID stableEventId(String event, Object key) {
+        String value = (event == null ? "" : event) + ":" + (key == null ? "" : key);
+        return UUID.nameUUIDFromBytes(value.getBytes(StandardCharsets.UTF_8));
     }
 
     static boolean matchesEvent(String configuredEvents, String event) {

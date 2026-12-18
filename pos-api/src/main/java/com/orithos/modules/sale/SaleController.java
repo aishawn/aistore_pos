@@ -8,12 +8,16 @@ import com.orithos.modules.sale.dto.CheckoutResponse;
 import com.orithos.modules.sale.dto.CheckoutQuoteResponse;
 import com.orithos.modules.sale.dto.RefundRequest;
 import com.orithos.modules.sale.dto.RefundResponse;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.PermissionAccess;
 import com.orithos.security.CurrentUser;
 import com.orithos.common.BusinessException;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+
+import java.util.HashMap;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/sales")
@@ -24,14 +28,17 @@ public class SaleController {
     private final NativePosGate nativePosGate;
     private final RefundService refundService;
     private final PermissionAccess permissionAccess;
+    private final PosApiWebhookService webhooks;
 
     public SaleController(SaleMapper mapper, CheckoutService checkoutService, NativePosGate nativePosGate,
-                          RefundService refundService, PermissionAccess permissionAccess) {
+                          RefundService refundService, PermissionAccess permissionAccess,
+                          PosApiWebhookService webhooks) {
         this.mapper = mapper;
         this.checkoutService = checkoutService;
         this.nativePosGate = nativePosGate;
         this.refundService = refundService;
         this.permissionAccess = permissionAccess;
+        this.webhooks = webhooks;
     }
 
     /** Finalise a Sell-pad cart with a tender (EFTPOS / cash), returning change. */
@@ -47,7 +54,9 @@ public class SaleController {
                                                 @RequestBody CheckoutRequest req) {
         nativePosGate.requireEnabled();
         requireDiscountPermission(req);
-        return ApiResult.ok(checkoutService.checkout(req, idempotencyKey));
+        CheckoutResponse response = checkoutService.checkout(req, idempotencyKey);
+        publishSaleCompleted(response);
+        return ApiResult.ok(response);
     }
 
     @PostMapping("/{id}/refunds")
@@ -56,7 +65,50 @@ public class SaleController {
                                             @RequestBody RefundRequest request) {
         nativePosGate.requireEnabled();
         permissionAccess.requirePermission("sell.refund");
-        return ApiResult.ok(refundService.refund(id, idempotencyKey, request));
+        RefundResponse response = refundService.refund(id, idempotencyKey, request);
+        publishRefundCompleted(response);
+        return ApiResult.ok(response);
+    }
+
+    private void publishSaleCompleted(CheckoutResponse response) {
+        if (response == null || !response.isCompleted()) return;
+        Long vendorId = CurrentUser.vendorId();
+        Sale sale = response.getSale();
+        Long saleId = response.getSaleId() != null ? response.getSaleId() : (sale != null ? sale.getId() : null);
+        if (vendorId == null || saleId == null) return;
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("saleId", saleId);
+        payload.put("invoiceId", response.getInvoiceId());
+        payload.put("status", sale != null ? sale.getStatus() : null);
+        payload.put("outletId", sale != null && sale.getOutletId() != null
+                ? sale.getOutletId() : CurrentUser.outletId());
+        payload.put("totalPrice", sale != null ? sale.getTotalPrice() : response.getAmountDue());
+        payload.put("totalTax", sale != null ? sale.getTotalTax() : response.getGst());
+        payload.put("tenderType", response.getTenderType());
+        payload.put("paymentMethod", response.getPaymentMethod());
+        payload.put("amountDue", response.getAmountDue());
+        payload.put("gst", response.getGst());
+        payload.put("completed", true);
+        webhooks.publish(vendorId, "sale.completed", payload,
+                PosApiWebhookService.stableEventId("sale.completed", vendorId + ":" + saleId));
+    }
+
+    private void publishRefundCompleted(RefundResponse response) {
+        if (response == null) return;
+        Long vendorId = CurrentUser.vendorId();
+        Long refundSaleId = response.refundSaleId() != null ? response.refundSaleId() : response.originalSaleId();
+        if (vendorId == null || refundSaleId == null) return;
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("refundSaleId", response.refundSaleId());
+        payload.put("originalSaleId", response.originalSaleId());
+        payload.put("invoiceId", response.invoiceId());
+        payload.put("amount", response.amount());
+        payload.put("gst", response.gst());
+        payload.put("cashPaid", response.cashPaid());
+        payload.put("reason", response.reason());
+        payload.put("outletId", CurrentUser.outletId());
+        webhooks.publish(vendorId, "refund.completed", payload,
+                PosApiWebhookService.stableEventId("refund.completed", vendorId + ":" + refundSaleId));
     }
 
     @GetMapping
