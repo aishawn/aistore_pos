@@ -25,7 +25,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个；
   第十九轮开放未来价格/成本只读后为 456 个；第二十轮开放厨房屏只读后为 458 个；第二十一轮
   开放礼品卡导出与导入模板后为 460 个；第二十二轮开放客户对账单预览后为 461 个；第二十三轮
-  开放客户导出后为 462 个），
+  开放客户导出后为 462 个；第二十四轮补充供应商/采购模型字段说明后仍为 462 个），
   覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
@@ -116,8 +116,8 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `b1113633`
-  的生产文档中 3401 个属性里 1421 个已有 description（41.8%），91 个有 example，其余生成式
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `c9b488bd`
+  的生产文档中 3401 个属性里 1521 个已有 description（44.7%），130 个有 example，其余生成式
   schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
@@ -998,6 +998,27 @@ LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4、CustomerController
 - `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 360 个 path、462 个操作、600 个 schema、
   3401 个属性，1421 个有 description（41.8%），91 个有 example。
 - 生产未执行客户写入；只读验证创建并撤销了临时 `customers:read` API Token。
+
+## 供应商与采购模型字段说明（2026-12-18 第二十四轮）
+
+为高缺口的核心模型补充字段级说明和示例：
+
+- `SupplierDetail`、`SupplierAdditionalContact`、`Supplier`
+- `Order`（含 `ReceivedBatch`）与 `OrderProduct`
+
+补充内容包括供应商联系方式与地址、订单/结算设置、采购订单状态与金额、订单行数量和成本等字段。
+本轮只改 OpenAPI 模型说明，不改变任何接口路径、请求参数或业务行为。`OpenApiModelDocumentationTest`
+已将上述模型加入“每个字段必须有 description”的检查集合。
+
+测试：OpenApiModelDocumentationTest 2、OpenApiConfigTest 4 通过。
+
+线上只读验证（2026-12-18，运行版本 `c9b488bd`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `c9b488bd`，OpenAPI 文档一致。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 360 个 path、462 个操作、600 个 schema、
+  3401 个属性；1521 个有 description（44.7%），130 个有 example。相比上一轮的 1421 个
+  description（41.8%）和 91 个 example，分别增加 100 个说明和 39 个示例。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
 ## 后续方案
 
