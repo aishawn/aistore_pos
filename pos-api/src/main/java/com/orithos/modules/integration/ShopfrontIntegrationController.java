@@ -999,6 +999,130 @@ public class ShopfrontIntegrationController {
         return stage(supplied, "inventory", body);
     }
 
+    /**
+     * Import the complete daily Inventory At Date report as historical stock and
+     * derive forecast stockout labels from its non-positive rows. The crawler
+     * sends Shopfront product ids; this boundary resolves each target store's POS
+     * product ids and outlet itself.
+     */
+    @PostMapping("/inventory-history:upsert")
+    @Transactional
+    public ApiResult<Map<String, Object>> inventoryHistory(
+            @RequestHeader("X-Shopfront-Integration-Token") String supplied,
+            @RequestBody JsonNode body) {
+        authorize(supplied);
+        String storeKey = body.path("store_key").asText("").trim();
+        String source = body.path("source").asText("SHOPFRONT_INVENTORY_AT_DATE").trim();
+        String dateText = body.path("business_date").asText("").trim();
+        boolean complete = body.path("complete").asBoolean(false);
+        JsonNode items = body.path("items");
+        if (!STORE_KEY.matcher(storeKey).matches() || dateText.isEmpty()
+                || source.isEmpty() || source.length() > 64
+                || !items.isArray() || items.size() > 20000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Valid store_key, business_date, source and up to 20,000 items are required");
+        }
+        LocalDate businessDate;
+        try {
+            businessDate = LocalDate.parse(dateText);
+        } catch (DateTimeParseException error) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "business_date must be ISO yyyy-MM-dd");
+        }
+        ensureMappingTable();
+        List<Map<String, Object>> storeMappings = jdbc.queryForList(
+                "SELECT outlet_id FROM shopfront_store_mapping WHERE store_key=? AND enabled=?",
+                storeKey, isPostgres() ? Boolean.TRUE : 1);
+        if (storeMappings.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND,
+                    "No enabled POS outlet mapping for store_key=" + storeKey);
+        }
+        long outletId = longValue(storeMappings.getFirst().get("outlet_id"));
+        Map<String, Long> sourceToPos = new HashMap<>();
+        jdbc.query("""
+                SELECT source_product_id, pos_product_id
+                FROM shopfront_product_mapping
+                WHERE store_key=? AND status='MAPPED'
+                """, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                        sourceToPos.put(rs.getString(1), rs.getLong(2)), storeKey);
+
+        Set<Long> forecastCandidates = new HashSet<>();
+        if (complete) {
+            jdbc.query("""
+                    SELECT si.product_id
+                    FROM sale s
+                    JOIN sale_item si ON si.sale_id=s.id AND si.outlet_id=s.outlet_id
+                    WHERE s.outlet_id=? AND s.status='COMPLETED' AND s.refund_reason IS NULL
+                      AND s.linked_sale_id IS NULL AND COALESCE(s.total_price,0)>=0
+                      AND COALESCE(s.business_date,s.local_sold_at::date) >= CURRENT_DATE - 365
+                    GROUP BY si.product_id
+                    HAVING COUNT(DISTINCT COALESCE(s.business_date,s.local_sold_at::date)) >= 2
+                    """, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                            forecastCandidates.add(rs.getLong(1)), outletId);
+        }
+        List<Object[]> historyRows = new ArrayList<>();
+        List<Object[]> labelRows = new ArrayList<>();
+        int mapped = 0;
+        int unmapped = 0;
+        int skippedQuantity = 0;
+        if (complete) {
+            for (JsonNode item : items) {
+                String sourceProductId = item.path("source_product_id").asText("").trim();
+                Long productId = sourceToPos.get(sourceProductId);
+                if (productId == null) {
+                    unmapped++;
+                    continue;
+                }
+                JsonNode quantityNode = item.path("quantity");
+                if (!quantityNode.isNumber()) {
+                    skippedQuantity++;
+                    continue;
+                }
+                double quantity = quantityNode.asDouble();
+                mapped++;
+                historyRows.add(new Object[]{outletId, source, productId, businessDate, quantity});
+                if (quantity <= 0d && forecastCandidates.contains(productId)) {
+                    labelRows.add(new Object[]{outletId, source, productId, businessDate});
+                }
+            }
+            if (!historyRows.isEmpty()) {
+                jdbc.batchUpdate("""
+                        INSERT INTO shopfront_inventory_history
+                            (outlet_id, source, product_id, business_date, quantity)
+                        VALUES (?, ?, ?, ?, ?)
+                        ON CONFLICT (outlet_id, source, product_id, business_date) DO NOTHING
+                        """, historyRows);
+            }
+            if (!labelRows.isEmpty()) {
+                jdbc.batchUpdate("""
+                        INSERT INTO ai_forecast_stockout_day
+                            (outlet_id, source, product_id, business_date)
+                        VALUES (?, ?, ?, ?)
+                        ON CONFLICT (outlet_id, source, product_id, business_date) DO NOTHING
+                        """, labelRows);
+            }
+        }
+        jdbc.update("""
+                INSERT INTO ai_forecast_stockout_source_day
+                    (outlet_id, source, business_date, complete)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (outlet_id, source, business_date)
+                DO UPDATE SET complete=EXCLUDED.complete, imported_at=CURRENT_TIMESTAMP
+                """, outletId, source, businessDate, complete);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("store_key", storeKey);
+        result.put("outlet_id", outletId);
+        result.put("source", source);
+        result.put("business_date", businessDate.toString());
+        result.put("complete", complete);
+        result.put("mapped", mapped);
+        result.put("unmapped", unmapped);
+        result.put("skipped_quantity", skippedQuantity);
+        result.put("inventory_rows", historyRows.size());
+        result.put("stockout_rows", labelRows.size());
+        result.put("forecast_candidates", forecastCandidates.size());
+        return ApiResult.ok(result);
+    }
+
     @PostMapping("/sales:upsert")
     @Transactional
     public ApiResult<Map<String, Object>> sales(@RequestHeader("X-Shopfront-Integration-Token") String supplied,
