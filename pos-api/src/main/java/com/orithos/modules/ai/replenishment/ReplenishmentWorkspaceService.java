@@ -1,7 +1,12 @@
 package com.orithos.modules.ai.replenishment;
 
 import com.orithos.common.BusinessTimezoneService;
+import com.orithos.modules.ai.forecast.ForecastDtos;
+import com.orithos.modules.ai.forecast.ForecastService;
 import com.orithos.modules.ai.report.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -20,26 +25,39 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class ReplenishmentWorkspaceService {
+    private static final Logger log = LoggerFactory.getLogger(ReplenishmentWorkspaceService.class);
     private static final int HISTORY_DAYS = 56;
     private static final int RECENT_PERIOD_DAYS = 28;
     private static final int QUERY_TIMEOUT_SECONDS = 30;
     private static final long INVENTORY_FRESH_MILLIS = Duration.ofHours(26).toMillis();
+    private static final long FORECAST_CACHE_MILLIS = Duration.ofMinutes(10).toMillis();
     private static final String RULES_METHOD = "rules_v1_weighted_velocity";
 
     private final JdbcTemplate jdbc;
     private final boolean forecastEnabled;
     private final BusinessTimezoneService businessTimezone;
+    private final ForecastService forecastService;
+    private final ConcurrentHashMap<ForecastKey, CachedForecast> forecastCache = new ConcurrentHashMap<>();
 
+    @Autowired
     public ReplenishmentWorkspaceService(
             JdbcTemplate jdbc,
             @Value("${AI_FORECAST_ENABLED:false}") String forecastFlag,
-            BusinessTimezoneService businessTimezone) {
+            BusinessTimezoneService businessTimezone,
+            ForecastService forecastService) {
         this.jdbc = jdbc;
         this.forecastEnabled = "true".equalsIgnoreCase(forecastFlag == null ? "" : forecastFlag.trim());
         this.businessTimezone = businessTimezone;
+        this.forecastService = forecastService;
+    }
+
+    public ReplenishmentWorkspaceService(JdbcTemplate jdbc, String forecastFlag,
+                                         BusinessTimezoneService businessTimezone) {
+        this(jdbc, forecastFlag, businessTimezone, null);
     }
 
     public ReplenishmentWorkspaceView plan(TenantContext tenant, int coverageDays, boolean exceptionOnly, boolean draftEnabled) {
@@ -103,6 +121,7 @@ public class ReplenishmentWorkspaceService {
             return statement;
         }, (rs, rowNum) -> mapRow(rs));
 
+        ForecastPlan forecastPlan = forecastPlan(tenant, cover, rows);
         InventoryMeta inventoryMeta = inventoryMeta(outletId, rows,
                 businessTimezone.zoneForVendor(tenant.vendorId()).getId());
         List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> products = new ArrayList<>();
@@ -110,7 +129,7 @@ public class ReplenishmentWorkspaceService {
         int reviewRequired = 0;
 
         for (Row row : rows) {
-            ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line = toProduct(row, cover);
+            ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line = toProduct(row, cover, forecastPlan);
             if (line == null) continue;
             if ("REVIEW_DATA".equals(line.recommendationStatus())) {
                 reviewRequired++;
@@ -152,16 +171,16 @@ public class ReplenishmentWorkspaceService {
                 Instant.now().toString(),
                 inventoryMeta.history(),
                 new ReplenishmentWorkspaceView.Forecast(
-                        false,
-                        RULES_METHOD,
-                        "UNAVAILABLE",
-                        null),
+                        forecastPlan.available(),
+                        forecastPlan.modelSelection(),
+                        forecastPlan.status(),
+                        forecastPlan.modelVersion()),
                 new ReplenishmentWorkspaceView.PurchaseWorkflow(
                         draftEnabled && inventoryMeta.draftEligible(),
                         draftEnabled && inventoryMeta.draftEligible() ? "DRAFT_RFQ" : "READ_ONLY_PREVIEW",
                         draftBlockReason(draftEnabled, inventoryMeta)),
                 new ReplenishmentWorkspaceView.CatalogueCoverage(
-                        "COMPLETE", rows.size(), rows.size(), forecastEnabled ? 0 : 0));
+                        "COMPLETE", rows.size(), rows.size(), forecastedProducts(rows, forecastPlan)));
     }
 
     private static boolean isException(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct product) {
@@ -170,19 +189,24 @@ public class ReplenishmentWorkspaceService {
                 || (product.soldUnits() > 0 && product.onHand() <= 0);
     }
 
-    private ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct toProduct(Row row, int cover) {
+    private ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct toProduct(
+            Row row, int cover, ForecastPlan forecastPlan) {
         Double onHand = row.onHand();
         if (onHand == null) return null;
 
         double recentPerDay = row.recentUnits() / (double) RECENT_PERIOD_DAYS;
         double previousPerDay = row.previousUnits() / (double) RECENT_PERIOD_DAYS;
         boolean recentDemandGap = row.recentUnits() <= 0 && row.previousUnits() > 0;
-        double demand = recentDemandGap ? 0d : recentPerDay > 0 && previousPerDay > 0
+        double rulesDemand = recentDemandGap ? 0d : recentPerDay > 0 && previousPerDay > 0
                 ? recentPerDay * 0.7 + previousPerDay * 0.3
                 : Math.max(recentPerDay, previousPerDay);
+        int effectiveCoverage = ReplenishmentDecisionEngine.effectiveCoverage(cover, row.leadTimeDays());
+        ForecastEstimate estimate = forecastPlan.estimates().get(row.id());
+        boolean useForecast = forecastPlan.available() && estimate != null && estimate.usable();
+        double demand = useForecast ? forecastDailyDemand(estimate, effectiveCoverage) : rulesDemand;
+        String method = useForecast ? forecastModel(estimate, forecastPlan) : RULES_METHOD;
         double available = onHand + row.onOrder();
         double forecastStock = available;
-        int effectiveCoverage = ReplenishmentDecisionEngine.effectiveCoverage(cover, row.leadTimeDays());
         double quantity = demand > 0 ? ReplenishmentDecisionEngine.coverageOrderQuantity(
                 demand, effectiveCoverage, available, row.caseQuantity(), row.minimumOrder()) : 0d;
 
@@ -212,9 +236,11 @@ public class ReplenishmentWorkspaceService {
             if (dataIssues.contains("REVIEW_COST_PRICE")) {
                 status = "REVIEW_DATA";
             }
-            reason = buildReason(demand, effectiveCoverage, onHand, row.onOrder(), quantity);
+            reason = buildReason(demand, effectiveCoverage, onHand, row.onOrder(), quantity,
+                    useForecast, estimate);
         } else {
-            reason = buildReason(demand, effectiveCoverage, onHand, row.onOrder(), quantity);
+            reason = buildReason(demand, effectiveCoverage, onHand, row.onOrder(), quantity,
+                    useForecast, estimate);
         }
 
         if (onHand >= 0 && row.supplierId() == null && !recentDemandGap) {
@@ -229,6 +255,10 @@ public class ReplenishmentWorkspaceService {
         Double trendPercent = trendPercent(row.recentUnits(), row.previousUnits());
         String risk = risk(demand, onHand, row.sold7d());
         String attentionLevel = attentionLevel(dataIssues, onHand, row.sold7d());
+        String forecastQuality = estimate != null
+                ? estimate.quality()
+                : forecastPlan.available() ? "INSUFFICIENT_HISTORY" : null;
+        String forecastConfidence = estimate != null ? estimate.confidence() : null;
 
         return new ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct(
                 row.id(),
@@ -249,20 +279,117 @@ public class ReplenishmentWorkspaceService {
                 quantity,
                 reason,
                 List.of(reason),
-                RULES_METHOD,
+                method,
                 row.unitCost(),
                 row.unitPrice(),
                 risk,
                 attentionLevel,
                 List.copyOf(dataIssues), row.supplierId(), row.supplierName(),
-                row.caseQuantity() > 0 ? row.caseQuantity() : null, row.onOrder(), row.leadTimeDays());
+                row.caseQuantity() > 0 ? row.caseQuantity() : null, row.onOrder(), row.leadTimeDays(),
+                forecastQuality,
+                forecastConfidence,
+                estimate == null ? null : estimate.selectionStatus(),
+                estimate == null ? null : estimate.selectionMetric(),
+                forecastConfidence);
     }
 
-    private static String buildReason(double demand, int effectiveCoverage, double onHand, double onOrder, double quantity) {
+    private static String buildReason(double demand, int effectiveCoverage, double onHand, double onOrder,
+                                      double quantity, boolean useForecast, ForecastEstimate estimate) {
+        if (useForecast) {
+            String reason = String.format(Locale.ROOT,
+                    "AI forecast %.2f units/day × %d effective coverage days − forecast stock %.1f (on hand %.1f + on order %.1f) → suggested %s units.",
+                    demand, effectiveCoverage, onHand + onOrder, onHand, onOrder, quantityLabel(quantity));
+            if ("CENSORED_DEMAND".equals(estimate.quality())) {
+                return reason + " Historical stockout days were treated as censored demand.";
+            }
+            return reason;
+        }
         return String.format(Locale.ROOT,
                 "Weighted demand %.2f units/day × %d effective coverage days − forecast stock %.1f (on hand %.1f + on order %.1f) → suggested %s units.",
-                demand, effectiveCoverage, onHand + onOrder, onHand, onOrder,
-                quantity == Math.floor(quantity) ? String.format(Locale.ROOT, "%.0f", quantity) : String.valueOf(quantity));
+                demand, effectiveCoverage, onHand + onOrder, onHand, onOrder, quantityLabel(quantity));
+    }
+
+    private static String quantityLabel(double quantity) {
+        return quantity == Math.floor(quantity)
+                ? String.format(Locale.ROOT, "%.0f", quantity)
+                : String.valueOf(quantity);
+    }
+
+    private ForecastPlan forecastPlan(TenantContext tenant, int cover, List<Row> rows) {
+        if (!forecastEnabled || forecastService == null || rows.isEmpty()) return ForecastPlan.unavailable();
+        int maxLeadTime = 0;
+        for (Row row : rows) {
+            if (row.leadTimeDays() != null) maxLeadTime = Math.max(maxLeadTime, row.leadTimeDays());
+        }
+        int horizon = Math.min(90, Math.max(28, Math.max(cover, maxLeadTime)));
+        try {
+            ForecastDtos.Response response = forecastCached(tenant, horizon);
+            if (response == null || response.items() == null || response.items().isEmpty()) {
+                return ForecastPlan.unavailable(response == null ? null : response.modelVersion());
+            }
+            Map<Long, ForecastEstimate> estimates = new HashMap<>();
+            int usable = 0;
+            for (ForecastDtos.Item item : response.items()) {
+                if (item == null || item.forecast() == null || item.forecast().isEmpty()) continue;
+                List<ForecastDtos.Point> points = item.forecast().stream().filter(Objects::nonNull).toList();
+                if (points.isEmpty()) continue;
+                ForecastEstimate estimate = new ForecastEstimate(points, item.dataQuality(), item.confidence(),
+                        item.model(), item.selectionStatus(), item.selectionMetric());
+                estimates.put(item.productId(), estimate);
+                if (estimate.usable()) usable++;
+            }
+            if (usable == 0) {
+                return new ForecastPlan(false, "UNAVAILABLE", RULES_METHOD, response.modelVersion(),
+                        estimates, horizon);
+            }
+            return new ForecastPlan(true, "AVAILABLE", response.model(), response.modelVersion(),
+                    estimates, horizon);
+        } catch (RuntimeException error) {
+            log.warn("AI replenishment forecast unavailable vendorId={} outletId={} causeType={}",
+                    tenant.vendorId(), tenant.requireOutletId(), error.getClass().getSimpleName());
+            return ForecastPlan.unavailable();
+        }
+    }
+
+    private ForecastDtos.Response forecastCached(TenantContext tenant, int horizon) {
+        long now = System.currentTimeMillis();
+        ForecastKey key = new ForecastKey(tenant.vendorId(), tenant.requireOutletId(), horizon);
+        CachedForecast cached = forecastCache.get(key);
+        if (cached != null && cached.expiresAtMillis() > now) return cached.response();
+        forecastCache.entrySet().removeIf(entry -> entry.getValue().expiresAtMillis() <= now);
+        ForecastDtos.Response response = forecastService.forecast(tenant, horizon);
+        forecastCache.put(key, new CachedForecast(response, now + FORECAST_CACHE_MILLIS));
+        return response;
+    }
+
+    private static double forecastDailyDemand(ForecastEstimate estimate, int effectiveCoverage) {
+        List<ForecastDtos.Point> points = estimate.points();
+        int days = Math.min(Math.max(1, effectiveCoverage), points.size());
+        double total = 0d;
+        int observed = 0;
+        for (int index = 0; index < days; index++) {
+            ForecastDtos.Point point = points.get(index);
+            if (!Double.isFinite(point.p50()) || point.p50() < 0d) continue;
+            total += point.p50();
+            observed++;
+        }
+        return observed == 0 ? 0d : total / observed;
+    }
+
+    private static String forecastModel(ForecastEstimate estimate, ForecastPlan plan) {
+        if (estimate.model() != null && !estimate.model().isBlank()) return estimate.model();
+        if (plan.modelSelection() != null && !plan.modelSelection().isBlank()) return plan.modelSelection();
+        return RULES_METHOD;
+    }
+
+    private static int forecastedProducts(List<Row> rows, ForecastPlan plan) {
+        if (!plan.available()) return 0;
+        int forecasted = 0;
+        for (Row row : rows) {
+            ForecastEstimate estimate = plan.estimates().get(row.id());
+            if (estimate != null && estimate.usable()) forecasted++;
+        }
+        return forecasted;
     }
 
     private static String trend(double recent, double previous) {
@@ -470,4 +597,21 @@ public class ReplenishmentWorkspaceService {
     private record InventoryMeta(ReplenishmentWorkspaceView.InventoryHistory history, boolean draftEligible) { }
     private record SnapshotHistory(int observedDays, int gapDays, int invalidSnapshots,
                                    LocalDate firstBusinessDate, LocalDate latestBusinessDate) { }
+    private record ForecastKey(long vendorId, long outletId, int horizonDays) { }
+    private record CachedForecast(ForecastDtos.Response response, long expiresAtMillis) { }
+    private record ForecastEstimate(List<ForecastDtos.Point> points, String quality, String confidence,
+                                    String model, String selectionStatus, String selectionMetric) {
+        boolean usable() {
+            return "VALID".equals(quality) || "CENSORED_DEMAND".equals(quality);
+        }
+    }
+    private record ForecastPlan(boolean available, String status, String modelSelection, String modelVersion,
+                                Map<Long, ForecastEstimate> estimates, int horizonDays) {
+        static ForecastPlan unavailable() {
+            return new ForecastPlan(false, "UNAVAILABLE", RULES_METHOD, null, Map.of(), 0);
+        }
+        static ForecastPlan unavailable(String modelVersion) {
+            return new ForecastPlan(false, "UNAVAILABLE", RULES_METHOD, modelVersion, Map.of(), 0);
+        }
+    }
 }

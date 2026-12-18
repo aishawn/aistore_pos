@@ -7,8 +7,10 @@ test("counts valid and insufficient forecast history separately", () => {
     { forecastQuality: "VALID", confidence: "HIGH" },
     { forecastQuality: "INSUFFICIENT_HISTORY", confidence: "LOW" },
     { forecastQuality: "VALID", forecastConfidence: "LOW" },
+    { forecastQuality: "CENSORED_DEMAND", confidence: "LOW" },
+    { forecastQuality: "INCOMPLETE", confidence: "LOW" },
     { forecastQuality: "UNKNOWN", confidence: "MEDIUM" },
-  ]), { valid: 2, insufficientHistory: 1, lowConfidence: 2 });
+  ]), { valid: 3, insufficientHistory: 2, lowConfidence: 4 });
 });
 
 test("returns zero counts for an empty or unlabelled catalogue", () => {

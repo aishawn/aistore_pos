@@ -35,6 +35,7 @@ import { useAuth } from "@/lib/auth";
 import type { InventoryHistoryStatus } from "@/types/inventory-history";
 import type { ForecastBusinessCost } from "@/lib/forecast-business-cost";
 import { forecastReadiness } from "@/lib/forecast-readiness";
+import { StockoutLossSummary } from "@/components/StockoutLossSummary";
 
 type ReplenishmentProduct = {
   id: number;
@@ -740,7 +741,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 <p role="status">
                   Supplier lead time: {knownLeadTimeCount} products with a recorded value · {unknownLeadTimeCount} unknown. Unknown values use the coverage target and must be confirmed before approval.
                 </p>
-                <p>Seasonal, holiday and store event calendars are not included in this forecast.</p>
+                <p>Seasonal and store-event calendars are not included; explicit trading closures are applied.</p>
                 {data.products.length > 0 && (
                   <p role="status">
                     History: {number.format(forecastReadinessSummary.valid)} valid · {number.format(forecastReadinessSummary.insufficientHistory)} need more history · {number.format(forecastReadinessSummary.lowConfidence)} low confidence.
@@ -752,6 +753,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               </div>
             </details>
           )}
+          <StockoutLossSummary />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -1024,6 +1026,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                           <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${riskClass(product.risk)}`}>{riskLabel(product.risk)}</span>
                           {product.attentionLevel && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${attentionClass(product.attentionLevel)}`} title={product.attentionReasons?.join(", ")}>{attentionLabel(product.attentionLevel)}</span>}
                           {product.confidence && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">{product.confidence.toLowerCase()} confidence</span>}
+                          {product.forecastQuality === "CENSORED_DEMAND" && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800" title="Historical stockout days are treated as censored demand.">Stockout-adjusted</span>}
                         </div>
                       </div>
                       {product.suggestedQuantity > 0
@@ -1340,9 +1343,9 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </header>
             <p className="mt-3 text-sm leading-6 text-[var(--oh-text-secondary)]">
               {data?.forecast?.enabled && data.forecast.status === "AVAILABLE"
-                ? "Products with enough history are assigned a model using rolling backtests; intermittent products can use Croston or TSB, while short histories remain explicitly marked as insufficient and use the transparent rules fallback. The forecast interval shown in each row is a demand range, not a guarantee. "
+                ? "AI forecast uses completed POS sales, verified stockout days and known trading closures. Products with enough history are assigned a model using rolling backtests; intermittent products can use Croston or TSB. Products without a valid forecast use the transparent rules fallback, and every forecast remains an estimate rather than a guarantee. "
                 : `AI forecast is unavailable, so this page is a rules preview. Forecast daily demand combines the most recent ${data?.periodDays ?? 28} days (70%) with the previous ${data?.periodDays ?? 28} days (30%); if one period has no sales, the other period is used. `}
-              Suggested order uses weighted sales demand over {planCoverageDays} days, less units on hand and on order. A positive suggestion is raised to the supplier’s minimum quantity and rounded up to a full case when the pack size is known. Stock cover estimates how long shelf stock will last using recent demand. Use Explain for the inputs behind each suggestion.
+              Suggested order uses daily demand over {planCoverageDays} days, less units on hand and on order. A positive suggestion is raised to the supplier’s minimum quantity and rounded up to a full case when the pack size is known. Stock cover estimates how long shelf stock will last using the selected demand estimate. Use Explain for the inputs behind each suggestion.
             </p>
             <footer className="mt-5 flex justify-end">
               <button type="button" onClick={() => setMethodOpen(false)} className="min-h-11 rounded-md border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">Close</button>

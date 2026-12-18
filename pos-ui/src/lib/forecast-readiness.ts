@@ -12,8 +12,8 @@ export type ForecastReadiness = {
 
 export function forecastReadiness(products: ForecastReadinessProduct[]): ForecastReadiness {
   return products.reduce((summary, product) => {
-    if (product.forecastQuality === "VALID") summary.valid += 1;
-    else if (product.forecastQuality === "INSUFFICIENT_HISTORY") summary.insufficientHistory += 1;
+    if (product.forecastQuality === "VALID" || product.forecastQuality === "CENSORED_DEMAND") summary.valid += 1;
+    else if (product.forecastQuality === "INSUFFICIENT_HISTORY" || product.forecastQuality === "INCOMPLETE") summary.insufficientHistory += 1;
     if (product.confidence === "LOW" || product.forecastConfidence === "LOW") summary.lowConfidence += 1;
     return summary;
   }, { valid: 0, insufficientHistory: 0, lowConfidence: 0 });

@@ -47,8 +47,28 @@ public record ReplenishmentWorkspaceView(
             String risk,
             String attentionLevel,
             List<String> attentionReasons,
-            Long supplierId, String supplierName, Double caseQuantity, double onOrder, Integer leadTimeDays
-    ) { }
+            Long supplierId, String supplierName, Double caseQuantity, double onOrder, Integer leadTimeDays,
+            String forecastQuality,
+            String forecastConfidence,
+            String selectionStatus,
+            String selectionMetric,
+            String confidence
+    ) {
+        public ReplenishmentWorkspaceProduct(
+                long id, String name, String sku, String unit, double soldUnits, double recentUnits,
+                double previousUnits, double unitsPerDay, Double trendPercent, String trend, double onHand,
+                double forecastStock, Double daysOfStock, String recommendationStatus,
+                List<String> dataIssues, double suggestedQuantity, String reason, List<String> reasonParts,
+                String method, Double unitCost, Double unitPrice, String risk, String attentionLevel,
+                List<String> attentionReasons, Long supplierId, String supplierName, Double caseQuantity,
+                double onOrder, Integer leadTimeDays) {
+            this(id, name, sku, unit, soldUnits, recentUnits, previousUnits, unitsPerDay, trendPercent, trend,
+                    onHand, forecastStock, daysOfStock, recommendationStatus, dataIssues, suggestedQuantity,
+                    reason, reasonParts, method, unitCost, unitPrice, risk, attentionLevel, attentionReasons,
+                    supplierId, supplierName, caseQuantity, onOrder, leadTimeDays,
+                    null, null, null, null, null);
+        }
+    }
 
     public record SalesHistory(
             String timezone,
