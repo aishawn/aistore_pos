@@ -107,6 +107,25 @@ ESLint 通过。
 - 175 个受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - 合作伙伴 API 是否恢复、开放哪些资源与 scope，需要单独的产品和安全决策；本轮没有创建对外 API。
 
+## 稳定性与准确性复查（2026-12-18 第二轮）
+
+对 Demo 和 SKR 同一份 OpenAPI 及 171 个 GET 操作做认证后的只读探测（含缺省参数和 `id=1`
+探针）后，确认并修复以下问题：
+
+- Spring MVC 必填 query 参数/header 缺失、参数类型错误、未知路径和错误 HTTP 方法此前会落入通用
+  500。`GlobalExceptionHandler` 现在分别返回 400 / 404 / 405 / 415 等 4xx 响应，继续使用
+  `{ code, message, data }` 信封。
+- `GET /api/customer-payments` 在 `customerId`、`status` 为空时返回 503：PostgreSQL 无法推断
+  `(? IS NULL OR ...)` 空参数类型。`CustomerPaymentMapper` 改用 MyBatis 动态条件后，空筛选、
+  按客户和按状态均可查询。
+- 门店域名的 `POST /api/auth/login` 由 Next.js BFF 处理，只设置 HttpOnly Cookie，不在 JSON 中返回
+  `accessToken` / `refreshToken`；旧文档和设置页却宣称返回令牌。新增后端 JSON 接口
+  `POST /api/auth/token`、`POST /api/auth/token/refresh` 和 `POST /api/auth/token/logout`，
+  经现有 `/api/**` 代理访问，脚本可使用 Bearer；浏览器 Cookie 会话保持不变。
+- OpenAPI 设置全局 `bearerAuth`，公共或使用服务令牌的操作显式标记 `security: []`；修正标签描述
+  与通用方法摘要，并移除 14 个始终返回 HTTP 410 的 Shopfront / 样例数据操作。
+- 增加后端单测覆盖 4xx 映射、OpenAPI 安全声明、退役操作判定和摘要生成。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -123,8 +142,10 @@ ESLint 通过。
 当前可用路径（已写入 Developer & API 页面）：
 
 1. 管理员在 Settings → Users 创建专用门店用户，并在 Settings → Roles 分配最小权限。
-2. 调用 `POST /api/auth/login` 获得 `accessToken` 和 `refreshToken`。
-3. 请求头使用 `Authorization: Bearer <accessToken>`；过期后用 `POST /api/auth/refresh` 换取新令牌。
+2. 脚本调用 `POST /api/auth/token`，从 JSON 响应取得 `accessToken` 和 `refreshToken`；浏览器继续使用
+   `POST /api/auth/login` 下发的 HttpOnly Cookie 会话。
+3. 请求头使用 `Authorization: Bearer <accessToken>`；过期后用 `POST /api/auth/token/refresh` 换取新令牌，
+   需要撤销时用 `POST /api/auth/token/logout`。
 4. 访问令牌默认 24 小时（可用 `JWT_ACCESS_TOKEN_TTL_MINUTES` 配置）；刷新令牌默认 365 天。
 5. 浏览器跨域调用还要求部署端把来源加入 `CORS_ALLOWED_ORIGINS`；服务端脚本调用不受浏览器 CORS 影响。
 

@@ -6,6 +6,6 @@
 
 当前门店应用内部 API 的完整性和文档状态见 [internal-api.md](internal-api.md)（2026-12-18 检查）。公开文档入口为品牌站 <https://orithos.com.au/api-docs>；POS 的 `/api-docs` 已移除并重定向到该页。实时机器可读文档仍为门店的 `/openapi.json`；它由后端 Spring 控制器生成，不是旧外部 API 的静态 YAML。
 
-门店 `Settings → Account → Developer & API` 提供内部 API 的访问步骤、文档和 OpenAPI 链接。当前访问凭证是专用门店用户的登录会话令牌；长期 API Key 尚未开放。
+门店 `Settings → Account → Developer & API` 提供内部 API 的访问步骤、文档和 OpenAPI 链接。当前访问凭证是专用门店用户的会话令牌：脚本调用 `POST /api/auth/token` 取得 `accessToken` / `refreshToken` 后使用 Bearer 访问；浏览器继续使用 `POST /api/auth/login` 的 HttpOnly Cookie 会话。长期 API Key 尚未开放。
 
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。

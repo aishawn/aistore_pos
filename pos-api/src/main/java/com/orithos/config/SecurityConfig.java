@@ -110,22 +110,8 @@ public class SecurityConfig {
             .cors(c -> c.configurationSource(corsSource()))
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(
-                        "/api/auth/login",
-                        "/api/auth/staff",
-                        "/api/auth/refresh",
-                        "/api/auth/forgot-password",
-                        "/api/auth/reset-password",
-                        "/api/auth/reset-token",
-                        "/api/auth/bootstrap",
-                        "/api/integrations/shopfront/**",
-                        "/api/integrations/connectors/runner/**",
-                        "/api/competition-prices/automation/**",
-                        "/api/public/**",
-                        "/api/eftpos/connector/**",
-                        "/api/openapi.json",
-                        "/authorized").permitAll()
-                .requestMatchers("/actuator/**", "/error").permitAll()
+                .requestMatchers(PublicApiRoutes.permitAllPatterns().toArray(String[]::new)).permitAll()
+                .requestMatchers("/authorized", "/actuator/**", "/error").permitAll()
                 .anyRequest().authenticated())
             .exceptionHandling(e -> e.authenticationEntryPoint((req, res, ex) -> {
                 res.setStatus(HttpStatus.UNAUTHORIZED.value());

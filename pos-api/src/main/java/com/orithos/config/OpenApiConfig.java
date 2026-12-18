@@ -4,6 +4,7 @@ import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
 import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import org.springdoc.core.customizers.OpenApiCustomizer;
@@ -11,14 +12,19 @@ import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.method.HandlerMethod;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 /** Makes the runtime-generated OpenAPI document describe the API that actually runs. */
 @Configuration
 public class OpenApiConfig {
     private static final String BEARER_SCHEME = "bearerAuth";
+    private static final Set<String> GENERIC_SUMMARIES = Set.of("List", "Get", "Create", "Update", "Delete");
 
     @Bean
     public OpenAPI orithosOpenAPI() {
@@ -26,6 +32,7 @@ public class OpenApiConfig {
                 .info(apiInfo())
                 .servers(List.of(currentStoreServer()))
                 .components(new Components().addSecuritySchemes(BEARER_SCHEME, bearerScheme()))
+                .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME))
                 .tags(ApiDocumentation.swaggerTags());
     }
 
@@ -36,7 +43,7 @@ public class OpenApiConfig {
             ApiDocumentation.ApiTag tag = ApiDocumentation.tagFor(handlerMethod.getBeanType());
             operation.setTags(List.of(tag.name()));
             if (operation.getSummary() == null || operation.getSummary().isBlank()) {
-                String summary = ApiDocumentation.humanize(handlerMethod.getMethod().getName());
+                String summary = summaryFor(handlerMethod);
                 if (!summary.isBlank()) {
                     operation.setSummary(summary);
                 }
@@ -58,12 +65,58 @@ public class OpenApiConfig {
             }
             openApi.setInfo(apiInfo());
             openApi.setServers(List.of(currentStoreServer()));
+            openApi.setSecurity(List.of(new SecurityRequirement().addList(BEARER_SCHEME)));
             if (openApi.getComponents() == null) {
                 openApi.setComponents(new Components());
             }
             openApi.getComponents().addSecuritySchemes(BEARER_SCHEME, bearerScheme());
             openApi.setTags(ApiDocumentation.swaggerTags());
+            markPublicOperations(openApi);
         };
+    }
+
+    /** Operations outside the Bearer-protected surface carry an explicit empty security list. */
+    private static void markPublicOperations(OpenAPI openApi) {
+        if (openApi.getPaths() == null) {
+            return;
+        }
+        openApi.getPaths().forEach((path, item) -> {
+            if (item == null || !PublicApiRoutes.isPublic(path)) {
+                return;
+            }
+            item.readOperations().forEach(operation -> operation.setSecurity(List.of()));
+        });
+    }
+
+    private static String summaryFor(HandlerMethod handlerMethod) {
+        String base = ApiDocumentation.humanize(handlerMethod.getMethod().getName());
+        if (base.isBlank() || !GENERIC_SUMMARIES.contains(base)) {
+            return base;
+        }
+        String resource = resourceFor(handlerMethod.getBeanType());
+        return resource.isBlank() ? base : base + " " + resource;
+    }
+
+    private static String resourceFor(Class<?> controllerType) {
+        RequestMapping mapping = controllerType.getAnnotation(RequestMapping.class);
+        String path = "";
+        if (mapping != null) {
+            String[] values = mapping.value().length > 0 ? mapping.value() : mapping.path();
+            if (values.length > 0) {
+                path = values[0];
+            }
+        }
+        path = path.replaceFirst("^/api(?:/|$)", "");
+        int slash = path.indexOf('/');
+        if (slash >= 0) {
+            path = path.substring(0, slash);
+        }
+        path = path.replace('{', ' ').replace('}', ' ')
+                .replace(':', ' ').replace('-', ' ').replace('_', ' ').trim();
+        if (path.isBlank()) {
+            path = controllerType.getSimpleName().replaceFirst("Controller$", "");
+        }
+        return path.isBlank() ? "" : path.toLowerCase(Locale.ROOT);
     }
 
     private static Info apiInfo() {

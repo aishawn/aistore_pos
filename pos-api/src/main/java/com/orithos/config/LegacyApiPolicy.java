@@ -27,10 +27,38 @@ final class LegacyApiPolicy {
             "/api/ticket-templates", "/api/transferees", "/api/trashed-items", "/api/pos/v1",
             "/api/vendor-connections", "/api/webhooks");
 
+    /**
+     * Shopfront and sample-data handlers that still exist in the codebase but always answer
+     * HTTP 410. They must not be advertised as callable operations.
+     */
+    private static final Set<String> ALWAYS_GONE_GETS = Set.of(
+            "/api/integrations/shopfront/snapshot",
+            "/api/integrations/shopfront/data",
+            "/api/integrations/shopfront/match-status",
+            "/api/integrations/shopfront/sales:native-day-totals",
+            "/api/integrations/shopfront/sales:native-day-diff");
+    private static final Set<String> ALWAYS_GONE_POSTS = Set.of(
+            "/api/integrations/shopfront/products:split-aliases",
+            "/api/integrations/shopfront/products:import-unmapped",
+            "/api/integrations/shopfront/products:link-suppliers",
+            "/api/integrations/shopfront/sales:promote-native",
+            "/api/integrations/shopfront/purchase-orders:promote-native",
+            "/api/integrations/shopfront/mirror:sync-sale-money",
+            "/api/integrations/shopfront/mirror:copy",
+            "/api/tenant/sample-data/purge");
+
     private LegacyApiPolicy() {
     }
 
     static boolean isRetired(String path, String method) {
+        if ("GET".equalsIgnoreCase(method)
+                && (ALWAYS_GONE_GETS.contains(path)
+                || path.matches("/api/integrations/shopfront/import-runs/[0-9]+"))) {
+            return true;
+        }
+        if ("POST".equalsIgnoreCase(method) && ALWAYS_GONE_POSTS.contains(path)) {
+            return true;
+        }
         // Orders now have vendor-scoped Orithos handlers and are the native
         // purchasing ledger. Keep unrelated Classic endpoints behind the gate.
         if (path.equals("/api/orders") || path.startsWith("/api/orders/")) {

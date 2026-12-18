@@ -29,6 +29,7 @@ import com.orithos.tenant.TenantResolverFilter;
 import com.orithos.tenant.TenantSlugParser;
 import com.orithos.tenant.TenantShardRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
+import io.swagger.v3.oas.annotations.Operation;
 import io.jsonwebtoken.Claims;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
@@ -128,6 +129,34 @@ public class AuthController {
                 redirectHost, null));
     }
 
+    /**
+     * JSON token endpoint for scripts and server-side integrations. Unlike the browser
+     * {@code /api/auth/login} route, this path is not wrapped by the Next.js BFF and therefore
+     * returns the token pair in the response body.
+     */
+    @Operation(
+            summary = "Issue API access tokens",
+            description = "Returns accessToken and refreshToken in the JSON envelope for scripts. "
+                    + "Call it on a store host; the browser route POST /api/auth/login sets session cookies instead.")
+    @PostMapping("/token")
+    public ApiResult<TokenResponse> apiToken(@Valid @RequestBody LoginRequest req) {
+        ApiResult<TokenResponse> result = login(req);
+        if (result.data() == null || result.data().accessToken() == null) {
+            throw new BusinessException(40001,
+                    "API tokens are issued on a store host. Call this endpoint at https://<store>.orithos.com.au.");
+        }
+        return result;
+    }
+
+    /** Refreshes a token pair supplied in the request body without browser cookies. */
+    @Operation(
+            summary = "Refresh API access tokens",
+            description = "Rotates a token pair from POST /api/auth/token without using browser cookies.")
+    @PostMapping("/token/refresh")
+    public ApiResult<TokenResponse> apiTokenRefresh(@RequestBody Map<String, String> body) {
+        return refresh(body);
+    }
+
     @GetMapping("/staff")
     public ApiResult<LoginStaffResponse> loginStaff() {
         TenantHolder.ResolvedTenant tenant = TenantHolder.get();
@@ -213,7 +242,7 @@ public class AuthController {
         return ApiResult.ok(issueTokens(u, sessionOutletId, sessionId));
     }
 
-    @PostMapping("/logout")
+    @PostMapping({"/logout", "/token/logout"})
     public ApiResult<Void> logout(@RequestHeader(value = "Authorization", required = false) String header) {
         if (header != null && header.startsWith("Bearer ")) {
             try {

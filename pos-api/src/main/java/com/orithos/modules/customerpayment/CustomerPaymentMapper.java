@@ -8,14 +8,16 @@ import java.util.List;
 public interface CustomerPaymentMapper {
 
     @Select("""
+        <script>
         SELECT cp.*, pm.name AS payment_method_name, u.name AS user_name
         FROM customer_payment cp JOIN customer c ON c.id = cp.customer_id
         LEFT JOIN payment_method pm ON pm.id = cp.payment_method_id
         LEFT JOIN app_user u ON u.id = cp.user_id
         WHERE c.outlet_id = #{outletId}
-          AND (#{customerId} IS NULL OR cp.customer_id = #{customerId})
-          AND (#{status} IS NULL OR cp.status = #{status})
+          <if test="customerId != null"> AND cp.customer_id = #{customerId}</if>
+          <if test="status != null and status != ''"> AND cp.status = #{status}</if>
         ORDER BY cp.timestamp DESC LIMIT #{size} OFFSET #{offset}
+        </script>
         """)
     List<CustomerPayment> page(@Param("customerId") Long customerId,
                                @Param("status") String status,
@@ -23,9 +25,14 @@ public interface CustomerPaymentMapper {
                                @Param("size") int size,
                                @Param("offset") int offset);
 
-    @Select("SELECT COUNT(*) FROM customer_payment cp JOIN customer c ON c.id=cp.customer_id WHERE c.outlet_id=#{outletId} "
-            + "AND (#{customerId} IS NULL OR customer_id = #{customerId}) "
-            + "AND (#{status} IS NULL OR status = #{status})")
+    @Select("""
+        <script>
+        SELECT COUNT(*) FROM customer_payment cp JOIN customer c ON c.id=cp.customer_id
+        WHERE c.outlet_id=#{outletId}
+        <if test="customerId != null"> AND cp.customer_id = #{customerId}</if>
+        <if test="status != null and status != ''"> AND cp.status = #{status}</if>
+        </script>
+        """)
     long count(@Param("customerId") Long customerId, @Param("status") String status, @Param("outletId") Long outletId);
 
     @Select("""

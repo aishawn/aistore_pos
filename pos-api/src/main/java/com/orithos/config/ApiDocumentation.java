@@ -17,10 +17,13 @@ final class ApiDocumentation {
     static final String DESCRIPTION = """
             Internal API for the Orithos POS store application.
 
-            Authentication: the web application reaches the backend through the same-origin Next.js BFF,
-            which attaches the store session cookie. Direct API clients send the access token returned by
-            POST /api/auth/login as `Authorization: Bearer <accessToken>`. Public routes such as
-            /api/auth/login and /api/public/** and service-token integration callbacks use their own rules.
+            Authentication: direct API clients call POST /api/auth/token with a store user's credentials
+            and receive `accessToken` and `refreshToken` in the JSON envelope. Send
+            `Authorization: Bearer <accessToken>` on each request and refresh with
+            POST /api/auth/token/refresh. The web application's POST /api/auth/login route goes through
+            the Next.js BFF and sets HttpOnly session cookies instead of returning tokens in the body.
+            Public routes and service-token integration callbacks use their own credentials; operations
+            marked with an empty security requirement do not accept the store-user Bearer token.
 
             Scope and permissions: store operations derive the vendor and outlet scope from the
             authenticated user. Role permissions still apply; a valid token does not grant access to
@@ -37,27 +40,27 @@ final class ApiDocumentation {
 
     static final List<ApiTag> TAGS = List.of(
             new ApiTag("Auth & account",
-                    "Sign-in, token refresh, account-to-store access, users, and roles."),
+                    "API token issuance, sign-in, token refresh, account-to-store access, users, roles, and permissions."),
             new ApiTag("Catalog & inventory",
                     "Products, classifications, supplier product offers, inventory levels, adjustments, and inventory history."),
             new ApiTag("Pricing & promotions",
-                    "Price lists, tax rates, promotions, competitor prices, and bulk or future price changes."),
+                    "Price lists, price sets, tax rates, buying periods, competitor prices, and promotion categories."),
             new ApiTag("Sales & checkout",
                     "Sell screen, checkout quotes, sales history, refunds, and receipt expiry review."),
             new ApiTag("Registers & payments",
                     "Register sessions, closures, payment methods, EFTPOS connectors, and sale keys."),
-            new ApiTag("Customers & gift cards",
-                    "Customers, groups, account payments, statements, and gift cards."),
+            new ApiTag("Customers & accounts",
+                    "Customers, customer groups, account payment history, and statements."),
             new ApiTag("Purchasing & suppliers",
-                    "Suppliers, purchase orders, receiving, order reviews, and supply-chain planning."),
+                    "Suppliers, purchase orders, receiving, and supply-chain planning."),
             new ApiTag("Reports & analytics",
                     "Store sales, purchasing, and profit reports."),
             new ApiTag("AI & insights",
                     "Assistant, forecasts, replenishment, invoice capture, retail shadow, and wine guidance."),
             new ApiTag("Integrations & sync",
-                    "Shopfront sync, data-source connectors, host and vendor connections, sync health, and webhooks."),
+                    "Shopfront sync, data-source connectors, and sync health. Service callbacks use dedicated integration tokens."),
             new ApiTag("Settings & configuration",
-                    "Store, company, receipt and label templates, displays, notifications, and devices."),
+                    "Store, company, push and import settings, receipts, label templates, displays, and outlets."),
             new ApiTag("Platform & public",
                     "Store provisioning, platform operations and audit, public sign-up, and runtime version."));
 
@@ -113,7 +116,7 @@ final class ApiDocumentation {
                 "RetailRegisterController", "RegisterController", "RegisterClosureController",
                 "RegisterPaymentMethodController", "RetailPaymentMethodController", "PaymentMethodController",
                 "RetailEftposController", "EftposConnectorController", "SaleKeysController");
-        assign(map, "Customers & gift cards",
+        assign(map, "Customers & accounts",
                 "CustomerController", "CustomerPaymentController", "GiftCardController", "StatementController");
         assign(map, "Purchasing & suppliers",
                 "SupplierController", "OrderController", "OrderReviewController", "SupplyChainController");

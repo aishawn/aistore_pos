@@ -7,6 +7,7 @@ import io.swagger.v3.oas.models.Paths;
 import org.junit.jupiter.api.Test;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.bind.annotation.RequestMapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,6 +28,13 @@ class OpenApiConfigTest {
         paths.addPathItem("/api/sales", new PathItem().post(new Operation()));
         paths.addPathItem("/api/sales/checkout", new PathItem().post(new Operation()));
         paths.addPathItem("/api/sales/{saleId}/refunds", new PathItem().post(new Operation()));
+        paths.addPathItem("/api/auth/token", new PathItem().post(new Operation()));
+        paths.addPathItem("/api/public/version", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/auth/token/logout", new PathItem().post(new Operation()));
+        paths.addPathItem("/api/integrations/shopfront/snapshot", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/integrations/shopfront/products:split-aliases",
+                new PathItem().post(new Operation()));
+        paths.addPathItem("/api/tenant/sample-data/purge", new PathItem().post(new Operation()));
         paths.addPathItem("/api/registers/{registerId}",
                 new PathItem()
                         .get(new Operation())
@@ -43,6 +51,9 @@ class OpenApiConfigTest {
         assertTrue(openApi.getPaths().containsKey("/api/products"));
         assertTrue(openApi.getPaths().containsKey("/api/sales/checkout"));
         assertTrue(openApi.getPaths().containsKey("/api/sales/{saleId}/refunds"));
+        assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/snapshot"));
+        assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/products:split-aliases"));
+        assertFalse(openApi.getPaths().containsKey("/api/tenant/sample-data/purge"));
 
         PathItem register = openApi.getPaths().get("/api/registers/{registerId}");
         assertNotNull(register.getGet());
@@ -52,6 +63,13 @@ class OpenApiConfigTest {
         assertEquals(ApiDocumentation.VERSION, openApi.getInfo().getVersion());
         assertEquals("/", openApi.getServers().getFirst().getUrl());
         assertNotNull(openApi.getComponents().getSecuritySchemes().get("bearerAuth"));
+        assertNotNull(openApi.getSecurity());
+        assertTrue(openApi.getSecurity().stream()
+                .anyMatch(requirement -> requirement.containsKey("bearerAuth")));
+        assertTrue(openApi.getPaths().get("/api/auth/token").getPost().getSecurity().isEmpty());
+        assertTrue(openApi.getPaths().get("/api/public/version").getGet().getSecurity().isEmpty());
+        assertNull(openApi.getPaths().get("/api/auth/token/logout").getPost().getSecurity());
+        assertNull(openApi.getPaths().get("/api/products").getGet().getSecurity());
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
     }
 
@@ -75,7 +93,7 @@ class OpenApiConfigTest {
         new OpenApiConfig().orithosOperationCustomizer().customize(operation, handler);
 
         assertEquals(java.util.List.of("Catalog & inventory"), operation.getTags());
-        assertEquals("List", operation.getSummary());
+        assertEquals("List stocktakes", operation.getSummary());
     }
 
     @Test
@@ -86,6 +104,7 @@ class OpenApiConfigTest {
         assertNull(tag.description());
     }
 
+    @RequestMapping("/api/stocktakes")
     static class StocktakeController {
         public void list() {
         }

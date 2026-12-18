@@ -383,4 +383,29 @@ class LegacyApiWriteProtectionFilterTest {
         assertEquals(200, response.getStatus());
         assertSame(request, (ServletRequest) chain.getRequest());
     }
+
+    @Test
+    void alwaysGoneShopfrontAndSampleDataHandlersAreRetiredAtTheGate() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String[] route : new String[][]{
+                {"GET", "/api/integrations/shopfront/snapshot"},
+                {"GET", "/api/integrations/shopfront/data"},
+                {"GET", "/api/integrations/shopfront/match-status"},
+                {"GET", "/api/integrations/shopfront/import-runs/7"},
+                {"GET", "/api/integrations/shopfront/sales:native-day-totals"},
+                {"GET", "/api/integrations/shopfront/sales:native-day-diff"},
+                {"POST", "/api/integrations/shopfront/products:split-aliases"},
+                {"POST", "/api/integrations/shopfront/products:import-unmapped"},
+                {"POST", "/api/integrations/shopfront/products:link-suppliers"},
+                {"POST", "/api/integrations/shopfront/sales:promote-native"},
+                {"POST", "/api/integrations/shopfront/purchase-orders:promote-native"},
+                {"POST", "/api/integrations/shopfront/mirror:sync-sale-money"},
+                {"POST", "/api/integrations/shopfront/mirror:copy"},
+                {"POST", "/api/tenant/sample-data/purge"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

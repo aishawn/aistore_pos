@@ -139,7 +139,7 @@ export default function AccountSecurityPage() {
 
 function DeveloperApiPanel() {
   const base = "https://<store-host>";
-  const loginExample = `curl -s -X POST "${base}/api/auth/login" \\
+  const loginExample = `curl -s -X POST "${base}/api/auth/token" \\
   -H "Content-Type: application/json" \\
   -d '{"username":"api-user","password":"<password>"}'`;
   const callExample = `curl -s "${base}/api/products?page=1&size=20" \\
@@ -152,9 +152,10 @@ function DeveloperApiPanel() {
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Developer &amp; API</h2>
           <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
             Call this store&apos;s internal API from a script or integration. Access uses a dedicated store
-            user&apos;s session token; the user&apos;s store scope and role permissions apply to every request.
-            Replace <code className="text-[var(--oh-text)]">&lt;store-host&gt;</code> with the host shown in
-            your browser&apos;s address bar.
+            user&apos;s token issued by <code className="text-[var(--oh-text)]">POST /api/auth/token</code>; the
+            user&apos;s store scope and role permissions apply to every request. Replace{" "}
+            <code className="text-[var(--oh-text)]">&lt;store-host&gt;</code> with the host shown in your
+            browser&apos;s address bar.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -183,7 +184,7 @@ function DeveloperApiPanel() {
               . Ask an administrator if you cannot manage users.
             </li>
             <li>
-              Call <code className="text-[var(--oh-text)]">POST /api/auth/login</code> with that user&apos;s
+              Call <code className="text-[var(--oh-text)]">POST /api/auth/token</code> with that user&apos;s
               username and password. The response includes{" "}
               <code className="text-[var(--oh-text)]">data.accessToken</code> and{" "}
               <code className="text-[var(--oh-text)]">data.refreshToken</code>.
@@ -194,11 +195,13 @@ function DeveloperApiPanel() {
               every store API request.
             </li>
             <li>
-              Access tokens expire; the login response&apos;s{" "}
+              Access tokens expire; the token response&apos;s{" "}
               <code className="text-[var(--oh-text)]">expiresIn</code> gives the lifetime in seconds. Use{" "}
-              <code className="text-[var(--oh-text)]">POST /api/auth/refresh</code> with the{" "}
-              <code className="text-[var(--oh-text)]">refreshToken</code> to get a new pair. Store the new
-              refresh token after each refresh.
+              <code className="text-[var(--oh-text)]">POST /api/auth/token/refresh</code> with the{" "}
+              <code className="text-[var(--oh-text)]">refreshToken</code> in the request body to get a new pair.
+              Store the new refresh token after each refresh. Revoke the session with{" "}
+              <code className="text-[var(--oh-text)]">POST /api/auth/token/logout</code> and the access token as a
+              Bearer credential.
             </li>
           </ol>
         </div>
@@ -212,6 +215,11 @@ function DeveloperApiPanel() {
             <li>
               Long-lived API keys are not issued in this release. Partner integrations are provisioned
               separately by Orithos.
+            </li>
+            <li>
+              The browser sign-in route <code className="text-[var(--oh-text)]">POST /api/auth/login</code> sets
+              HttpOnly session cookies and does not return tokens in JSON. Scripts and integrations should use{" "}
+              <code className="text-[var(--oh-text)]">POST /api/auth/token</code>.
             </li>
             <li>
               Server-side calls need no browser origin. If a browser client on another origin calls the API,
