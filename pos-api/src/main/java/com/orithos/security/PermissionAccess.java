@@ -54,6 +54,10 @@ public class PermissionAccess {
     public boolean hasPermission(String safeName) {
         AuthUser current = CurrentUser.get();
         if (current == null) return false;
+        // API token scopes are enforced centrally by ApiTokenAuthenticationFilter
+        // at the module and HTTP-method level. Inside an allowed module the
+        // store-role permission tables do not apply to a service credential.
+        if (current.apiToken()) return true;
         if (current.admin()) return true;
         Long id = current.id();
         if (id == null) return false;

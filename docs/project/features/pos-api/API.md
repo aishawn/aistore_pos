@@ -12,9 +12,19 @@ returns the `{ code, message, data }` envelope. Direct clients use the access to
 `POST /api/auth/token` as a Bearer token. Browser sign-in continues to use `POST /api/auth/login`,
 which sets HttpOnly session cookies through the Next.js BFF and does not return tokens in the JSON body.
 
+For long-running integrations, create a scoped store API token in
+`Settings → Account → Developer & API` (or `POST /api/api-tokens` with a signed-in user that has
+`settings.integrations`). Send the one-time `orithos_sk_...` value as
+`Authorization: Bearer orithos_sk_...`. API tokens are bound to one store and outlet, carry module
+`read`/`write` scopes, expire, and can be revoked immediately. Each token defaults to 120 requests per
+minute and 10,000 requests per day; exhausted limits return HTTP 429 with `Retry-After`. Token
+management, account/staff/platform routes and administrator-only operations require a signed-in user
+session rather than an API token. See [internal-api.md](internal-api.md) for the scope catalog and audit
+model.
+
 The public developer entry point is the brand site at <https://orithos.com.au/api-docs>; the POS
 `/api-docs` route now redirects there. Each store's `/openapi.json` remains the live generated OpenAPI
 document. Spring controller routes that the native-pos-only gate answers with HTTP 410 are excluded from
-the generated document. Partner integrations remain separate and are provisioned by Orithos; they are not
-issued through this application API. See [internal-api.md](internal-api.md) for the current coverage
-inventory and remaining gaps.
+the generated document. Self-serve scoped API tokens are available through this application API; contracted
+partner SLAs, onboarding and higher-volume quotas remain separate. See
+[internal-api.md](internal-api.md) for the current coverage inventory and remaining gaps.

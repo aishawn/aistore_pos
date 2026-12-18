@@ -1,6 +1,7 @@
 package com.orithos.config;
 
 import com.orithos.common.ApiResult;
+import com.orithos.modules.apikey.ApiTokenAuthenticationFilter;
 import com.orithos.security.JwtAuthenticationFilter;
 import com.orithos.posapi.PosApiTokenFilter;
 import com.orithos.tenant.TenantMatchFilter;
@@ -34,6 +35,7 @@ public class SecurityConfig {
     private final TenantResolverFilter tenantResolverFilter;
     private final TenantMatchFilter tenantMatchFilter;
     private final LegacyApiWriteProtectionFilter nativePosOnlyModeFilter;
+    private final ApiTokenAuthenticationFilter apiTokenAuthenticationFilter;
     private final PosApiTokenFilter posApiTokenFilter;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -50,11 +52,13 @@ public class SecurityConfig {
                           TenantResolverFilter tenantResolverFilter,
                           TenantMatchFilter tenantMatchFilter,
                           LegacyApiWriteProtectionFilter nativePosOnlyModeFilter,
+                          ApiTokenAuthenticationFilter apiTokenAuthenticationFilter,
                           PosApiTokenFilter posApiTokenFilter) {
         this.jwtFilter = jwtFilter;
         this.tenantResolverFilter = tenantResolverFilter;
         this.tenantMatchFilter = tenantMatchFilter;
         this.nativePosOnlyModeFilter = nativePosOnlyModeFilter;
+        this.apiTokenAuthenticationFilter = apiTokenAuthenticationFilter;
         this.posApiTokenFilter = posApiTokenFilter;
     }
 
@@ -92,6 +96,15 @@ public class SecurityConfig {
         return reg;
     }
 
+    /** The API token filter must only run inside the Security chain, after tenant resolution. */
+    @Bean
+    public FilterRegistrationBean<ApiTokenAuthenticationFilter> apiTokenFilterRegistration(
+            ApiTokenAuthenticationFilter filter) {
+        FilterRegistrationBean<ApiTokenAuthenticationFilter> reg = new FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
+    }
+
     @Bean
     public FilterRegistrationBean<RequestCorrelationFilter> requestCorrelationRegistration(
             RequestCorrelationFilter filter) {
@@ -123,8 +136,9 @@ public class SecurityConfig {
             .addFilterBefore(requestCorrelationFilter, TenantResolverFilter.class)
             .addFilterBefore(nativePosOnlyModeFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
-            .addFilterAfter(posApiTokenFilter, JwtAuthenticationFilter.class)
-            .addFilterAfter(tenantMatchFilter, JwtAuthenticationFilter.class);
+            .addFilterAfter(apiTokenAuthenticationFilter, JwtAuthenticationFilter.class)
+            .addFilterAfter(posApiTokenFilter, ApiTokenAuthenticationFilter.class)
+            .addFilterAfter(tenantMatchFilter, PosApiTokenFilter.class);
         return http.build();
     }
 

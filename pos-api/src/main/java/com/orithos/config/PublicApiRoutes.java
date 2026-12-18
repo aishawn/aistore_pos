@@ -10,7 +10,7 @@ import java.util.List;
  * between Spring Security and the OpenAPI publisher prevents the documentation from claiming a
  * Bearer requirement that the runtime does not have.</p>
  */
-final class PublicApiRoutes {
+public final class PublicApiRoutes {
     private static final List<String> PERMIT_ALL = List.of(
             "/api/auth/login",
             "/api/auth/staff",
@@ -35,7 +35,7 @@ final class PublicApiRoutes {
         return PERMIT_ALL;
     }
 
-    static boolean isPublic(String path) {
+    public static boolean isPublic(String path) {
         return PERMIT_ALL.stream().anyMatch(pattern -> matches(pattern, path));
     }
 

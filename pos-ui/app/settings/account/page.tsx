@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { StoreConnectionStatus } from "@/components/admin/StoreConnectionStatus";
 import { StoreOutletsSummary } from "@/components/StoreOutletsSummary";
 import { SettingsPage, SettingsSubTabs } from "@/components/admin/SettingsPage";
+import { ApiTokensPanel } from "@/components/admin/ApiTokensPanel";
 
 export default function AccountSecurityPage() {
   const params = useSearchParams();
@@ -151,9 +152,11 @@ function DeveloperApiPanel() {
         <div className="max-w-2xl">
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Developer &amp; API</h2>
           <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
-            Call this store&apos;s internal API from a script or integration. Access uses a dedicated store
-            user&apos;s token issued by <code className="text-[var(--oh-text)]">POST /api/auth/token</code>; the
-            user&apos;s store scope and role permissions apply to every request. Replace{" "}
+            Call this store&apos;s internal API from a script or integration. Long-running integrations
+            should use a scoped API token; short-lived scripts can exchange a store user&apos;s credentials
+            for a session token at <code className="text-[var(--oh-text)]">POST /api/auth/token</code>.
+            Store scope applies to every request; session tokens keep role permissions, while API tokens
+            use their module scopes. Replace{" "}
             <code className="text-[var(--oh-text)]">&lt;store-host&gt;</code> with the host shown in your
             browser&apos;s address bar.
           </p>
@@ -168,9 +171,13 @@ function DeveloperApiPanel() {
         </div>
       </div>
 
+      <div className="mt-5">
+        <ApiTokensPanel />
+      </div>
+
       <div className="mt-5 grid gap-5 border-t border-[var(--oh-border)] pt-5 lg:grid-cols-2">
         <div>
-          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Get an access token</h3>
+          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Get a short-lived session token</h3>
           <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-6 text-[var(--oh-muted)]">
             <li>
               Create a dedicated store user in{" "}
@@ -209,12 +216,17 @@ function DeveloperApiPanel() {
           <h3 className="text-sm font-semibold text-[var(--oh-text)]">Current limits</h3>
           <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-6 text-[var(--oh-muted)]">
             <li>
-              This is the internal store API, not a partner integration credential. Do not use a shared
-              administrator account for an integration.
+              Use a scoped API token for long-running integrations. Do not use a shared administrator
+              account for an integration.
             </li>
             <li>
-              Long-lived API keys are not issued in this release. Partner integrations are provisioned
-              separately by Orithos.
+              API tokens are bound to this store and your current outlet, use module-level read/write
+              scopes, and can be revoked immediately. Each token defaults to 120 requests per minute and
+              10,000 requests per day.
+            </li>
+            <li>
+              Administrator-only operations and account, staff and platform management require a
+              signed-in user; they are not available to API tokens.
             </li>
             <li>
               The browser sign-in route <code className="text-[var(--oh-text)]">POST /api/auth/login</code> sets
@@ -230,6 +242,7 @@ function DeveloperApiPanel() {
       </div>
 
       <div className="mt-5 grid gap-3 border-t border-[var(--oh-border)] pt-5">
+        <div className="text-sm font-semibold text-[var(--oh-text)]">Short-lived user session examples</div>
         <div>
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
             1. Exchange user credentials for a token

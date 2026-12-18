@@ -6,6 +6,6 @@
 
 当前门店应用内部 API 的完整性和文档状态见 [internal-api.md](internal-api.md)（2026-12-18 检查）。公开文档入口为品牌站 <https://orithos.com.au/api-docs>；POS 的 `/api-docs` 已移除并重定向到该页。实时机器可读文档仍为门店的 `/openapi.json`；它由后端 Spring 控制器生成，不是旧外部 API 的静态 YAML。
 
-门店 `Settings → Account → Developer & API` 提供内部 API 的访问步骤、文档和 OpenAPI 链接。当前访问凭证是专用门店用户的会话令牌：脚本调用 `POST /api/auth/token` 取得 `accessToken` / `refreshToken` 后使用 Bearer 访问；浏览器继续使用 `POST /api/auth/login` 的 HttpOnly Cookie 会话。长期 API Key 尚未开放。
+门店 `Settings → Account → Developer & API` 提供内部 API 的访问步骤、文档和 OpenAPI 链接。长期集成应创建 **scoped API Token**：管理员或有 `settings.integrations` 权限的用户在页面或 `POST /api/api-tokens` 创建，令牌只在创建时展示一次，保存 SHA-256 哈希；绑定门店与当前门店 outlet，按模块提供 `module:read` / `module:write` scope，可设置过期时间并立即撤销，默认限流 120 次/分钟、10,000 次/日，并记录创建、撤销和请求审计。短生命周期脚本仍可调用 `POST /api/auth/token` 取得用户会话 `accessToken` / `refreshToken`；浏览器继续使用 `POST /api/auth/login` 的 HttpOnly Cookie 会话。用户会话令牌和 API Token 都不能越过门店与 outlet 范围。
 
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。

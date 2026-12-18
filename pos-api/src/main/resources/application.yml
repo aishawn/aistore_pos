@@ -107,6 +107,12 @@ app:
   cors:
     # 允许调用本 API 的前端来源，逗号分隔；支持通配 https://*.orithos.com.au
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://*.localhost:3000}
+  api-tokens:
+    # Long-lived scoped store API tokens. Override per token when creating one.
+    rate-limit-per-minute: ${API_TOKEN_RATE_LIMIT_PER_MINUTE:120}
+    daily-quota: ${API_TOKEN_DAILY_QUOTA:10000}
+    default-expiry-days: ${API_TOKEN_DEFAULT_EXPIRY_DAYS:365}
+    audit-retention-days: ${API_TOKEN_AUDIT_RETENTION_DAYS:90}
   tenant:
     base-domain: ${APP_TENANT_BASE_DOMAIN:orithos.com.au}
     reserved-slugs: ${APP_TENANT_RESERVED_SLUGS:www,app,api,odoo,cdn,support,mail,status}

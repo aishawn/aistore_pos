@@ -70,6 +70,14 @@ class OpenApiConfigTest {
         assertTrue(openApi.getPaths().get("/api/public/version").getGet().getSecurity().isEmpty());
         assertNull(openApi.getPaths().get("/api/auth/token/logout").getPost().getSecurity());
         assertNull(openApi.getPaths().get("/api/products").getGet().getSecurity());
+        assertEquals("catalog:read", openApi.getPaths().get("/api/products").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("sales:write", openApi.getPaths().get("/api/sales/checkout").getPost()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("public", openApi.getPaths().get("/api/public/version").getGet()
+                .getExtensions().get("x-api-token-access"));
+        assertEquals("session-only", openApi.getPaths().get("/api/auth/token/logout").getPost()
+                .getExtensions().get("x-api-token-access"));
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
     }
 

@@ -1,7 +1,8 @@
 # 门店应用内部 API 检查（2026-12-18）
 
-本页记录 Orithos POS 门店应用内部 API 的文档与功能覆盖检查。这里区分两件事：面向已登录门店应用的
-内部 API，以及已退役的 `/api/pos/v1` 外部 API。内部 API 不是对外合作伙伴 API。
+本页记录 Orithos POS 门店应用内部 API 的文档与功能覆盖检查。这里区分两件事：面向门店应用及其
+长期集成的内部 API，以及已退役的 `/api/pos/v1` 外部 API。内部 API 现在提供可自助创建的
+scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、接入与配额需单独约定。
 
 ## 文档入口迁移（2026-12-18）
 
@@ -17,12 +18,13 @@
   `OpenAPI definition`、版本 `v0`，`servers` 指向内部地址 `http://backend:8080`；612 个操作没有
   summary、description 或安全方案，103 个标签是控制器类名。更严重的是其中 175 个操作实际被
   `LegacyApiWriteProtectionFilter` 返回 HTTP 410，却被 OpenAPI 当成可调用接口发布。
-- **功能覆盖：覆盖门店日常主流程，但不是“全门店功能”且不是公开 API。** 同一份生产文档中 437 个
-  操作可调用，覆盖认证/账户、商品、价格、库存、销售收银、班次/支付、客户、采购、报表、AI、集成、
-  设置和平台管理。库存盘点、webhooks、礼品卡、促销、通知、票据模板、部分客户/供应链/报表写入等
-  175 个操作仍被原生账本保护闸门关闭，不能通过 API 使用。
-- **对外部集成：不提供。** `/api/pos/v1` 全部返回 HTTP 410，没有外部 API token 或资源读取契约；
-  合作伙伴接入需 Orithos 单独签约和开通，当前应用 API 文档不构成对外承诺。
+- **功能覆盖：覆盖门店日常主流程，但不是“全门店功能”且不是公开 API。** 初次检查时同一份生产文档中
+  437 个操作可调用（后续稳定性和退役清理后为 426 个），覆盖认证/账户、商品、价格、库存、销售收银、
+  班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点、webhooks、礼品卡、促销、通知、
+  票据模板、部分客户/供应链/报表写入等 175 个操作仍被原生账本保护闸门关闭，不能通过 API 使用。
+- **对外部集成：旧外部契约不恢复，内部 API 提供 self-serve scoped token。** `/api/pos/v1` 全部返回
+  HTTP 410。门店内部 API 现在可以用长期、可撤销、按模块授权的 API Token 访问；但接入仍是门店
+  范围，不构成合作伙伴级 SLA，合作伙伴接入由 Orithos 单独约定。
 
 ## 修改前证据
 
@@ -59,7 +61,8 @@
 - 扩充门店 `/api-docs` 页面：说明认证方式、租户/权限范围、响应信封、分页字段、基础 URL、当前
   模块目录，以及旧 API 退役状态。
 - 把 Settings → Account → **Developer & API** 从占位提示改为可操作页面：提供 API 文档、OpenAPI
-  JSON、专用用户获取访问令牌的步骤和 curl 示例。当前没有长期 API Key 发放。
+  JSON、专用用户获取访问令牌的步骤和 curl 示例。（当时尚未发放长期 API Key；scoped API Token 已在
+  第三轮实施，见下文。）
 - 新增后端单测覆盖 OpenAPI 元数据、退役操作过滤、模块标签和现有门禁行为；现有
   `LegacyApiWriteProtectionFilterTest` 保持通过。
 
@@ -105,7 +108,8 @@ ESLint 通过。
 
 - 仍保留的 426 个操作目前主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
 - 175 个受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
-- 合作伙伴 API 是否恢复、开放哪些资源与 scope，需要单独的产品和安全决策；本轮没有创建对外 API。
+- scoped API Token 已建立；下一步仍需决定是否开放 OAuth2 / 外部 IdP、更细粒度 scope、配额计费，
+  以及 175 个受门禁域的原生实现优先级。
 
 ## 稳定性与准确性复查（2026-12-18 第二轮）
 
@@ -151,6 +155,55 @@ ESLint 通过。
 - 品牌站 `/api-docs`、Demo/SKR 的 `Settings → Account → Developer & API` 都显示新的 JSON 令牌
   流程；品牌页在桌面和 390px 视口无横向溢出。
 
+## scoped API Token 与速率限制（2026-12-18 第三轮）
+
+面向长期集成的 scoped API Token 已落地，不再要求共享门店用户密码，也不复用已退役的
+`/api/pos/v1` 令牌契约：
+
+- **密钥与存储**：令牌格式为 `orithos_sk_<24 hex prefix>_<64 hex secret>`，由 32 字节强随机数生成；
+  数据库只保存 prefix 与 SHA-256 哈希，创建响应是唯一一次展示完整令牌的时机。比较哈希使用
+  constant-time（`MessageDigest.isEqual`）。
+- **绑定范围**：令牌绑定创建时的 vendor、outlet 和创建用户；门店 host 必须与令牌 vendor 一致，
+  跨店返回 403（`40310`）。创建用户被删除后令牌立即不可用；密码修改或角色变更不会改变令牌权限，
+  因为令牌权限由自身 scope 决定，撤销由管理员显式执行。
+- **模块 scope**：支持 `catalog`、`inventory`、`pricing`、`sales`、`registers`、`customers`、
+  `purchasing`、`reports`、`ai`、`integrations`、`settings` 共 11 个模块，每个模块提供
+  `module:read` 与 `module:write`；write 包含 read。运行时按 `/api/<segment>` 的模块映射和 HTTP
+  方法（GET/HEAD/OPTIONS 为读，其余为写）统一校验，未映射路径默认拒绝，避免新控制器绕过 scope。
+- **边界**：`/api/auth`、`/api/account`、`/api/users`、`/api/roles`、`/api/permissions`、
+  `/api/platform`、`/api/tenant` 和 `/api/api-tokens` 仅限已登录用户，API Token 返回 403；
+  `AdminAccess.requireAdmin()` 的仅管理员操作也仍需用户会话。
+- **管理接口**：`GET /api/api-tokens/scopes`、`GET /api/api-tokens`、`POST /api/api-tokens`、
+  `POST /api/api-tokens/{id}/revoke`、`GET /api/api-tokens/{id}/audit`。管理需要登录用户具备
+  `settings.integrations`（管理员默认具备）；创建可设置 0–3650 天过期、单令牌每分钟/每日额度。
+- **速率限制与配额**：Redis 按 vendor + token id 计数；默认 120 次/分钟、10,000 次/日，可通过
+  `API_TOKEN_RATE_LIMIT_PER_MINUTE` / `API_TOKEN_DAILY_QUOTA` 调整，单令牌创建时可覆盖。超限返回
+  HTTP 429、`Retry-After` 和 `{ code:42900, ... }` 信封；响应附带
+  `X-RateLimit-Limit/Remaining`、`X-Daily-Quota-Limit/Remaining`。Redis 不可用时按可用性优先放行，
+  并记录告警。
+- **审计**：`api_access_token_audit` 记录创建、撤销、每次已认证请求、鉴权失败（prefix 命中时）、
+  scope 拒绝和限流拒绝，包含 token id、vendor/outlet、动作、method、path、HTTP 状态、IP、
+  correlation id 和耗时；默认保留 90 天（`API_TOKEN_AUDIT_RETENTION_DAYS`），由定时任务清理。
+- **OpenAPI**：`bearerAuth` 现在同时描述用户会话令牌和 `orithos_sk_...` API Token；每个操作增加
+  `x-api-token-scope` 或 `x-api-token-access`（`public` / `session-only` / `unavailable`）。
+- **UI**：`Settings → Account → Developer & API` 增加令牌列表、创建（模块 scope、过期时间）、
+  一次性令牌展示、撤销、最近使用时间和活动审计查看。
+
+本地验证：
+
+- 后端定向测试：codec、scope 映射、令牌创建参数校验、认证过滤链、权限边界和 OpenAPI 扩展通过。
+- 使用临时 PostgreSQL 实例跑通创建 → 认证 → 请求审计 → 撤销 → 撤销后拒绝的真实 SQL 流程；
+  临时数据库和测试程序均已删除。
+- 本地完整 Spring Boot 上下文（临时 PostgreSQL 18 + Redis DB 15）通过
+  `X-Orithos-Tenant-Slug` 的 store 上下文跑通：11 个 scope 组、创建 100 字符令牌、
+  跨店 403（40310）、只读令牌写请求 403（40301）、用户/管理接口 403（40302）、
+  2 次/分钟令牌的 200/200/429、撤销后 401、列表不含明文、审计含
+  `created/auth_failed/request/scope_denied/revoked`。该验证还发现并修复了
+  `AI_ENABLED=false` 时 `AiProperties` 缺失和 OpenAI 模型自动配置仍要求 API key 的启动问题；
+  AI 开启和关闭两种模式均已本地启动成功。
+- POS 前端 `next typegen`、`tsc --noEmit` 和定向 ESLint 通过。
+- 尚未做生产写入验证；上线后只做只读、令牌生命周期和限流边界验证。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -162,28 +215,32 @@ ESLint 通过。
 - 修正 server URL、标题、版本、说明、安全方案、业务模块标签和生成式摘要。
 - 文档页说明认证、响应信封、租户范围、当前模块和退役边界。
 
-### 阶段 1：API 访问与协作
+### 阶段 1：API 访问与协作（scoped API Token 已实施）
 
-当前可用路径（已写入 Developer & API 页面）：
+当前可用 / 已实施：
 
-1. 管理员在 Settings → Users 创建专用门店用户，并在 Settings → Roles 分配最小权限。
-2. 脚本调用 `POST /api/auth/token`，从 JSON 响应取得 `accessToken` 和 `refreshToken`；浏览器继续使用
-   `POST /api/auth/login` 下发的 HttpOnly Cookie 会话。
-3. 请求头使用 `Authorization: Bearer <accessToken>`；过期后用 `POST /api/auth/token/refresh` 换取新令牌，
-   需要撤销时用 `POST /api/auth/token/logout`。
-4. 访问令牌默认 24 小时（可用 `JWT_ACCESS_TOKEN_TTL_MINUTES` 配置）；刷新令牌默认 365 天。
-5. 浏览器跨域调用还要求部署端把来源加入 `CORS_ALLOWED_ORIGINS`；服务端脚本调用不受浏览器 CORS 影响。
+1. 长期集成：管理员或有 `settings.integrations` 权限的用户在
+   `Settings → Account → Developer & API` 创建 scoped API Token，或通过登录会话调用
+   `POST /api/api-tokens`。令牌只展示一次；绑定 vendor/outlet/创建用户；按 11 个模块授予
+   `read` / `write`；可设置过期、单令牌速率和日配额；可立即撤销并查看审计。
+2. 短生命周期脚本：仍可用专用门店用户调用 `POST /api/auth/token` 取得 `accessToken` /
+   `refreshToken`，通过 Bearer 访问；过期后用 `POST /api/auth/token/refresh`，撤销用
+   `POST /api/auth/token/logout`。访问令牌默认 24 小时、刷新令牌默认 365 天。
+3. 浏览器：继续使用 `POST /api/auth/login` 的 HttpOnly Cookie 会话。
+4. 浏览器跨域调用要求部署端把来源加入 `CORS_ALLOWED_ORIGINS`；服务端脚本调用不受浏览器 CORS 影响。
 
-建议下一步：**scoped API Token（需 owner 确认后单独实施）**
+设计与边界：
 
-- 目的：让同事或脚本不共享用户密码，可独立撤销，并按范围限制能力。
-- 安全设计：高熵随机令牌，只保存哈希，页面只展示一次；绑定 user/vendor/outlet；继承活用户权限；
-  提供只读/读写两种 scope；支持 30/90/365 天过期、`last_used_at`、`revoked_at` 和创建/撤销审计。
-- 失效规则：用户删除、密码修改、角色变更或令牌撤销后立即失效；跨店请求返回 403；只读令牌拒绝写请求。
-- 接口与 UI：Settings → Account → Developer & API 增加令牌列表、创建、撤销；后端提供创建/列表/撤销
-  接口；OpenAPI 增加 `bearerAuth` 示例。
-- 不采用的方案：把现有用户 JWT 直接延长有效期、把令牌写进前端代码、或复用旧 `/api/pos/v1` 的外部
-  token 契约。
+- 令牌哈希存储（SHA-256）、高熵随机、constant-time 比较；不把现有用户 JWT 延长有效期，不把令牌写进
+  前端代码，也不复用旧 `/api/pos/v1` 外部 token 契约。
+- 令牌权限由模块 scope 决定，不继承创建用户的角色权限；创建用户被删除后令牌失效，密码修改或角色
+  变更不自动改变令牌 scope。
+- `/api/account`、`/api/users`、`/api/roles`、`/api/auth`、`/api/platform`、`/api/tenant` 和
+  `/api/api-tokens` 需要已登录用户会话；仅管理员操作同样需要用户会话。
+- 限流默认 120 次/分钟、10,000 次/日，超过返回 429 和 `Retry-After`；审计默认保留 90 天。
+
+后续访问增强（尚未实施）：OAuth2 / 外部 IdP、细分到操作的 scope、按 IP 的配额、配额计费和令牌
+自助轮换策略。当前实现优先保证可撤销、可审计和模块级最小权限。
 
 ### 阶段 2：补齐最需要的原生 API 域
 
@@ -217,7 +274,8 @@ ESLint 通过。
 
 ### 阶段 4：合作伙伴 API（仅在业务确认后）
 
-如果确实要面向第三方开放 API，建议单独的 `/api/partner/v1`，不要复用门店内部会话令牌：
+如果要在 self-serve 门店 API Token 之上提供合作伙伴级契约，建议单独的 `/api/partner/v1`，不要
+复用门店内部会话令牌或门店 scoped token：
 
 - API Key / OAuth2、scope、速率限制、配额、Webhook、沙箱、版本管理和废弃策略。
 - 独立的数据最小化契约和审计；默认只读，写入按域审批。

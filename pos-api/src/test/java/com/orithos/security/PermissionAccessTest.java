@@ -12,6 +12,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -65,6 +66,19 @@ class PermissionAccessTest {
 
         BusinessException ex = assertThrows(BusinessException.class, access::requirePermissionsManager);
         assertEquals(40300, ex.getCode());
+    }
+
+    @Test
+    void apiTokenUsesModuleScopesInsteadOfLiveRolePermissions() {
+        UserService users = mock(UserService.class);
+        RoleMapper roles = mock(RoleMapper.class);
+        PermissionAccess access = new PermissionAccess(users, roles);
+        asUser(new AuthUser(2L, "integration-owner", false, 1L, 1L, null, 99L,
+                Set.of("catalog:read")));
+
+        assertTrue(access.hasPermission("settings.integrations"));
+        access.requireUsersManager();
+        access.requirePermissionsManager();
     }
 
     @Test

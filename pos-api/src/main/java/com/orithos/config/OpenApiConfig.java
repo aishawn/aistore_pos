@@ -1,5 +1,6 @@
 package com.orithos.config;
 
+import com.orithos.modules.apikey.ApiScopeCatalog;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.PathItem;
@@ -72,6 +73,7 @@ public class OpenApiConfig {
             openApi.getComponents().addSecuritySchemes(BEARER_SCHEME, bearerScheme());
             openApi.setTags(ApiDocumentation.swaggerTags());
             markPublicOperations(openApi);
+            annotateApiTokenScopes(openApi);
         };
     }
 
@@ -134,8 +136,38 @@ public class OpenApiConfig {
         return new SecurityScheme()
                 .type(SecurityScheme.Type.HTTP)
                 .scheme("bearer")
-                .bearerFormat("JWT")
-                .description("Access token returned by POST /api/auth/login.");
+                .bearerFormat("JWT or orithos_sk_ API token")
+                .description("Store user access token from POST /api/auth/token, or a scoped token "
+                        + "created at POST /api/api-tokens (orithos_sk_...).");
+    }
+
+    /**
+     * Publishes the module scope a long-lived API token needs for each operation.
+     * The runtime filter enforces the same mapping; an unknown path is denied.
+     */
+    private static void annotateApiTokenScopes(OpenAPI openApi) {
+        if (openApi.getPaths() == null) {
+            return;
+        }
+        openApi.getPaths().forEach((path, item) -> {
+            if (item == null) {
+                return;
+            }
+            String probePath = path.replaceAll("\\{[^}]+}", "1");
+            item.readOperationsMap().forEach((method, operation) -> {
+                if (PublicApiRoutes.isPublic(probePath)) {
+                    operation.addExtension("x-api-token-access", "public");
+                } else if (ApiScopeCatalog.isSessionOnlyPath(probePath)) {
+                    operation.addExtension("x-api-token-access", "session-only");
+                } else {
+                    ApiScopeCatalog.moduleForPath(probePath).ifPresentOrElse(
+                            module -> operation.addExtension("x-api-token-scope",
+                                    ApiScopeCatalog.scopeName(module,
+                                            ApiScopeCatalog.isWriteMethod(method.name()))),
+                            () -> operation.addExtension("x-api-token-access", "unavailable"));
+                }
+            });
+        });
     }
 
     private static void removeRetiredOperations(OpenAPI openApi) {
