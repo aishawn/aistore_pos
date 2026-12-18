@@ -62,6 +62,7 @@ public class OpenApiConfig {
             Map.entry("size", "Maximum number of items per page."),
             Map.entry("items", "Items in this page."),
             Map.entry("data", "Operation payload or error data."),
+            Map.entry("sale", "Related sale."),
             Map.entry("tokenPrefix", "Public prefix used to identify the token."),
             Map.entry("token", "Raw API token; returned only once at creation."),
             Map.entry("ownerUsername", "User who created the token."),
