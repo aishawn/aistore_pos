@@ -82,6 +82,76 @@ public class ProductCostLedger {
     }
 
     /**
+     * Rebuilds the purchase-history observations for one Shopfront-imported order.
+     *
+     * <p>Shopfront reports {@code receivedQuantity} in inventory units while
+     * {@code orderedCost} is the price of one order unit (case). Treating the received
+     * quantity as a case count would multiply the sampled units by the pack size and, when
+     * one product is bought in different pack sizes, distort the weighted landed cost.
+     * This method is idempotent: it replaces only this order's observations and recomputes
+     * the affected products from the remaining observation window. Observations older than
+     * that window are retained as audit history.
+     */
+    public void syncShopfrontOrderCosts(long vendorId, long outletId, long orderId) {
+        java.util.Set<Long> affected = new java.util.LinkedHashSet<>(jdbc.queryForList("""
+                SELECT DISTINCT product_id FROM product_cost_observation
+                WHERE vendor_id = ? AND outlet_id = ? AND source_type = 'PURCHASE_HISTORY' AND source_id = ?
+                """, Long.class, vendorId, outletId, orderId));
+        affected.addAll(jdbc.queryForList("""
+                SELECT DISTINCT product_id FROM order_product
+                WHERE order_id = ? AND outlet_id = ? AND product_id IS NOT NULL
+                """, Long.class, orderId, outletId));
+        Timestamp cutoff = Timestamp.from(Instant.now().minus(WINDOW_DAYS, ChronoUnit.DAYS));
+        jdbc.update("""
+                DELETE FROM product_cost_observation
+                WHERE vendor_id = ? AND outlet_id = ? AND source_type = 'PURCHASE_HISTORY' AND source_id = ?
+                  AND observed_at > ?
+                """, vendorId, outletId, orderId, cutoff);
+        // A native receipt owns the cost once one exists; an imported order history must not
+        // compete with it in the weighted average.
+        jdbc.update("""
+                INSERT INTO product_cost_observation
+                    (vendor_id, outlet_id, product_id, source_type, source_id, source_line_id, observed_at,
+                     case_cost, case_quantity, fees, freight, rebate, units, unit_cost, landed_unit_cost, cost_basis)
+                SELECT ou.vendor_id,
+                       o.outlet_id,
+                       op.product_id,
+                       'PURCHASE_HISTORY',
+                       o.id,
+                       op.id,
+                       COALESCE(o.received_at, o.order_date::timestamp),
+                       op.ordered_cost,
+                       op.case_quantity,
+                       COALESCE(op.fees, 0),
+                       COALESCE(op.freight, 0),
+                       COALESCE(op.rebate, 0),
+                       op.received_quantity,
+                       op.ordered_cost / op.case_quantity,
+                       (op.ordered_cost + COALESCE(op.fees, 0) + COALESCE(op.freight, 0) - COALESCE(op.rebate, 0)) / op.case_quantity,
+                       'AS_RECORDED'
+                FROM purchase_order o
+                JOIN outlet ou ON ou.id = o.outlet_id AND ou.deleted_at IS NULL
+                JOIN order_product op ON op.order_id = o.id AND op.outlet_id = o.outlet_id
+                WHERE o.id = ? AND o.outlet_id = ? AND ou.vendor_id = ?
+                  AND o.type = 'ORDER'
+                  AND o.entered_as = 'SHOPFRONT'
+                  AND o.status IN ('RECEIVED', 'PARTIALLY_RECEIVED')
+                  AND op.product_id IS NOT NULL
+                  AND op.case_quantity > 0
+                  AND op.ordered_cost > 0
+                  AND op.received_quantity > 0
+                  AND COALESCE(o.received_at, o.order_date::timestamp) > ?
+                  AND NOT EXISTS (SELECT 1 FROM purchase_receipt r WHERE r.order_id = o.id)
+                ON CONFLICT (source_type, source_line_id) DO NOTHING
+                """, orderId, outletId, vendorId, cutoff);
+        for (Long productId : affected) {
+            if (productId != null && productId > 0) {
+                refreshDerived(vendorId, outletId, productId, true);
+            }
+        }
+    }
+
+    /**
      * Cost provenance for one product, so an owner can see where the number came from.
      *
      * @return null when the product is outside the vendor's scope
@@ -121,7 +191,12 @@ public class ProductCostLedger {
         result.put("observationCount", observations == null ? 0L : observations);
         return result;
     }
-    /** Recomputes {@code product_cost.landed_cost} from the observation window. */    public void refreshDerived(long vendorId, long outletId, long productId) {
+    /** Recomputes {@code product_cost.landed_cost} from the observation window. */
+    public void refreshDerived(long vendorId, long outletId, long productId) {
+        refreshDerived(vendorId, outletId, productId, false);
+    }
+
+    private void refreshDerived(long vendorId, long outletId, long productId, boolean clearWhenEmpty) {
         var rows = jdbc.query("""
                 SELECT SUM(landed_unit_cost * units) / NULLIF(SUM(units), 0) AS landed,
                        SUM(units) AS units,
@@ -134,13 +209,19 @@ public class ProductCostLedger {
                         rs.getBigDecimal("landed"), rs.getBigDecimal("units"),
                         rs.getTimestamp("observed_at"), rs.getString("source_type")},
                 vendorId, outletId, productId, Timestamp.from(Instant.now().minus(WINDOW_DAYS, ChronoUnit.DAYS)));
-        if (rows.isEmpty()) return;
+        if (rows.isEmpty()) {
+            if (clearWhenEmpty) clearDerived(outletId, productId);
+            return;
+        }
         Object[] row = rows.get(0);
         BigDecimal landed = (BigDecimal) row[0];
         BigDecimal units = (BigDecimal) row[1];
         Timestamp observed = (Timestamp) row[2];
         String source = (String) row[3];
-        if (landed == null || units == null || units.signum() <= 0) return;
+        if (landed == null || units == null || units.signum() <= 0) {
+            if (clearWhenEmpty) clearDerived(outletId, productId);
+            return;
+        }
         jdbc.update("""
                 INSERT INTO product_cost
                     (product_id, outlet_id, landed_cost, cost_source, cost_basis, observed_at, verified_at, sample_units)
@@ -153,6 +234,15 @@ public class ProductCostLedger {
                     verified_at = EXCLUDED.verified_at,
                     sample_units = EXCLUDED.sample_units
                 """, productId, outletId, landed, source, observed, observed, units);
+    }
+
+    private void clearDerived(long outletId, long productId) {
+        jdbc.update("""
+                UPDATE product_cost
+                SET landed_cost = NULL, cost_source = NULL, cost_basis = NULL,
+                    observed_at = NULL, verified_at = NULL, sample_units = NULL
+                WHERE product_id = ? AND outlet_id = ?
+                """, productId, outletId);
     }
 
     private static BigDecimal nz(BigDecimal value) { return value == null ? ZERO : value; }

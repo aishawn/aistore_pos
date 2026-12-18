@@ -1,11 +1,22 @@
 package com.orithos.modules.product;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class ProductCostLedgerTest {
 
@@ -39,5 +50,24 @@ class ProductCostLedgerTest {
         // A rebate larger than the line total must not produce a negative cost.
         assertNull(ProductCostLedger.landedUnitCost(new BigDecimal("10"), new BigDecimal("24"),
                 null, null, new BigDecimal("11")));
+    }
+
+    @Test
+    void shopfrontOrderCostSyncKeepsReceivedInventoryUnits() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(anyString(), eq(Long.class), any(Object[].class))).thenReturn(List.of());
+
+        new ProductCostLedger(jdbc).syncShopfrontOrderCosts(55L, 87L, 901L);
+
+        var sql = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc, times(2)).update(sql.capture(), any(Object[].class));
+        String insert = sql.getAllValues().stream()
+                .filter(statement -> statement.contains("INSERT INTO product_cost_observation"))
+                .findFirst()
+                .orElseThrow();
+        assertTrue(insert.contains("op.received_quantity,"));
+        assertFalse(insert.contains("op.received_quantity * op.case_quantity"));
+        assertTrue(sql.getAllValues().stream().anyMatch(statement ->
+                statement.contains("DELETE FROM product_cost_observation")));
     }
 }

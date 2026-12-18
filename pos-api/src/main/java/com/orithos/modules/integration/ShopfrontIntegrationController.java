@@ -6,6 +6,7 @@ import com.orithos.common.ApiResult;
 import com.orithos.modules.customer.NativeCustomerImportService;
 import com.orithos.modules.platform.DemoSandboxService;
 import com.orithos.modules.platform.ShopfrontProductMappingCloneService;
+import com.orithos.modules.product.ProductCostLedger;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
@@ -90,6 +91,7 @@ public class ShopfrontIntegrationController {
     private final ObjectMapper objectMapper;
     private final ShopfrontNativeSaleImporter nativeSaleImporter;
     private final NativeCustomerImportService nativeCustomerImportService;
+    private final ProductCostLedger costLedger;
     private final String token;
     private final boolean enabled;
     private final boolean businessWriteEnabled;
@@ -102,6 +104,7 @@ public class ShopfrontIntegrationController {
             ShopfrontNativeSaleImporter nativeSaleImporter,
             NativeCustomerImportService nativeCustomerImportService,
             DemoSandboxService demoSandboxService,
+            ProductCostLedger costLedger,
             @Value("${app.shopfront.integration-token:}") String token,
             @Value("${app.shopfront.integration-enabled:false}") boolean enabled,
             @Value("${app.shopfront.business-write-enabled:false}") boolean businessWriteEnabled) {
@@ -110,6 +113,7 @@ public class ShopfrontIntegrationController {
         this.nativeSaleImporter = nativeSaleImporter;
         this.nativeCustomerImportService = nativeCustomerImportService;
         this.demoSandboxService = demoSandboxService;
+        this.costLedger = costLedger;
         this.token = token;
         this.enabled = enabled;
         this.businessWriteEnabled = businessWriteEnabled;
@@ -123,6 +127,7 @@ public class ShopfrontIntegrationController {
         this(jdbc, objectMapper, new ShopfrontNativeSaleImporter(jdbc),
                 new NativeCustomerImportService(jdbc),
                 new DemoSandboxService(jdbc, new ShopfrontProductMappingCloneService(jdbc), ""),
+                new ProductCostLedger(jdbc),
                 token, enabled, false);
     }
 
@@ -135,7 +140,21 @@ public class ShopfrontIntegrationController {
         this(jdbc, objectMapper, new ShopfrontNativeSaleImporter(jdbc),
                 new NativeCustomerImportService(jdbc),
                 new DemoSandboxService(jdbc, new ShopfrontProductMappingCloneService(jdbc), ""),
+                new ProductCostLedger(jdbc),
                 token, enabled, businessWriteEnabled);
+    }
+
+    public ShopfrontIntegrationController(
+            JdbcTemplate jdbc,
+            ObjectMapper objectMapper,
+            ProductCostLedger costLedger,
+            String token,
+            boolean enabled,
+            boolean businessWriteEnabled) {
+        this(jdbc, objectMapper, new ShopfrontNativeSaleImporter(jdbc),
+                new NativeCustomerImportService(jdbc),
+                new DemoSandboxService(jdbc, new ShopfrontProductMappingCloneService(jdbc), ""),
+                costLedger, token, enabled, businessWriteEnabled);
     }
 
     @GetMapping("/mappings")
@@ -3289,10 +3308,14 @@ public class ShopfrontIntegrationController {
                 if (ordered != null && ordered.signum() == 0 && received != null && received.signum() > 0) {
                     ordered = received;
                 }
-                if (ordered == null || ordered.signum() < 0) {
+                // Closed Shopfront orders can carry negative adjustment lines
+                // (fee corrections, GST corrections, or credits). Import them
+                // exactly so the native order keeps the source line count and
+                // total; cost observations ignore non-positive received units.
+                if (ordered == null) {
                     skippedLines++;
                     if (errors.size() < 25) {
-                        errors.add("Purchase order " + sourceId + " skipped a line with an invalid quantity");
+                        errors.add("Purchase order " + sourceId + " skipped a line with a missing quantity");
                     }
                     continue;
                 }
@@ -3350,6 +3373,7 @@ public class ShopfrontIntegrationController {
                         jdbc.update("UPDATE shopfront_purchase_order_business_mapping SET source_hash=?,updated_at=CURRENT_TIMESTAMP WHERE store_key=? AND source_id=? AND outlet_id=?",
                                 hash, store, sourceId, outletId);
                     }
+                    costLedger.syncShopfrontOrderCosts(vendorId, outletId, existingOrderId);
                 }
                 updated++;
                 continue;
@@ -3413,6 +3437,7 @@ public class ShopfrontIntegrationController {
                     ? "INSERT INTO shopfront_purchase_order_business_mapping (store_key,source_id,outlet_id,purchase_order_id,source_hash) VALUES (?,?,?,?,?) ON CONFLICT (store_key,source_id,outlet_id) DO UPDATE SET purchase_order_id=EXCLUDED.purchase_order_id,source_hash=EXCLUDED.source_hash,updated_at=CURRENT_TIMESTAMP"
                     : "INSERT INTO shopfront_purchase_order_business_mapping (store_key,source_id,outlet_id,purchase_order_id,source_hash) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE purchase_order_id=VALUES(purchase_order_id),source_hash=VALUES(source_hash),updated_at=CURRENT_TIMESTAMP";
             jdbc.update(mappingSql, store, sourceId, outletId, orderId, hash);
+            costLedger.syncShopfrontOrderCosts(vendorId, outletId, orderId);
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("enabled", true);

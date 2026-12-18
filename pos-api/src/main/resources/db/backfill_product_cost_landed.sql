@@ -4,6 +4,9 @@
 --
 -- Why the divide: order lines are recorded in order units (a case), so ordered_cost is a case
 -- price while inventory is counted in base units.
+-- Shopfront-imported orders are excluded here: Shopfront sends receivedQuantity already in
+-- inventory units. They are rebuilt by backfill_shopfront_purchase_cost.sql and kept current
+-- by the native purchase-order importer.
 
 INSERT INTO product_cost_observation
     (vendor_id, outlet_id, product_id, source_type, source_id, source_line_id, observed_at,
@@ -28,6 +31,7 @@ FROM order_product op
 JOIN purchase_order o ON o.id = op.order_id
 JOIN outlet ou ON ou.id = o.outlet_id
 WHERE o.status IN ('RECEIVED', 'PARTIALLY_RECEIVED')
+  AND COALESCE(o.entered_as, '') <> 'SHOPFRONT'
   AND op.product_id IS NOT NULL
   AND op.case_quantity > 0
   AND op.ordered_cost > 0

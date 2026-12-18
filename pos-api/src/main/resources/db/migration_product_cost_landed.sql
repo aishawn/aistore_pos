@@ -35,3 +35,11 @@ CREATE TABLE IF NOT EXISTS product_cost_observation (
 
 CREATE INDEX IF NOT EXISTS idx_product_cost_observation_product
     ON product_cost_observation (vendor_id, outlet_id, product_id, observed_at DESC);
+
+-- One-time data repairs are recorded so operators can see that the derived cost ledger
+-- has already been rebuilt on a deployment. Individual repair keys are versioned by the
+-- owning repair runner.
+CREATE TABLE IF NOT EXISTS product_cost_ledger_repair (
+    repair_key VARCHAR(96) PRIMARY KEY,
+    applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
