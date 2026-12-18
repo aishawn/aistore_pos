@@ -23,11 +23,12 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   第四轮开放库存列表与 Express 盘点后为 439 个；第五轮开放促销读取后为 441 个；第六轮开放礼品卡
   读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
   为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个；
-  第十九轮开放未来价格/成本只读后为 456 个；第二十轮开放厨房屏只读后为 458 个），
+  第十九轮开放未来价格/成本只读后为 456 个；第二十轮开放厨房屏只读后为 458 个；第二十一轮
+  开放礼品卡导出与导入模板后为 460 个），
   覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
-  礼品卡发放/核销/导入导出、促销写入、通知、票据模板、部分客户/供应链/报表写入等仍被
+  礼品卡发放/核销/导入写入、促销写入、通知、票据模板、部分客户/供应链/报表写入等仍被
   原生账本保护闸门关闭，
   不能通过 API 使用。
 - **对外部集成：旧外部契约不恢复，内部 API 提供 self-serve scoped token。** `/api/pos/v1` 全部返回
@@ -85,7 +86,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 仍由门禁返回 410 的主要功能域（不是本次文档变更造成的，而是现有原生账本边界）：
 
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
-- 礼品卡发放/核销/导入导出、促销写入、通知/推送设备、票据模板/货架标签、厨房屏写入
+- 礼品卡发放/核销/导入写入、促销写入、通知/推送设备、票据模板/货架标签、厨房屏写入
 - 未来成本/未来价格写入、限价、快捷菜单、安全事件、邮件日志、资源锁
 - 客户导出/对账单/合并/客户付款写入；部分供应链写入；部分报表与门店寄存器路由
 
@@ -114,7 +115,7 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `21ada642`
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `634e31e6`
   的生产文档中 3401 个属性里 1421 个已有 description（41.8%），91 个有 example，其余生成式
   schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
@@ -906,6 +907,39 @@ OpenApiConfigTest 4 通过。
   3401 个属性，1421 个有 description（41.8%），91 个有 example。
 - 生产未执行厨房屏写入；只读验证创建并撤销了临时 `settings:read` API Token。
 
+## 礼品卡导出与导入模板（2026-12-18 第二十一轮）
+
+开放礼品卡页面已使用的两个只读下载接口：
+
+- `GET /api/gift-cards/export`
+- `GET /api/gift-cards/import-template`
+
+实现要点：
+
+- 两个接口要求 `customers.gift_cards`，API Token 沿用 `customers:read` 模块映射。
+- 导出使用当前认证的 vendor/outlet，不再接受客户端传入的 `outletId`；`code` 与
+  `redeemedExpiredOnly` 过滤条件保留。
+- 导入模板接口返回 xlsx 模板；它只要求当前认证范围与权限，不创建或修改礼品卡。
+- 礼品卡创建、更新、发放/核销流水和 `POST /api/gift-cards/import` 仍由门禁返回 410。
+- 上线前只读检查：`gift_card` 表当前为空。
+
+测试：GiftCardControllerScopeTest 8、LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4 通过。
+
+上线验证中发现并修复：首次上线的 `1ac20abb` 导出接口返回 `503/50320`，原因是旧
+`GiftCardMapper.listAll` 的 `FILTER_WHERE` 用 `(? IS NULL ...)` 接收可空参数，PostgreSQL 无法
+推断绑定参数类型，而且缺少 outlet 与 vendor 的关联。`634e31e6` 新增动态 SQL
+`listAllForOutlet`，按当前 vendor/outlet 和可选过滤条件查询；导出服务和控制器同步传入两个范围。
+补强 SQL 断言后重新部署。
+
+线上只读验证（2026-12-18，运行版本 `634e31e6`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `634e31e6`。
+- `verify_giftcard_read_extras.py` 11/11 通过：两店 `customers:read` token 下载导出文件和导入模板
+  均返回 `200` xlsx；两个 endpoint 仍要求认证；OpenAPI 中各自只发布 `GET`。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 358 个 path、460 个操作、600 个 schema、
+  3401 个属性，1421 个有 description（41.8%），91 个有 example。
+- 生产未执行礼品卡写入；只读验证创建并撤销了临时 `customers:read` API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -963,8 +997,8 @@ OpenApiConfigTest 4 通过。
   补入 `inventory.adjusted`/`inventory.replaced`，第十轮补入 `sale.completed`/`refund.completed`；
   第十八轮补入 `customer.created`/`customer.updated`/`customer.deleted` 和
   `purchase.order.created`/`purchase.receipt.completed`；其他业务事件仍待接入。
-- 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。第六轮已开放查询和流水，发放/核销/
-  导入导出仍保持退役。
+- 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。第六轮已开放查询和流水；第二十一轮
+  开放了导出与导入模板，发放/核销/导入写入仍保持退役。
 - 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。第五轮已开放读取与类别管理，促销
   写入仍保持退役。
 
