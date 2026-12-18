@@ -130,16 +130,17 @@ ESLint 通过。
   覆盖该行为。
 - 增加后端单测覆盖 4xx 映射、OpenAPI 安全声明、退役操作判定和摘要生成。
 
-线上回归（2026-12-18，POS 提交/运行版本 `51970c19`，品牌站提交 `d321c75`）：
+线上回归（2026-12-18，POS 提交/运行版本 `3e0566b3`，品牌站提交 `d321c75`）：
 
-- Demo 与 SKR 的 `/api/public/version` 均报告前端/后端 `51970c19`。
+- Demo 与 SKR 的 `/api/public/version` 均报告前端/后端 `3e0566b3`。
 - 两店 `/api/openapi.json` 与门店 `/openapi.json` 一致：OpenAPI 3.0.1、326 个 path、426 个操作、
   165 个 GET；全局 `bearerAuth` 生效，公共/服务令牌操作为 `security: []`；14 个总是返回 410 的
   操作已移除，同时新增 3 个 JSON 令牌操作。
 - Demo 与 SKR 的 `POST /api/auth/token` 都返回 `accessToken` / `refreshToken`；Bearer 访问
   `/api/auth/me` 成功；`POST /api/auth/token/refresh` 轮换成功；`POST /api/auth/token/logout`
   后旧 access token 返回 401，旧 refresh token 返回业务码 `40103`。浏览器 `POST /api/auth/login`
-  的 HttpOnly Cookie 会话仍可用。跨店 token 返回 403（`40310`）。
+  的 HttpOnly Cookie 会话仍可用；浏览器登出会同时过期当前 `/` 与旧 `/api`、`/api/auth` 路径的
+  Cookie，之后 `/api/auth/me` 返回 401。跨店 token 返回 403（`40310`）。
 - 认证后逐一探测两店 165 个 GET 操作：Demo 为 148 个 200、17 个 400；SKR 为 147 个 200、
   16 个 400、2 个 404；没有 401 / 403 / 410 / 429 / 5xx / 超时。400 来自缺必填参数或无效路径参数
   （现在返回 400 而不是 500），404 是指定的测试 ID 不存在。
