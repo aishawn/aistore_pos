@@ -24,7 +24,8 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
   为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个；
   第十九轮开放未来价格/成本只读后为 456 个；第二十轮开放厨房屏只读后为 458 个；第二十一轮
-  开放礼品卡导出与导入模板后为 460 个；第二十二轮开放客户对账单预览后为 461 个），
+  开放礼品卡导出与导入模板后为 460 个；第二十二轮开放客户对账单预览后为 461 个；第二十三轮
+  开放客户导出后为 462 个），
   覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
@@ -88,7 +89,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
 - 礼品卡发放/核销/导入写入、促销写入、通知/推送设备、票据模板/货架标签、厨房屏写入
 - 未来成本/未来价格写入、限价、快捷菜单、安全事件、邮件日志、资源锁
-- 客户导出/合并/客户付款写入（对账单预览已开放）；部分供应链写入；部分报表与门店寄存器路由
+- 客户合并/客户付款写入（对账单预览与客户导出已开放）；部分供应链写入；部分报表与门店寄存器路由
 
 这些路由需要按域完成原生实现并经授权后再开放，不能仅从文档中删除或重新打开旧写入。
 
@@ -115,7 +116,7 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `8b4688e6`
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `b1113633`
   的生产文档中 3401 个属性里 1421 个已有 description（41.8%），91 个有 example，其余生成式
   schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
@@ -970,6 +971,33 @@ OpenApiConfigTest 4、CustomerControllerWebhookTest 3 通过。
 - `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 359 个 path、461 个操作、600 个 schema、
   3401 个属性，1421 个有 description（41.8%），91 个有 example。
 - 生产未执行客户或对账单写入；只读验证创建并撤销了临时 `customers:read` API Token。
+
+## 客户导出（2026-12-18 第二十三轮）
+
+恢复客户列表页面使用的只读 CSV 导出：
+
+- `GET /api/customers/export`
+
+实现要点：
+
+- 要求 `customers.view`；API Token 沿用 `customers:read` 模块映射。
+- `name`、`groupId`/`groupIds` 过滤与 `level=simple|full` 输出模式保留。
+- 导出查询增加当前 outlet 条件，不再导出其他门店客户；空姓名过滤沿用已有的 `CAST(... AS text)`
+  写法。
+- 客户合并、`/api/customers/{id}/payments` 与客户付款写入继续由门禁返回 410。
+
+测试：CustomerExportScopeTest 4、CustomerStatementPreviewScopeTest 5、
+LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4、CustomerControllerWebhookTest 3 通过。
+
+线上只读验证（2026-12-18，运行版本 `b1113633`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `b1113633`。
+- `verify_customer_export_api.py` 15/15 通过：两店 `customers:read` token 的 simple/full 导出均返回
+  `200` CSV；CSV 数据行数分别等于当前门店客户总数（Demo 22、SKR 21），证明没有跨 outlet 导出；
+  未认证访问返回 `401`。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 360 个 path、462 个操作、600 个 schema、
+  3401 个属性，1421 个有 description（41.8%），91 个有 example。
+- 生产未执行客户写入；只读验证创建并撤销了临时 `customers:read` API Token。
 
 ## 后续方案
 
