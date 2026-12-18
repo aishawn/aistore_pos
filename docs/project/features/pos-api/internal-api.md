@@ -1545,6 +1545,38 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**89.1%**），**1324** 个有 example。相比上一轮增加 **90 个说明**和 **98 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 请求、导入与集成模型说明（2026-12-18 第四十一轮）
+
+为以下 39 个剩余高缺口模型补齐说明与示例，重点覆盖字段缺失数为 2–3 的模型：
+
+- AI 请求：`PitchResponse`、`PitchRequest`、`ParseRequest`、`ConfirmRequest`、`FeedbackRequest`、
+  `LookupRow`、`GroceryRecommendResponse`
+- 认证与用户：`LoginRequest`、`ResetPasswordRequest`、`WorkContextRequest`、`Permission`、
+  `SupplierRow`
+- 导入结果：`GiftCardImportResult`、`CustomerImportResult`、`CappedPriceImportResult`
+- EFTPOS/收银：`CreateEftposAttemptRequest`、`CloseRequest`、`CashMovementRequest`
+- 订单与库存：`OrderReview`、`Batch`、`InventoryEvent`、`CustomerHit`、`SellSearchResponse`、
+  `SellCartItem`、`ShelfTicket`、`TrashedItem`、`VendorConnection`、`BarcodeTemplate`
+- 其他：`AiPrompt`、`PushDevice`、`Integration`、`ProductCompetitionPrice`、
+  `ListResponse`、`Tier`、`StatusRequest`、`SimilarResponse`、`EventBody`、`CustomSourceRequest`、
+  `BacktestRequest`
+
+这些模型此前多数只剩 2–3 个字段没有 description。本轮补齐后，`verify_openapi_docs.py` 中新增
+的 39 个模型均 0 个缺说明字段。本轮只改 OpenAPI 模型说明，不改变任何接口路径、参数或业务
+行为。
+
+测试：`OpenApiModelDocumentationTest`、`AiCommand*`、`Sommelier*`、`AuthControllerWorkContextTest`、
+`CappedPriceReadScopeTest`、`NativeCustomerImportServiceTest`、`EftposServiceTest`、`GiftCard*`、
+`CompetitorPrice*`、`PermissionAccessTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `bb1beb5c`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `bb1beb5c`。
+- `verify_openapi_docs.py` **261/261** 通过。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**3078** 个有 description
+  （**91.7%**），**1379** 个有 example。相比上一轮增加 **88 个说明**和 **55 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
