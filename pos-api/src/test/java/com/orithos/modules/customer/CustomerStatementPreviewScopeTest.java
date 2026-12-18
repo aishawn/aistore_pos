@@ -148,6 +148,13 @@ class CustomerStatementPreviewScopeTest {
             String sql = String.join(" ", method.getAnnotation(Select.class).value());
             assertTrue(sql.contains("outlet_id = #{outletId}"), methodName);
         }
+        Method findCustomerIds = List.of(CustomerStatementMapper.class.getDeclaredMethods()).stream()
+                .filter(candidate -> candidate.getName().equals("findCustomerIds"))
+                .findFirst()
+                .orElseThrow();
+        String findSql = String.join(" ", findCustomerIds.getAnnotation(Select.class).value());
+        assertTrue(findSql.contains("name != null"));
+        assertTrue(!findSql.contains("IS NULL OR c.name"));
     }
 
     private static CustomerStatementLine line(String type, String amount) {

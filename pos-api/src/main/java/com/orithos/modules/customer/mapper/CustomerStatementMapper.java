@@ -16,13 +16,15 @@ public interface CustomerStatementMapper {
         FROM customer c
         WHERE c.deleted_at IS NULL
           AND c.outlet_id = #{outletId}
-          AND (#{name} IS NULL OR c.name LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
-            OR c.code LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
-            OR c.email LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
-            OR EXISTS (
-              SELECT 1 FROM customer_email ce
-              WHERE ce.customer_id = c.id AND ce.email LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
-            ))
+          <if test="name != null and name != ''">
+            AND (c.name LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
+              OR c.code LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
+              OR c.email LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
+              OR EXISTS (
+                SELECT 1 FROM customer_email ce
+                WHERE ce.customer_id = c.id AND ce.email LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
+              ))
+          </if>
           <if test="filterGroups">
             AND (
             <trim prefixOverrides="OR">
