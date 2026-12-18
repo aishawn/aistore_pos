@@ -7,16 +7,17 @@ import java.util.List;
 @Mapper
 public interface FutureCostMapper {
 
-    @Select("SELECT * FROM future_cost WHERE 1=1 "
+    @Select("SELECT * FROM future_cost WHERE outlet_id = #{outletId} "
             + "AND (#{productId} IS NULL OR product_id = #{productId}) "
             + "ORDER BY effective_time DESC LIMIT #{size} OFFSET #{offset}")
     List<FutureCost> page(@Param("productId") Long productId,
+                          @Param("outletId") Long outletId,
                           @Param("size") int size,
                           @Param("offset") int offset);
 
-    @Select("SELECT COUNT(*) FROM future_cost WHERE 1=1 "
+    @Select("SELECT COUNT(*) FROM future_cost WHERE outlet_id = #{outletId} "
             + "AND (#{productId} IS NULL OR product_id = #{productId})")
-    long count(@Param("productId") Long productId);
+    long count(@Param("productId") Long productId, @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO future_cost (product_id, supplier_id, quantity, cost, cost_ex, user_id, effective_time) "

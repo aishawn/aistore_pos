@@ -1,5 +1,6 @@
 package com.orithos.modules.utility;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -16,4 +17,7 @@ public class FuturePrice {
     private BigDecimal priceEx;
     private Long userId;
     private LocalDateTime effectiveTime;
+    @Schema(description = "Outlet that owns this future price row.", example = "1",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private Long outletId;
 }

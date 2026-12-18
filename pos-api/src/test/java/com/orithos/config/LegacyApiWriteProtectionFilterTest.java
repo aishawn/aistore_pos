@@ -554,4 +554,29 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeFuturePriceAndCostReadsPassThroughWhileWritesStayRetired() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String path : new String[]{"/api/future-prices", "/api/future-costs"}) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), "GET " + path);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"POST", "/api/future-prices"},
+                {"DELETE", "/api/future-prices/12"},
+                {"PUT", "/api/future-prices/12/apply"},
+                {"POST", "/api/future-costs"},
+                {"DELETE", "/api/future-costs/12"},
+                {"PUT", "/api/future-costs/12/apply"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

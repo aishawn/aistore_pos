@@ -202,6 +202,9 @@ final class LegacyApiPolicy {
         if (isNativeGiftCardRead(path, method)) {
             return false;
         }
+        if (isNativeFuturePriceCostRead(path, method)) {
+            return false;
+        }
         if (isNativeWebhook(path, method)) {
             return false;
         }
@@ -240,6 +243,11 @@ final class LegacyApiPolicy {
                 && (path.equals("/api/gift-cards")
                         || path.equals("/api/gift-cards/movements")
                         || path.matches("/api/gift-cards/[0-9]+"));
+    }
+
+    private static boolean isNativeFuturePriceCostRead(String path, String method) {
+        return "GET".equalsIgnoreCase(method)
+                && (path.equals("/api/future-prices") || path.equals("/api/future-costs"));
     }
 
     private static boolean isNativeWebhook(String path, String method) {
