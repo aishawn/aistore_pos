@@ -100,7 +100,6 @@ export function ShopfrontConnectionDialog({
   }
 
   function close() {
-    if (busy) return;
     onClose();
   }
 
@@ -156,7 +155,7 @@ export function ShopfrontConnectionDialog({
             </p>
           ) : null}
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--oh-border)] pt-4 sm:flex-row sm:justify-end">
-            <button type="button" className={`${SECONDARY} w-full sm:w-auto`} disabled={busy !== null} onClick={close}>
+            <button type="button" className={`${SECONDARY} w-full sm:w-auto`} onClick={close}>
               Close
             </button>
             {connection.state !== "authorization-needed" ? (
@@ -244,9 +243,11 @@ export function ShopfrontConnectionDialog({
             </span>
           </div>
 
-          {(username.length > 0 || password.length > 0) && !hasNewCredentials ? (
+          {!hasNewCredentials ? (
             <p className="text-xs text-[var(--oh-muted)]">
-              Enter both the username and password to save a new sign-in.
+              {configured
+                ? "Enter both fields to replace the saved sign-in. Leave both blank to keep using it."
+                : "Enter both the Shopfront username and password to connect."}
             </p>
           ) : null}
 
@@ -268,7 +269,7 @@ export function ShopfrontConnectionDialog({
           ) : null}
 
           <div className="flex flex-col-reverse gap-2 border-t border-[var(--oh-border)] pt-4 sm:flex-row sm:justify-end">
-            <button type="button" className={`${SECONDARY} w-full sm:w-auto`} disabled={busy !== null} onClick={close}>
+            <button type="button" className={`${SECONDARY} w-full sm:w-auto`} onClick={close}>
               Close
             </button>
             {hasNewCredentials ? (
@@ -311,7 +312,7 @@ export function ShopfrontConnectionDialog({
 
       {!canShowConnectionForm ? (
         <div className="mt-4 flex flex-col-reverse gap-2 border-t border-[var(--oh-border)] pt-4 sm:flex-row sm:justify-end">
-          <button type="button" className={`${SECONDARY} w-full sm:w-auto`} disabled={busy !== null} onClick={close}>
+          <button type="button" className={`${SECONDARY} w-full sm:w-auto`} onClick={close}>
             Close
           </button>
         </div>

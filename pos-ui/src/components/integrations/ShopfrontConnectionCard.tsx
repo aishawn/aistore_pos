@@ -152,9 +152,6 @@ export function ShopfrontConnectionCard({
   const busy = busyAction !== null;
   const sourceName = overview.sourceLabel ? overview.sourceLabel.toUpperCase() : null;
   const targetName = overview.targetLabel.toUpperCase();
-  const latestAttemptAt = sync.latestRunAt && sync.lastSuccessAt
-    ? (Date.parse(sync.latestRunAt) === Date.parse(sync.lastSuccessAt) ? null : sync.latestRunAt)
-    : sync.latestRunAt;
 
   const connectionNeedsAttention = connection.state === "not-mapped"
     || connection.state === "needs-credentials"
@@ -337,9 +334,6 @@ export function ShopfrontConnectionCard({
 
             <InfoBlock
               label="Last successful sync"
-              detail={latestAttemptAt
-                ? `Latest attempt ${formatDateTime(latestAttemptAt, timezone)}`
-                : undefined}
             >
               {formatDateTime(sync.lastSuccessAt, timezone)}
             </InfoBlock>
