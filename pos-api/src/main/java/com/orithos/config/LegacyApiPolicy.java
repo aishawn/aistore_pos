@@ -191,6 +191,30 @@ final class LegacyApiPolicy {
         if (path.equals("/api/integrations") || path.startsWith("/api/integrations/")) {
             return true;
         }
+        // Native, tenant-scoped stock endpoints. The legacy stocktake list/CRUD and
+        // external-stocktake import/export remain retired.
+        if (isNativeStockList(path, method) || isNativeExpressStocktake(path, method)) {
+            return false;
+        }
         return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
+    }
+
+    private static boolean isNativeStockList(String path, String method) {
+        if ("GET".equalsIgnoreCase(method)
+                && (path.equals("/api/stock-list") || path.equals("/api/stock-list/export"))) {
+            return true;
+        }
+        return "PATCH".equalsIgnoreCase(method) && path.matches("/api/stock-list/[0-9]+");
+    }
+
+    private static boolean isNativeExpressStocktake(String path, String method) {
+        if ("POST".equalsIgnoreCase(method) && path.equals("/api/stocktakes/express")) {
+            return true;
+        }
+        if ("GET".equalsIgnoreCase(method)
+                && path.matches("/api/stocktakes/[0-9]+/(express|product-search)")) {
+            return true;
+        }
+        return "POST".equalsIgnoreCase(method) && path.matches("/api/stocktakes/[0-9]+/scan");
     }
 }

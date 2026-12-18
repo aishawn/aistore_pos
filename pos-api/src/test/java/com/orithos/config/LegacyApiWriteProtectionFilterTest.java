@@ -408,4 +408,38 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeStockListAndExpressStocktakePassThroughWhileLegacyStocktakeStaysRetired() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String[] route : new String[][]{
+                {"GET", "/api/stock-list"},
+                {"GET", "/api/stock-list/export"},
+                {"PATCH", "/api/stock-list/12"},
+                {"POST", "/api/stocktakes/express"},
+                {"GET", "/api/stocktakes/12/express"},
+                {"GET", "/api/stocktakes/12/product-search"},
+                {"POST", "/api/stocktakes/12/scan"}
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest(route[0], route[1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), route[0] + " " + route[1]);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"GET", "/api/stocktakes"},
+                {"POST", "/api/stocktakes"},
+                {"PUT", "/api/stocktakes/12"},
+                {"PUT", "/api/stocktakes/12/complete"},
+                {"POST", "/api/stocktakes/12/apply"},
+                {"GET", "/api/external-stocktakes"},
+                {"GET", "/api/external-stocktakes/export"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

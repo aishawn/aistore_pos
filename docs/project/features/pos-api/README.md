@@ -8,4 +8,6 @@
 
 门店 `Settings → Account → Developer & API` 提供内部 API 的访问步骤、文档和 OpenAPI 链接。长期集成应创建 **scoped API Token**：管理员或有 `settings.integrations` 权限的用户在页面或 `POST /api/api-tokens` 创建，令牌只在创建时展示一次，保存 SHA-256 哈希；绑定门店与当前门店 outlet，按模块提供 `module:read` / `module:write` scope，可设置过期时间并立即撤销，默认限流 120 次/分钟、10,000 次/日，并记录创建、撤销和请求审计。短生命周期脚本仍可调用 `POST /api/auth/token` 取得用户会话 `accessToken` / `refreshToken`；浏览器继续使用 `POST /api/auth/login` 的 HttpOnly Cookie 会话。用户会话令牌和 API Token 都不能越过门店与 outlet 范围。
 
+库存域当前活跃的库存列表与盘点流程已通过原生 `/api/products`、`/api/products/{id}/inventory`、`/api/stock-list` 和 Express 盘点接口提供（均按 vendor/outlet 隔离，支持 `inventory:read` / `inventory:write` API Token）。legacy `/api/stocktakes` 列表/完整 CRUD 和 `/api/external-stocktakes*` 仍返回 410，需后续原生设计。
+
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。

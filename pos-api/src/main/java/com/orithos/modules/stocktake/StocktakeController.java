@@ -5,6 +5,8 @@ import com.orithos.common.BusinessException;
 import com.orithos.common.PageResult;
 import com.orithos.modules.register.Outlet;
 import com.orithos.modules.register.OutletMapper;
+import com.orithos.security.CurrentUser;
+import com.orithos.security.PermissionAccess;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
@@ -18,11 +20,14 @@ public class StocktakeController {
     private final StocktakeMapper mapper;
     private final OutletMapper outletMapper;
     private final StocktakeService stocktakeService;
+    private final PermissionAccess permissions;
 
-    public StocktakeController(StocktakeMapper mapper, OutletMapper outletMapper, StocktakeService stocktakeService) {
+    public StocktakeController(StocktakeMapper mapper, OutletMapper outletMapper,
+                               StocktakeService stocktakeService, PermissionAccess permissions) {
         this.mapper = mapper;
         this.outletMapper = outletMapper;
         this.stocktakeService = stocktakeService;
+        this.permissions = permissions;
     }
 
     @GetMapping
@@ -84,23 +89,34 @@ public class StocktakeController {
 
     @PostMapping("/express")
     public ApiResult<ExpressStocktakeDetail> startExpress(@RequestBody ExpressStocktakeRequest req) {
-        return ApiResult.ok(stocktakeService.startExpress(req.getOutletId()));
+        permissions.requirePermission("stock.stocktake");
+        Scope scope = requireScope();
+        if (req != null && req.getOutletId() != null && !req.getOutletId().equals(scope.outletId())) {
+            throw new BusinessException(40300, "Outlet is not available to this session.");
+        }
+        return ApiResult.ok(stocktakeService.startExpress(scope.vendorId(), scope.outletId()));
     }
 
     @GetMapping("/{id}/express")
     public ApiResult<ExpressStocktakeDetail> getExpress(@PathVariable Long id) {
-        return ApiResult.ok(stocktakeService.getExpressDetail(id));
+        permissions.requirePermission("stock.stocktake");
+        Scope scope = requireScope();
+        return ApiResult.ok(stocktakeService.getExpressDetail(scope.vendorId(), scope.outletId(), id));
     }
 
     @GetMapping("/{id}/product-search")
     public ApiResult<List<StocktakeProductSearchHit>> searchProducts(@PathVariable Long id,
                                                                      @RequestParam String q) {
-        return ApiResult.ok(stocktakeService.searchProducts(id, q));
+        permissions.requirePermission("stock.stocktake");
+        Scope scope = requireScope();
+        return ApiResult.ok(stocktakeService.searchProducts(scope.vendorId(), scope.outletId(), id, q));
     }
 
     @PostMapping("/{id}/scan")
     public ApiResult<ExpressStocktakeDetail> scan(@PathVariable Long id, @RequestBody ScanProductRequest req) {
-        return ApiResult.ok(stocktakeService.scanProduct(id, req));
+        permissions.requirePermission("stock.stocktake");
+        Scope scope = requireScope();
+        return ApiResult.ok(stocktakeService.scanProduct(scope.vendorId(), scope.outletId(), id, req));
     }
 
     @PutMapping("/{id}")
@@ -143,5 +159,17 @@ public class StocktakeController {
     public ApiResult<Void> count(@PathVariable Long id, @RequestBody CountRequest req) {
         mapper.updateCount(id, req.productId(), req.counted());
         return ApiResult.ok();
+    }
+
+    private static Scope requireScope() {
+        Long vendorId = CurrentUser.vendorId();
+        Long outletId = CurrentUser.outletId();
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        return new Scope(vendorId, outletId);
+    }
+
+    private record Scope(Long vendorId, Long outletId) {
     }
 }

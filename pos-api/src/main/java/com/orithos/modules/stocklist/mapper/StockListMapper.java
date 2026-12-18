@@ -15,8 +15,27 @@ public interface StockListMapper {
     long count(@Param("q") StockListQuery q);
     List<StockListRow> export(@Param("q") StockListQuery q);
 
-    @Update("UPDATE product_price SET price = #{price}, quantity = #{quantity} WHERE id = #{priceId}")
+    @Update("""
+            UPDATE product_price pp
+            SET price = #{price}, quantity = #{quantity}
+            WHERE pp.id = #{priceId}
+              AND pp.product_id = #{productId}
+              AND pp.outlet_id = #{outletId}
+              AND EXISTS (
+                  SELECT 1
+                  FROM product p
+                  INNER JOIN outlet o ON o.id = p.outlet_id
+                  WHERE p.id = pp.product_id
+                    AND p.outlet_id = pp.outlet_id
+                    AND p.deleted_at IS NULL
+                    AND o.vendor_id = #{vendorId}
+                    AND o.deleted_at IS NULL
+              )
+            """)
     int updatePrice(@Param("priceId") Long priceId,
+                    @Param("productId") Long productId,
+                    @Param("vendorId") Long vendorId,
+                    @Param("outletId") Long outletId,
                     @Param("price") BigDecimal price,
                     @Param("quantity") BigDecimal quantity);
 }

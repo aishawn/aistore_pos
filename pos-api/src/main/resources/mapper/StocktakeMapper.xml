@@ -32,6 +32,7 @@
                (SELECT pp.price
                 FROM product_price pp
                 WHERE pp.product_id = p.id
+                  AND pp.outlet_id = p.outlet_id
                 ORDER BY pp.id
                 LIMIT 1) AS price,
                sp.case_quantity,
@@ -43,6 +44,32 @@
         FROM stocktake_product sp
         INNER JOIN product p ON p.id = sp.product_id AND p.deleted_at IS NULL
         WHERE sp.stocktake_id = #{stocktakeId}
+        ORDER BY sp.id DESC
+    </select>
+
+    <select id="findProductLinesForOutlet" resultMap="StocktakeProductLineMap">
+        SELECT sp.id,
+               sp.product_id,
+               p.name AS product_name,
+               sp.cost,
+               (SELECT pp.price
+                FROM product_price pp
+                WHERE pp.product_id = p.id
+                  AND pp.outlet_id = p.outlet_id
+                ORDER BY pp.id
+                LIMIT 1) AS price,
+               sp.case_quantity,
+               sp.scanned,
+               sp.expected_count,
+               sp.expected_value,
+               sp.actual_count,
+               sp.actual_value
+        FROM stocktake_product sp
+        INNER JOIN product p ON p.id = sp.product_id AND p.deleted_at IS NULL
+        INNER JOIN outlet o ON o.id = p.outlet_id AND o.deleted_at IS NULL
+        WHERE sp.stocktake_id = #{stocktakeId}
+          AND p.outlet_id = #{outletId}
+          AND o.vendor_id = #{vendorId}
         ORDER BY sp.id DESC
     </select>
 
@@ -73,6 +100,37 @@
         LIMIT #{limit}
     </select>
 
+    <select id="searchProductsForOutlet" resultMap="StocktakeProductSearchHitMap">
+        SELECT p.id,
+               p.name,
+               (SELECT pp.price
+                FROM product_price pp
+                WHERE pp.product_id = p.id
+                  AND pp.outlet_id = p.outlet_id
+                ORDER BY pp.id
+                LIMIT 1) AS price,
+               (SELECT pb.code
+                FROM product_barcode pb
+                WHERE pb.product_id = p.id
+                ORDER BY pb.id
+                LIMIT 1) AS barcode
+        FROM product p
+        INNER JOIN outlet o ON o.id = p.outlet_id AND o.deleted_at IS NULL
+        WHERE p.deleted_at IS NULL
+          AND p.status = 'ACTIVE'
+          AND p.outlet_id = #{outletId}
+          AND o.vendor_id = #{vendorId}
+          AND (
+              p.name LIKE CONCAT('%', #{query}, '%')
+              OR EXISTS (
+                  SELECT 1 FROM product_barcode pb
+                  WHERE pb.product_id = p.id AND pb.code LIKE CONCAT('%', #{query}, '%')
+              )
+          )
+        ORDER BY p.name
+        LIMIT #{limit}
+    </select>
+
     <select id="findProductByBarcode" resultType="com.orithos.modules.product.Product">
         SELECT p.*
         FROM product p
@@ -80,6 +138,19 @@
         WHERE pb.code = #{code}
           AND p.deleted_at IS NULL
           AND p.status = 'ACTIVE'
+        LIMIT 1
+    </select>
+
+    <select id="findProductByBarcodeForOutlet" resultType="com.orithos.modules.product.Product">
+        SELECT p.*
+        FROM product p
+        INNER JOIN product_barcode pb ON pb.product_id = p.id
+        INNER JOIN outlet o ON o.id = p.outlet_id AND o.deleted_at IS NULL
+        WHERE pb.code = #{code}
+          AND p.deleted_at IS NULL
+          AND p.status = 'ACTIVE'
+          AND p.outlet_id = #{outletId}
+          AND o.vendor_id = #{vendorId}
         LIMIT 1
     </select>
 

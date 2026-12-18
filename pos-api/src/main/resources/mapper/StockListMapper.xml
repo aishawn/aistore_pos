@@ -19,20 +19,28 @@
 
     <sql id="fromJoins">
         FROM product p
+        INNER JOIN outlet o ON o.id = p.outlet_id
+            AND o.vendor_id = #{q.vendorId}
+            AND o.id = #{q.outletId}
+            AND o.deleted_at IS NULL
         LEFT JOIN category c ON c.id = p.category_id
+            AND c.outlet_id = p.outlet_id
+            AND c.deleted_at IS NULL
         LEFT JOIN (
             SELECT pp1.*
             FROM product_price pp1
             INNER JOIN (
                 SELECT product_id, MIN(id) AS min_id
                 FROM product_price
+                WHERE outlet_id = #{q.outletId}
                 GROUP BY product_id
             ) first_pp ON first_pp.min_id = pp1.id
-        ) pp ON pp.product_id = p.id
-        LEFT JOIN price_set ps ON ps.id = pp.price_set_id
+        ) pp ON pp.product_id = p.id AND pp.outlet_id = p.outlet_id
+        LEFT JOIN price_set ps ON ps.id = pp.price_set_id AND ps.outlet_id = p.outlet_id
         LEFT JOIN (
             SELECT product_id, SUM(quantity) AS total_qty
             FROM product_inventory
+            WHERE outlet_id = #{q.outletId}
             GROUP BY product_id
         ) inv ON inv.product_id = p.id
     </sql>

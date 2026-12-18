@@ -10,6 +10,9 @@ public class StockListQuery {
     private Boolean inStockOnly;
     private int page = 1;
     private int size = 10;
+    /** Set by the controller from the authenticated work context. */
+    private Long vendorId;
+    private Long outletId;
 
     public int getOffset() {
         return Math.max(0, (page - 1) * size);

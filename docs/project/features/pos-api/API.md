@@ -22,6 +22,13 @@ management, account/staff/platform routes and administrator-only operations requ
 session rather than an API token. See [internal-api.md](internal-api.md) for the scope catalog and audit
 model.
 
+The stock domain now exposes tenant-scoped `GET /api/stock-list`, `GET /api/stock-list/export`,
+`PATCH /api/stock-list/{id}` and the Express stocktake routes (`POST /api/stocktakes/express`,
+`GET /api/stocktakes/{id}/express`, `GET /api/stocktakes/{id}/product-search`,
+`POST /api/stocktakes/{id}/scan`). The active store UI uses `/api/products` and
+`/api/products/{id}/inventory` for the main stocktake workflow. Legacy stocktake list/CRUD and
+external-stocktake import/export remain retired until a separate native design is implemented.
+
 The public developer entry point is the brand site at <https://orithos.com.au/api-docs>; the POS
 `/api-docs` route now redirects there. Each store's `/openapi.json` remains the live generated OpenAPI
 document. Spring controller routes that the native-pos-only gate answers with HTTP 410 are excluded from

@@ -227,6 +227,51 @@ ESLint 通过。
 已单独执行。服务随后恢复。建议后续为启动迁移增加 `lock_timeout`/重试或维护窗口，避免长查询
 阻塞启动。
 
+## 库存列表与盘点 Express 原生接口（2026-12-18 第四轮）
+
+先检查当前 UI 的真实依赖，再决定开放范围：
+
+- 库存列表页使用原生 `/api/products` 和 `/api/products` 分页导出；`/api/stock-list` 只被未被引用的
+  `exportStockListCsv` 客户端包装引用。
+- 盘点主流程 `/products?tab=stocktake` 使用 `/api/products/{id}/inventory`；`/api/stocktakes` 只被
+  可达但未在当前导航中链接的 Express 页面，以及未被引用的 `NewStocktakeModal` 使用。
+- 因此本轮不打开 legacy stocktake 列表/完整 CRUD，也不打开 external stocktake 的 import/export；
+  只把 stock list 和已存在的 Express 盘点路径做成租户隔离的原生接口，避免把旧的未隔离控制器
+  直接放行。
+
+已启用（仍由 `LegacyApiWriteProtectionFilter` 精确放行，不是整段 prefix 放行）：
+
+- `GET /api/stock-list`、`GET /api/stock-list/export`、`PATCH /api/stock-list/{id}`；需要
+  `stock.products.view` / `stock.products.edit`，并按当前 vendor + outlet 过滤 product、outlet、
+  category、price 和 inventory。PATCH 先验证 product 属于当前 vendor/outlet，再更新
+  product_price 时 SQL 同时绑定 product_id、outlet_id 和 vendor_id。
+- `POST /api/stocktakes/express`、`GET /api/stocktakes/{id}/express`、
+  `GET /api/stocktakes/{id}/product-search`、`POST /api/stocktakes/{id}/scan`；需要
+  `stock.stocktake`，stocktake、商品搜索、条码查找、库存读数和商品行都按当前 vendor + outlet
+  查询。
+- 两类接口都支持 scoped API Token：GET 使用 `inventory:read`，POST/PATCH 使用
+  `inventory:write`；只读 token 对写请求返回 `403/40301`。
+- 修复 legacy stocktake mapper 的既有类型问题：`display_expected`、`applied`、`scanned` 在
+  PostgreSQL 中是 SMALLINT，插入/更新从 Boolean 改为 `CASE WHEN ... THEN 1 ELSE 0 END`，否则
+  Express 盘点一启用就会返回 503（本轮本地启动时实际复现并修复）。
+- 仍返回 410：`GET/POST /api/stocktakes`、`PUT /api/stocktakes/{id}`、`complete`/`apply` 等
+  legacy CRUD，以及 `/api/external-stocktakes*`。它们需要独立的 native 设计，不能直接打开旧
+  控制器。
+
+本地验证（临时 PostgreSQL 18 + 完整 Spring Boot 上下文，AI disabled 启动）：
+
+- stock list GET 返回当前门店商品、库存和价格；export 返回 CSV；PATCH 成功更新 name/price。
+- Express 盘点 start、detail、product-search、按 productId scan、按条码 scan 均成功；商品行
+  的 cost、expected count 和 actual count 正确。
+- 只读 API Token 可读 stock-list/express，但 PATCH stock-list 与 scan 返回 `403/40301`；
+  `inventory:write` token 可写且仍可读。
+- `GET /api/stocktakes` 和 `GET /api/external-stocktakes` 仍为 410。
+- 后端定向测试：StockListControllerScopeTest 4、StockListServiceScopeTest 6、
+  StocktakeControllerScopeTest 4、StocktakeServiceScopeTest 9、
+  LegacyApiWriteProtectionFilterTest 18、OpenApiConfigTest 4；全部通过。
+
+线上验证与当前操作数将在本轮部署后补充。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -269,11 +314,13 @@ ESLint 通过。
 
 按业务需求排序，先做只读再做写入；每个域完成后再从门禁中移除对应退役路径：
 
-**P0：库存盘点与库存列表**
+**P0：库存盘点与库存列表（本轮已覆盖当前活跃面）**
 
-- 盘点会话列表/详情、库存列表、盘点计数和完成前的只读视图。
-- 先确认 UI 中仍引用 `GET /api/stocktakes*`、`GET /api/stock-list*` 的页面是否仍可达，避免为死页面
-  建设 API。
+- 生产主库存列表/盘点流程已使用 `/api/products` 与 `/api/products/{id}/inventory`；本轮把
+  `/api/stock-list`（GET/export/PATCH）和 Express 盘点（start/detail/search/scan）原生化并
+  完成 vendor/outlet 隔离。
+- legacy stocktake 列表/完整 CRUD 和 external stocktake import/export 仍保持退役；它们没有当前
+  导航调用点，或 import 仍是占位实现，需要独立设计后再开放。
 
 **P1：Webhook / 礼品卡 / 促销**
 

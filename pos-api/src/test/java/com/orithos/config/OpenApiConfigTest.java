@@ -39,6 +39,13 @@ class OpenApiConfigTest {
                 new PathItem()
                         .get(new Operation())
                         .patch(new Operation()));
+        paths.addPathItem("/api/stock-list", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/stock-list/{id}", new PathItem().patch(new Operation()));
+        paths.addPathItem("/api/stocktakes/express", new PathItem().post(new Operation()));
+        paths.addPathItem("/api/stocktakes/{id}/express", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/stocktakes/{id}/product-search", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/stocktakes/{id}/scan", new PathItem().post(new Operation()));
+        paths.addPathItem("/api/external-stocktakes", new PathItem().get(new Operation()));
         openApi.setPaths(paths);
 
         OpenApiCustomizer customizer = new OpenApiConfig().orithosOpenApiCustomizer(true);
@@ -46,11 +53,18 @@ class OpenApiConfigTest {
 
         assertFalse(openApi.getPaths().containsKey("/api/webhooks"));
         assertFalse(openApi.getPaths().containsKey("/api/stocktakes"));
+        assertFalse(openApi.getPaths().containsKey("/api/external-stocktakes"));
         assertFalse(openApi.getPaths().containsKey("/api/customers/export"));
         assertFalse(openApi.getPaths().containsKey("/api/sales"));
         assertTrue(openApi.getPaths().containsKey("/api/products"));
         assertTrue(openApi.getPaths().containsKey("/api/sales/checkout"));
         assertTrue(openApi.getPaths().containsKey("/api/sales/{saleId}/refunds"));
+        assertTrue(openApi.getPaths().containsKey("/api/stock-list"));
+        assertTrue(openApi.getPaths().containsKey("/api/stock-list/{id}"));
+        assertTrue(openApi.getPaths().containsKey("/api/stocktakes/express"));
+        assertTrue(openApi.getPaths().containsKey("/api/stocktakes/{id}/express"));
+        assertTrue(openApi.getPaths().containsKey("/api/stocktakes/{id}/product-search"));
+        assertTrue(openApi.getPaths().containsKey("/api/stocktakes/{id}/scan"));
         assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/snapshot"));
         assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/products:split-aliases"));
         assertFalse(openApi.getPaths().containsKey("/api/tenant/sample-data/purge"));
@@ -78,6 +92,16 @@ class OpenApiConfigTest {
                 .getExtensions().get("x-api-token-access"));
         assertEquals("session-only", openApi.getPaths().get("/api/auth/token/logout").getPost()
                 .getExtensions().get("x-api-token-access"));
+        assertEquals("inventory:read", openApi.getPaths().get("/api/stock-list").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("inventory:write", openApi.getPaths().get("/api/stock-list/{id}").getPatch()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("inventory:write", openApi.getPaths().get("/api/stocktakes/express").getPost()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("inventory:read", openApi.getPaths().get("/api/stocktakes/{id}/express").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("inventory:write", openApi.getPaths().get("/api/stocktakes/{id}/scan").getPost()
+                .getExtensions().get("x-api-token-scope"));
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
     }
 

@@ -1,11 +1,14 @@
 package com.orithos.modules.stocklist;
 
 import com.orithos.common.CsvUtils;
+import com.orithos.common.BusinessException;
 import com.orithos.common.PriceQuantityUtils;
+import com.orithos.modules.product.Product;
 import com.orithos.modules.product.ProductService;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.modules.stocklist.mapper.StockListMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -60,23 +63,45 @@ public class StockListService {
         return CsvUtils.toUtf8Bytes(sb.toString());
     }
 
-    public void updateRow(Long productId, StockListUpdate body) {
-        if (body.name() != null || body.cost() != null || body.caseQuantity() != null) {
-            var product = productMapper.findById(productId);
-            if (product == null) return;
+    @Transactional
+    public void updateRow(Long productId, StockListUpdate body, Long vendorId, Long outletId) {
+        if (productId == null || body == null) {
+            throw new BusinessException(40001, "Product and update body are required.");
+        }
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        boolean updatesProduct = body.name() != null || body.cost() != null || body.caseQuantity() != null;
+        boolean updatesPrice = body.priceId() != null
+                && (body.price() != null || body.priceQuantity() != null);
+        if (!updatesProduct && !updatesPrice) {
+            return;
+        }
+
+        Product product = productMapper.findByIdAndOutlet(productId, vendorId, outletId);
+        if (product == null) {
+            throw new BusinessException(40400, "Product not found.");
+        }
+        if (updatesProduct) {
             if (body.name() != null) product.setName(body.name());
             if (body.cost() != null) product.setCost(body.cost());
             if (body.caseQuantity() != null) product.setCaseQuantity(body.caseQuantity());
             productService.update(product);
         }
-        if (body.priceId() != null && (body.price() != null || body.priceQuantity() != null)) {
+        if (updatesPrice) {
             BigDecimal quantity = body.priceQuantity() != null ? body.priceQuantity() : BigDecimal.ONE;
             PriceQuantityUtils.validateRow(quantity, body.price());
-            mapper.updatePrice(
+            int updated = mapper.updatePrice(
                     body.priceId(),
+                    productId,
+                    vendorId,
+                    outletId,
                     body.price(),
                     quantity
             );
+            if (updated == 0) {
+                throw new BusinessException(40400, "Price row not found.");
+            }
         }
     }
 

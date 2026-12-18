@@ -43,15 +43,41 @@ public interface StocktakeMapper {
     @Select("SELECT * FROM stocktake WHERE id = #{id}")
     Stocktake findById(Long id);
 
+    @Select("""
+            SELECT s.*
+            FROM stocktake s
+            INNER JOIN outlet o ON o.id = s.outlet_id
+            WHERE s.id = #{id}
+              AND s.outlet_id = #{outletId}
+              AND o.vendor_id = #{vendorId}
+              AND o.deleted_at IS NULL
+            """)
+    Stocktake findByIdAndOutlet(@Param("id") Long id,
+                                @Param("vendorId") Long vendorId,
+                                @Param("outletId") Long outletId);
+
     @Select("SELECT * FROM stocktake WHERE outlet_id=#{outletId} AND type='EXPRESS' AND status='IN_PROGRESS' "
             + "ORDER BY created_at DESC LIMIT 1")
     Stocktake findInProgressExpress(@Param("outletId") Long outletId);
 
     List<StocktakeProductLine> findProductLines(@Param("stocktakeId") Long stocktakeId);
 
+    List<StocktakeProductLine> findProductLinesForOutlet(@Param("stocktakeId") Long stocktakeId,
+                                                         @Param("vendorId") Long vendorId,
+                                                         @Param("outletId") Long outletId);
+
     List<StocktakeProductSearchHit> searchProducts(@Param("query") String query, @Param("limit") int limit);
 
+    List<StocktakeProductSearchHit> searchProductsForOutlet(@Param("query") String query,
+                                                            @Param("vendorId") Long vendorId,
+                                                            @Param("outletId") Long outletId,
+                                                            @Param("limit") int limit);
+
     Product findProductByBarcode(@Param("code") String code);
+
+    Product findProductByBarcodeForOutlet(@Param("code") String code,
+                                          @Param("vendorId") Long vendorId,
+                                          @Param("outletId") Long outletId);
 
     BigDecimal findInventoryQuantity(@Param("productId") Long productId, @Param("outletId") Long outletId);
 
@@ -67,10 +93,13 @@ public interface StocktakeMapper {
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO stocktake (name, type, outlet_id, status, display_expected, applied, completed_by_id) "
-            + "VALUES (#{name}, #{type}, #{outletId}, #{status}, #{displayExpected}, #{applied}, #{completedById})")
+            + "VALUES (#{name}, #{type}, #{outletId}, #{status}, "
+            + "CASE WHEN #{displayExpected} THEN 1 ELSE 0 END, "
+            + "CASE WHEN #{applied} THEN 1 ELSE 0 END, #{completedById})")
     int insert(Stocktake s);
 
-    @Update("UPDATE stocktake SET name=#{name}, status=#{status}, display_expected=#{displayExpected} WHERE id=#{id}")
+    @Update("UPDATE stocktake SET name=#{name}, status=#{status}, "
+            + "display_expected=CASE WHEN #{displayExpected} THEN 1 ELSE 0 END WHERE id=#{id}")
     int update(Stocktake s);
 
     @Update("UPDATE stocktake SET status='COMPLETED', completed_at=NOW() WHERE id=#{id}")
@@ -87,7 +116,8 @@ public interface StocktakeMapper {
 
     @Insert("INSERT INTO stocktake_product (stocktake_id, product_id, cost, case_quantity, scanned, "
             + "expected_count, expected_value, actual_count, actual_value) "
-            + "VALUES (#{stocktakeId}, #{productId}, #{cost}, #{caseQuantity}, #{scanned}, "
+            + "VALUES (#{stocktakeId}, #{productId}, #{cost}, #{caseQuantity}, "
+            + "CASE WHEN #{scanned} THEN 1 ELSE 0 END, "
             + "#{expectedCount}, #{expectedValue}, #{actualCount}, #{actualValue})")
     int insertProduct(StocktakeProduct p);
 

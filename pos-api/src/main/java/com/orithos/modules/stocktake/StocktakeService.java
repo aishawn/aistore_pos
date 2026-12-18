@@ -26,14 +26,8 @@ public class StocktakeService {
 
     /** Start or resume an in-progress express stocktake for the given outlet. */
     @Transactional
-    public ExpressStocktakeDetail startExpress(Long outletId) {
-        if (outletId == null) {
-            throw new BusinessException("Outlet is required");
-        }
-        Outlet outlet = outletMapper.findById(outletId);
-        if (outlet == null || outlet.getDeletedAt() != null) {
-            throw new BusinessException("Outlet not found");
-        }
+    public ExpressStocktakeDetail startExpress(Long vendorId, Long outletId) {
+        Outlet outlet = requireOutletForVendor(vendorId, outletId);
 
         Stocktake stocktake = mapper.findInProgressExpress(outletId);
         if (stocktake == null) {
@@ -47,42 +41,45 @@ public class StocktakeService {
             mapper.insert(stocktake);
         }
 
-        return toExpressDetail(stocktake, outlet.getName());
+        return toExpressDetail(stocktake, outlet.getName(), vendorId, outletId);
     }
 
-    public ExpressStocktakeDetail getExpressDetail(Long id) {
-        Stocktake stocktake = requireStocktake(id);
-        Outlet outlet = outletMapper.findById(stocktake.getOutletId());
+    public ExpressStocktakeDetail getExpressDetail(Long vendorId, Long outletId, Long id) {
+        Stocktake stocktake = requireStocktake(vendorId, outletId, id);
+        Outlet outlet = outletMapper.findByIdAndVendor(outletId, vendorId);
         String outletName = outlet != null ? outlet.getName() : "";
-        return toExpressDetail(stocktake, outletName);
+        return toExpressDetail(stocktake, outletName, vendorId, outletId);
     }
 
-    public List<StocktakeProductSearchHit> searchProducts(Long stocktakeId, String query) {
-        requireStocktake(stocktakeId);
+    public List<StocktakeProductSearchHit> searchProducts(Long vendorId, Long outletId,
+                                                          Long stocktakeId, String query) {
+        requireStocktake(vendorId, outletId, stocktakeId);
         String term = query == null ? "" : query.trim();
         if (term.isEmpty()) {
             return List.of();
         }
-        return mapper.searchProducts(term, 20);
+        return mapper.searchProductsForOutlet(term, vendorId, outletId, 20);
     }
 
     @Transactional
-    public ExpressStocktakeDetail scanProduct(Long stocktakeId, ScanProductRequest req) {
-        Stocktake stocktake = requireStocktake(stocktakeId);
+    public ExpressStocktakeDetail scanProduct(Long vendorId, Long outletId,
+                                              Long stocktakeId, ScanProductRequest req) {
+        Stocktake stocktake = requireStocktake(vendorId, outletId, stocktakeId);
         if (!"IN_PROGRESS".equals(stocktake.getStatus())) {
             throw new BusinessException("Stocktake is not in progress");
         }
 
-        Product product = resolveProduct(req);
+        Product product = resolveProduct(vendorId, outletId, req);
         addOrIncrementProduct(stocktake, product);
 
-        Outlet outlet = outletMapper.findById(stocktake.getOutletId());
-        return toExpressDetail(stocktake, outlet != null ? outlet.getName() : "");
+        Outlet outlet = outletMapper.findByIdAndVendor(outletId, vendorId);
+        return toExpressDetail(stocktake, outlet != null ? outlet.getName() : "",
+                vendorId, outletId);
     }
 
-    private Product resolveProduct(ScanProductRequest req) {
+    private Product resolveProduct(Long vendorId, Long outletId, ScanProductRequest req) {
         if (req.getProductId() != null) {
-            Product product = productMapper.findById(req.getProductId());
+            Product product = productMapper.findByIdAndOutlet(req.getProductId(), vendorId, outletId);
             if (product == null || !"ACTIVE".equals(product.getStatus())) {
                 throw new BusinessException("Product not found");
             }
@@ -94,12 +91,13 @@ public class StocktakeService {
             throw new BusinessException("Product is required");
         }
 
-        Product byBarcode = mapper.findProductByBarcode(query);
+        Product byBarcode = mapper.findProductByBarcodeForOutlet(query, vendorId, outletId);
         if (byBarcode != null) {
             return byBarcode;
         }
 
-        List<StocktakeProductSearchHit> hits = mapper.searchProducts(query, 2);
+        List<StocktakeProductSearchHit> hits =
+                mapper.searchProductsForOutlet(query, vendorId, outletId, 2);
         if (hits.isEmpty()) {
             throw new BusinessException("No matching product found");
         }
@@ -107,8 +105,8 @@ public class StocktakeService {
             throw new BusinessException("Multiple products match — select one from the list");
         }
 
-        Product product = productMapper.findById(hits.get(0).getId());
-        if (product == null) {
+        Product product = productMapper.findByIdAndOutlet(hits.get(0).getId(), vendorId, outletId);
+        if (product == null || !"ACTIVE".equals(product.getStatus())) {
             throw new BusinessException("Product not found");
         }
         return product;
@@ -143,15 +141,27 @@ public class StocktakeService {
         mapper.insertProduct(line);
     }
 
-    private Stocktake requireStocktake(Long id) {
-        Stocktake stocktake = mapper.findById(id);
+    private Stocktake requireStocktake(Long vendorId, Long outletId, Long id) {
+        Stocktake stocktake = mapper.findByIdAndOutlet(id, vendorId, outletId);
         if (stocktake == null) {
-            throw new BusinessException("Stocktake not found");
+            throw new BusinessException(40400, "Stocktake not found");
         }
         return stocktake;
     }
 
-    private ExpressStocktakeDetail toExpressDetail(Stocktake stocktake, String outletName) {
+    private Outlet requireOutletForVendor(Long vendorId, Long outletId) {
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        Outlet outlet = outletMapper.findByIdAndVendor(outletId, vendorId);
+        if (outlet == null || outlet.getDeletedAt() != null) {
+            throw new BusinessException(40400, "Outlet not found");
+        }
+        return outlet;
+    }
+
+    private ExpressStocktakeDetail toExpressDetail(Stocktake stocktake, String outletName,
+                                                   Long vendorId, Long outletId) {
         ExpressStocktakeDetail detail = new ExpressStocktakeDetail();
         detail.setId(stocktake.getId());
         detail.setName(stocktake.getName());
@@ -160,7 +170,7 @@ public class StocktakeService {
         detail.setStatus(stocktake.getStatus());
         detail.setType(stocktake.getType());
         detail.setDisplayExpected(stocktake.getDisplayExpected());
-        detail.setProducts(mapper.findProductLines(stocktake.getId()));
+        detail.setProducts(mapper.findProductLinesForOutlet(stocktake.getId(), vendorId, outletId));
         return detail;
     }
 }
