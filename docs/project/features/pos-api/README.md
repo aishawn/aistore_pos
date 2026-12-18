@@ -6,4 +6,6 @@
 
 当前门店应用内部 API 的完整性和文档状态见 [internal-api.md](internal-api.md)（2026-12-18 检查）。文档入口为门店的 `/api-docs`，实时机器可读文档为 `/openapi.json`；后者由后端 Spring 控制器生成，不是旧外部 API 的静态 YAML。
 
+门店 `Settings → Account → Developer & API` 提供内部 API 的访问步骤、文档和 OpenAPI 链接。当前访问凭证是专用门店用户的登录会话令牌；长期 API Key 尚未开放。
+
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。

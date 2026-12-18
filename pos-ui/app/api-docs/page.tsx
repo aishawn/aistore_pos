@@ -55,6 +55,15 @@ const apiModules = [
   },
 ];
 
+const quickStartExample = `# 1. Exchange a dedicated store user's credentials for a token
+curl -s -X POST "https://<store-host>/api/auth/login" \\
+  -H "Content-Type: application/json" \\
+  -d '{"username":"api-user","password":"<password>"}'
+
+# 2. Call the API with data.accessToken from the response
+curl -s "https://<store-host>/api/products?page=1&size=20" \\
+  -H "Authorization: Bearer <accessToken>"`;
+
 export default function ApiDocsPage() {
   return (
     <main className="mx-auto w-full max-w-5xl px-4 py-8 text-[var(--oh-text)] sm:px-6 lg:px-8">
@@ -105,6 +114,10 @@ export default function ApiDocsPage() {
               <code className="text-[var(--oh-text)]">POST /api/auth/login</code> and send{" "}
               <code className="text-[var(--oh-text)]">Authorization: Bearer &lt;accessToken&gt;</code>.
               Public routes and service-token integration callbacks use their own rules.
+              Store administrators can create a dedicated user and view the same steps under{" "}
+              <Link href="/settings/account?tab=developer" className="font-semibold text-[var(--oh-primary)] underline">
+                Settings → Account → Developer &amp; API
+              </Link>.
             </dd>
           </div>
           <div>
@@ -134,6 +147,18 @@ export default function ApiDocsPage() {
             </dd>
           </div>
         </dl>
+        <div className="mt-5 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4">
+          <div className="text-sm font-semibold">Quick start</div>
+          <pre className="mt-2 overflow-x-auto text-xs leading-5 text-[var(--oh-text)]">
+            <code>{quickStartExample}</code>
+          </pre>
+          <p className="mt-3 text-sm leading-6 text-[var(--oh-muted)]">
+            Access tokens expire. Refresh them with{" "}
+            <code className="text-[var(--oh-text)]">POST /api/auth/refresh</code> using the returned{" "}
+            <code className="text-[var(--oh-text)]">data.refreshToken</code>, and store the new refresh token.
+            Long-lived API keys are not issued in this release.
+          </p>
+        </div>
       </section>
 
       <section className="border-b border-[var(--oh-border)] py-6" aria-labelledby="api-modules">

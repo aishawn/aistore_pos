@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { KeyRound, LoaderCircle, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { StoreConnectionStatus } from "@/components/admin/StoreConnectionStatus";
@@ -75,7 +76,7 @@ export default function AccountSecurityPage() {
           </div>
         </section>
       )}
-      {activeTab === "developer" && <section className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)] sm:p-6"><h2 className="text-base font-semibold text-[var(--oh-text)]">Developer &amp; API</h2><p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">External API key management is not available in this release. Contact your store administrator about supported data import and export options.</p><div className="mt-4 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-3 text-sm text-[var(--oh-muted)]">API key creation is unavailable.</div></section>}
+      {activeTab === "developer" && <DeveloperApiPanel />}
       {activeTab === "connection" && <StoreConnectionStatus />}
 
       {activeTab === "stores" && <StoreOutletsSummary />}
@@ -133,5 +134,111 @@ export default function AccountSecurityPage() {
       </section>
       </>}
     </SettingsPage>
+  );
+}
+
+function DeveloperApiPanel() {
+  const base = "https://<store-host>";
+  const loginExample = `curl -s -X POST "${base}/api/auth/login" \\
+  -H "Content-Type: application/json" \\
+  -d '{"username":"api-user","password":"<password>"}'`;
+  const callExample = `curl -s "${base}/api/products?page=1&size=20" \\
+  -H "Authorization: Bearer <accessToken>"`;
+
+  return (
+    <section className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)] sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-2xl">
+          <h2 className="text-base font-semibold text-[var(--oh-text)]">Developer &amp; API</h2>
+          <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
+            Call this store&apos;s internal API from a script or integration. Access uses a dedicated store
+            user&apos;s session token; the user&apos;s store scope and role permissions apply to every request.
+            Replace <code className="text-[var(--oh-text)]">&lt;store-host&gt;</code> with the host shown in
+            your browser&apos;s address bar.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/api-docs" className="inline-flex min-h-10 items-center rounded border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-sm font-semibold text-[var(--oh-text)] no-underline hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)]">
+            API documentation
+          </Link>
+          <a href="/openapi.json" target="_blank" rel="noreferrer" className="inline-flex min-h-10 items-center rounded border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-sm font-semibold text-[var(--oh-text)] no-underline hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)]">
+            OpenAPI JSON
+          </a>
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-5 border-t border-[var(--oh-border)] pt-5 lg:grid-cols-2">
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Get an access token</h3>
+          <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-6 text-[var(--oh-muted)]">
+            <li>
+              Create a dedicated store user in{" "}
+              <Link href="/settings/users" className="font-semibold text-[var(--oh-primary)] underline">
+                Settings → Users
+              </Link>{" "}
+              and give it the smallest role that covers the integration in{" "}
+              <Link href="/settings/roles" className="font-semibold text-[var(--oh-primary)] underline">
+                Settings → Roles
+              </Link>
+              . Ask an administrator if you cannot manage users.
+            </li>
+            <li>
+              Call <code className="text-[var(--oh-text)]">POST /api/auth/login</code> with that user&apos;s
+              username and password. The response includes{" "}
+              <code className="text-[var(--oh-text)]">data.accessToken</code> and{" "}
+              <code className="text-[var(--oh-text)]">data.refreshToken</code>.
+            </li>
+            <li>
+              Send{" "}
+              <code className="text-[var(--oh-text)]">Authorization: Bearer &lt;accessToken&gt;</code> on
+              every store API request.
+            </li>
+            <li>
+              Access tokens expire; the login response&apos;s{" "}
+              <code className="text-[var(--oh-text)]">expiresIn</code> gives the lifetime in seconds. Use{" "}
+              <code className="text-[var(--oh-text)]">POST /api/auth/refresh</code> with the{" "}
+              <code className="text-[var(--oh-text)]">refreshToken</code> to get a new pair. Store the new
+              refresh token after each refresh.
+            </li>
+          </ol>
+        </div>
+        <div>
+          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Current limits</h3>
+          <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-6 text-[var(--oh-muted)]">
+            <li>
+              This is the internal store API, not a partner integration credential. Do not use a shared
+              administrator account for an integration.
+            </li>
+            <li>
+              Long-lived API keys are not issued in this release. Partner integrations are provisioned
+              separately by Orithos.
+            </li>
+            <li>
+              Server-side calls need no browser origin. If a browser client on another origin calls the API,
+              that origin must be allowed by the deployment&apos;s CORS configuration.
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div className="mt-5 grid gap-3 border-t border-[var(--oh-border)] pt-5">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
+            1. Exchange user credentials for a token
+          </div>
+          <pre className="mt-1 overflow-x-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-xs leading-5 text-[var(--oh-text)]">
+            <code>{loginExample}</code>
+          </pre>
+        </div>
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
+            2. Call an endpoint with the returned accessToken
+          </div>
+          <pre className="mt-1 overflow-x-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-xs leading-5 text-[var(--oh-text)]">
+            <code>{callExample}</code>
+          </pre>
+        </div>
+      </div>
+    </section>
   );
 }
