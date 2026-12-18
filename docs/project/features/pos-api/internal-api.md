@@ -1469,6 +1469,47 @@ AI 报告快照、供应设置、推荐交互、到期复核、日报、收银�
   （**83.3%**），**1137** 个有 example。相比上一轮增加 **105 个说明**和 **87 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 配置、收银与结账模型说明（2026-12-18 第三十九轮）
+
+为以下 26 个高缺口模型补充全部字段的 description 和示例：
+
+- `AiSlot`、`AiCommandDtos.CommandItem`
+- `Transferee`、`Register`、`RegisterClosurePayment`
+- `Statement`、`Setting`、`CompanySettingsService.SettingView`
+- `InviteUserRequest`
+- `ForecastDtos.Response`、`Point`
+- `PurchaseReceiptResult`、`ParkSaleRequest`
+- `CompetitorAutomationController.ObservationBatch`
+- `InvoiceScanSessionDtos.LinkPurchaseRequest`
+- `ConnectorService.FinishRequest`、`UiAction`
+- `CheckoutQuoteResponse`
+- `CompetitorPriceController.SourcePreferenceRequest`、`ReviewRequest`
+- `RetailShadowDtos.Run`
+- `ProductOnHandSummary`
+- `SupplyChainController.PreferenceBody`
+- `AiReportMetricsResponse.Highlights`
+- `GroceryRecommendRequest`
+- `CustomerStatementsPreview`
+
+覆盖 AI 槽位与命令项、物流/收银/结账、声明与设置、用户邀请、预测点与响应、采购收货结果、
+挂单、竞品观测批次与审核、连接器收尾、结账报价、来源偏好、零售影子运行、商品在手汇总、
+供应偏好、报表亮点、杂货推荐请求和客户对账单预览。上述模型已加入
+`OpenApiModelDocumentationTest` 的逐字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口
+路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`AiCommand*`、`AiConfig*`、`Forecast*`、`Grocery*`、
+`CompanySettingsServiceTest`、`Settings*`、`CustomerStatementPreviewScopeTest`、
+`Connector*`、`CompetitorPriceControllerContractTest`、`ProductOnHandSummaryTest`、
+`Register*`、`RetailRegisterControllerTest`、`Checkout*` 通过。
+
+线上只读验证（2026-12-18，运行版本 `8be059c6`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `8be059c6`。
+- `verify_openapi_docs.py` **192/192** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2900** 个有 description
+  （**86.4%**），**1226** 个有 example。相比上一轮增加 **103 个说明**和 **89 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
