@@ -1092,6 +1092,54 @@ class ShopfrontIntegrationControllerTest {
     }
 
     @Test
+    void treatsReceivedUnitsAsOrderedWhenShopfrontReportsZeroOrdered() throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        DatabaseMetaData metadata = mock(DatabaseMetaData.class);
+        when(jdbc.getDataSource()).thenReturn(dataSource);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.getMetaData()).thenReturn(metadata);
+        when(metadata.getDatabaseProductName()).thenReturn("PostgreSQL");
+        when(jdbc.queryForObject(contains("SELECT vendor_id FROM outlet"), eq(Long.class), eq(87L)))
+                .thenReturn(55L);
+        when(jdbc.queryForList(contains("shopfront_supplier_business_mapping"), any(Object[].class)))
+                .thenReturn(List.of(Map.of("source_id", "sf-supplier-1", "supplier_id", 701L)));
+        when(jdbc.queryForList(contains("shopfront_product_mapping"), any(Object[].class)))
+                .thenReturn(List.of(Map.of("source_product_id", "sf-product-1", "pos_product_id", 801L)));
+        when(jdbc.queryForList(contains("shopfront_purchase_order_business_mapping"), any(Object[].class)))
+                .thenReturn(List.of());
+        when(jdbc.queryForObject(contains("INSERT INTO purchase_order"), eq(Long.class), any(Object[].class)))
+                .thenReturn(904L);
+
+        var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true, true);
+        Method importer = ShopfrontIntegrationController.class.getDeclaredMethod(
+                "importBusinessPurchaseOrders", String.class, Map.class,
+                com.fasterxml.jackson.databind.JsonNode.class);
+        importer.setAccessible(true);
+        var items = new ObjectMapper().readTree("""
+                [{"source_id":"sf-order-2","supplier_source_id":"sf-supplier-1","total_cost":"50.0000","raw_payload":{
+                  "status":"SENT","orderDate":"2026-12-15","invoiceNumber":"INV-2002",
+                  "products":[{
+                    "caseQuantity":6,"orderedQuantity":0,"receivedQuantity":12,
+                    "baseCost":25.0000,"orderedCost":25.0000,
+                    "supplier":{"id":"sf-supplier-1"},"item":{"id":"sf-product-1","mdbId":"SKU-2"}
+                  }]
+                }}]
+                """);
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> result = (Map<String, Object>) importer.invoke(controller, "skr",
+                Map.of("company_id", "55", "outlet_id", "87"), items);
+
+        assertEquals(1, result.get("created"));
+        org.mockito.ArgumentCaptor<Object[]> lineArgs = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).update(contains("INSERT INTO order_product"), lineArgs.capture());
+        assertEquals(new BigDecimal("12"), lineArgs.getValue()[5]);
+        assertEquals(new BigDecimal("12"), lineArgs.getValue()[6]);
+    }
+
+    @Test
     void sentShopfrontOrderWithZeroOrderedAndPositiveReceivedQuantityStaysSent() throws Exception {
         Method statusMethod = ShopfrontIntegrationController.class.getDeclaredMethod(
                 "purchaseOrderStatus", com.fasterxml.jackson.databind.JsonNode.class,

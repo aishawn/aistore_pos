@@ -3281,6 +3281,14 @@ public class ShopfrontIntegrationController {
                 }
                 BigDecimal ordered = decimal(line, "orderedQuantity");
                 BigDecimal received = decimal(line, "receivedQuantity");
+                // Shopfront can carry a received quantity on a line whose
+                // orderedQuantity is 0 (goods booked in without an order quantity).
+                // Treat received units as what was ordered so the line's
+                // ordered/received pair stays consistent; otherwise it reads as
+                // "ordered 0, received 16" forever and never counts as complete.
+                if (ordered != null && ordered.signum() == 0 && received != null && received.signum() > 0) {
+                    ordered = received;
+                }
                 if (ordered == null || ordered.signum() < 0) {
                     skippedLines++;
                     if (errors.size() < 25) {
