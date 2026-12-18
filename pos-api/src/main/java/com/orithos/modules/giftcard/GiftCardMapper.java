@@ -58,6 +58,34 @@ public interface GiftCardMapper {
                   </otherwise>
                 </choose>
               </if>
+            ORDER BY g.id DESC
+            </script>
+            """)
+    List<GiftCard> listAllForOutlet(@Param("code") String code,
+                                    @Param("redeemedExpiredOnly") Boolean redeemedExpiredOnly,
+                                    @Param("vendorId") Long vendorId,
+                                    @Param("outletId") Long outletId);
+
+    @Select("""
+            <script>
+            SELECT g.* FROM gift_card g
+            INNER JOIN outlet o ON o.id = g.outlet_id
+            WHERE g.outlet_id = #{outletId}
+              AND o.vendor_id = #{vendorId}
+              AND o.deleted_at IS NULL
+              <if test="code != null and code != ''">
+                AND LOWER(g.code) LIKE CONCAT('%', LOWER(#{code}), '%')
+              </if>
+              <if test="redeemedExpiredOnly != null">
+                <choose>
+                  <when test="redeemedExpiredOnly">
+                    AND (g.status='REDEEMED' OR (g.expiry IS NOT NULL AND g.expiry &lt; NOW()))
+                  </when>
+                  <otherwise>
+                    AND (g.status &lt;&gt; 'REDEEMED' AND (g.expiry IS NULL OR g.expiry &gt;= NOW()))
+                  </otherwise>
+                </choose>
+              </if>
             ORDER BY g.id DESC LIMIT #{size} OFFSET #{offset}
             </script>
             """)

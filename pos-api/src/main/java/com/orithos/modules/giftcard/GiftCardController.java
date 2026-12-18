@@ -68,7 +68,8 @@ public class GiftCardController {
                                          @RequestParam(required = false) Boolean redeemedExpiredOnly) throws IOException {
         permissions.requirePermission("customers.gift_cards");
         Scope scope = requireScope();
-        byte[] xlsx = exportService.exportXlsx(code, redeemedExpiredOnly, scope.outletId());
+        byte[] xlsx = exportService.exportXlsx(code, redeemedExpiredOnly,
+                scope.vendorId(), scope.outletId());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"gift-cards.xlsx\"")
                 .contentType(MediaType.parseMediaType(

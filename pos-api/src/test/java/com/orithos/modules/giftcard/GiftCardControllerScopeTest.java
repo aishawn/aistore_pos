@@ -3,6 +3,7 @@ package com.orithos.modules.giftcard;
 import com.orithos.common.BusinessException;
 import com.orithos.security.AuthUser;
 import com.orithos.security.PermissionAccess;
+import org.apache.ibatis.annotations.Select;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,11 +11,13 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.lang.reflect.Method;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
@@ -113,12 +116,12 @@ class GiftCardControllerScopeTest {
     @Test
     void exportUsesAuthenticatedOutletAndPermission() throws Exception {
         byte[] workbook = new byte[]{1, 2, 3};
-        when(exportService.exportXlsx("one", true, OUTLET_ID)).thenReturn(workbook);
+        when(exportService.exportXlsx("one", true, VENDOR_ID, OUTLET_ID)).thenReturn(workbook);
 
         var response = controller.export("one", true);
 
         verify(permissions).requirePermission("customers.gift_cards");
-        verify(exportService).exportXlsx("one", true, OUTLET_ID);
+        verify(exportService).exportXlsx("one", true, VENDOR_ID, OUTLET_ID);
         assertEquals(200, response.getStatusCode().value());
         assertEquals(MediaType.parseMediaType(
                         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
@@ -135,5 +138,18 @@ class GiftCardControllerScopeTest {
         verify(permissions).requirePermission("customers.gift_cards");
         verify(importService).importTemplateXlsx();
         assertEquals(200, response.getStatusCode().value());
+    }
+
+    @Test
+    void exportMapperSqlUsesVendorAndOutletScope() throws Exception {
+        Method method = List.of(GiftCardMapper.class.getDeclaredMethods()).stream()
+                .filter(candidate -> candidate.getName().equals("listAllForOutlet"))
+                .findFirst()
+                .orElseThrow();
+        String sql = String.join(" ", method.getAnnotation(Select.class).value());
+        assertTrue(sql.contains("g.outlet_id = #{outletId}"));
+        assertTrue(sql.contains("o.vendor_id = #{vendorId}"));
+        assertTrue(sql.contains("code != null"));
+        assertTrue(sql.contains("redeemedExpiredOnly != null"));
     }
 }

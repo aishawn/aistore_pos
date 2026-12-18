@@ -22,8 +22,9 @@ public class GiftCardExportService {
         this.mapper = mapper;
     }
 
-    public byte[] exportXlsx(String code, Boolean redeemedExpiredOnly, Long outletId) throws IOException {
-        List<GiftCard> rows = mapper.listAll(code, redeemedExpiredOnly, outletId);
+    public byte[] exportXlsx(String code, Boolean redeemedExpiredOnly, Long vendorId, Long outletId)
+            throws IOException {
+        List<GiftCard> rows = mapper.listAllForOutlet(code, redeemedExpiredOnly, vendorId, outletId);
 
         String[][] data = rows.stream()
                 .map(g -> new String[]{
