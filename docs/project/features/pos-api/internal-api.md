@@ -1609,6 +1609,41 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**92.9%**），**1396** 个有 example。相比上一轮增加 **42 个说明**和 **17 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 剩余请求与关联字段说明（2026-12-18 第四十三轮）
+
+本轮补完最后一批可直接补充的字段说明，涉及以下模型：
+
+- 仪表盘与角色：`DashboardRequest`、`RoleRequest`、`Role`
+- 合并/分配请求：`MergeRequest`（客户、商品、供应商、税率）、`AssignProductsRequest`
+- 设置与编号：`LoyaltyRequest`、`EmailSettingsRequest`、`AssignmentRequest`、
+  `SurchargingRequest`、`InvoiceNumberRequest`、`NoteRequest`
+- 商品关联：`SaleKeys`、`SetTagsRequest`、`TagRequest`、`SetSuppliersRequest`、
+  `SetPricesRequest`、`SetInventoryRequest`、`AssociateRequest`、`ProductFilterOption`
+- 价格/屏幕/门店：`PriceSet`、`KitchenScreen`、`OutletSpec`、`CreateStocktakeRequest`、
+  `OpenRequest`、`RunStartRequest`、`HostChange`、`ShopfrontProductOfferController.Offers`
+- 导入与批处理：`SupplierProductImportError`、`ProductImportError`、`GiftCardImportError`、
+  `CustomerImportError`、`CappedPriceImportError`、`PurgeRequest`
+- 其他：`SupplierAdditionalContact`、`MapProductRequest`、`BarcodeRequest`、
+  `PurchaseReceiptRequest`、`ForgotPasswordRequest`、`AiReplenishmentDraftDtos.Request`、
+  `ReasonBody`、`StatusBody`、`CurrentPriceUpdate`、`StocktakeProductSearchHit`、
+  `SellSearchResponse.ProductHit`、`ProductBrowseResponse`、`LoginStaffOption`
+
+本轮补齐 46 个字段说明。OpenAPI 共 3357 个属性，**3166 个有 description（94.3%）**、
+**1417 个有 example**；剩余 **191** 个缺失全部是 OpenAPI 3.0.1 下 `$ref` 属性无法携带
+description 的展示限制（被引用 schema 本身已有说明），不再作为可修复缺口追补。此前
+`verify_openapi_docs.py` 密钥模型的逐字段检查继续为 **283/283** 通过。
+
+测试：`OpenApiModelDocumentationTest`、`ProductController*`、`ProductServiceScopeTest`、
+`SupplierControllerScopeTest`、`ClassificationControllerScopeTest`、`RoleControllerScopeTest`、
+`CustomerControllerScopeTest`、`TaxRateControllerTest`、`RegisterControllerScopeTest`、
+`KitchenScreenControllerScopeTest`、`HostControllerScopeTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `ba797e63`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `ba797e63`。
+- 模型说明覆盖率 **94.3%**；剩余 191 个为 `$ref` 展示限制。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
