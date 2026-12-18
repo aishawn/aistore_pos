@@ -10,7 +10,7 @@ public record RecommendCard(
         Long productId,
         @Schema(description = "Product display name.")
         String name,
-        @Schema(description = "Recommendation tier, such as best, good-value or premium.", example = "best")
+        @Schema(description = "Recommendation tier: good, best or premium.", example = "best")
         String tier,
         @Schema(description = "Short badge label shown on the recommendation card.", example = "Pick")
         String badge,

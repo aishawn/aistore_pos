@@ -66,17 +66,18 @@ public class CompetitorPriceObservation {
     @Schema(description = "URL of the evidence captured for the observation.",
             example = "https://example.com/evidence")
     private String evidenceUrl;
-    @Schema(description = "How the observation was captured, such as MANUAL or AUTOMATED.", example = "MANUAL")
+    @Schema(description = "How the observation was captured: MANUAL or AUTOMATED_BROWSER.", example = "MANUAL")
     private String captureMethod;
     @Schema(description = "How the competitor product was matched: EAN, ATTRIBUTE or MANUAL.", example = "MANUAL")
     private String matchMethod;
     @Schema(description = "Product-match confidence between 0 and 1.", example = "0.95")
     private BigDecimal matchConfidence;
-    @Schema(description = "Overall review status of the observation.", example = "PENDING_REVIEW")
+    @Schema(description = "Overall review status: PENDING_REVIEW, VERIFIED or REJECTED.",
+            example = "PENDING_REVIEW")
     private String reviewStatus;
-    @Schema(description = "Product-match review result.", example = "PENDING")
+    @Schema(description = "Product-match review result: PENDING, PASS or FAIL.", example = "PENDING")
     private String matchReviewStatus;
-    @Schema(description = "Price review result.", example = "PENDING")
+    @Schema(description = "Price review result: PENDING, PASS or FAIL.", example = "PENDING")
     private String priceReviewStatus;
     @Schema(description = "Observation timestamp in UTC.", example = "2026-12-18T01:02:03")
     private LocalDateTime observedAt;
