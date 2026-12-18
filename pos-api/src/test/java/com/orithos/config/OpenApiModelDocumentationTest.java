@@ -14,6 +14,8 @@ import com.orithos.modules.customerpayment.CustomerPayment;
 import com.orithos.modules.customerpayment.CustomerPaymentAllocation;
 import com.orithos.modules.giftcard.GiftCard;
 import com.orithos.modules.giftcard.GiftCardMovement;
+import com.orithos.modules.order.Order;
+import com.orithos.modules.order.OrderProduct;
 import com.orithos.modules.product.Product;
 import com.orithos.modules.product.ProductBarcode;
 import com.orithos.modules.product.ProductInventory;
@@ -26,6 +28,9 @@ import com.orithos.modules.sale.SaleItem;
 import com.orithos.modules.sale.SalePayment;
 import com.orithos.modules.sale.dto.CheckoutResponse;
 import com.orithos.modules.sale.dto.RefundResponse;
+import com.orithos.modules.supplier.Supplier;
+import com.orithos.modules.supplier.SupplierAdditionalContact;
+import com.orithos.modules.supplier.SupplierDetail;
 import com.orithos.modules.webhook.WebhookController;
 import com.orithos.posapi.PosApiWebhookService;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -53,6 +58,8 @@ class OpenApiModelDocumentationTest {
                 BulkPriceEditRow.class, BulkPriceEditService.PriceUpdate.class,
                 GiftCard.class, GiftCardMovement.class,
                 Promotion.class, PromotionCriteria.class, PromotionCategory.class,
+                Supplier.class, SupplierDetail.class, SupplierAdditionalContact.class,
+                Order.class, OrderProduct.class, Order.ReceivedBatch.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,
