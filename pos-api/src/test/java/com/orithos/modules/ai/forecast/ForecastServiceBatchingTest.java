@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ForecastServiceBatchingTest {
@@ -38,5 +39,20 @@ class ForecastServiceBatchingTest {
     void rejectsASingleSeriesThatExceedsThePayloadLimit() {
         assertThrows(IllegalArgumentException.class, () -> ForecastService.batchesByPayloadSize(
                 List.of(series(1)), 10, 10, 3, ignored -> 8));
+    }
+
+    @Test
+    void routesForecastSeriesToTheDeployedSegmentModels() {
+        List<Double> bestSeller = java.util.stream.IntStream.range(0, 30)
+                .mapToObj(index -> 2.0).toList();
+        List<Double> ordinary = java.util.stream.IntStream.range(0, 30)
+                .mapToObj(index -> index % 2 == 0 ? 1.0 : 0.0).toList();
+        List<Double> intermittent = java.util.stream.IntStream.range(0, 30)
+                .mapToObj(index -> index == 3 || index == 20 ? 6.0 : 0.0).toList();
+
+        assertEquals("seasonal_naive_ew_v1", ForecastService.segmentModel(bestSeller));
+        assertEquals("two_stage_occurrence_v1", ForecastService.segmentModel(ordinary));
+        assertEquals("tsb_v1", ForecastService.segmentModel(intermittent));
+        assertNull(ForecastService.segmentModel(List.of(4.0, 4.0)));
     }
 }

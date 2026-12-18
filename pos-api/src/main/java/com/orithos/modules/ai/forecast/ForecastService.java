@@ -32,6 +32,13 @@ import java.util.concurrent.TimeoutException;
 @Service
 public class ForecastService {
     private static final int MAX_FORECAST_REQUEST_BYTES = 12 * 1024 * 1024;
+    // Mirrors the deployed retail-platform forecast policy. The legacy
+    // /api/ai/forecast/sales endpoint otherwise leaves model choice to the
+    // provider's flat two-stage fallback, which under-uses the certified
+    // segment models already available there.
+    private static final double BEST_SELLER_MIN_DAILY_UNITS = 1.0;
+    private static final double INTERMITTENT_MAX_OCCURRENCE_RATE = 0.30;
+    private static final int SEGMENT_MIN_HISTORY_DAYS = 28;
     private static final Logger log = LoggerFactory.getLogger(ForecastService.class);
     private final JdbcTemplate jdbc;
     private final ForecastClient client;
@@ -93,7 +100,8 @@ public class ForecastService {
                 dates.add(day); units.add(byDate.getOrDefault(day, 0d));
                 stockoutFlags.add(stockoutByDate.getOrDefault(day, false));
             }
-            series.add(new ForecastDtos.Series(entry.getKey(), dates, units, stockoutFlags));
+            series.add(new ForecastDtos.Series(entry.getKey(), dates, units, stockoutFlags,
+                    segmentModel(units)));
         }
         if (series.isEmpty()) throw new BusinessException(40431, "No valid daily sales history is available.");
         String sourceVersion = loadSourceVersion(tenant);
@@ -232,6 +240,22 @@ public class ForecastService {
             throw new BusinessException(40431,
                     "Orithos does not have verified completed sales history for this store.");
         }
+    }
+
+    static String segmentModel(List<Double> units) {
+        if (units == null || units.size() < SEGMENT_MIN_HISTORY_DAYS) return null;
+        double daily = 0d;
+        int soldDays = 0;
+        for (Double value : units) {
+            double clean = value == null ? 0d : Math.max(0d, value);
+            daily += clean;
+            if (clean > 0d) soldDays++;
+        }
+        daily /= units.size();
+        double occurrence = (double) soldDays / units.size();
+        if (daily >= BEST_SELLER_MIN_DAILY_UNITS) return "seasonal_naive_ew_v1";
+        if (occurrence < INTERMITTENT_MAX_OCCURRENCE_RATE) return "tsb_v1";
+        return "two_stage_occurrence_v1";
     }
 
     private static long elapsedMs(long startedAt) {
