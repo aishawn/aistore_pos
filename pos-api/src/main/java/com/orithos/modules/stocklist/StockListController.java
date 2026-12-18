@@ -5,6 +5,7 @@ import com.orithos.common.BusinessException;
 import com.orithos.common.PageResult;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -23,7 +24,7 @@ public class StockListController {
     }
 
     @GetMapping
-    public ApiResult<PageResult<StockListRow>> list(StockListQuery q) {
+    public ApiResult<PageResult<StockListRow>> list(@ParameterObject StockListQuery q) {
         permissions.requirePermission("stock.products.view");
         Scope scope = applyScope(q);
         q.setPage(Math.max(1, q.getPage()));
@@ -33,7 +34,7 @@ public class StockListController {
     }
 
     @GetMapping("/export")
-    public ResponseEntity<byte[]> export(StockListQuery q) {
+    public ResponseEntity<byte[]> export(@ParameterObject StockListQuery q) {
         permissions.requirePermission("stock.products.view");
         applyScope(q);
         byte[] csv = service.exportCsv(q);

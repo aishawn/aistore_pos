@@ -5,6 +5,7 @@ import com.orithos.common.PageResult;
 import com.orithos.common.BusinessException;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
+import io.swagger.v3.oas.annotations.Parameter;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -28,12 +29,24 @@ public class CappedPriceController {
     }
 
     @GetMapping
-    public ApiResult<PageResult<CappedPriceRow>> list(CappedPriceQuery q) {
+    public ApiResult<PageResult<CappedPriceRow>> list(
+            @Parameter(description = "PROVIDED, IMPORTED, or ALL (both); defaults to PROVIDED.")
+            @RequestParam(required = false) String sourceType,
+            @Parameter(description = "One-based page number; defaults to 1.")
+            @RequestParam(defaultValue = "1") int page,
+            @Parameter(description = "Maximum number of rows per page; defaults to 10.")
+            @RequestParam(defaultValue = "10") int size) {
         permissions.requirePermission("stock.products.view");
         Long outletId = CurrentUser.outletId();
         if (outletId == null) {
             throw new BusinessException(40100, "Authenticated outlet is required.");
         }
+        CappedPriceQuery q = new CappedPriceQuery();
+        if (sourceType != null) {
+            q.setSourceType(sourceType);
+        }
+        q.setPage(page);
+        q.setSize(size);
         q.setOutletId(outletId);
         return ApiResult.ok(service.page(q));
     }

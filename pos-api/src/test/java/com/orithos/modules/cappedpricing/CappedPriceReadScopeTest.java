@@ -6,6 +6,7 @@ import com.orithos.security.PermissionAccess;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -45,15 +46,26 @@ class CappedPriceReadScopeTest {
     }
 
     @Test
-    void listUsesAuthenticatedOutletEvenWhenRequestSuppliesAnother() {
-        CappedPriceQuery query = new CappedPriceQuery();
-        query.setOutletId(9001L);
+    void listUsesAuthenticatedOutletAndDocumentsExplicitFilters() {
+        new CappedPriceController(service, importService, permissions).list("IMPORTED", 2, 25);
 
-        new CappedPriceController(service, importService, permissions).list(query);
-
-        assertEquals(OUTLET_ID, query.getOutletId());
+        ArgumentCaptor<CappedPriceQuery> query = ArgumentCaptor.forClass(CappedPriceQuery.class);
+        verify(service).page(query.capture());
+        assertEquals(OUTLET_ID, query.getValue().getOutletId());
+        assertEquals("IMPORTED", query.getValue().getSourceType());
+        assertEquals(2, query.getValue().getPage());
+        assertEquals(25, query.getValue().getSize());
         verify(permissions).requirePermission("stock.products.view");
-        verify(service).page(query);
+    }
+
+    @Test
+    void listKeepsDefaultSourceTypeWhenQueryOmitsIt() {
+        new CappedPriceController(service, importService, permissions).list(null, 1, 10);
+
+        ArgumentCaptor<CappedPriceQuery> query = ArgumentCaptor.forClass(CappedPriceQuery.class);
+        verify(service).page(query.capture());
+        assertEquals("PROVIDED", query.getValue().getSourceType());
+        assertEquals(OUTLET_ID, query.getValue().getOutletId());
     }
 
     @Test
@@ -63,7 +75,7 @@ class CappedPriceReadScopeTest {
 
         BusinessException error = assertThrows(BusinessException.class,
                 () -> new CappedPriceController(service, importService, permissions)
-                        .list(new CappedPriceQuery()));
+                        .list(null, 1, 10));
 
         assertEquals(40300, error.getCode());
         verifyNoInteractions(service, importService);
@@ -75,7 +87,7 @@ class CappedPriceReadScopeTest {
 
         BusinessException error = assertThrows(BusinessException.class,
                 () -> new CappedPriceController(service, importService, permissions)
-                        .list(new CappedPriceQuery()));
+                        .list(null, 1, 10));
 
         assertEquals(40100, error.getCode());
         verifyNoInteractions(service, importService);

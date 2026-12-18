@@ -1,5 +1,6 @@
 package com.orithos.modules.stocklist;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 @Data
@@ -11,9 +12,12 @@ public class StockListQuery {
     private int page = 1;
     private int size = 10;
     /** Set by the controller from the authenticated work context. */
+    @Schema(hidden = true)
     private Long vendorId;
+    @Schema(hidden = true)
     private Long outletId;
 
+    @Schema(hidden = true)
     public int getOffset() {
         return Math.max(0, (page - 1) * size);
     }

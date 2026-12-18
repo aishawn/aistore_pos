@@ -15,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springdoc.core.annotations.ParameterObject;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -55,7 +56,7 @@ public class ProductController {
     }
 
     @GetMapping
-    public ApiResult<PageResult<Product>> list(ProductQuery q) {
+    public ApiResult<PageResult<Product>> list(@ParameterObject ProductQuery q) {
         Long vendorId = CurrentUser.vendorId();
         Long outletId = CurrentUser.outletId();
         if (vendorId == null || outletId == null) {
@@ -155,7 +156,7 @@ public class ProductController {
 
     /** Full-catalog Inventory On Hand footer totals for the current product filters. */
     @GetMapping("/on-hand-summary")
-    public ApiResult<ProductOnHandSummary> onHandSummary(ProductQuery q) {
+    public ApiResult<ProductOnHandSummary> onHandSummary(@ParameterObject ProductQuery q) {
         Long vendorId = CurrentUser.vendorId();
         Long outletId = CurrentUser.outletId();
         if (vendorId == null || outletId == null) {

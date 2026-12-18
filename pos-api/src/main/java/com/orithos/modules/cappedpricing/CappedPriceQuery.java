@@ -13,6 +13,7 @@ public class CappedPriceQuery {
     @Schema(hidden = true)
     private Long outletId;
 
+    @Schema(hidden = true)
     public int getOffset() {
         return Math.max(0, (page - 1) * size);
     }

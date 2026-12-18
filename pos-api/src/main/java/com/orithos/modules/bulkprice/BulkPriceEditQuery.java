@@ -20,6 +20,7 @@ public class BulkPriceEditQuery {
     @Schema(description = "Maximum number of products per page.")
     private int size = 10;
 
+    @Schema(hidden = true)
     public int getOffset() {
         return Math.max(0, (page - 1) * size);
     }

@@ -5,6 +5,7 @@ import com.orithos.common.BusinessException;
 import com.orithos.common.PageResult;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -20,7 +21,7 @@ public class BulkPriceEditController {
     }
 
     @GetMapping
-    public ApiResult<PageResult<BulkPriceEditRow>> list(BulkPriceEditQuery q) {
+    public ApiResult<PageResult<BulkPriceEditRow>> list(@ParameterObject BulkPriceEditQuery q) {
         permissions.requirePermission("stock.products.view");
         BulkPriceEditQuery scoped = q != null ? q : new BulkPriceEditQuery();
         scoped.setVendorId(requireVendor());

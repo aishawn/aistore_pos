@@ -1,5 +1,6 @@
 package com.orithos.modules.product;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.util.Arrays;
@@ -51,9 +52,12 @@ public class ProductQuery {
     private String sortBy = "name";
     /** {@code asc} (default) or {@code desc}. */
     private String sortDirection = "asc";
+    @Schema(hidden = true)
     private Long vendorId;
+    @Schema(hidden = true)
     private Long outletId;
 
+    @Schema(hidden = true)
     public int getOffset() {
         if (offsetOverride != null && offsetOverride >= 0) {
             return offsetOverride;
@@ -61,18 +65,22 @@ public class ProductQuery {
         return Math.max(0, (page - 1) * size);
     }
 
+    @Schema(hidden = true)
     public List<String> getStatusList() {
         return splitCsv(statuses);
     }
 
+    @Schema(hidden = true)
     public List<Long> getBrandIdList() {
         return splitIdCsv(brandIds);
     }
 
+    @Schema(hidden = true)
     public List<Long> getTaxRateIdList() {
         return splitIdCsv(taxRateIds);
     }
 
+    @Schema(hidden = true)
     public List<Long> getCostTaxRateIdList() {
         return splitIdCsv(costTaxRateIds);
     }
