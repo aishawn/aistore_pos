@@ -1365,6 +1365,38 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**73.9%**），**881** 个有 example。相比上一轮增加 **106 个说明**和 **88 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 划拨、支付与票据模型说明（2026-12-18 第三十六轮）
+
+为以下高缺口模型补充全部字段的 description 和示例：
+
+- `UpsertRegisterEftposBindingRequest`、`ProductFilterOptions`
+- `RetailShadowDtos.Metrics`、`DataGate`
+- `CreateTransferRequest`、`CreateReturnRequest`、`CreateCreditRequest`
+- `TokenResponse.UserInfo`
+- `TicketTemplate`、`RegisterCashMovement`、`PaymentMethod`
+- `InvoiceScanLine`、`IdentifyImageResponse`
+- `CompetitorPriceController.SourcePermissionRequest`
+- `ReplenishmentWorkspaceView.SalesHistory`
+- `SupplyChainController.PriceBody`
+
+说明覆盖 EFTPOS 绑定写入、商品筛选项、零售影子指标与数据门禁、调拨/退货/贷项单、
+登录用户信息、票据模板、收银现金移动、支付方式、发票扫描行、图片识别响应、竞品来源条款
+权限、补货销售历史与供应商价格写入。上述模型已加入 `OpenApiModelDocumentationTest` 的
+逐字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`InvoiceScan*`、`Sommelier*`、
+`AuthControllerWorkContextTest`、`EftposServiceTest`、`OrderService*`、`PaymentMethod*`、
+`Competitor*`、`ProductFilterOptionsMapperTest`、`RegisterSessionServiceTest`、
+`PurchaseOptimizerTest`、`TokenStoreTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `ff843430`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `ff843430`。
+- `verify_openapi_docs.py` **127/127** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2598** 个有 description
+  （**77.4%**），**972** 个有 example。相比上一轮增加 **118 个说明**和 **91 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
