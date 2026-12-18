@@ -113,7 +113,7 @@ ESLint 通过。
 ## 仍需完善
 
 - OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；生产 3373 个属性中
-  1248 个已有 description（37.0%），其余生成式 schema 仍在逐步补齐。
+  1396 个已有 description（41.4%），其余生成式 schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
   `sale.completed`、`refund.completed`、`webhook.test` 事件已开放；其他业务事件仍待接入。
@@ -522,6 +522,29 @@ API Token/Webhook 相关定向测试通过。
 - 品牌站 `/api-docs` 的剩余缺口已改为 `additional webhook event types`，不再列出 sales/payment。
 - 生产未执行 checkout/refund 写入，因此 `sale.completed`/`refund.completed` 的线上入队未验证；
   控制器发布条件、payload、稳定 eventId 由单测覆盖，底层 webhook 投递机制沿用已验证路径。
+
+## OpenAPI 客户与销售模型字段补充（2026-12-18 第十一轮）
+
+- 为客户与销售域补充字段级说明、示例和枚举：
+  - CustomerDetail、Customer、CustomerGroup
+  - CustomerPayment、CustomerPaymentAllocation
+  - Sale、SaleItem、SalePayment
+  - CheckoutResponse、RefundResponse
+- Sale.status 声明 `PENDING`、`ACTIVE`、`PARKED`、`COMPLETED`、`VOIDED`、`REFUNDED`；
+  CustomerPayment.status 声明 `COMPLETED`、`VOIDED`，并附带示例。
+- CheckoutResponse.sale 以组件引用 `Sale` 提供嵌套结构；验证脚本将纯 `$ref` 属性按引用目标
+  组件计数。SalePayment 当前未作为独立 schema 被公开操作引用，但其字段注解已补齐。
+- 测试：OpenApiConfigTest 4、OpenApiModelDocumentationTest 2、ApiDocumentationTest 2。
+
+线上验证（2026-12-18，运行版本 `a83bcaba`）：
+
+- Demo/SKR 的 `/api/public/version` 均为 `a83bcaba`；OpenAPI 保持 349 个 path、451 个操作。
+- 598 个 schema、3373 个属性；1396 个属性有 description（41.4%），74 个有 example。
+- CustomerDetail 46/46、Customer 22/22、Sale 26/26、SaleItem 19/19、CustomerPayment 16/16、
+  CheckoutResponse 15/15 字段均有文档；Sale/CustomerPayment 状态枚举与示例存在。
+- OpenAPI 验证 31/31 通过；Webhook 管理回归验证 22/22 通过；错误响应、scope 和退役路由
+  过滤保持通过。
+- 品牌站无需改动；`/api-docs` 已说明 OpenAPI 字段说明能力。
 
 ## 后续方案
 
