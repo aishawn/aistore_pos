@@ -14,6 +14,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class ReportQueryServiceReportableSaleTest {
@@ -50,5 +51,26 @@ class ReportQueryServiceReportableSaleTest {
         assertTrue(query.contains("s.status = 'INCOMPLETE'"));
         assertTrue(query.contains("COALESCE(p.cost_percentage, 0) = 0"));
         assertFalse(query.contains("s.status = 'PARKED'"));
+    }
+
+    @Test
+    void dashboardReportSqlCastsBoundDateStrings() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        doReturn(List.of()).when(jdbc).queryForList(anyString(), any(Object[].class));
+        ReportQueryService service = new ReportQueryService(jdbc);
+        LocalDate day = LocalDate.of(2026, 11, 9);
+
+        service.dailySales(87L, day);
+        service.weeklySales(87L, day);
+        service.thisMonthSales(87L, day);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc, times(3)).queryForList(sql.capture(), any(Object[].class));
+        for (String query : sql.getAllValues()) {
+            assertTrue(query.contains("CAST(? AS DATE)"), query);
+        }
+        assertTrue(sql.getAllValues().get(0).contains("= CAST(? AS DATE)"));
+        assertTrue(sql.getAllValues().get(1).contains(">= CAST(? AS DATE)"));
+        assertTrue(sql.getAllValues().get(1).contains("<= CAST(? AS DATE)"));
     }
 }

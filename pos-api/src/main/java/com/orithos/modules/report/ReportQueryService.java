@@ -143,7 +143,7 @@ public class ReportQueryService {
                 WHERE """ + REPORTABLE_SALE_STATUS_SQL + """
                   AND s.outlet_id = ?
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
-                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) = ?
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) = CAST(? AS DATE)
                 """, outletId, timezone, sqlDate(day));
         Map<String, Object> row = rows.isEmpty() ? Map.of() : rows.get(0);
         return DailySalesReport.of(
@@ -758,9 +758,9 @@ public class ReportQueryService {
                 WHERE """ + REPORTABLE_SALE_STATUS_SQL + """
                   AND s.outlet_id = ?
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
-                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) >= ?
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) >= CAST(? AS DATE)
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
-                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= ?
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= CAST(? AS DATE)
                 """, outletId, timezone, sqlDate(fromInclusive), timezone, sqlDate(toInclusive));
         Map<String, Object> row = rows.isEmpty() ? Map.of() : rows.get(0);
         return DailySalesReport.of(
@@ -799,9 +799,9 @@ public class ReportQueryService {
                 WHERE """ + REPORTABLE_SALE_STATUS_SQL + """
                   AND s.outlet_id = ?
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
-                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) >= ?
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) >= CAST(? AS DATE)
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
-                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= ?
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= CAST(? AS DATE)
                 GROUP BY COALESCE(s.business_date, DATE(s.local_sold_at),
                                   DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?))
                 """, timezone, outletId, timezone, sqlDate(fromInclusive), timezone,
@@ -859,7 +859,8 @@ public class ReportQueryService {
                     SELECT si.business_date AS d, SUM(si.amount) AS sales, SUM(si.qty) AS qty
                     FROM ai_rpt_sale_item si
                     JOIN ai_rpt_product p ON p.id = si.product_id
-                    WHERE si.outlet_id = ? AND si.business_date >= ? AND si.business_date < ?
+                    WHERE si.outlet_id = ? AND si.business_date >= CAST(? AS DATE)
+                      AND si.business_date < CAST(? AS DATE)
                       AND (p.category_name LIKE ? OR p.name LIKE ?)
                     GROUP BY si.business_date
                     ORDER BY d
@@ -869,7 +870,8 @@ public class ReportQueryService {
         return jdbc.queryForList("""
                 SELECT business_date AS d, SUM(amount) AS sales, SUM(qty) AS qty
                 FROM ai_rpt_sale_item
-                WHERE outlet_id = ? AND business_date >= ? AND business_date < ?
+                WHERE outlet_id = ? AND business_date >= CAST(? AS DATE)
+                  AND business_date < CAST(? AS DATE)
                 GROUP BY business_date
                 ORDER BY d
                 LIMIT 366
@@ -880,7 +882,8 @@ public class ReportQueryService {
         List<Map<String, Object>> rows = jdbc.queryForList("""
                 SELECT COUNT(*) AS tickets, COALESCE(SUM(amount), 0) AS sales
                 FROM ai_rpt_customer_sale
-                WHERE outlet_id = ? AND business_date >= ? AND business_date < ?
+                WHERE outlet_id = ? AND business_date >= CAST(? AS DATE)
+                  AND business_date < CAST(? AS DATE)
                 LIMIT 1
                 """, outletId, sqlDate(from.toLocalDate()), sqlDate(toExclusive.toLocalDate()));
         Map<String, Object> row = rows.isEmpty() ? Map.of() : rows.get(0);
@@ -918,7 +921,8 @@ public class ReportQueryService {
                 LEFT JOIN (
                   SELECT product_id, SUM(qty) AS qty
                   FROM ai_rpt_sale_item
-                  WHERE outlet_id = ? AND business_date >= ? AND business_date < ?
+                  WHERE outlet_id = ? AND business_date >= CAST(? AS DATE)
+                    AND business_date < CAST(? AS DATE)
                   GROUP BY product_id
                 ) s ON s.product_id = i.product_id
                 WHERE i.outlet_id = ?
