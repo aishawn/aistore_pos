@@ -142,17 +142,29 @@ public record ReplenishmentWorkspaceView(
     ) { }
 
     public record InventoryHistory(
+            @Schema(description = "Inventory history readiness status.")
             String status,
+            @Schema(description = "Timestamp of the last successful snapshot capture.")
             String lastSuccessAt,
+            @Schema(description = "Business timezone used for inventory history.", example = "Australia/Melbourne")
             String businessTimezone,
+            @Schema(description = "Products expected in the snapshot.", example = "10875")
             Integer expectedProducts,
+            @Schema(description = "Products captured in the snapshot.", example = "10875")
             Integer capturedProducts,
+            @Schema(description = "Fraction of expected products captured (0 to 1).", example = "1.0")
             Double productCoverage,
+            @Schema(description = "Number of business days with valid snapshots.", example = "28")
             Integer observedDays,
+            @Schema(description = "Number of missing business days.", example = "0")
             Integer gapDays,
+            @Schema(description = "Number of invalid snapshots.", example = "0")
             Integer invalidSnapshots,
+            @Schema(description = "Missing-field counts keyed by field name.")
             Map<String, Integer> missingFields,
+            @Schema(description = "First business date covered by history.", example = "2026-11-21")
             java.time.LocalDate firstBusinessDate,
+            @Schema(description = "Latest business date covered by history.", example = "2026-12-18")
             java.time.LocalDate latestBusinessDate
     ) { }
 

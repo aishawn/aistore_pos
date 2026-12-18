@@ -1,5 +1,6 @@
 package com.orithos.modules.supplychain;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
 import java.math.BigDecimal;
@@ -62,20 +63,35 @@ public final class SupplyChainRows {
 
     @Data
     public static class DealRow {
+        @Schema(description = "Deal identifier.", example = "301")
         private Long id;
+        @Schema(description = "Outlet that owns the deal.", example = "1")
         private Long outletId;
+        @Schema(description = "Supplier offering the deal.", example = "9")
         private Long supplierId;
+        @Schema(description = "Supplier display name.")
         private String supplierName;
+        @Schema(description = "Deal display name.")
         private String name;
+        @Schema(description = "Deal type: BUY_X_GET_Y, PERCENT or AMOUNT_OFF.", example = "BUY_X_GET_Y")
         private String dealType;
+        @Schema(description = "Quantity that must be bought for BUY_X_GET_Y deals.", example = "3")
         private Integer buyQuantity;
+        @Schema(description = "Free quantity received for BUY_X_GET_Y deals.", example = "1")
         private Integer freeQuantity;
+        @Schema(description = "Percentage discount for PERCENT deals.", example = "5.00")
         private BigDecimal discountPercent;
+        @Schema(description = "Fixed amount off per case for AMOUNT_OFF deals.", example = "2.50")
         private BigDecimal discountAmount;
+        @Schema(description = "Eligible product identifiers or description.")
         private String eligibleProducts;
+        @Schema(description = "Whether the deal requires a sales representative.", example = "false")
         private Boolean requiresRep;
+        @Schema(description = "Whether the deal applies across mixed products.", example = "false")
         private Boolean mixMatch;
+        @Schema(description = "Deal start date.", example = "2026-12-01")
         private LocalDate validFrom;
+        @Schema(description = "Deal end date.", example = "2026-12-31")
         private LocalDate validTo;
     }
 

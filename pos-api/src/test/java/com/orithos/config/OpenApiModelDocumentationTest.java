@@ -9,10 +9,12 @@ import com.orithos.modules.ai.dto.AssistantResponse;
 import com.orithos.modules.ai.grocery.GroceryRecommendCard;
 import com.orithos.modules.ai.invoice.InvoiceScanResponse;
 import com.orithos.modules.ai.invoice.InvoiceScanSessionDtos;
+import com.orithos.modules.ai.managerbrief.AiManagerDailyBriefResponse;
 import com.orithos.modules.ai.replenishment.AssistantReplenishmentPreviewResponse;
 import com.orithos.modules.ai.replenishment.AssistantStoreOpportunitiesBriefResponse;
 import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceView;
 import com.orithos.modules.ai.retail.AiReplenishmentDraftDtos;
+import com.orithos.modules.ai.retail.RetailShadowDtos;
 import com.orithos.modules.ai.sommelier.dto.RecommendCard;
 import com.orithos.modules.ai.sommelier.dto.WineCatalogueRow;
 import com.orithos.modules.ai.sommelier.dto.WineAssistantResponse;
@@ -39,6 +41,7 @@ import com.orithos.modules.product.CompetitorSourceView;
 import com.orithos.modules.promotion.Promotion;
 import com.orithos.modules.promotion.PromotionCategory;
 import com.orithos.modules.promotion.PromotionCriteria;
+import com.orithos.modules.register.RegisterClosure;
 import com.orithos.modules.sale.Sale;
 import com.orithos.modules.sale.SaleItem;
 import com.orithos.modules.sale.SalePayment;
@@ -48,6 +51,8 @@ import com.orithos.modules.supplier.Supplier;
 import com.orithos.modules.supplier.SupplierAdditionalContact;
 import com.orithos.modules.supplier.SupplierDetail;
 import com.orithos.modules.supplychain.SupplyPlanView;
+import com.orithos.modules.supplychain.SupplyChainController;
+import com.orithos.modules.supplychain.SupplyChainRows;
 import com.orithos.modules.webhook.WebhookController;
 import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.tenant.PlatformAdminAuditEntry;
@@ -101,6 +106,14 @@ class OpenApiModelDocumentationTest {
                 GroceryRecommendCard.class,
                 PlatformFailureEvent.class, PlatformAdminAuditEntry.class, PlatformAlert.class,
                 TenantProvisionAttemptDetails.class,
+                RetailShadowDtos.Snapshot.class, RetailShadowDtos.PricingLine.class,
+                CompetitorPriceOverviewService.RunView.class,
+                CompetitorPriceOverviewService.SourcePrice.class,
+                CompetitorPriceOverviewService.ItemView.class,
+                AiManagerDailyBriefResponse.Card.class, RegisterClosure.class,
+                InvoiceScanSessionDtos.PatchRequest.class,
+                SupplyChainRows.DealRow.class, SupplyChainController.DealBody.class,
+                ReplenishmentWorkspaceView.InventoryHistory.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

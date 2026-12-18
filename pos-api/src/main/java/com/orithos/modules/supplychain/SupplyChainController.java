@@ -1,6 +1,7 @@
 package com.orithos.modules.supplychain;
 
 import com.orithos.common.ApiResult;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -116,9 +117,31 @@ public class SupplyChainController {
                             BigDecimal caseSize, LocalDate effectiveFrom, LocalDate effectiveTo) {
     }
 
-    public record DealBody(Long supplierId, String name, String dealType, Integer buyQuantity, Integer freeQuantity,
-                           BigDecimal discountPercent, BigDecimal discountAmount, String eligibleProducts,
-                           Boolean requiresRep, Boolean mixMatch, LocalDate validFrom, LocalDate validTo) {
+    public record DealBody(
+            @Schema(description = "Supplier offering the deal.", example = "9")
+            Long supplierId,
+            @Schema(description = "Deal display name.")
+            String name,
+            @Schema(description = "Deal type: BUY_X_GET_Y, PERCENT or AMOUNT_OFF.", example = "BUY_X_GET_Y")
+            String dealType,
+            @Schema(description = "Quantity that must be bought for BUY_X_GET_Y deals.", example = "3")
+            Integer buyQuantity,
+            @Schema(description = "Free quantity received for BUY_X_GET_Y deals.", example = "1")
+            Integer freeQuantity,
+            @Schema(description = "Percentage discount for PERCENT deals.", example = "5.00")
+            BigDecimal discountPercent,
+            @Schema(description = "Fixed amount off per case for AMOUNT_OFF deals.", example = "2.50")
+            BigDecimal discountAmount,
+            @Schema(description = "Eligible product identifiers or description.")
+            String eligibleProducts,
+            @Schema(description = "Whether the deal requires a sales representative.", example = "false")
+            Boolean requiresRep,
+            @Schema(description = "Whether the deal applies across mixed products.", example = "false")
+            Boolean mixMatch,
+            @Schema(description = "Deal start date.", example = "2026-12-01")
+            LocalDate validFrom,
+            @Schema(description = "Deal end date.", example = "2026-12-31")
+            LocalDate validTo) {
     }
 
     public record RuleBody(Long productId, String supplierMode, Long supplierId) {

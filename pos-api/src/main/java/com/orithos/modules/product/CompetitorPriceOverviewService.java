@@ -479,10 +479,35 @@ public class CompetitorPriceOverviewService {
             String lastRunError) {
     }
 
-    public record RunView(long id, long sourceId, String sourceKey, String sourceName, String runDate,
-                          String startedAt, String finishedAt, String status, int productsTargeted,
-                          int observationsInserted, int observationsSkipped, String errorCode,
-                          String notes, String egressIp) {
+    public record RunView(
+            @Schema(description = "Automated capture run identifier.", example = "77")
+            long id,
+            @Schema(description = "Competitor source identifier.", example = "3")
+            long sourceId,
+            @Schema(description = "Stable key of the competitor source.", example = "dan-murphys")
+            String sourceKey,
+            @Schema(description = "Competitor source display name.", example = "Dan Murphy's")
+            String sourceName,
+            @Schema(description = "Run date.", example = "2026-12-18")
+            String runDate,
+            @Schema(description = "Run start timestamp.")
+            String startedAt,
+            @Schema(description = "Run finish timestamp.")
+            String finishedAt,
+            @Schema(description = "Run status.", example = "COMPLETED")
+            String status,
+            @Schema(description = "Number of products targeted by the run.", example = "12")
+            int productsTargeted,
+            @Schema(description = "Observations inserted by the run.", example = "6")
+            int observationsInserted,
+            @Schema(description = "Observations skipped by the run.", example = "3")
+            int observationsSkipped,
+            @Schema(description = "Error code when the run failed.")
+            String errorCode,
+            @Schema(description = "Operator-facing notes for the run.")
+            String notes,
+            @Schema(description = "Egress IP address used by the run.", example = "203.0.113.10")
+            String egressIp) {
     }
 
     public record Tier(double quantity, double unitPrice, double packPrice) {
@@ -553,9 +578,32 @@ public class CompetitorPriceOverviewService {
             String priceTaxBasis) {
     }
 
-    public record SourcePrice(String sourceKey, String sourceName, int packSize, double packPrice,
-                              double unitPrice, Double perLitre, String observedAt, String reviewStatus,
-                              String priceType, String sourceUrl, String competitorProductName, Double gapPct) {
+    public record SourcePrice(
+            @Schema(description = "Stable key of the competitor source.", example = "dan-murphys")
+            String sourceKey,
+            @Schema(description = "Competitor source display name.", example = "Dan Murphy's")
+            String sourceName,
+            @Schema(description = "Number of sellable units in the quoted pack.", example = "1")
+            int packSize,
+            @Schema(description = "Observed price for the pack.", example = "24.99")
+            double packPrice,
+            @Schema(description = "Normalised unit price for the pack.", example = "24.99")
+            double unitPrice,
+            @Schema(description = "Price per litre, when computable.", example = "33.32")
+            Double perLitre,
+            @Schema(description = "Observation timestamp in ISO-8601 UTC.", example = "2026-12-18T01:02:03Z")
+            String observedAt,
+            @Schema(description = "Observation review status.", example = "VERIFIED")
+            String reviewStatus,
+            @Schema(description = "Observed price type.", example = "STANDARD")
+            String priceType,
+            @Schema(description = "URL of the competitor product page.", example = "https://example.com/product")
+            String sourceUrl,
+            @Schema(description = "Product name shown by the competitor.", example = "Example Shiraz 750mL")
+            String competitorProductName,
+            @Schema(description = "Relative gap versus our unit price: ourUnitPrice / sourceUnitPrice - 1. "
+                    + "For example 0.10 means we are 10% higher.", example = "0.10")
+            Double gapPct) {
     }
 
     public record Comparison(double ourQuantity, double ourUnitPrice, double ourPackPrice, String lowestSource,
@@ -563,10 +611,31 @@ public class CompetitorPriceOverviewService {
                              List<SourcePrice> sources) {
     }
 
-    public record ItemView(long productId, String name, Integer volumeMl, Double abv, String vintage,
-                           double caseQuantity, double units28d, Double unitCost, List<Tier> tiers,
-                           Comparison comparison, List<Quote> quotes,
-                           List<Map<String, Object>> reference) {
+    public record ItemView(
+            @Schema(description = "Store product identifier.", example = "42")
+            long productId,
+            @Schema(description = "Product display name.")
+            String name,
+            @Schema(description = "Pack volume in millilitres.", example = "750")
+            Integer volumeMl,
+            @Schema(description = "Alcohol by volume percentage.", example = "14.5")
+            Double abv,
+            @Schema(description = "Vintage label.", example = "2023")
+            String vintage,
+            @Schema(description = "Units per case.", example = "6")
+            double caseQuantity,
+            @Schema(description = "Units sold in the last 28 days.", example = "24")
+            double units28d,
+            @Schema(description = "Landed unit cost.", example = "12.50")
+            Double unitCost,
+            @Schema(description = "Store price tiers.")
+            List<Tier> tiers,
+            @Schema(description = "Comparison against matched competitor sources.")
+            Comparison comparison,
+            @Schema(description = "Observation quotes considered for the product.")
+            List<Quote> quotes,
+            @Schema(description = "Weighted reference price tiers used for comparison.")
+            List<Map<String, Object>> reference) {
     }
 
     public record ProductRow(long productId, String name, Integer volumeMl, Double abv, String vintage,

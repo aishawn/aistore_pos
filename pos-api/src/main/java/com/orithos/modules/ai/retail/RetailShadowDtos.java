@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.retail;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.util.List;
 import java.util.Map;
 
@@ -17,19 +19,33 @@ public final class RetailShadowDtos {
     private RetailShadowDtos() { }
 
     public record Snapshot(
+            @Schema(description = "Whether the retail platform shadow is enabled for this store.", example = "true")
             boolean enabled,
+            @Schema(description = "Snapshot state: DISABLED, UNAVAILABLE, NO_DATA or READY.", example = "READY")
             String state,
+            @Schema(description = "Human-readable state message.")
             String message,
+            @Schema(description = "Retail platform tenant identifier.", example = "tenant-1")
             String tenantId,
+            @Schema(description = "Retail platform store identifier.", example = "store-1")
             String storeId,
+            @Schema(description = "Business date or timestamp the snapshot reflects.", example = "2026-12-18")
             String asOf,
+            @Schema(description = "Timestamp when the snapshot was generated.", example = "2026-12-18T01:02:03Z")
             String generatedAt,
+            @Schema(description = "Capability readiness keyed by capability name (forecast, replenishment, pricing).")
             Map<String, Capability> readiness,
+            @Schema(description = "Coverage and freshness metrics.")
             Metrics metrics,
+            @Schema(description = "Replenishment recommendation section.")
             Replenishment replenishment,
+            @Schema(description = "Pricing recommendation section.")
             Pricing pricing,
+            @Schema(description = "Recent replenishment runs.")
             List<Run> recentRuns,
+            @Schema(description = "Warnings about missing or stale inputs.")
             List<String> warnings,
+            @Schema(description = "Daily data gate status and warnings.")
             DataGate dataGate) {
 
         public String modeOf(String capability) {
@@ -163,18 +179,31 @@ public final class RetailShadowDtos {
             List<PricingLine> lines) { }
 
     public record PricingLine(
+            @Schema(description = "SKU identifier in the retail platform.", example = "SKU-001")
             String skuId,
+            @Schema(description = "Product display name.")
             String name,
+            @Schema(description = "Product category name.")
             String category,
+            @Schema(description = "Pricing recommendation status.")
             String status,
+            @Schema(description = "Current selling price including GST.", example = "24.99")
             String currentPriceIncGst,
+            @Schema(description = "Suggested selling price including GST.", example = "26.99")
             String suggestedPriceIncGst,
+            @Schema(description = "Change between current and suggested price including GST.", example = "2.00")
             String deltaIncGst,
+            @Schema(description = "Current margin reported by the platform.", example = "0.32")
             String currentMargin,
+            @Schema(description = "Suggested margin at the suggested price.", example = "0.37")
             String suggestedMargin,
+            @Schema(description = "Minimum allowed price including GST.", example = "21.99")
             String floorPriceIncGst,
+            @Schema(description = "Target margin used for the suggestion.", example = "0.35")
             String targetMargin,
+            @Schema(description = "Units on hand.", example = "24")
             Double stockUnits,
+            @Schema(description = "Reasons for the pricing suggestion.")
             List<String> reasons) { }
 
     public record PricingSummary(

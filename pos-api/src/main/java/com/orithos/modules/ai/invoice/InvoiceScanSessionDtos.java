@@ -63,17 +63,29 @@ public final class InvoiceScanSessionDtos {
 
     @Data
     public static class PatchRequest {
+        @Schema(description = "Supplier name on the invoice.")
         private String supplierName;
+        @Schema(description = "Supplier ABN on the invoice.", example = "12345678901")
         private String supplierAbn;
+        @Schema(description = "Supplier invoice number.", example = "INV-2026-001")
         private String invoiceNumber;
+        @Schema(description = "Invoice date.", example = "2026-12-18")
         private LocalDate invoiceDate;
+        @Schema(description = "Payment due date.", example = "2026-12-31")
         private LocalDate dueDate;
+        @Schema(description = "Invoice total payable including GST.", example = "1250.00")
         private BigDecimal totalPayable;
+        @Schema(description = "GST amount included in the invoice total.", example = "113.64")
         private BigDecimal gstIncluded;
+        @Schema(description = "Matched Orithos supplier identifier.", example = "9")
         private Long supplierId;
+        @Schema(description = "Outlet recorded for the scan.", example = "1")
         private Long outletId;
+        @Schema(description = "Supplier-facing or invoice notes.")
         private String notes;
+        @Schema(description = "Internal notes for staff.")
         private String internalNotes;
+        @Schema(description = "Replacement invoice lines.")
         private List<LineInput> lines;
     }
 
