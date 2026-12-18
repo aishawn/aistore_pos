@@ -6,21 +6,21 @@ import java.util.List;
 @Mapper
 public interface StatementMapper {
 
-    @Select("SELECT * FROM statement ORDER BY id DESC")
-    List<Statement> findAll();
+    @Select("SELECT * FROM statement WHERE outlet_id = #{outletId} ORDER BY id DESC")
+    List<Statement> findAll(@Param("outletId") Long outletId);
 
-    @Select("SELECT * FROM statement WHERE id = #{id}")
-    Statement findById(Long id);
+    @Select("SELECT * FROM statement WHERE id = #{id} AND outlet_id = #{outletId}")
+    Statement findById(@Param("id") Long id, @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
-    @Insert("INSERT INTO statement (name, components, signature, reply_to, subject) "
-            + "VALUES (#{name}, #{components}, #{signature}, #{replyTo}, #{subject})")
+    @Insert("INSERT INTO statement (name, components, signature, reply_to, subject, outlet_id) "
+            + "VALUES (#{name}, #{components}, #{signature}, #{replyTo}, #{subject}, #{outletId})")
     int insert(Statement s);
 
-    @Update("UPDATE statement SET name=#{name}, components=#{components}, signature=#{signature}, "
-            + "reply_to=#{replyTo}, subject=#{subject} WHERE id=#{id}")
-    int update(Statement s);
+    @Update("UPDATE statement SET name=#{s.name}, components=#{s.components}, signature=#{s.signature}, "
+            + "reply_to=#{s.replyTo}, subject=#{s.subject} WHERE id=#{s.id} AND outlet_id=#{outletId}")
+    int update(@Param("s") Statement s, @Param("outletId") Long outletId);
 
-    @Delete("DELETE FROM statement WHERE id=#{id}")
-    int delete(Long id);
+    @Delete("DELETE FROM statement WHERE id=#{id} AND outlet_id=#{outletId}")
+    int delete(@Param("id") Long id, @Param("outletId") Long outletId);
 }

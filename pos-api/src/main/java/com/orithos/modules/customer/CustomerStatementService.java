@@ -1,9 +1,11 @@
 package com.orithos.modules.customer;
 
+import com.orithos.common.BusinessException;
 import com.orithos.modules.config.Statement;
 import com.orithos.modules.config.StatementMapper;
 import com.orithos.modules.customer.mapper.CustomerMapper;
 import com.orithos.modules.customer.mapper.CustomerStatementMapper;
+import com.orithos.security.CurrentUser;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -45,7 +47,12 @@ public class CustomerStatementService {
         LocalDateTime startAt = startDate.atStartOfDay();
         LocalDateTime endAt = endDate.plusDays(1).atStartOfDay();
 
-        Statement template = templateId != null ? templateMapper.findById(templateId) : null;
+        Statement template = null;
+        if (templateId != null) {
+            Long outletId = CurrentUser.outletId();
+            if (outletId == null) throw new BusinessException(40100, "An outlet is required.");
+            template = templateMapper.findById(templateId, outletId);
+        }
 
         List<Long> customerIds;
         if (customerId != null) {
