@@ -44,6 +44,8 @@ class RetailShadowMapperTest {
         assertThat(replenishment.lines().get(0).skuId()).isEqualTo("SKU-1");
         assertThat(replenishment.lines().get(0).daysOfStock()).isEqualTo(3.2);
         assertThat(replenishment.lines().get(0).draftAllowed()).isFalse();
+        assertThat(replenishment.lines().get(0).costSource()).isEqualTo("LANDED_EX_GST");
+        assertThat(replenishment.lines().get(0).unitCostExGst()).isEqualTo("7.00");
 
         RetailShadowDtos.Pricing pricing = snapshot.pricing();
         assertThat(pricing).isNotNull();
@@ -61,6 +63,19 @@ class RetailShadowMapperTest {
         assertThat(snapshot.recentRuns().get(0).skusToOrder()).isEqualTo(105);
         assertThat(snapshot.recentRuns().get(1).asOf()).isEqualTo("2026-12-03");
         assertThat(snapshot.warnings()).isEmpty();
+    }
+
+    @Test
+    void executableModeTreatsPendingApprovalAsExpected() {
+        String readiness = ReadinessJson.VALID.replace(
+                "\"replenishment\": {\"capability\": \"replenishment\", \"status\": \"BLOCKED\", \"mode\": \"SHADOW\"",
+                "\"replenishment\": {\"capability\": \"replenishment\", \"status\": \"READY\", \"mode\": \"EXECUTABLE\"");
+
+        RetailShadowDtos.Snapshot snapshot = mapper.map(
+                "skr", "main", readiness, RecommendationsJson.NON_DRAFT, 300);
+
+        assertThat(snapshot.modeOf("replenishment")).isEqualTo("EXECUTABLE");
+        assertThat(snapshot.warnings()).doesNotContain(RetailShadowMapper.WARNING_NON_DRAFT);
     }
 
     @Test
@@ -206,11 +221,12 @@ class RetailShadowMapperTest {
                                  "skus_skipped": 8135, "uncovered_skus": 2,
                                  "issue_counts": {"COST_MISSING": 2, "SUPPLIER_MISSING": 7}},
                      "lines": [
-                       {"sku_id": "SKU-1", "name": "Henschke Shiraz", "status": "REORDER",
-                        "risk": "HIGH", "suggested_units": 24, "order_value_ex_gst": "168.00",
-                        "days_of_stock": 3.2, "supplier_name": "Supplier A",
-                        "confidence": "MEDIUM", "data_quality": "OK", "issues": [],
-                        "draft_allowed": false},
+{"sku_id": "SKU-1", "name": "Henschke Shiraz", "status": "REORDER",
+"risk": "HIGH", "suggested_units": 24, "order_value_ex_gst": "168.00",
+"days_of_stock": 3.2, "supplier_name": "Supplier A",
+"confidence": "MEDIUM", "data_quality": "OK", "issues": [],
+"draft_allowed": false, "cost_source": "LANDED_EX_GST",
+"unit_cost_ex_gst": "7.00"},
                        {"sku_id": "SKU-2", "name": "Penfolds Bin 28", "status": "REORDER",
                         "risk": "MEDIUM", "suggested_units": 12, "order_value_ex_gst": "96.00",
                         "days_of_stock": 5.0, "supplier_name": "Supplier B",

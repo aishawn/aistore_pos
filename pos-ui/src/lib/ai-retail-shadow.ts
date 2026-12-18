@@ -53,6 +53,39 @@ export type ShadowLine = {
   onOrder?: number | null;
   leadTimeDays?: number | null;
   posSupplierName?: string | null;
+  supplierId?: string | null;
+  costSource?: string | null;
+  unitCostExGst?: string | null;
+};
+
+export type ShadowDraftOrder = {
+  id: number;
+  invoiceNumber: string;
+  supplierId: number;
+  supplierName: string;
+  lineCount: number;
+  totalCost: string;
+};
+
+export type ShadowDraftResult = {
+  recommendationId: string;
+  idempotencyKey: string;
+  status: string;
+  asOf: string | null;
+  approvedBy: string;
+  createdAt: string;
+  replayed: boolean;
+  includedLines: number;
+  supplierCount: number;
+  totalUnits: number;
+  totalValueExGst: string;
+  skippedByLimit: number;
+  skippedNonLanded: number;
+  skippedUnmapped: number;
+  skippedMarked: number;
+  skippedNotDraftable: number;
+  orders: ShadowDraftOrder[];
+  messages: string[];
 };
 
 export type ShadowPricingLine = {
@@ -132,6 +165,19 @@ export const SHADOW_WARNING_READINESS = "READINESS_UNAVAILABLE";
 /** Read-only snapshot; the server never posts or approves anything. */
 export function fetchRetailShadow(refresh = false): Promise<ShadowSnapshot> {
   return api.get<ShadowSnapshot>("/api/ai/retail/shadow", refresh ? { refresh: true } : undefined);
+}
+
+/**
+ * Creates native draft purchase orders from an executable AI run.
+ * The idempotency key is deterministic per recommendation, so a retry after a
+ * network error returns the same POs instead of creating duplicates.
+ */
+export function createAiReplenishmentDraft(recommendationId: string): Promise<ShadowDraftResult> {
+  return api.post<ShadowDraftResult>(
+    "/api/ai/retail/replenishment/drafts",
+    { recommendationId },
+    { headers: { "Idempotency-Key": `ai-replenishment-${recommendationId}` } },
+  );
 }
 
 /**

@@ -98,11 +98,13 @@ public class RetailShadowMapper {
             }
         }
 
-        if (sawNonDraft) {
+        Map<String, RetailShadowDtos.Capability> capabilities = capabilities(readiness);
+        RetailShadowDtos.Capability replenishmentCapability = capabilities.get("replenishment");
+        if (sawNonDraft
+                && (replenishmentCapability == null
+                || !"EXECUTABLE".equals(replenishmentCapability.mode()))) {
             warnings.add(WARNING_NON_DRAFT);
         }
-
-        Map<String, RetailShadowDtos.Capability> capabilities = capabilities(readiness);
         RetailShadowDtos.Metrics metrics = metrics(readiness);
         RetailShadowDtos.Replenishment replenishment =
                 latestReplenishment == null ? null : replenishment(latestReplenishment, maxLines);
@@ -276,7 +278,9 @@ public class RetailShadowMapper {
                     null,
                     null,
                     null,
-                    text(line, "supplier_id")));
+                    text(line, "supplier_id"),
+                    text(line, "cost_source"),
+                    text(line, "unit_cost_ex_gst")));
         }
         return result;
     }

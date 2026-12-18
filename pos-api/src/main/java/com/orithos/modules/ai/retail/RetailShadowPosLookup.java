@@ -73,6 +73,15 @@ public class RetailShadowPosLookup {
             WHERE m.store_key = ? AND m.outlet_id = ? AND m.source_id IN (%s)
             """;
 
+    /** Resolve the platform's supplier source ids to native POS supplier ids. */
+    private static final String SUPPLIER_ID_SQL = """
+            SELECT m.source_id, m.supplier_id
+            FROM shopfront_supplier_business_mapping m
+            JOIN supplier s ON s.id = m.supplier_id
+                AND s.outlet_id = m.outlet_id AND s.deleted_at IS NULL
+            WHERE m.store_key = ? AND m.outlet_id = ? AND m.source_id IN (%s)
+            """;
+
     private final JdbcTemplate jdbc;
 
     public RetailShadowPosLookup(JdbcTemplate jdbc) {
@@ -141,6 +150,32 @@ public class RetailShadowPosLookup {
             });
         } catch (RuntimeException error) {
             log.warn("retail shadow supplier-name lookup skipped causeType={}", error.getClass().getSimpleName());
+            return Map.of();
+        }
+    }
+
+    public Map<String, Long> supplierIds(long outletId, String storeKey, List<String> supplierIds) {
+        if (supplierIds == null || supplierIds.isEmpty()) {
+            return Map.of();
+        }
+        String placeholders = String.join(",", Collections.nCopies(supplierIds.size(), "?"));
+        try {
+            return jdbc.query(SUPPLIER_ID_SQL.formatted(placeholders), statement -> {
+                statement.setString(1, storeKey);
+                statement.setLong(2, outletId);
+                int index = 3;
+                for (String supplierId : supplierIds) {
+                    statement.setString(index++, supplierId);
+                }
+            }, (java.sql.ResultSet rs) -> {
+                Map<String, Long> ids = new LinkedHashMap<>();
+                while (rs.next()) {
+                    ids.put(rs.getString("source_id"), rs.getLong("supplier_id"));
+                }
+                return ids;
+            });
+        } catch (RuntimeException error) {
+            log.warn("retail shadow supplier-id lookup skipped causeType={}", error.getClass().getSimpleName());
             return Map.of();
         }
     }

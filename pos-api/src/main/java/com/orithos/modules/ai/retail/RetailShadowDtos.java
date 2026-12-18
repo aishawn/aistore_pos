@@ -119,7 +119,9 @@ public final class RetailShadowDtos {
             Double onOrder,
             Integer leadTimeDays,
             String posSupplierName,
-            String supplierId) {
+            String supplierId,
+            String costSource,
+            String unitCostExGst) {
 
         /** Fills the POS-side fields once the ledger lookup has run. */
         public Line withPos(PosProduct pos) {
@@ -129,7 +131,7 @@ public final class RetailShadowDtos {
             return new Line(skuId, name, status, risk, suggestedUnits, orderValueExGst, daysOfStock,
                     demandPerDay, supplierName, confidence, dataQuality, issues, draftAllowed,
                     pos.posProductId(), pos.onHand(), pos.onOrder(), pos.leadTimeDays(), pos.supplierName(),
-                    supplierId);
+                    supplierId, costSource, unitCostExGst);
         }
 
         /** Resolved supplier name (Shopfront or POS), used for display only. */
@@ -139,7 +141,8 @@ public final class RetailShadowDtos {
             }
             return new Line(skuId, name, status, risk, suggestedUnits, orderValueExGst, daysOfStock,
                     demandPerDay, supplierName, confidence, dataQuality, issues, draftAllowed,
-                    posProductId, onHand, onOrder, leadTimeDays, resolvedName, supplierId);
+                    posProductId, onHand, onOrder, leadTimeDays, resolvedName, supplierId,
+                    costSource, unitCostExGst);
         }
     }
 
