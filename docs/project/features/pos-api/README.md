@@ -14,7 +14,7 @@
 
 礼品卡查询、详情和流水已按 vendor/outlet 隔离，需要 `customers.gift_cards` 权限或 `customers:read` API Token。礼品卡发放、核销/退款关联、导入和导出仍返回 410。
 
-Webhook 注册、列表、停用、投递记录和测试事件已提供；管理需要 `settings.integrations` 或具备 `integrations:read`/`integrations:write` 的 API Token。签名密钥加密存储，仅创建时展示一次；当前事件覆盖 `product.created`、`product.updated`、`product.deleted` 和 `webhook.test`，其他业务事件仍待接入。
+Webhook 注册、列表、停用、投递记录和测试事件已提供；管理需要 `settings.integrations` 或具备 `integrations:read`/`integrations:write` 的 API Token。签名密钥加密存储，仅创建时展示一次；当前事件覆盖 `product.created`、`product.updated`、`product.deleted`、`inventory.adjusted`、`inventory.replaced` 和 `webhook.test`，销售和支付事件仍待接入。
 
 OpenAPI 文档已补充统一 `ApiError` 错误响应、每个操作的 default/401/403/429 响应、关键模型的字段说明/枚举/示例，以及通用字段 fallback description；其余生成式 schema 仍在逐步补齐。
 

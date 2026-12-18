@@ -45,9 +45,9 @@ until their amount, idempotency, and audit rules are designed.
 Webhook registration, listing, deactivation, delivery audit, and a test event are available through
 `/api/webhooks`; store admins need `settings.integrations`, while API tokens use
 `integrations:read`/`integrations:write`. Signing secrets are encrypted at rest and shown only once.
-Current events are `product.created`, `product.updated`, `product.deleted`, and `webhook.test`; sales,
-payment, and inventory events are not wired yet. Legacy webhook update and activation routes remain
-retired.
+Current events are `product.created`, `product.updated`, `product.deleted`, `inventory.adjusted`,
+`inventory.replaced`, and `webhook.test`; sales and payment events are not wired yet. Legacy webhook
+update and activation routes remain retired.
 
 The generated OpenAPI document now defines the shared `ApiError` envelope, standard error
 responses, rate-limit headers, and field-level descriptions/examples for the main store models.

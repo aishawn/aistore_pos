@@ -115,8 +115,8 @@ ESLint 通过。
 - OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；生产 3373 个属性中
   1248 个已有 description（37.0%），其余生成式 schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
-- Webhook 管理、签名、投递审计和 `product.*`/`webhook.test` 事件已开放；销售、支付、库存等其他
-  业务事件仍待接入。
+- Webhook 管理、签名、投递审计和 `product.*`、`inventory.adjusted`、`inventory.replaced`、
+  `webhook.test` 事件已开放；销售和支付事件仍待接入。
 - scoped API Token 已建立；下一步仍需决定是否开放 OAuth2 / 外部 IdP、更细粒度 scope、配额计费，
   以及仍受门禁域的原生实现优先级。
 
@@ -466,6 +466,28 @@ API Token/Webhook 相关定向测试通过。
 - 品牌站 `/api-docs` 已更新，说明 OpenAPI 包含字段说明、枚举、示例、错误信封和配额响应头。
 - 仓库内 `.local/api-audit/verify_openapi_docs.py`：23/23 通过。
 
+## Webhook 库存事件扩展（2026-12-18 第九轮）
+
+- `ProductController` 在库存调整成功后发布 `inventory.adjusted`，payload 包含
+  `productId`、`outletId`、`delta` 和当前 vendor 范围内的 `inventory` 行。
+- 库存替换（`PUT /api/products/{id}/inventory`）成功后发布 `inventory.replaced`，payload 包含
+  `productId` 和替换后的 `inventory` 行；该方法在事务内写入库存，事件入队行在事务提交后才对投递
+  调度可见。
+- `inventory` 行来自 `ProductMapper.findInventoryByProductId`，沿用现有 vendor/outlet 范围。
+- 事件订阅仍只对 active webhook 生效；API Token 撤销/过期后不投递，session-owned webhook 由管理员
+  显式撤销。`product.created`/`product.updated`/`product.deleted` 和 `webhook.test` 事件保持不变。
+- 销售和支付事件尚未接入。
+
+本地验证（临时 PostgreSQL 18 + 完整 Spring Boot 上下文）：
+
+- 定向测试：ProductControllerWebhookTest 5、ProductControllerInventoryScopeTest 10、
+  ProductControllerPriceReviewTest 3、PosApiWebhookServiceTest 5；全部通过。
+- 创建订阅 `inventory.adjusted`/`inventory.replaced` 的 webhook 后，创建商品、调整库存 +5、
+  替换库存为 10；Delivery 审计返回 2 条，eventType 为 `inventory.replaced` 和
+  `inventory.adjusted`。由于未订阅 `product.created`，该事件未入队。
+
+线上验证将在本轮部署后补充；生产验证只做只读检查，不执行库存写入。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
@@ -519,8 +541,8 @@ API Token/Webhook 相关定向测试通过。
 **P1：Webhook / 礼品卡 / 促销**
 
 - Webhook：注册、列表、停用、重试记录；需要签名、重放保护和投递审计。第七轮已开放管理、签名、
-  投递审计、`product.created`/`product.updated`/`product.deleted` 和 `webhook.test` 事件；
-  销售、支付、库存等其他业务事件仍待接入。
+  投递审计、`product.created`/`product.updated`/`product.deleted` 和 `webhook.test` 事件，第九轮
+  补入 `inventory.adjusted`/`inventory.replaced`；销售和支付事件仍待接入。
 - 礼品卡：查询、发放、核销/退款关联，必须绑定门店和审计。第六轮已开放查询和流水，发放/核销/
   导入导出仍保持退役。
 - 促销：活动/类别读取优先，写入需要价格/折扣计算和幂等。第五轮已开放读取与类别管理，促销

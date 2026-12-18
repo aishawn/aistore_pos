@@ -11,6 +11,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -27,15 +28,17 @@ class ProductControllerWebhookTest {
     private static final long OUTLET_ID = 70L;
     private static final long PRODUCT_ID = 41L;
 
+    private ProductMapper mapper;
     private ProductService productService;
     private PosApiWebhookService webhooks;
     private ProductController controller;
 
     @BeforeEach
     void setUp() {
+        mapper = mock(ProductMapper.class);
         productService = mock(ProductService.class);
         webhooks = mock(PosApiWebhookService.class);
-        controller = new ProductController(mock(ProductMapper.class), productService,
+        controller = new ProductController(mapper, productService,
                 mock(ProductCompetitionPriceMapper.class), mock(ProductImportService.class),
                 mock(ProductActivityService.class), mock(ProductCostLedger.class), webhooks);
         SecurityContextHolder.getContext().setAuthentication(
@@ -86,6 +89,52 @@ class ProductControllerWebhookTest {
 
         verify(productService).delete(PRODUCT_ID);
         verify(webhooks).publish(VENDOR_ID, "product.deleted", Map.of("id", PRODUCT_ID));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void inventoryAdjustmentPublishesInventoryAdjusted() {
+        ProductInventory inventory = new ProductInventory();
+        inventory.setOutletId(OUTLET_ID);
+        inventory.setQuantity(BigDecimal.TEN);
+        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(new Product());
+        when(mapper.adjustInventoryForVendor(PRODUCT_ID, VENDOR_ID, OUTLET_ID, BigDecimal.ONE)).thenReturn(1);
+        when(mapper.findInventoryByProductId(PRODUCT_ID, VENDOR_ID)).thenReturn(List.of(inventory));
+
+        controller.adjustInventory(PRODUCT_ID,
+                new ProductController.AdjustInventoryRequest(OUTLET_ID, BigDecimal.ONE));
+
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(webhooks).publish(eq(VENDOR_ID), eq("inventory.adjusted"), payload.capture());
+        Map<String, Object> body = (Map<String, Object>) payload.getValue();
+        assertEquals(PRODUCT_ID, body.get("productId"));
+        assertEquals(OUTLET_ID, body.get("outletId"));
+        assertEquals(BigDecimal.ONE, body.get("delta"));
+        assertEquals(List.of(inventory), body.get("inventory"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void inventoryReplacementPublishesInventoryReplaced() {
+        ProductInventory inventory = new ProductInventory();
+        inventory.setOutletId(OUTLET_ID);
+        inventory.setQuantity(BigDecimal.TEN);
+        when(mapper.findByIdAndVendor(PRODUCT_ID, VENDOR_ID)).thenReturn(new Product());
+        when(mapper.upsertInventoryForVendor(org.mockito.ArgumentMatchers.eq(PRODUCT_ID),
+                org.mockito.ArgumentMatchers.eq(VENDOR_ID),
+                org.mockito.ArgumentMatchers.any(ProductInventory.class))).thenReturn(1);
+        when(mapper.findInventoryByProductId(PRODUCT_ID, VENDOR_ID)).thenReturn(List.of(inventory));
+
+        controller.setInventory(PRODUCT_ID,
+                new ProductController.SetInventoryRequest(List.of(
+                        new ProductController.InventoryRow(OUTLET_ID, BigDecimal.TEN,
+                                null, null, null, null, null))));
+
+        ArgumentCaptor<Object> payload = ArgumentCaptor.forClass(Object.class);
+        verify(webhooks).publish(eq(VENDOR_ID), eq("inventory.replaced"), payload.capture());
+        Map<String, Object> body = (Map<String, Object>) payload.getValue();
+        assertEquals(PRODUCT_ID, body.get("productId"));
+        assertEquals(List.of(inventory), body.get("inventory"));
     }
 
     private static Product product(long id, String name, String status) {

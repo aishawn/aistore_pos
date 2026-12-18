@@ -370,6 +370,11 @@ public class ProductController {
         if (mapper.adjustInventoryForVendor(id, vendorId, body.outletId(), body.quantity()) == 0) {
             throw new BusinessException("Product or outlet is not available to this vendor.");
         }
+        Map<String, Object> extra = new HashMap<>();
+        extra.put("outletId", body.outletId());
+        extra.put("delta", body.quantity());
+        publishInventoryEvent(vendorId, id, "inventory.adjusted",
+                mapper.findInventoryByProductId(id, vendorId), extra);
         return ApiResult.ok();
     }
 
@@ -405,7 +410,20 @@ public class ProductController {
                 }
             }
         }
-        return ApiResult.ok(mapper.findInventoryByProductId(id, vendorId));
+        List<ProductInventory> inventory = mapper.findInventoryByProductId(id, vendorId);
+        publishInventoryEvent(vendorId, id, "inventory.replaced", inventory, null);
+        return ApiResult.ok(inventory);
+    }
+
+    private void publishInventoryEvent(Long vendorId, Long productId, String event,
+                                       List<ProductInventory> inventory,
+                                       Map<String, Object> extra) {
+        if (vendorId == null || productId == null) return;
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("productId", productId);
+        payload.put("inventory", inventory == null ? List.of() : inventory);
+        if (extra != null) payload.putAll(extra);
+        webhooks.publish(vendorId, event, payload);
     }
 
     private Long requireVendorId() {
