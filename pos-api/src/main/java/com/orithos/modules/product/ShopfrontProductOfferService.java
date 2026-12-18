@@ -2,6 +2,7 @@ package com.orithos.modules.product;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -188,8 +189,21 @@ public class ShopfrontProductOfferService {
 
     public record CheckoutOffers(Map<Long, List<Offer>> offers, boolean snapshotExpired) {}
 
-    public record Offer(String name, BigDecimal requiredUnits, BigDecimal total, Instant startsAt, Instant endsAt,
-                        Instant syncedAt, String groupId) {
+    public record Offer(
+            @Schema(description = "Offer display name.")
+            String name,
+            @Schema(description = "Units required to qualify for the offer.", example = "1")
+            BigDecimal requiredUnits,
+            @Schema(description = "Offer total price.", example = "24.99")
+            BigDecimal total,
+            @Schema(description = "Offer start timestamp.")
+            Instant startsAt,
+            @Schema(description = "Offer end timestamp.")
+            Instant endsAt,
+            @Schema(description = "Timestamp when the offer snapshot was synced.")
+            Instant syncedAt,
+            @Schema(description = "Offer group identifier.")
+            String groupId) {
         public Offer(String name, BigDecimal requiredUnits, BigDecimal total, Instant startsAt, Instant endsAt, Instant syncedAt) {
             this(name, requiredUnits, total, startsAt, endsAt, syncedAt, null);
         }

@@ -154,8 +154,22 @@ public class UserController {
         }
     }
 
-    public record CreateUserRequest(String name, String username, String password,
-                                    String email, Long roleId, Boolean isAdmin, Long outletId) {}
+    public record CreateUserRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Display name.")
+            String name,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Login username.", example = "clerk")
+            String username,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Initial password.")
+            String password,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Email address.", example = "clerk@example.com")
+            String email,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Assigned role identifier.", example = "3")
+            Long roleId,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Whether the user is a store administrator.",
+                    example = "false")
+            Boolean isAdmin,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Outlet identifier for the user.", example = "1")
+            Long outletId) {}
 
     public record DashboardRequest(String dashboard) {}
 

@@ -12,11 +12,17 @@ public final class AiReplenishmentDraftDtos {
     public record Request(String recommendationId) { }
 
     public record DraftOrder(
+            @Schema(description = "Draft purchase order identifier.", example = "501")
             Long id,
+            @Schema(description = "Draft purchase order number.", example = "PO-2026-001")
             String invoiceNumber,
+            @Schema(description = "Supplier identifier.", example = "9")
             Long supplierId,
+            @Schema(description = "Supplier display name.")
             String supplierName,
+            @Schema(description = "Number of lines in the draft.", example = "6")
             int lineCount,
+            @Schema(description = "Total cost of the draft.", example = "300.00")
             String totalCost) { }
 
     public record Result(

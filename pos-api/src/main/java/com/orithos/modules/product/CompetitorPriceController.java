@@ -502,10 +502,16 @@ public class CompetitorPriceController {
             @Size(max = 1024) String note) {}
 
     public record SuggestionInteractionRequest(
+            @Schema(description = "Product identifier.", example = "42")
             @NotNull @Positive Long productId,
+            @Schema(description = "Interaction type: VIEW, OPEN_PRODUCT or OPEN_BULK_EDIT.", example = "VIEW")
             @NotBlank @Pattern(regexp = "VIEW|OPEN_PRODUCT|OPEN_BULK_EDIT") String eventType,
+            @Schema(description = "Current price when the suggestion was shown.", example = "24.99")
             @DecimalMin("0.0") BigDecimal currentPrice,
+            @Schema(description = "Suggested price.", example = "26.99")
             @DecimalMin("0.01") BigDecimal suggestedPrice,
+            @Schema(description = "Margin target from 0 to 1.", example = "0.35")
             @DecimalMin("0.0") @DecimalMax("1.0") BigDecimal marginTarget,
+            @Schema(description = "Timestamp when the suggestion page was generated.")
             @NotNull OffsetDateTime pageGeneratedAt) {}
 }

@@ -110,21 +110,33 @@ public final class SupplyChainRows {
 
     @Data
     public static class PrefRow {
+        @Schema(description = "Preference identifier.", example = "501")
         private Long id;
+        @Schema(description = "Supplier identifier.", example = "9")
         private Long supplierId;
+        @Schema(description = "Supplier display name.")
         private String supplierName;
+        @Schema(description = "Supplier preference priority.", example = "1")
         private Integer priority;
+        @Schema(description = "Price difference threshold for switching suppliers.", example = "0.05")
         private BigDecimal switchThreshold;
+        @Schema(description = "Preferred order channel: API, EMAIL or OTHER.", example = "EMAIL")
         private String channel;
     }
 
     @Data
     public static class RuleRow {
+        @Schema(description = "Rule identifier.", example = "501")
         private Long id;
+        @Schema(description = "Product identifier.", example = "42")
         private Long productId;
+        @Schema(description = "Product display name.")
         private String productName;
+        @Schema(description = "Supplier mode: LOCKED or OPTIMIZE.", example = "LOCKED")
         private String supplierMode;
+        @Schema(description = "Locked supplier identifier.", example = "9")
         private Long supplierId;
+        @Schema(description = "Locked supplier display name.")
         private String supplierName;
     }
 

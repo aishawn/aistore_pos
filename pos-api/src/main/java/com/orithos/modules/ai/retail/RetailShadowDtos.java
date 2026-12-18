@@ -112,11 +112,17 @@ public final class RetailShadowDtos {
             Integer forecastableSkus) { }
 
     public record Replenishment(
+            @Schema(description = "Retail platform recommendation identifier.")
             String recommendationId,
+            @Schema(description = "Replenishment recommendation status.")
             String status,
+            @Schema(description = "Business date or timestamp the recommendation reflects.", example = "2026-12-18")
             String asOf,
+            @Schema(description = "Capability mode, such as READ_ONLY or EXECUTABLE.", example = "READ_ONLY")
             String mode,
+            @Schema(description = "Replenishment summary.")
             Summary summary,
+            @Schema(description = "Replenishment suggestion lines.")
             List<Line> lines) { }
 
     public record Summary(
@@ -187,11 +193,17 @@ public final class RetailShadowDtos {
             String supplierName) { }
 
     public record Pricing(
+            @Schema(description = "Retail platform pricing recommendation identifier.")
             String recommendationId,
+            @Schema(description = "Pricing recommendation status.")
             String status,
+            @Schema(description = "Business date or timestamp the recommendation reflects.", example = "2026-12-18")
             String asOf,
+            @Schema(description = "Capability mode, such as READ_ONLY or EXECUTABLE.", example = "READ_ONLY")
             String mode,
+            @Schema(description = "Pricing summary.")
             PricingSummary summary,
+            @Schema(description = "Pricing suggestion lines.")
             List<PricingLine> lines) { }
 
     public record PricingLine(
@@ -223,10 +235,15 @@ public final class RetailShadowDtos {
             List<String> reasons) { }
 
     public record PricingSummary(
+            @Schema(description = "Number of pricing lines evaluated.", example = "120")
             int evaluated,
+            @Schema(description = "Number of lines requiring review.", example = "12")
             int review,
+            @Schema(description = "Number of lines on hold.", example = "5")
             int hold,
+            @Schema(description = "Number of lines with insufficient data.", example = "3")
             int insufficient,
+            @Schema(description = "Number of lines with improved margins.", example = "80")
             int marginsImproved) { }
 
     /** One persisted replenishment run, used for the 7-day stability check. */

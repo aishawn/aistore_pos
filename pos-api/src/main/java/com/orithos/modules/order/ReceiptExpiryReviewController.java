@@ -1,6 +1,7 @@
 package com.orithos.modules.order;
 
 import com.orithos.common.ApiResult;
+import io.swagger.v3.oas.annotations.media.Schema;
 import com.orithos.common.BusinessException;
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.security.CurrentUser;
@@ -58,8 +59,19 @@ public class ReceiptExpiryReviewController {
                 rows.size() > PAGE_SIZE, page, orders.expiryReviewCoverage(vendorId, outletId)));
     }
 
-    public record Review(LocalDate businessDate, LocalDate throughDate, List<Batch> batches,
-                         boolean truncated, int page, Coverage coverage) {}
+    public record Review(
+            @Schema(description = "Business date of the expiry review.", example = "2026-12-18")
+            LocalDate businessDate,
+            @Schema(description = "Through date of the expiry review.", example = "2026-12-25")
+            LocalDate throughDate,
+            @Schema(description = "Batch expiry rows.")
+            List<Batch> batches,
+            @Schema(description = "Whether the batch list was truncated.", example = "false")
+            boolean truncated,
+            @Schema(description = "Page number.", example = "1")
+            int page,
+            @Schema(description = "Coverage summary for the review.")
+            Coverage coverage) {}
 
     public record Coverage(long receivedLines, long linesWithoutBatches) {}
 

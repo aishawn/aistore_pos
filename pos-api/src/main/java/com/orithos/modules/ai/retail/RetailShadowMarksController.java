@@ -4,6 +4,7 @@ import com.orithos.common.ApiResult;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
 import com.orithos.security.PermissionAccess;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -130,6 +131,17 @@ public class RetailShadowMarksController {
     }
 
     /** Request body for an owner mark. */
-    public record MarkRequest(String skuId, String productName, String mark,
-                              BigDecimal quantity, String note, Integer expiresInDays) { }
+    public record MarkRequest(
+            @Schema(description = "SKU identifier in the retail platform.", example = "SKU-001")
+            String skuId,
+            @Schema(description = "Product display name.")
+            String productName,
+            @Schema(description = "Owner mark: ORDERED or IGNORED.", example = "ORDERED")
+            String mark,
+            @Schema(description = "Marked quantity.", example = "12")
+            BigDecimal quantity,
+            @Schema(description = "Owner note.")
+            String note,
+            @Schema(description = "Number of days before the mark expires.", example = "30")
+            Integer expiresInDays) { }
 }

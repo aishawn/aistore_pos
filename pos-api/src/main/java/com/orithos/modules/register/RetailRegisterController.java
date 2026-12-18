@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.orithos.modules.config.CompanySettingsKeys;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -122,9 +123,26 @@ public class RetailRegisterController {
     public record CashMovementRequest(String type, BigDecimal amount, String reason) {}
     public record CloseRequest(BigDecimal countedCash, Map<Long, BigDecimal> countedTenders, String note) {}
     public record CashReasonOptions(List<String> cashInReasons, List<String> cashOutReasons) {}
-    public record StoreDateTimeOptions(String timezone, String dateFormat, String timeFormat,
-                                       String companyName, String cashRounding) {}
-    public record SalePolicy(boolean discountsRequireReason, boolean refundsRequireReason,
-                             boolean allowCashOutWithoutSale, boolean requireNoteOnParkedSale,
-                             String saleKeysPosition) {}
+    public record StoreDateTimeOptions(
+            @Schema(description = "Business timezone.", example = "Australia/Melbourne")
+            String timezone,
+            @Schema(description = "Date display format.", example = "dd/MM/yyyy")
+            String dateFormat,
+            @Schema(description = "Time display format.", example = "HH:mm")
+            String timeFormat,
+            @Schema(description = "Company display name.")
+            String companyName,
+            @Schema(description = "Cash rounding rule.", example = "NONE")
+            String cashRounding) {}
+    public record SalePolicy(
+            @Schema(description = "Whether discounts require a reason.", example = "true")
+            boolean discountsRequireReason,
+            @Schema(description = "Whether refunds require a reason.", example = "true")
+            boolean refundsRequireReason,
+            @Schema(description = "Whether cash out is allowed without a sale.", example = "false")
+            boolean allowCashOutWithoutSale,
+            @Schema(description = "Whether parked sales require a note.", example = "false")
+            boolean requireNoteOnParkedSale,
+            @Schema(description = "Sale keys panel position.", example = "BOTTOM")
+            String saleKeysPosition) {}
 }

@@ -138,13 +138,21 @@ public interface ProductActivityMapper {
 
     @Data
     class OrderLine {
+        @Schema(description = "Purchase order identifier.", example = "501")
         private Long orderId;
+        @Schema(description = "Order or invoice number.", example = "PO-2026-001")
         private String invoiceNumber;
+        @Schema(description = "Order reference.")
         private String reference;
+        @Schema(description = "Order status.")
         private String status;
+        @Schema(description = "Order type.")
         private String type;
+        @Schema(description = "Timestamp of the order event.")
         private LocalDateTime occurredAt;
+        @Schema(description = "Order quantity.", example = "24")
         private BigDecimal quantity;
+        @Schema(description = "Unit cost.", example = "12.50")
         private BigDecimal unitCost;
     }
 }

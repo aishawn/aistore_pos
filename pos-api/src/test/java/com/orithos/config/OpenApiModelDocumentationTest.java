@@ -2,6 +2,18 @@ package com.orithos.config;
 
 import com.orithos.modules.apikey.ApiScopeCatalog;
 import com.orithos.modules.auth.dto.TokenResponse;
+import com.orithos.modules.buyingperiod.BuyingPeriod;
+import com.orithos.modules.ai.retail.RetailShadowMark;
+import com.orithos.modules.ai.retail.RetailShadowMarksController;
+import com.orithos.modules.product.ShopfrontProductOfferService;
+import com.orithos.modules.product.ProductActivityMapper;
+import com.orithos.modules.supplychain.SupplySettingsView;
+import com.orithos.modules.order.ReceiptExpiryReviewController;
+import com.orithos.modules.report.DailySalesReport;
+import com.orithos.modules.register.RetailRegisterController;
+import com.orithos.modules.ai.sommelier.dto.RecommendResponse;
+import com.orithos.modules.ai.dto.AiReportSnapshotResponse;
+import com.orithos.modules.ai.dto.AssistantRequest;
 import com.orithos.modules.backorder.ProductBackorder;
 import com.orithos.modules.customer.CustomerStatement;
 import com.orithos.modules.externalstocktake.ExternalStocktake;
@@ -70,6 +82,7 @@ import com.orithos.modules.order.CreateReceiveRequest;
 import com.orithos.modules.order.Order;
 import com.orithos.modules.order.OrderProduct;
 import com.orithos.modules.product.Product;
+import com.orithos.modules.product.ProductController;
 import com.orithos.modules.product.CompetitorAutomationController;
 import com.orithos.modules.product.ProductRevision;
 import com.orithos.modules.product.ProductBarcode;
@@ -203,6 +216,19 @@ class OpenApiModelDocumentationTest {
                 TokenResponse.class, AiReportMetricsResponse.class, Stocktake.class,
                 AiIntent.class, Report.class, HostConnection.class,
                 FuturePrice.class, FutureCost.class,
+                BuyingPeriod.class, ProductActivityMapper.OrderLine.class,
+                ProductActivityMapper.SaleLine.class, RetailShadowMark.class,
+                ShopfrontProductOfferService.Offer.class, ProductController.InventoryRow.class,
+                UserController.CreateUserRequest.class, AiReportSnapshotResponse.class,
+                SupplySettingsView.class, CompetitorPriceController.SuggestionInteractionRequest.class,
+                SupplyChainRows.RuleRow.class, SupplyChainRows.PrefRow.class,
+                ReceiptExpiryReviewController.Review.class,
+                RetailShadowDtos.Replenishment.class, RetailShadowDtos.Pricing.class,
+                RetailShadowDtos.PricingSummary.class, RetailShadowMarksController.MarkRequest.class,
+                AiReplenishmentDraftDtos.DraftOrder.class, DailySalesReport.class,
+                RetailRegisterController.StoreDateTimeOptions.class,
+                RetailRegisterController.SalePolicy.class, RecommendResponse.class,
+                AssistantRequest.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

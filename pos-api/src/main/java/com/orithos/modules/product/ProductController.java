@@ -9,6 +9,7 @@ import com.orithos.modules.product.mapper.ProductCompetitionPriceMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.CurrentUser;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -477,13 +478,21 @@ public class ProductController {
         return product;
     }
 
-    public record InventoryRow(Long outletId,
-                               BigDecimal quantity,
-                               BigDecimal reorderLevel,
-                               BigDecimal reorderAmount,
-                               BigDecimal reorderLimit,
-                               BigDecimal maxQuantity,
-                               String reorderRounding) {}
+    public record InventoryRow(
+            @Schema(description = "Outlet identifier.", example = "1")
+            Long outletId,
+            @Schema(description = "On-hand quantity.", example = "24")
+            BigDecimal quantity,
+            @Schema(description = "Reorder level.", example = "6")
+            BigDecimal reorderLevel,
+            @Schema(description = "Reorder amount.", example = "12")
+            BigDecimal reorderAmount,
+            @Schema(description = "Reorder limit.", example = "48")
+            BigDecimal reorderLimit,
+            @Schema(description = "Maximum stock quantity.", example = "96")
+            BigDecimal maxQuantity,
+            @Schema(description = "Reorder rounding rule.", example = "CASE")
+            String reorderRounding) {}
 
     public record SetInventoryRequest(List<InventoryRow> rows) {}
 
