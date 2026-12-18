@@ -142,12 +142,18 @@ public final class SupplyChainRows {
 
     @Data
     public static class EventRow {
+        @Schema(description = "Demand event identifier.", example = "501")
         private Long id;
+        @Schema(description = "Outlet identifier.", example = "1")
         private Long outletId;
+        @Schema(description = "Event date.", example = "2026-12-25")
         private LocalDate eventDate;
+        @Schema(description = "Event display name.")
         private String name;
+        @Schema(description = "Demand adjustment applied for the event.")
         private BigDecimal demandAdjustment;
         /** Percent points for the settings form. Not a database column. */
+        @Schema(description = "Percent points for the settings form.")
         private BigDecimal adjustmentPercent;
     }
 

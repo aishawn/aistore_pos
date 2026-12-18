@@ -91,7 +91,15 @@ public final class RetailShadowDtos {
             List<String> warnings) { }
 
     /** One platform capability gate (forecast / replenishment / pricing). */
-    public record Capability(String status, String mode, double score, List<String> blockers) { }
+    public record Capability(
+            @Schema(description = "Capability readiness status.", example = "READY")
+            String status,
+            @Schema(description = "Capability mode, such as READ_ONLY or EXECUTABLE.", example = "READ_ONLY")
+            String mode,
+            @Schema(description = "Readiness score from 0 to 1.", example = "0.95")
+            double score,
+            @Schema(description = "Reasons the capability is blocked.")
+            List<String> blockers) { }
 
     public record Metrics(
             @Schema(description = "Inventory history days captured.", example = "28.0")

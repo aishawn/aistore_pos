@@ -7,6 +7,7 @@ import com.orithos.modules.product.Product;
 import com.orithos.modules.product.ProductService;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.modules.stocklist.mapper.StockListMapper;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -116,11 +117,17 @@ public class StockListService {
     }
 
     public record StockListUpdate(
+            @Schema(description = "Product display name.")
             String name,
+            @Schema(description = "Unit cost.", example = "12.50")
             BigDecimal cost,
+            @Schema(description = "Units per case.", example = "6")
             BigDecimal caseQuantity,
+            @Schema(description = "Product price row identifier to update.", example = "77")
             Long priceId,
+            @Schema(description = "New price.", example = "24.99")
             BigDecimal price,
+            @Schema(description = "Pricing tier quantity for the price.", example = "1")
             BigDecimal priceQuantity
     ) {}
 }

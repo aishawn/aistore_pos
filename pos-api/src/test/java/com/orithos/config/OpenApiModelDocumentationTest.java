@@ -18,6 +18,28 @@ import com.orithos.modules.backorder.ProductBackorder;
 import com.orithos.modules.customer.CustomerStatement;
 import com.orithos.modules.externalstocktake.ExternalStocktake;
 import com.orithos.modules.ai.configstore.AiSlotValue;
+import com.orithos.modules.quickmenu.QuickMenuItem;
+import com.orithos.modules.pricing.PriceList;
+import com.orithos.modules.stocktake.ExpressStocktakeDetail;
+import com.orithos.modules.customerdisplay.CustomerDisplay;
+import com.orithos.modules.config.Receipt;
+import com.orithos.modules.utility.Notification;
+import com.orithos.modules.tax.TaxRate;
+import com.orithos.modules.stocklist.StockListService;
+import com.orithos.modules.classification.Classification;
+import com.orithos.modules.payment.RegisterPaymentMethodView;
+import com.orithos.modules.order.ReceiveLineRequest;
+import com.orithos.modules.utility.MailLog;
+import com.orithos.modules.host.HostIdentifier;
+import com.orithos.modules.customer.CustomerRecentSaleLine;
+import com.orithos.modules.ai.sommelier.dto.WineProfileProductOption;
+import com.orithos.modules.sell.dto.SellActionResponse;
+import com.orithos.modules.sell.dto.SellActionRequest;
+import com.orithos.modules.eftpos.dto.EftposConnectorCallbackRequest;
+import com.orithos.modules.customer.CustomerStatementLine;
+import com.orithos.modules.supplier.SupplierProductImportResult;
+import com.orithos.modules.sale.dto.RefundRequest;
+import com.orithos.modules.product.ProductImportResult;
 import com.orithos.modules.ai.configstore.AiSlot;
 import com.orithos.modules.ai.configstore.AiIntent;
 import com.orithos.modules.ai.dto.UiAction;
@@ -256,6 +278,21 @@ class OpenApiModelDocumentationTest {
                 ProductOnHandSummary.class, SupplyChainController.PreferenceBody.class,
                 AiReportMetricsResponse.Highlights.class, GroceryRecommendRequest.class,
                 CustomerStatementsPreview.class,
+                QuickMenuItem.class, PriceList.class, ExpressStocktakeDetail.class,
+                CustomerDisplay.class, Receipt.class, Notification.class, TaxRate.class,
+                StockListService.StockListUpdate.class, Classification.class,
+                WineCatalogueResponse.class, RegisterPaymentMethodView.class,
+                ReceiveLineRequest.class, MailLog.class, HostIdentifier.class,
+                CustomerRecentSaleLine.class,
+                WineProfileProductOption.class, SellActionResponse.class,
+                CompetitorAutomationController.LookupBatch.class,
+                ReplenishmentWorkspaceView.Forecast.class,
+                EftposConnectorCallbackRequest.class, CustomerStatementLine.class,
+                ReplenishmentWorkspaceView.CatalogueCoverage.class,
+                RetailShadowDtos.Capability.class, SupplierProductImportResult.class,
+                SellActionRequest.class, SupplyChainController.RuleBody.class,
+                RefundRequest.class, ReplenishmentWorkspaceView.PurchaseWorkflow.class,
+                ProductImportResult.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

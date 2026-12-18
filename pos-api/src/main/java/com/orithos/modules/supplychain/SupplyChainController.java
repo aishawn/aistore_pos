@@ -165,7 +165,13 @@ public class SupplyChainController {
             LocalDate validTo) {
     }
 
-    public record RuleBody(Long productId, String supplierMode, Long supplierId) {
+    public record RuleBody(
+            @Schema(description = "Product identifier.", example = "42")
+            Long productId,
+            @Schema(description = "Supplier mode: LOCKED or OPTIMIZE.", example = "LOCKED")
+            String supplierMode,
+            @Schema(description = "Locked supplier identifier.", example = "9")
+            Long supplierId) {
     }
 
     public record EventBody(LocalDate eventDate, String name, BigDecimal adjustmentPercent) {

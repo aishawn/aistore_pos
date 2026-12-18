@@ -148,9 +148,13 @@ public class CompetitorAutomationController {
     }
 
     public record LookupBatch(
+            @Schema(description = "Outlet identifier.", example = "1")
             @NotNull @Positive Long outletId,
+            @Schema(description = "Automation run identifier.", example = "77")
             @NotNull @Positive Long runId,
+            @Schema(description = "Competitor source identifier.", example = "3")
             @NotNull @Positive Long sourceId,
+            @Schema(description = "Product lookup rows.")
             List<CompetitorAutomationService.LookupRow> lookups) {
     }
 }

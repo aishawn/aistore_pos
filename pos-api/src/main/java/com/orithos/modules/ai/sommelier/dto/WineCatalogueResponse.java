@@ -9,10 +9,15 @@ import java.util.List;
  * missing recommendation is a data problem or a matching problem.
  */
 public record WineCatalogueResponse(
+        @Schema(description = "Wine catalogue rows.")
         List<WineCatalogueRow> items,
+        @Schema(description = "Total matching rows.", example = "420")
         int total,
+        @Schema(description = "Maximum rows per page.", example = "50")
         int limit,
+        @Schema(description = "Row offset for pagination.", example = "0")
         int offset,
+        @Schema(description = "Catalogue coverage summary.")
         WineCatalogueSummary summary
 ) {
     public WineCatalogueResponse {

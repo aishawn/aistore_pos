@@ -176,13 +176,31 @@ public record ReplenishmentWorkspaceView(
     ) { }
 
     public record Forecast(
+            @Schema(description = "Whether forecasting is enabled.", example = "true")
             boolean enabled,
+            @Schema(description = "Selected forecast model.")
             String modelSelection,
+            @Schema(description = "Forecast model status.")
             String status,
+            @Schema(description = "Forecast model version.")
             String modelVersion
     ) { }
 
-    public record PurchaseWorkflow(boolean draftEnabled, String mode, String disabledReason) { }
+    public record PurchaseWorkflow(
+            @Schema(description = "Whether draft purchase orders can be created.", example = "true")
+            boolean draftEnabled,
+            @Schema(description = "Workflow mode, such as DRAFT_RFQ or READ_ONLY_PREVIEW.", example = "DRAFT_RFQ")
+            String mode,
+            @Schema(description = "Reason draft creation is disabled, when applicable.")
+            String disabledReason) { }
 
-    public record CatalogueCoverage(String status, int loadedProducts, int eligibleProducts, int forecastedProducts) { }
+    public record CatalogueCoverage(
+            @Schema(description = "Coverage status.", example = "COMPLETE")
+            String status,
+            @Schema(description = "Number of loaded products.", example = "10875")
+            int loadedProducts,
+            @Schema(description = "Number of eligible products.", example = "10875")
+            int eligibleProducts,
+            @Schema(description = "Number of forecasted products.", example = "1200")
+            int forecastedProducts) { }
 }
