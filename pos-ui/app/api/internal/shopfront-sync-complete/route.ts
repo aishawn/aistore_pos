@@ -2,7 +2,11 @@ import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { clearReportingCache } from "@/lib/reporting-dashboard-cache";
 import { recordShopfrontSyncForHost } from "@/lib/shopfront-sync-registry";
-import { applyShopfrontSyncNotification, shopfrontSyncHostsForTargets } from "@/lib/shopfront-sync-notification";
+import {
+  applyShopfrontSyncNotification,
+  isShopfrontSourceStore,
+  shopfrontSyncHostsForTargets,
+} from "@/lib/shopfront-sync-notification";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +27,7 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as Record<string, unknown> | null;
   const day = (value: unknown) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
     && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
-  if (!body || body.storeKey !== "skr" || !day(body.fromDay) || !day(body.toDay)
+  if (!body || !isShopfrontSourceStore(body.storeKey) || !day(body.fromDay) || !day(body.toDay)
     || String(body.fromDay) > String(body.toDay) || !["completed", "partial", "failed"].includes(String(body.status))
     || (body.syncRunId !== null && body.syncRunId !== undefined && !Number.isSafeInteger(body.syncRunId))) {
     return NextResponse.json({ message: "Invalid sync completion record" }, { status: 400 });
