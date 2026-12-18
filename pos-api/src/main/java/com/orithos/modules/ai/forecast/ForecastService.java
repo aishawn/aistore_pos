@@ -39,18 +39,24 @@ public class ForecastService {
     private static final double BEST_SELLER_MIN_DAILY_UNITS = 1.0;
     private static final double INTERMITTENT_MAX_OCCURRENCE_RATE = 0.30;
     private static final int SEGMENT_MIN_HISTORY_DAYS = 28;
+    // The certified evaluation classifies on the latest eight weeks and fits
+    // the occurrence baseline on that same window. Best sellers keep the full
+    // year for their weekday profile. These must stay aligned with
+    // ForecastPolicy in the retail platform.
+    private static final int SEGMENT_CLASSIFICATION_DAYS = 56;
+    private static final int SEGMENT_MODEL_HISTORY_DAYS = 56;
+    private static final int SEASONAL_SHIFT_DAYS = 364;
+    private static final double SEASONAL_FACTOR_MIN = 0.75;
+    private static final double SEASONAL_FACTOR_MAX = 1.35;
     // A zero end-of-day snapshot is a stockout proxy only for products that
     // recently sold. Partial capture coverage is labelled in the payload; a
     // series with no verified snapshot history gets no censoring flags rather
     // than a fabricated all-false availability record.
     private static final int STOCKOUT_LOOKBACK_DAYS = 90;
     // Advisory forecasts may use partial native snapshots once there are two
-    // weeks of complete captures and every censored row belongs to a recently
-    // active product. Automatic replenishment still requires the longer
-    // production acceptance window.
+    // weeks of complete captures. Automatic replenishment still requires the
+    // longer production acceptance window.
     private static final int STOCKOUT_MIN_COMPLETE_DAYS = 14;
-    private static final int STOCKOUT_ACTIVE_LOOKBACK_DAYS = 28;
-    private static final int STOCKOUT_MIN_ACTIVE_SALES_DAYS = 5;
     private static final String STOCKOUT_QUALITY_PARTIAL = "PARTIAL_NATIVE_DAILY_SNAPSHOTS";
     private static final String STOCKOUT_QUALITY_INSUFFICIENT = "INSUFFICIENT_NATIVE_DAILY_SNAPSHOTS";
     private static final String STOCKOUT_SOURCE_SHOPFRONT = "SHOPFRONT_INVENTORY_AT_DATE";
@@ -78,6 +84,12 @@ public class ForecastService {
         if (!enabled) throw new BusinessException(50332, "AI forecast is disabled.");
         long startedAt = System.nanoTime();
         int horizon = Math.max(1, Math.min(horizonDays, 90));
+        LocalDate forecastStartDate = businessTimezone.today(tenant.vendorId());
+        // The best-seller weekday profile uses the configured year, while the
+        // year-over-year cohort factor needs one extra horizon on both sides of
+        // the same calendar period. Load both so the live path can apply the
+        // same factor as the certified retail-platform evaluation.
+        int historyLoadDays = Math.max(maxHistoryDays, 2 * horizon + SEASONAL_SHIFT_DAYS);
         List<ForecastDtos.Series> series = new ArrayList<>();
         Map<Long, List<Daily>> grouped = new LinkedHashMap<>();
         jdbc.query("""
@@ -97,12 +109,11 @@ public class ForecastService {
                 """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> grouped.computeIfAbsent(rs.getLong("product_id"), ignored -> new ArrayList<>())
                 .add(new Daily(rs.getDate("business_date").toLocalDate(), rs.getDouble("units_sold"), false)),
                 tenant.vendorId(), tenant.requireOutletId(), businessTimezone.zoneForVendor(tenant.vendorId()).getId(),
-                maxHistoryDays);
+                historyLoadDays);
         log.info("AI forecast history loaded vendorId={} outletId={} products={} elapsedMs={}",
                 tenant.vendorId(), tenant.requireOutletId(), grouped.size(), elapsedMs(startedAt));
-        LocalDate forecastStartDate = businessTimezone.today(tenant.vendorId());
         Set<LocalDate> tradingClosures = tradingClosures(tenant,
-                forecastStartDate.minusDays(maxHistoryDays + horizon + 1L),
+                forecastStartDate.minusDays(historyLoadDays + horizon + 1L),
                 forecastStartDate.plusDays(horizon + 1L));
         int shopfrontStockoutDays = shopfrontStockoutDays(tenant);
         boolean useShopfrontStockouts = shopfrontStockoutDays >= STOCKOUT_MIN_COMPLETE_DAYS;
@@ -115,23 +126,36 @@ public class ForecastService {
         String stockoutDataQuality = useShopfrontStockouts
                 ? STOCKOUT_SOURCE_SHOPFRONT
                 : stockoutHistoryUsable ? STOCKOUT_QUALITY_PARTIAL : STOCKOUT_QUALITY_INSUFFICIENT;
+        Map<Long, Map<LocalDate, Double>> historyByProduct = new LinkedHashMap<>();
+        List<PreparedSeries> prepared = new ArrayList<>();
+        LocalDate recentStart = forecastStartDate.minusDays(SEGMENT_CLASSIFICATION_DAYS - 1L);
         for (Map.Entry<Long, List<Daily>> entry : grouped.entrySet()) {
             if (entry.getValue().size() < 2) continue;
             Map<LocalDate, Double> byDate = new HashMap<>();
             for (Daily daily : entry.getValue()) byDate.put(daily.date(), daily.units());
-            LocalDate end = entry.getValue().getLast().date();
-            LocalDate start = end.minusDays(maxHistoryDays - 1L);
-            List<LocalDate> dates = new ArrayList<>();
-            List<Double> units = new ArrayList<>();
-            for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
-                dates.add(day); units.add(byDate.getOrDefault(day, 0d));
-            }
+            historyByProduct.put(entry.getKey(), byDate);
+            List<Double> recentUnits = dailyUnits(byDate, recentStart, forecastStartDate);
+            prepared.add(new PreparedSeries(entry.getKey(), byDate, segmentModel(recentUnits)));
+        }
+        Set<Long> bestSellers = prepared.stream()
+                .filter(item -> "seasonal_naive_ew_v1".equals(item.segment()))
+                .map(PreparedSeries::productId)
+                .collect(java.util.stream.Collectors.toSet());
+        double bestSellerFactor = bestSellers.isEmpty()
+                ? 1.0
+                : seasonalFactor(historyByProduct, bestSellers, forecastStartDate, horizon);
+        for (PreparedSeries item : prepared) {
+            boolean bestSeller = bestSellers.contains(item.productId());
+            int modelHistoryDays = bestSeller ? maxHistoryDays : SEGMENT_MODEL_HISTORY_DAYS;
+            LocalDate start = forecastStartDate.minusDays(modelHistoryDays - 1L);
+            List<LocalDate> dates = dailyDates(start, forecastStartDate);
+            List<Double> units = dailyUnits(item.byDate(), start, forecastStartDate);
             List<Boolean> stockoutFlags = stockoutHistoryUsable
-                    ? stockoutFlags(dates, byDate, knownZeroStockDays.getOrDefault(entry.getKey(), Set.of()))
+                    ? stockoutFlags(dates, knownZeroStockDays.getOrDefault(item.productId(), Set.of()))
                     : List.of();
             List<Boolean> closedFlags = dates.stream().map(tradingClosures::contains).toList();
-            series.add(new ForecastDtos.Series(entry.getKey(), dates, units, stockoutFlags,
-                    closedFlags, segmentModel(units), stockoutDataQuality));
+            series.add(new ForecastDtos.Series(item.productId(), dates, units, stockoutFlags,
+                    closedFlags, item.segment(), stockoutDataQuality, bestSeller ? bestSellerFactor : 1.0));
         }
         if (series.isEmpty()) throw new BusinessException(40431, "No valid daily sales history is available.");
         String sourceVersion = loadSourceVersion(tenant);
@@ -281,36 +305,73 @@ public class ForecastService {
 
     static String segmentModel(List<Double> units) {
         if (units == null || units.size() < SEGMENT_MIN_HISTORY_DAYS) return null;
+        int start = Math.max(0, units.size() - SEGMENT_CLASSIFICATION_DAYS);
+        int observed = units.size() - start;
         double daily = 0d;
         int soldDays = 0;
-        for (Double value : units) {
+        for (int index = start; index < units.size(); index++) {
+            Double value = units.get(index);
             double clean = value == null ? 0d : Math.max(0d, value);
             daily += clean;
             if (clean > 0d) soldDays++;
         }
-        daily /= units.size();
-        double occurrence = (double) soldDays / units.size();
+        if (soldDays == 0) return null;
+        daily /= observed;
+        double occurrence = (double) soldDays / observed;
         if (daily >= BEST_SELLER_MIN_DAILY_UNITS) return "seasonal_naive_ew_v1";
-        if (occurrence < INTERMITTENT_MAX_OCCURRENCE_RATE) return "tsb_v1";
+        if (occurrence < INTERMITTENT_MAX_OCCURRENCE_RATE) return "recency_weighted_mean_v1";
         return "two_stage_occurrence_v1";
     }
 
-    static List<Boolean> stockoutFlags(List<LocalDate> dates, Map<LocalDate, Double> unitsByDate,
-                                        Set<LocalDate> knownZeroStockDays) {
-        List<Boolean> flags = new ArrayList<>(dates.size());
-        for (LocalDate day : dates) {
-            flags.add(knownZeroStockDays.contains(day) && recentSaleDays(unitsByDate, day) >= STOCKOUT_MIN_ACTIVE_SALES_DAYS);
+    static List<LocalDate> dailyDates(LocalDate start, LocalDate end) {
+        List<LocalDate> dates = new ArrayList<>();
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            dates.add(day);
         }
-        return flags;
+        return dates;
     }
 
-    private static int recentSaleDays(Map<LocalDate, Double> unitsByDate, LocalDate day) {
-        int saleDays = 0;
-        for (int back = 1; back <= STOCKOUT_ACTIVE_LOOKBACK_DAYS; back++) {
-            Double units = unitsByDate.get(day.minusDays(back));
-            if (units != null && units > 0d) saleDays++;
+    static List<Double> dailyUnits(Map<LocalDate, Double> unitsByDate, LocalDate start, LocalDate end) {
+        List<Double> units = new ArrayList<>();
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            units.add(Math.max(0d, unitsByDate.getOrDefault(day, 0d)));
         }
-        return saleDays;
+        return units;
+    }
+
+    static double seasonalFactor(Map<Long, Map<LocalDate, Double>> historyByProduct,
+                                 Set<Long> cohort, LocalDate origin, int horizon) {
+        if (cohort.isEmpty()) return 1.0;
+        LocalDate previousStart = origin.minusDays(horizon - 1L + SEASONAL_SHIFT_DAYS);
+        LocalDate previousEnd = origin.minusDays(SEASONAL_SHIFT_DAYS);
+        LocalDate futureStart = origin.plusDays(1L - SEASONAL_SHIFT_DAYS);
+        LocalDate futureEnd = origin.plusDays(horizon - SEASONAL_SHIFT_DAYS);
+        double previous = 0d;
+        double future = 0d;
+        for (Long productId : cohort) {
+            Map<LocalDate, Double> unitsByDate = historyByProduct.get(productId);
+            if (unitsByDate == null) continue;
+            previous += sumUnits(unitsByDate, previousStart, previousEnd);
+            future += sumUnits(unitsByDate, futureStart, futureEnd);
+        }
+        if (previous <= 0d || future <= 0d) return 1.0;
+        return Math.min(SEASONAL_FACTOR_MAX, Math.max(SEASONAL_FACTOR_MIN, future / previous));
+    }
+
+    private static double sumUnits(Map<LocalDate, Double> unitsByDate, LocalDate start, LocalDate end) {
+        double total = 0d;
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            total += Math.max(0d, unitsByDate.getOrDefault(day, 0d));
+        }
+        return total;
+    }
+
+    static List<Boolean> stockoutFlags(List<LocalDate> dates, Set<LocalDate> knownZeroStockDays) {
+        List<Boolean> flags = new ArrayList<>(dates.size());
+        for (LocalDate day : dates) {
+            flags.add(knownZeroStockDays.contains(day));
+        }
+        return flags;
     }
 
     private int shopfrontStockoutDays(TenantContext tenant) {
@@ -533,5 +594,6 @@ public class ForecastService {
         catch (JsonProcessingException error) { throw new IllegalArgumentException("forecast JSON encoding failed", error); }
     }
 
+    private record PreparedSeries(long productId, Map<LocalDate, Double> byDate, String segment) { }
     private record Daily(LocalDate date, double units, boolean stockoutFlag) { }
 }

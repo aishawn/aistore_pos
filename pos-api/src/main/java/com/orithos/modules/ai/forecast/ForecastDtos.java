@@ -10,17 +10,21 @@ public final class ForecastDtos {
 
     public record Series(long productId, List<LocalDate> dates, List<Double> units,
                          List<Boolean> stockoutFlags, List<Boolean> closedFlags,
-                         String selectedModel, String stockoutDataQuality) {
+                         String selectedModel, String stockoutDataQuality, double seasonalFactor) {
         public Series(long productId, List<LocalDate> dates, List<Double> units, List<Boolean> stockoutFlags) {
-            this(productId, dates, units, stockoutFlags, List.of(), null, null);
+            this(productId, dates, units, stockoutFlags, List.of(), null, null, 1.0);
         }
         public Series(long productId, List<LocalDate> dates, List<Double> units, List<Boolean> stockoutFlags,
                       String selectedModel) {
-            this(productId, dates, units, stockoutFlags, List.of(), selectedModel, null);
+            this(productId, dates, units, stockoutFlags, List.of(), selectedModel, null, 1.0);
         }
         public Series(long productId, List<LocalDate> dates, List<Double> units, List<Boolean> stockoutFlags,
                       String selectedModel, String stockoutDataQuality) {
-            this(productId, dates, units, stockoutFlags, List.of(), selectedModel, stockoutDataQuality);
+            this(productId, dates, units, stockoutFlags, List.of(), selectedModel, stockoutDataQuality, 1.0);
+        }
+        public Series(long productId, List<LocalDate> dates, List<Double> units, List<Boolean> stockoutFlags,
+                      List<Boolean> closedFlags, String selectedModel, String stockoutDataQuality) {
+            this(productId, dates, units, stockoutFlags, closedFlags, selectedModel, stockoutDataQuality, 1.0);
         }
     }
     public record Request(long vendorId, long outletId, int horizonDays, String sourceVersion,

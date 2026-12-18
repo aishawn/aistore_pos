@@ -785,6 +785,32 @@ class ShopfrontIntegrationControllerTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void nativeInventoryHistoryMergesShopfrontHistoryAndHonorsRequestedDays() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("FROM shopfront_store_mapping"), eq("skr")))
+                .thenReturn(List.of(Map.of("outlet_id", 48L, "shopfront_outlet", "skr", "enabled", true)));
+        when(jdbc.queryForObject(contains("COUNT(*)"), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        when(jdbc.queryForList(contains("FROM shopfront_inventory_history h"), any(Object[].class)))
+                .thenReturn(List.of(Map.of(
+                        "source_product_id", "product-1", "business_date", "2026-12-01",
+                        "quantity", new BigDecimal("7.0"), "on_order", new BigDecimal("2.0"))));
+        var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true);
+
+        var result = controller.nativeData(
+                "token", "skr", "inventory_history", 1, 100, "", 0, 0, 7);
+
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) result.data().get("data");
+        assertEquals(1, rows.size());
+        assertEquals("product-1", rows.get(0).get("source_product_id"));
+        assertEquals(7, result.data().get("inventory_days"));
+        assertEquals("shopfront_history_plus_native_snapshots", result.data().get("inventory_history_source"));
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForList(contains("FROM shopfront_inventory_history h"), args.capture());
+        assertArrayEquals(new Object[]{48L, 48L, "skr", 7, 7, 100, 0}, args.getValue());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void nativePurchaseReceiptDataReturnsActualReceiptEventsForTheMappedOutlet() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForList(contains("FROM shopfront_store_mapping"), eq("skr")))

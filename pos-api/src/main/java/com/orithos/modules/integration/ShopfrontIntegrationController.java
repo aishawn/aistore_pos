@@ -2255,13 +2255,17 @@ public class ShopfrontIntegrationController {
             @RequestParam(defaultValue = "100") int size,
             @RequestParam(defaultValue = "") String afterExternalId,
             @RequestParam(defaultValue = "0") long afterLineId,
-            @RequestParam(defaultValue = "0") long throughLineId) {
+            @RequestParam(defaultValue = "0") long throughLineId,
+            @RequestParam(defaultValue = "0") int inventoryDays) {
         authorize(supplied);
         if (!STORE_KEY.matcher(storeKey).matches()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid storeKey is required");
         }
         if (page < 1 || size < 1 || size > 2500) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "page must be >= 1 and size must be between 1 and 2500");
+        }
+        if (inventoryDays < 0 || inventoryDays > 365) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "inventoryDays must be between 0 and 365");
         }
         if (!Set.of("products", "product_costs", "inventory", "inventory_history", "sales", "sale_items", "payments", "purchase_orders", "purchase_receipts").contains(type)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type must be products, product_costs, inventory, inventory_history, sales, sale_items, payments, purchase_orders, or purchase_receipts");
@@ -2364,21 +2368,37 @@ public class ShopfrontIntegrationController {
             countArgs = new Object[]{outletId, storeKey};
             rowArgs = new Object[]{mapping.get("shopfront_outlet"), outletId, outletId, storeKey, size, (page - 1) * size};
         } else if ("inventory_history".equals(type)) {
-            countSql = "SELECT COUNT(*) FROM inventory_daily_snapshot s "
-                    + "JOIN (SELECT DISTINCT ON (pos_product_id) pos_product_id "
+            String cte = "WITH history AS ("
+                    + "SELECT DISTINCT ON (h.product_id, h.business_date) "
+                    + "h.product_id, h.business_date, h.quantity "
+                    + "FROM shopfront_inventory_history h WHERE h.outlet_id=? "
+                    + "ORDER BY h.product_id, h.business_date, h.imported_at DESC, h.source"
+                    + "), native AS ("
+                    + "SELECT s.product_id, s.business_date, s.quantity, s.on_order, s.captured_at "
+                    + "FROM inventory_daily_snapshot s WHERE s.outlet_id=?"
+                    + "), merged AS ("
+                    + "SELECT COALESCE(h.product_id, n.product_id) AS product_id, "
+                    + "COALESCE(h.business_date, n.business_date) AS business_date, "
+                    + "COALESCE(h.quantity, n.quantity) AS quantity, "
+                    + "COALESCE(n.on_order, 0) AS on_order, n.captured_at "
+                    + "FROM history h FULL OUTER JOIN native n "
+                    + "ON n.product_id=h.product_id AND n.business_date=h.business_date"
+                    + "), mapped AS ("
+                    + "SELECT DISTINCT ON (pos_product_id) pos_product_id, source_product_id "
                     + "FROM shopfront_product_mapping WHERE store_key=? AND status='MAPPED' "
-                    + "ORDER BY pos_product_id, source_product_id) m ON m.pos_product_id=s.product_id "
-                    + "WHERE s.outlet_id=?";
-            rowsSql = "SELECT m.source_product_id, s.business_date::text AS business_date, "
-                    + "s.quantity, s.on_order, s.captured_at "
-                    + "FROM inventory_daily_snapshot s "
-                    + "JOIN (SELECT DISTINCT ON (pos_product_id) pos_product_id, source_product_id "
-                    + "FROM shopfront_product_mapping WHERE store_key=? AND status='MAPPED' "
-                    + "ORDER BY pos_product_id, source_product_id) m ON m.pos_product_id=s.product_id "
-                    + "WHERE s.outlet_id=? "
-                    + "ORDER BY s.business_date, m.source_product_id LIMIT ? OFFSET ?";
-            countArgs = new Object[]{storeKey, outletId};
-            rowArgs = new Object[]{storeKey, outletId, size, (page - 1) * size};
+                    + "ORDER BY pos_product_id, source_product_id"
+                    + "), scoped AS ("
+                    + "SELECT mp.source_product_id, m.business_date, m.quantity, m.on_order, m.captured_at "
+                    + "FROM merged m JOIN mapped mp ON mp.pos_product_id=m.product_id "
+                    + "WHERE ?<=0 OR m.business_date >= (SELECT MAX(business_date) - (? - 1) FROM merged)"
+                    + ") ";
+            countSql = cte + "SELECT COUNT(*) FROM scoped";
+            rowsSql = cte + "SELECT source_product_id, business_date::text AS business_date, "
+                    + "quantity, on_order, captured_at FROM scoped "
+                    + "ORDER BY business_date, source_product_id LIMIT ? OFFSET ?";
+            countArgs = new Object[]{outletId, outletId, storeKey, inventoryDays, inventoryDays};
+            rowArgs = new Object[]{outletId, outletId, storeKey, inventoryDays, inventoryDays,
+                    size, (page - 1) * size};
         } else if ("sales".equals(type)) {
             countSql = "SELECT COUNT(*) FROM sale s WHERE s.outlet_id=? AND s.source_system='shopfront'";
             rowsSql = "SELECT s.external_id, s.invoice_id, s.status, s.created_at, s.business_date::text AS business_date, "
@@ -2506,17 +2526,26 @@ public class ShopfrontIntegrationController {
         if ("sale_items".equals(type)) {
             result.put("through_line_id", saleItemThroughLineId);
         }
+        if ("inventory_history".equals(type)) {
+            result.put("inventory_days", inventoryDays);
+            result.put("inventory_history_source", "shopfront_history_plus_native_snapshots");
+        }
         result.put("source_of_truth", "orithos_native_business_tables");
         return ApiResult.ok(result);
     }
 
     public ApiResult<Map<String, Object>> nativeData(String supplied, String storeKey, String type, int page, int size) {
-        return nativeData(supplied, storeKey, type, page, size, "", 0, 0);
+        return nativeData(supplied, storeKey, type, page, size, "", 0, 0, 0);
     }
 
     public ApiResult<Map<String, Object>> nativeData(String supplied, String storeKey, String type, int page, int size,
                                                      String afterExternalId, long afterLineId) {
-        return nativeData(supplied, storeKey, type, page, size, afterExternalId, afterLineId, 0);
+        return nativeData(supplied, storeKey, type, page, size, afterExternalId, afterLineId, 0, 0);
+    }
+
+    public ApiResult<Map<String, Object>> nativeData(String supplied, String storeKey, String type, int page, int size,
+                                                     String afterExternalId, long afterLineId, long throughLineId) {
+        return nativeData(supplied, storeKey, type, page, size, afterExternalId, afterLineId, throughLineId, 0);
     }
 
     @GetMapping("/inventory:anomalies")
