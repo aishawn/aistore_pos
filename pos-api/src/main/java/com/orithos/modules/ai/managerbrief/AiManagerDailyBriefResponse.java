@@ -8,16 +8,27 @@ import java.util.List;
 import java.util.Map;
 
 public record AiManagerDailyBriefResponse(
+        @Schema(description = "Daily brief identifier.", example = "501")
         long id,
+        @Schema(description = "Business date the brief covers.", example = "2026-12-18")
         LocalDate businessDate,
+        @Schema(description = "Business timezone used for the brief.", example = "Australia/Melbourne")
         String timezone,
+        @Schema(description = "Timestamp describing when the underlying data was current.")
         Instant dataAsOf,
+        @Schema(description = "Data quality metadata.")
         DataQuality dataQuality,
+        @Schema(description = "Brief revision number.", example = "1")
         int revision,
+        @Schema(description = "Model generation status.", example = "COMPLETED")
         String modelStatus,
+        @Schema(description = "English summary of the brief.")
         String summaryEn,
+        @Schema(description = "Chinese summary of the brief.")
         String summaryZh,
+        @Schema(description = "Brief cards.")
         List<Card> cards,
+        @Schema(description = "Timestamp when the brief was created.")
         Instant createdAt
 ) {
     public record DataQuality(String status, Integer expectedProducts, Integer capturedProducts,

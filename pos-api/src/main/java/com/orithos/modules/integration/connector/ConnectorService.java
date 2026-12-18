@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orithos.common.BusinessException;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -47,11 +48,27 @@ import java.util.regex.Pattern;
 public class ConnectorService {
     private static final Logger log = LoggerFactory.getLogger(ConnectorService.class);
 
-    public record SourceRequest(String name, String adapterKey, String strategy, String baseUrl,
-                                Map<String, Object> config, List<String> datasets,
-                                Integer intervalMinutes, String timezone,
-                                Map<String, Object> credential,
-                                Map<String, Object> importPolicy) {}
+    public record SourceRequest(
+            @Schema(description = "Connector source display name.")
+            String name,
+            @Schema(description = "Adapter implementation key.", example = "shopfront")
+            String adapterKey,
+            @Schema(description = "Sync strategy key.", example = "incremental")
+            String strategy,
+            @Schema(description = "Source base URL.", example = "https://example.com")
+            String baseUrl,
+            @Schema(description = "Adapter configuration map.")
+            Map<String, Object> config,
+            @Schema(description = "Datasets this source should sync.")
+            List<String> datasets,
+            @Schema(description = "Sync interval in minutes.", example = "60")
+            Integer intervalMinutes,
+            @Schema(description = "IANA timezone used for sync schedules.", example = "Australia/Melbourne")
+            String timezone,
+            @Schema(description = "Credential map for the source.")
+            Map<String, Object> credential,
+            @Schema(description = "Import policy options.")
+            Map<String, Object> importPolicy) {}
 
     public record RecordsRequest(String dataset, List<Map<String, Object>> records) {}
 

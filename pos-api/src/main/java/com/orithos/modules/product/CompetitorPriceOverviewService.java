@@ -432,9 +432,27 @@ public class CompetitorPriceOverviewService {
                            List<ItemView> items, long asOfEpochSeconds) {
     }
 
-    public record Summary(int products, int productsWithQuotes, int quotes, int verifiedQuotes,
-                          int pendingQuotes, int sourcesReporting, int pendingReview, int dmBelowCost,
-                          String lastObservedAt) {
+    public record Summary(
+            @Schema(description = "Number of products in the overview.", example = "42")
+            int products,
+            @Schema(description = "Number of products with at least one quote.", example = "18")
+            int productsWithQuotes,
+            @Schema(description = "Number of quotes in the window.", example = "25")
+            int quotes,
+            @Schema(description = "Number of verified quotes.", example = "18")
+            int verifiedQuotes,
+            @Schema(description = "Number of quotes pending review.", example = "7")
+            int pendingQuotes,
+            @Schema(description = "Number of sources with at least one observation.", example = "3")
+            int sourcesReporting,
+            @Schema(description = "Number of observations pending review.", example = "7")
+            int pendingReview,
+            @Schema(description = "Number of products where the Dan Murphy's unit price is below cost plus 8%.",
+                    example = "2")
+            int dmBelowCost,
+            @Schema(description = "Latest observation timestamp in the window (ISO-8601 UTC).",
+                    example = "2026-12-18T01:02:03Z")
+            String lastObservedAt) {
     }
 
     public record SourceView(
