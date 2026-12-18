@@ -205,6 +205,9 @@ final class LegacyApiPolicy {
         if (isNativeWebhook(path, method)) {
             return false;
         }
+        if (isNativeBulkPriceEdit(path, method)) {
+            return false;
+        }
         return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
     }
 
@@ -253,5 +256,12 @@ final class LegacyApiPolicy {
             return true;
         }
         return "POST".equalsIgnoreCase(method) && path.matches("/api/webhooks/[0-9]+/test");
+    }
+
+    private static boolean isNativeBulkPriceEdit(String path, String method) {
+        if ("GET".equalsIgnoreCase(method) && path.equals("/api/bulk-price-edit")) {
+            return true;
+        }
+        return "PATCH".equalsIgnoreCase(method) && path.equals("/api/bulk-price-edit/prices");
     }
 }

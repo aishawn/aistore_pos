@@ -528,4 +528,30 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeBulkPriceEditPassesThroughWhileOtherBulkRoutesStayRetired() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String[] route : new String[][]{
+                {"GET", "/api/bulk-price-edit"},
+                {"PATCH", "/api/bulk-price-edit/prices"}
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest(route[0], route[1]);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), route[0] + " " + route[1]);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"GET", "/api/bulk-price-edit/prices"},
+                {"POST", "/api/bulk-price-edit"},
+                {"PATCH", "/api/bulk-price-edit/prices/1"},
+                {"DELETE", "/api/bulk-price-edit"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

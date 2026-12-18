@@ -5,6 +5,8 @@ import com.orithos.modules.apikey.ApiTokenAuditEntry;
 import com.orithos.modules.apikey.ApiTokenController;
 import com.orithos.modules.apikey.ApiTokenService;
 import com.orithos.modules.apikey.ApiTokenView;
+import com.orithos.modules.bulkprice.BulkPriceEditRow;
+import com.orithos.modules.bulkprice.BulkPriceEditService;
 import com.orithos.modules.customer.Customer;
 import com.orithos.modules.customer.CustomerDetail;
 import com.orithos.modules.customer.CustomerGroup;
@@ -48,6 +50,7 @@ class OpenApiModelDocumentationTest {
                 CustomerDetail.class, Customer.class, CustomerGroup.class,
                 CustomerPayment.class, CustomerPaymentAllocation.class,
                 Sale.class, SaleItem.class, SalePayment.class, CheckoutResponse.class, RefundResponse.class,
+                BulkPriceEditRow.class, BulkPriceEditService.PriceUpdate.class,
                 GiftCard.class, GiftCardMovement.class,
                 Promotion.class, PromotionCriteria.class, PromotionCategory.class,
                 com.orithos.modules.stocklist.StockListRow.class,

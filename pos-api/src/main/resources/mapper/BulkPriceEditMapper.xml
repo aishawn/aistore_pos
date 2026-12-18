@@ -13,17 +13,18 @@
     <sql id="fromJoins">
         FROM product p
         LEFT JOIN category c ON c.id = p.category_id
-        LEFT JOIN (
-            SELECT pp1.product_id, pp1.price_set_id
+        LEFT JOIN LATERAL (
+            SELECT pp1.price_set_id
             FROM product_price pp1
-            INNER JOIN (
-                SELECT product_id, MIN(id) AS min_id FROM product_price GROUP BY product_id
-            ) fp ON fp.min_id = pp1.id
-        ) first_pp ON first_pp.product_id = p.id
+            WHERE pp1.product_id = p.id AND pp1.outlet_id = #{q.outletId}
+            ORDER BY pp1.id
+            LIMIT 1
+        ) first_pp ON TRUE
         LEFT JOIN price_set ps ON ps.id = first_pp.price_set_id
         LEFT JOIN (
             SELECT product_id, SUM(quantity) AS total_qty
             FROM product_inventory
+            WHERE outlet_id = #{q.outletId}
             GROUP BY product_id
         ) inv ON inv.product_id = p.id
     </sql>
@@ -31,6 +32,11 @@
     <sql id="filters">
         <where>
             p.deleted_at IS NULL
+            AND p.outlet_id = #{q.outletId}
+            AND p.outlet_id IN (
+                SELECT o.id FROM outlet o
+                WHERE o.vendor_id = #{q.vendorId} AND o.deleted_at IS NULL
+            )
             <if test="q.search != null and q.search != ''">
                 AND (
                     p.name LIKE CONCAT('%', #{q.search}, '%')
@@ -73,6 +79,7 @@
         <foreach collection="productIds" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
+        AND pp.outlet_id = #{outletId}
         ORDER BY pp.product_id, pp.quantity
     </select>
 </mapper>

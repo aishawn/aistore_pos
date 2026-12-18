@@ -68,6 +68,13 @@ public class ProductRevisionService {
         insert(productId, "DELETED", null, null, null, "Product deleted");
     }
 
+    public void logPriceChanged(Long productId, BigDecimal quantity, BigDecimal before, BigDecimal after) {
+        if (productId == null) return;
+        String label = "Price (qty " + formatQuantity(quantity) + ")";
+        insert(productId, "UPDATED", "Price", formatDecimal(before), formatDecimal(after),
+                "Updated " + label);
+    }
+
     private void trackChange(List<String> changed, String label, Object before, Object after) {
         if (!Objects.equals(normalize(before), normalize(after))) {
             changed.add(label);
@@ -82,6 +89,11 @@ public class ProductRevisionService {
     private static String formatDecimal(BigDecimal value) {
         if (value == null) return "";
         return value.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString();
+    }
+
+    private static String formatQuantity(BigDecimal value) {
+        if (value == null) return "";
+        return value.stripTrailingZeros().toPlainString();
     }
 
     private void insert(Long productId, String action, String fieldName, String oldValue, String newValue, String summary) {
