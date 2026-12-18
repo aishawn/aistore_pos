@@ -1,19 +1,32 @@
 package com.orithos.modules.ai.configstore;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import java.time.LocalDateTime;
 
 /** Whitelisted AI intent definition. */
 public class AiIntent {
+    @Schema(description = "Intent identifier.", example = "501")
     private Long id;
+    @Schema(description = "Stable intent code.", example = "sales_summary")
     private String code;
+    @Schema(description = "Intent display name.")
     private String name;
+    @Schema(description = "Intent description.")
     private String description;
+    @Schema(description = "Prompt guidance for the assistant.")
     private String promptHint;
+    @Schema(description = "Default panel opened for the intent.")
     private String defaultPanel;
+    @Schema(description = "Default view opened for the intent.")
     private String defaultView;
+    @Schema(description = "Whether the intent is enabled.", example = "true")
     private Boolean enabled;
+    @Schema(description = "Display sort order.", example = "1")
     private Integer sortOrder;
+    @Schema(description = "Creation timestamp.")
     private LocalDateTime createdAt;
+    @Schema(description = "Last-update timestamp.")
     private LocalDateTime updatedAt;
 
     public Long getId() { return id; }

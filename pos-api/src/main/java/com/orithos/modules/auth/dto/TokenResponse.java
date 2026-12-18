@@ -5,11 +5,17 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
 public record TokenResponse(
+        @Schema(description = "Short-lived user access token; returned only in the response body.")
         String accessToken,
+        @Schema(description = "Refresh token; returned only in the response body.")
         String refreshToken,
+        @Schema(description = "Access-token lifetime in seconds.", example = "86400")
         long expiresIn,
+        @Schema(description = "Authenticated user information.")
         UserInfo user,
+        @Schema(description = "Store host to redirect to after login.")
         String redirectHost,
+        @Schema(description = "Optional bootstrap token.")
         String bootstrapToken) {
 
     public TokenResponse(String accessToken, String refreshToken, long expiresIn, UserInfo user) {

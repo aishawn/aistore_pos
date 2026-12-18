@@ -2,6 +2,19 @@ package com.orithos.config;
 
 import com.orithos.modules.apikey.ApiScopeCatalog;
 import com.orithos.modules.auth.dto.TokenResponse;
+import com.orithos.modules.backorder.ProductBackorder;
+import com.orithos.modules.customer.CustomerStatement;
+import com.orithos.modules.externalstocktake.ExternalStocktake;
+import com.orithos.modules.ai.configstore.AiSlotValue;
+import com.orithos.modules.ai.configstore.AiIntent;
+import com.orithos.modules.user.UserController;
+import com.orithos.modules.pricing.PriceListItem;
+import com.orithos.modules.ai.sommelier.dto.WineCatalogueResponse;
+import com.orithos.modules.stocktake.Stocktake;
+import com.orithos.modules.report.Report;
+import com.orithos.modules.host.HostConnection;
+import com.orithos.modules.utility.FuturePrice;
+import com.orithos.modules.utility.FutureCost;
 import com.orithos.modules.eftpos.dto.UpsertRegisterEftposBindingRequest;
 import com.orithos.modules.order.CreateCreditRequest;
 import com.orithos.modules.order.CreateReturnRequest;
@@ -183,6 +196,13 @@ class OpenApiModelDocumentationTest {
                 PaymentMethod.class, InvoiceScanLine.class, IdentifyImageResponse.class,
                 CompetitorPriceController.SourcePermissionRequest.class,
                 ReplenishmentWorkspaceView.SalesHistory.class, SupplyChainController.PriceBody.class,
+                CustomerStatement.class, ProductBackorder.class, ExternalStocktake.class,
+                AiSlotValue.class, UserController.UpdateUserRequest.class, PriceListItem.class,
+                AiManagerDailyBriefResponse.DataQuality.class,
+                WineCatalogueResponse.WineCatalogueSummary.class,
+                TokenResponse.class, AiReportMetricsResponse.class, Stocktake.class,
+                AiIntent.class, Report.class, HostConnection.class,
+                FuturePrice.class, FutureCost.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,

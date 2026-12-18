@@ -1,5 +1,6 @@
 package com.orithos.modules.product;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
@@ -119,12 +120,19 @@ public interface ProductActivityMapper {
 
     @Data
     class SaleLine {
+        @Schema(description = "Sale identifier.", example = "501")
         private Long saleId;
+        @Schema(description = "Sale invoice identifier.", example = "INV-2026-001")
         private String invoiceId;
+        @Schema(description = "Timestamp when the product was sold.")
         private LocalDateTime soldAt;
+        @Schema(description = "Quantity sold.", example = "2")
         private BigDecimal quantity;
+        @Schema(description = "Unit price.", example = "12.50")
         private BigDecimal unitPrice;
+        @Schema(description = "Line total.", example = "25.00")
         private BigDecimal totalPrice;
+        @Schema(description = "User who sold the item.")
         private String userName;
     }
 

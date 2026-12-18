@@ -31,9 +31,21 @@ public record AiManagerDailyBriefResponse(
         @Schema(description = "Timestamp when the brief was created.")
         Instant createdAt
 ) {
-    public record DataQuality(String status, Integer expectedProducts, Integer capturedProducts,
-                              Double productCoverage, Integer observedDays, Integer gapDays,
-                              Integer invalidSnapshots) { }
+    public record DataQuality(
+            @Schema(description = "Data quality status.")
+            String status,
+            @Schema(description = "Products expected in the snapshot.", example = "10875")
+            Integer expectedProducts,
+            @Schema(description = "Products captured in the snapshot.", example = "10875")
+            Integer capturedProducts,
+            @Schema(description = "Fraction of expected products captured (0 to 1).", example = "1.0")
+            Double productCoverage,
+            @Schema(description = "Number of observed inventory days.", example = "28")
+            Integer observedDays,
+            @Schema(description = "Number of missing inventory days.", example = "0")
+            Integer gapDays,
+            @Schema(description = "Number of invalid snapshots.", example = "0")
+            Integer invalidSnapshots) { }
 
     public record Card(
             @Schema(description = "Card identifier.")

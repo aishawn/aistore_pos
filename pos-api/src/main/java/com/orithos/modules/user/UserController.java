@@ -161,6 +161,21 @@ public class UserController {
 
     public record SetUserPasswordRequest(String password, Boolean requireChange) {}
 
-    public record UpdateUserRequest(String name, String email, String phone, String image,
-                                    Long roleId, String darkMode, Boolean pendingPasswordReset) {}
+    public record UpdateUserRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Display name.")
+            String name,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Email address.", example = "user@example.com")
+            String email,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Phone number.")
+            String phone,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Avatar or profile image URL.")
+            String image,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Assigned role identifier.", example = "2")
+            Long roleId,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Theme preference, such as dark, light or system.",
+                    example = "system")
+            String darkMode,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Whether a password reset is pending.",
+                    example = "false")
+            Boolean pendingPasswordReset) {}
 }

@@ -10,11 +10,17 @@ import java.util.List;
  * derived from stored prompt/SQL character counts, not provider billing usage.
  */
 public record AiReportMetricsResponse(
+        @Schema(description = "Metrics window in hours.", example = "24")
         int windowHours,
+        @Schema(description = "Start of the metrics window.")
         LocalDateTime since,
+        @Schema(description = "Timestamp when the metrics were generated.")
         LocalDateTime generatedAt,
+        @Schema(description = "Aggregate metrics summary.")
         Summary summary,
+        @Schema(description = "Per-path metrics.")
         List<PathMetric> byPath,
+        @Schema(description = "Highlight aggregates.")
         Highlights highlights
 ) {
     public record Summary(
