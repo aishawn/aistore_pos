@@ -14,6 +14,6 @@
 | CAP-SHP | [Shopfront 数据同步](shopfront-sync/README.md) | Shopfront 只读采集，经 crawler 同步至 Orithos；SKR/Demo 完整行级一致性按当前任务和运行 SHA 验证 | 集成 owner 待指定 | SHP-001 |
 | CAP-CONN | [通用门店数据源连接器](connector-sources/README.md) | M1 源码候选：Settings → Integrations 配置账号密码来源与间隔，独立 runner 只读抓取，商品/库存/销售仅入暂存；未部署，M2 原生导入未实现 | 集成 owner 待指定 | [验证](connector-sources/validation.md) / CONN-001 |
 | CAP-SET | [Settings 1:1](settings/README.md) | 已实现候选；Orithos 权威 + 按需导入；线上 UAT 待部署 | Settings owner 待指定 | UAT_SETTINGS_2026-11-10 |
-| CAP-API | [Orithos POS API](pos-api/README.md) | 已实现读取、token、CLI、异步批处理及 webhook 代码；销售/库存/采购写入默认关闭，退款/收货与线上验收待完成 | API owner 待指定 | API-001 |
+| CAP-API | [Orithos POS API](pos-api/README.md) | 旧 `/api/pos/v1` 外部 API 已退役（HTTP 410）；门店应用内部 API 在用，2026-12-18 检查及文档完善见 [internal-api.md](pos-api/internal-api.md) | API owner 待指定 | API-001 |
 
 各套件定义见[测试目录](../../TEST_CATALOG.md)，结果见[测试索引](../../TEST_REPORT_INDEX.md)。UI、硬件、离线、供应商及历史归档分别由相关模块入口关联，不遗漏但不在首期伪造完整成熟度。

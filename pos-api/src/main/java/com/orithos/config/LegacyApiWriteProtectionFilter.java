@@ -15,7 +15,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.Set;
 
 /**
  * Fail closed for legacy Classic POS routes while Orithos-native APIs are live.
@@ -24,23 +23,6 @@ import java.util.Set;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 5)
 public final class LegacyApiWriteProtectionFilter extends OncePerRequestFilter {
-    private static final Set<String> LEGACY_PREFIXES = Set.of(
-            "/api/barcode-templates", "/api/bulk-price-edit", "/api/buying-periods",
-            "/api/capped-pricing", "/api/classifications", "/api/customer-displays",
-            "/api/customer-payments", "/api/customers", "/api/external-stocktakes",
-            "/api/future-costs", "/api/future-prices", "/api/gift-cards", "/api/host",
-            "/api/host-connections", "/api/kitchen-screens",
-            "/api/mail-log", "/api/notifications", "/api/order-reviews", "/api/orders",
-            "/api/outlets", "/api/payment-methods", "/api/price-lists", "/api/price-sets",
-            "/api/product-backorders", "/api/products", "/api/promotion-categories",
-            "/api/promotions", "/api/push-devices", "/api/quick-menu", "/api/receipts",
-            "/api/register-closures", "/api/registers", "/api/reports", "/api/resources",
-            "/api/sale-keys", "/api/sales", "/api/security-events", "/api/settings",
-            "/api/shelf-tickets", "/api/statements", "/api/stock-list", "/api/stocktakes",
-            "/api/suppliers", "/api/supply-chain", "/api/tax-rates", "/api/ticket-template-pages",
-            "/api/ticket-templates", "/api/transferees", "/api/trashed-items", "/api/pos/v1",
-            "/api/vendor-connections", "/api/webhooks");
-
     private final boolean enabled;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -52,7 +34,7 @@ public final class LegacyApiWriteProtectionFilter extends OncePerRequestFilter {
     protected void doFilterInternal(@NonNull HttpServletRequest request,
                                     @NonNull HttpServletResponse response,
                                     @NonNull FilterChain chain) throws ServletException, IOException {
-        if (enabled && isLegacy(request.getRequestURI(), request.getMethod())) {
+        if (enabled && LegacyApiPolicy.isRetired(request.getRequestURI(), request.getMethod())) {
             response.setStatus(HttpServletResponse.SC_GONE);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);
             response.setCharacterEncoding("UTF-8");
@@ -66,139 +48,4 @@ public final class LegacyApiWriteProtectionFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private static boolean isLegacy(String path, String method) {
-        // Orders now have vendor-scoped Orithos handlers and are the native
-        // purchasing ledger. Keep unrelated Classic endpoints behind the gate.
-        if (path.equals("/api/orders") || path.startsWith("/api/orders/")) {
-            return false;
-        }
-        // Supplier CRUD, import, product links, and merge all derive vendor
-        // scope from the authenticated user in SupplierController/Service.
-        if (path.equals("/api/suppliers") || path.startsWith("/api/suppliers/")) {
-            return false;
-        }
-        // Only scoped sales reads and the validated checkout workflow are live.
-        // Legacy sale create/update endpoints accept client-authored ledger values.
-        if (path.equals("/api/sales") || path.startsWith("/api/sales/")) {
-            return !"GET".equalsIgnoreCase(method)
-                    && !("POST".equalsIgnoreCase(method)
-                    && (path.equals("/api/sales/quote") || path.equals("/api/sales/checkout")
-                    || path.matches("/api/sales/[0-9]+/refunds")));
-        }
-        // These read endpoints are used by the native purchasing UI. Their
-        // controllers scope results to the authenticated tenant; keep writes
-        // and supplier detail endpoints behind the legacy gate until audited.
-        if ("GET".equalsIgnoreCase(method)
-                && (path.equals("/api/suppliers") || path.equals("/api/outlets"))) {
-            return false;
-        }
-        // Orithos is the live catalogue for Demo/SKR after Shopfront sync.
-        // ProductController scopes list/detail/writes to the authenticated outlet.
-        if (path.equals("/api/products") || path.startsWith("/api/products/")) {
-            return false;
-        }
-        // Brand / category / family / tag CRUD is outlet-scoped via ClassificationService.
-        if (path.equals("/api/classifications") || path.startsWith("/api/classifications/")) {
-            return false;
-        }
-        if (path.equals("/api/supply-chain/plan")
-                || path.equals("/api/supply-chain/settings")
-                || path.matches("/api/supply-chain/suppliers/[0-9]+/cart")) {
-            return false;
-        }
-        if (path.equals("/api/retail/registers") || path.startsWith("/api/retail/registers/")) {
-            return false;
-        }
-        // Orithos retail close writes register_closure rows; history/detail are outlet-scoped reads.
-        if ("GET".equalsIgnoreCase(method)
-                && (path.equals("/api/register-closures") || path.matches("/api/register-closures/[0-9]+"))) {
-            return false;
-        }
-        if ("PUT".equalsIgnoreCase(method) && path.matches("/api/register-closures/[0-9]+/note")) {
-            return false;
-        }
-        // Shopfront imports have dedicated token-authenticated handlers rather
-        // than the legacy Classic API's general write surface.
-        if (path.equals("/api/integrations/shopfront") || path.startsWith("/api/integrations/shopfront/")) {
-            return false;
-        }
-        // Connector configuration uses authenticated store permissions and the
-        // runner callbacks use their own service/run tokens, so they are not
-        // part of the retired Classic integration bridge.
-        if (path.equals("/api/integrations/connectors") || path.startsWith("/api/integrations/connectors/")) {
-            return false;
-        }
-        // Outlet-scoped Orithos ledger reports are live; keep Classic/reference
-        // reporting routes (POST /api/reports, saved-report CRUD, etc.) gated.
-        if ("GET".equalsIgnoreCase(method)
-                && (path.equals("/api/reports/native-overview")
-                || path.equals("/api/reports/native-sales-history")
-                || path.equals("/api/reports/profit-leaks")
-                || path.equals("/api/reports/purchase"))) {
-            return false;
-        }
-        // Customer directory / groups / price lists are native Orithos after
-        // Shopfront sync. Controllers scope rows to the authenticated outlet.
-        // Keep statements/export/payment side-paths gated until audited.
-        if (path.equals("/api/tax-rates") || path.startsWith("/api/tax-rates/")) {
-            return false;
-        }
-        if (path.equals("/api/buying-periods") || path.startsWith("/api/buying-periods/")) {
-            return false;
-        }
-        // Orithos Settings 1:1 — company KV, catalogues, enterprise/push, import promote.
-        // Controllers require authenticated vendor scope / settings.* permissions.
-        if (path.equals("/api/settings") || path.startsWith("/api/settings/")) {
-            return false;
-        }
-        if (path.equals("/api/payment-methods") || path.startsWith("/api/payment-methods/")) {
-            return false;
-        }
-        if (path.equals("/api/outlets") || path.startsWith("/api/outlets/")) {
-            return false;
-        }
-        if (("GET".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method))
-                && path.matches("/api/registers/[0-9]+/payment-methods")) {
-            return false;
-        }
-        if (path.equals("/api/registers") || path.startsWith("/api/registers/")) {
-            return !(("GET".equalsIgnoreCase(method)
-                    && (path.equals("/api/registers") || path.matches("/api/registers/[0-9]+")))
-                    || ("POST".equalsIgnoreCase(method) && path.equals("/api/registers"))
-                    || ("PUT".equalsIgnoreCase(method)
-                    && (path.matches("/api/registers/[0-9]+")
-                    || path.matches("/api/registers/[0-9]+/(invoice-number|surcharging)")))
-                    || ("DELETE".equalsIgnoreCase(method) && path.matches("/api/registers/[0-9]+")));
-        }
-        if (path.equals("/api/receipts") || path.startsWith("/api/receipts/")
-                || path.equals("/api/statements") || path.startsWith("/api/statements/")
-                || path.equals("/api/sale-keys") || path.startsWith("/api/sale-keys/")
-                || path.equals("/api/transferees") || path.startsWith("/api/transferees/")
-                || path.equals("/api/customer-displays") || path.startsWith("/api/customer-displays/")
-                || path.equals("/api/barcode-templates") || path.startsWith("/api/barcode-templates/")
-                || path.equals("/api/price-sets") || path.startsWith("/api/price-sets/")
-                || path.equals("/api/promotion-categories") || path.startsWith("/api/promotion-categories/")) {
-            return false;
-        }
-        if (path.equals("/api/customers")
-                || path.matches("/api/customers/[0-9]+")
-                || path.matches("/api/customers/[0-9]+/(recent-sales|revisions)")
-                || path.equals("/api/customers/groups")
-                || path.matches("/api/customers/groups/[0-9]+")
-                || path.matches("/api/customers/groups/[0-9]+/revisions")
-                || path.equals("/api/price-lists")
-                || path.matches("/api/price-lists/[0-9]+")) {
-            return false;
-        }
-        if ("GET".equalsIgnoreCase(method)
-                && (path.equals("/api/customer-payments")
-                || path.matches("/api/customer-payments/[0-9]+")
-                || path.matches("/api/customer-payments/[0-9]+/allocations"))) {
-            return false;
-        }
-        if (path.equals("/api/integrations") || path.startsWith("/api/integrations/")) {
-            return true;
-        }
-        return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));
-    }
 }

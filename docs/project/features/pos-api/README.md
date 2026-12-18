@@ -1,7 +1,9 @@
 # CAP-API Orithos POS API
 
-状态：**已退役**。旧 `/api/pos/v1` 将请求明确返回 HTTP 410；其 Odoo JSON-RPC 控制器已移除。业务客户端应使用 Orithos 原生 API。
+状态：**旧外部 API 已退役；门店应用内部 API 在用**。旧 `/api/pos/v1` 将请求明确返回 HTTP 410；其 Odoo JSON-RPC 控制器已移除。业务客户端应使用 Orithos 原生 API。
 
 曾支持的 token、资源读取、报价、批量写入、异步操作和 webhook 契约不再提供，也不再承诺兼容。
+
+当前门店应用内部 API 的完整性和文档状态见 [internal-api.md](internal-api.md)（2026-12-18 检查）。文档入口为门店的 `/api-docs`，实时机器可读文档为 `/openapi.json`；后者由后端 Spring 控制器生成，不是旧外部 API 的静态 YAML。
 
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。
