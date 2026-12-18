@@ -10,4 +10,6 @@
 
 库存域当前活跃的库存列表与盘点流程已通过原生 `/api/products`、`/api/products/{id}/inventory`、`/api/stock-list` 和 Express 盘点接口提供（均按 vendor/outlet 隔离，支持 `inventory:read` / `inventory:write` API Token）。legacy `/api/stocktakes` 列表/完整 CRUD 和 `/api/external-stocktakes*` 仍返回 410，需后续原生设计。
 
+促销读取与促销类别管理已按 vendor/outlet 隔离并提供 `pricing:read` / `pricing:write` API Token（促销类别读取需要 `settings.view`，写入需要 `settings.store`）。促销写入（创建、修改、删除、启停、克隆）仍返回 410，需要后续价格/折扣计算和幂等设计。
+
 历史设计和验收记录保留为归档材料：[design.md](design.md)、[progress.md](progress.md)、[validation.md](validation.md)。当前退役说明：[API.md](API.md)。

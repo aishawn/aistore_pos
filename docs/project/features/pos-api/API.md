@@ -29,6 +29,13 @@ The stock domain now exposes tenant-scoped `GET /api/stock-list`, `GET /api/stoc
 `/api/products/{id}/inventory` for the main stocktake workflow. Legacy stocktake list/CRUD and
 external-stocktake import/export remain retired until a separate native design is implemented.
 
+Promotion definitions are available read-only through `GET /api/promotions` and
+`GET /api/promotions/{id}` with the `pricing:read` token scope. Promotion categories are available
+through `/api/promotion-categories`; reads require `settings.view`, writes require `settings.store`,
+and both are scoped to the current vendor and outlet. Promotion writes (create, update, delete,
+activate/deactivate, clone) remain retired until pricing/discount calculation and idempotency are
+designed.
+
 The public developer entry point is the brand site at <https://orithos.com.au/api-docs>; the POS
 `/api-docs` route now redirects there. Each store's `/openapi.json` remains the live generated OpenAPI
 document. Spring controller routes that the native-pos-only gate answers with HTTP 410 are excluded from
