@@ -41,13 +41,15 @@
             INNER JOIN (
                 SELECT product_id, MIN(id) AS min_id
                 FROM product_price
+                WHERE outlet_id = #{q.outletId}
                 GROUP BY product_id
             ) first_pp ON first_pp.min_id = pp1.id
         ) pp ON pp.product_id = p.id
         LEFT JOIN price_set ps ON ps.id = pp.price_set_id
         <where>
+            p.outlet_id = #{q.outletId}
             <if test="q.sourceType != null and q.sourceType != '' and q.sourceType != 'ALL'">
-                cp.source_type = #{q.sourceType}
+                AND cp.source_type = #{q.sourceType}
             </if>
         </where>
         ORDER BY cp.id DESC
@@ -61,8 +63,9 @@
         FROM capped_price cp
         INNER JOIN product p ON p.id = cp.product_id AND p.deleted_at IS NULL
         <where>
+            p.outlet_id = #{q.outletId}
             <if test="q.sourceType != null and q.sourceType != '' and q.sourceType != 'ALL'">
-                cp.source_type = #{q.sourceType}
+                AND cp.source_type = #{q.sourceType}
             </if>
         </where>
     </select>

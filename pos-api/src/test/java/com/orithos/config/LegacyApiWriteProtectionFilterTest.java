@@ -653,4 +653,38 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeDashboardReportAndCappedPricingReadsPassThrough() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String path : new String[]{
+                "/api/reports/daily-sales",
+                "/api/reports/weekly-sales",
+                "/api/reports/last-week-sales",
+                "/api/reports/last-month-sales",
+                "/api/reports/this-month-sales",
+                "/api/capped-pricing"
+        }) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), "GET " + path);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"POST", "/api/reports/daily-sales"},
+                {"GET", "/api/reports"},
+                {"GET", "/api/reports/12"},
+                {"GET", "/api/reports/12/filter"},
+                {"POST", "/api/reports"},
+                {"POST", "/api/capped-pricing"},
+                {"PATCH", "/api/capped-pricing/current-price"},
+                {"POST", "/api/capped-pricing/import"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }

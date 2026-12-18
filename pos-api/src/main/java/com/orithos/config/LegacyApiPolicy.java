@@ -126,7 +126,12 @@ final class LegacyApiPolicy {
                 && (path.equals("/api/reports/native-overview")
                 || path.equals("/api/reports/native-sales-history")
                 || path.equals("/api/reports/profit-leaks")
-                || path.equals("/api/reports/purchase"))) {
+                || path.equals("/api/reports/purchase")
+                || path.equals("/api/reports/daily-sales")
+                || path.equals("/api/reports/weekly-sales")
+                || path.equals("/api/reports/last-week-sales")
+                || path.equals("/api/reports/last-month-sales")
+                || path.equals("/api/reports/this-month-sales"))) {
             return false;
         }
         // Customer directory / groups / price lists are native Orithos after
@@ -217,6 +222,9 @@ final class LegacyApiPolicy {
             return false;
         }
         if (isNativeManagementRead(path, method)) {
+            return false;
+        }
+        if ("GET".equalsIgnoreCase(method) && path.equals("/api/capped-pricing")) {
             return false;
         }
         return LEGACY_PREFIXES.stream().anyMatch(prefix -> path.equals(prefix) || path.startsWith(prefix + "/"));

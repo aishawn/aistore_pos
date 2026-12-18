@@ -45,6 +45,7 @@ public class ReportController {
 
     @GetMapping("/daily-sales")
     public ApiResult<DailySalesReport> dailySales() {
+        permissionAccess.requirePermission("reports.dashboard");
         var tenant = tenantContextFactory.fromSecurity();
         Long outletId = tenant.requireOutletId();
         LocalDate today = reportQueryService.today(tenant.vendorId());
@@ -127,6 +128,7 @@ public class ReportController {
 
     @GetMapping("/weekly-sales")
     public ApiResult<List<DailySalesReport>> weeklySales() {
+        permissionAccess.requirePermission("reports.dashboard");
         var tenant = tenantContextFactory.fromSecurity();
         Long outletId = tenant.requireOutletId();
         LocalDate today = reportQueryService.today(tenant.vendorId());
@@ -139,6 +141,7 @@ public class ReportController {
 
     @GetMapping("/last-week-sales")
     public ApiResult<DailySalesReport> lastWeekSales() {
+        permissionAccess.requirePermission("reports.dashboard");
         var tenant = tenantContextFactory.fromSecurity();
         Long outletId = tenant.requireOutletId();
         if (outletId == null) {
@@ -150,6 +153,7 @@ public class ReportController {
 
     @GetMapping("/last-month-sales")
     public ApiResult<DailySalesReport> lastMonthSales() {
+        permissionAccess.requirePermission("reports.dashboard");
         var tenant = tenantContextFactory.fromSecurity();
         Long outletId = tenant.requireOutletId();
         if (outletId == null) {
@@ -161,6 +165,7 @@ public class ReportController {
 
     @GetMapping("/this-month-sales")
     public ApiResult<List<DailySalesReport>> thisMonthSales() {
+        permissionAccess.requirePermission("reports.dashboard");
         var tenant = tenantContextFactory.fromSecurity();
         Long outletId = tenant.requireOutletId();
         LocalDate today = reportQueryService.today(tenant.vendorId());
