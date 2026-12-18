@@ -7,11 +7,12 @@ import java.util.List;
 @Mapper
 public interface KitchenScreenMapper {
 
-    @Select("SELECT * FROM kitchen_screen ORDER BY created_at DESC, id DESC")
-    List<KitchenScreen> findAll();
+    @Select("SELECT * FROM kitchen_screen WHERE outlet_id = #{outletId} "
+            + "ORDER BY created_at DESC, id DESC")
+    List<KitchenScreen> findAll(@Param("outletId") Long outletId);
 
-    @Select("SELECT * FROM kitchen_screen WHERE id = #{id}")
-    KitchenScreen findById(Long id);
+    @Select("SELECT * FROM kitchen_screen WHERE id = #{id} AND outlet_id = #{outletId}")
+    KitchenScreen findById(@Param("id") Long id, @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO kitchen_screen (name, rules) VALUES (#{name}, #{rules})")

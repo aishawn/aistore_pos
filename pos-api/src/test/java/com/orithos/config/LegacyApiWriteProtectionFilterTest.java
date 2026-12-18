@@ -579,4 +579,26 @@ class LegacyApiWriteProtectionFilterTest {
             assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
         }
     }
+
+    @Test
+    void nativeKitchenScreenReadsPassThroughWhileWritesStayRetired() throws Exception {
+        LegacyApiWriteProtectionFilter filter = new LegacyApiWriteProtectionFilter(true);
+        for (String path : new String[]{"/api/kitchen-screens", "/api/kitchen-screens/12"}) {
+            MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request, response, chain);
+            assertEquals(200, response.getStatus(), "GET " + path);
+            assertSame(request, (ServletRequest) chain.getRequest());
+        }
+        for (String[] route : new String[][]{
+                {"POST", "/api/kitchen-screens"},
+                {"PUT", "/api/kitchen-screens/12"},
+                {"DELETE", "/api/kitchen-screens/12"}
+        }) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            filter.doFilter(new MockHttpServletRequest(route[0], route[1]), response, new MockFilterChain());
+            assertEquals(410, response.getStatus(), route[0] + " " + route[1]);
+        }
+    }
 }
