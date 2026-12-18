@@ -5,6 +5,7 @@ import com.orithos.common.PageResult;
 import com.orithos.common.SqlLikeUtils;
 import com.orithos.modules.customer.mapper.CustomerGroupMapper;
 import com.orithos.modules.customer.mapper.CustomerMapper;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.CurrentUser;
 import com.orithos.common.BusinessException;
 import org.springframework.http.HttpHeaders;
@@ -19,7 +20,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/customers")
@@ -33,6 +36,7 @@ public class CustomerController {
     private final CustomerStatementService statementService;
     private final CustomerGroupRevisionService groupRevisionService;
     private final CustomerGroupService customerGroupService;
+    private final PosApiWebhookService webhooks;
 
     public CustomerController(CustomerMapper customerMapper,
                               CustomerGroupMapper groupMapper,
@@ -41,7 +45,8 @@ public class CustomerController {
                               CustomerService customerService,
                               CustomerStatementService statementService,
                               CustomerGroupRevisionService groupRevisionService,
-                              CustomerGroupService customerGroupService) {
+                              CustomerGroupService customerGroupService,
+                              PosApiWebhookService webhooks) {
         this.customerMapper = customerMapper;
         this.groupMapper = groupMapper;
         this.exportService = exportService;
@@ -50,6 +55,7 @@ public class CustomerController {
         this.statementService = statementService;
         this.groupRevisionService = groupRevisionService;
         this.customerGroupService = customerGroupService;
+        this.webhooks = webhooks;
     }
 
     @GetMapping
@@ -77,6 +83,31 @@ public class CustomerController {
         Long outletId = CurrentUser.outletId();
         if (outletId == null) throw new BusinessException(40100, "Authenticated outlet is required.");
         return outletId;
+    }
+
+    private void publishCustomerEvent(String event, CustomerDetail detail, boolean stableEventId) {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null || detail == null || detail.getId() == null) return;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("customerId", detail.getId());
+        payload.put("name", detail.getName());
+        payload.put("outletId", detail.getOutletId());
+        if (stableEventId) {
+            webhooks.publish(vendorId, event, payload,
+                    PosApiWebhookService.stableEventId(event, vendorId + ":" + detail.getId()));
+        } else {
+            webhooks.publish(vendorId, event, payload);
+        }
+    }
+
+    private void publishCustomerDeleted(Long id) {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null || id == null) return;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("customerId", id);
+        payload.put("outletId", CurrentUser.outletId());
+        webhooks.publish(vendorId, "customer.deleted", payload,
+                PosApiWebhookService.stableEventId("customer.deleted", vendorId + ":" + id));
     }
 
     /** Comma-separated group ids; use {@code __none__} to include customers with no group. */
@@ -181,17 +212,22 @@ public class CustomerController {
 
     @PostMapping
     public ApiResult<CustomerDetail> create(@RequestBody CustomerDetail detail) {
-        return ApiResult.ok(customerService.create(detail));
+        CustomerDetail created = customerService.create(detail);
+        publishCustomerEvent("customer.created", created, true);
+        return ApiResult.ok(created);
     }
 
     @PutMapping("/{id}")
     public ApiResult<CustomerDetail> update(@PathVariable Long id, @RequestBody CustomerDetail detail) {
-        return ApiResult.ok(customerService.update(id, detail));
+        CustomerDetail updated = customerService.update(id, detail);
+        publishCustomerEvent("customer.updated", updated, false);
+        return ApiResult.ok(updated);
     }
 
     @DeleteMapping("/{id}")
     public ApiResult<Void> delete(@PathVariable Long id) {
         customerService.softDelete(id);
+        publishCustomerDeleted(id);
         return ApiResult.ok();
     }
 

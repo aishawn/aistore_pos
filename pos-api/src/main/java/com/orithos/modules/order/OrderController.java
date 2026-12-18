@@ -5,6 +5,7 @@ import com.orithos.common.PageResult;
 import com.orithos.config.NativePosGate;
 import com.orithos.modules.ai.invoice.InvoiceScanResponse;
 import com.orithos.modules.ai.invoice.InvoiceScanService;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.CurrentUser;
 import com.orithos.common.BusinessException;
 import org.springframework.http.MediaType;
@@ -12,7 +13,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/orders")
@@ -22,13 +25,15 @@ public class OrderController {
     private final OrderService orderService;
     private final InvoiceScanService invoiceScanService;
     private final NativePosGate nativePosGate;
+    private final PosApiWebhookService webhooks;
 
     public OrderController(OrderMapper mapper, OrderService orderService, InvoiceScanService invoiceScanService,
-                           NativePosGate nativePosGate) {
+                           NativePosGate nativePosGate, PosApiWebhookService webhooks) {
         this.mapper = mapper;
         this.orderService = orderService;
         this.invoiceScanService = invoiceScanService;
         this.nativePosGate = nativePosGate;
+        this.webhooks = webhooks;
     }
 
     @GetMapping
@@ -88,7 +93,9 @@ public class OrderController {
     @PostMapping
     public ApiResult<Order> create(@RequestBody CreateOrderRequest request) {
         nativePosGate.requireEnabled();
-        return ApiResult.ok(orderService.create(request));
+        Order created = orderService.create(request);
+        publishPurchaseOrderCreated(created);
+        return ApiResult.ok(created);
     }
 
     @PostMapping("/transfers")
@@ -155,7 +162,11 @@ public class OrderController {
                                                           @RequestHeader("Idempotency-Key") String idempotencyKey,
                                                           @RequestBody PurchaseReceiptRequest request) {
         nativePosGate.requireEnabled();
-        return ApiResult.ok(orderService.receivePurchaseOrder(id, idempotencyKey, request));
+        PurchaseReceiptResult result = orderService.receivePurchaseOrder(id, idempotencyKey, request);
+        if (!result.replayed()) {
+            publishPurchaseReceiptCompleted(result);
+        }
+        return ApiResult.ok(result);
     }
 
     @PutMapping("/{id}/cancel")
@@ -187,5 +198,35 @@ public class OrderController {
         Long vendorId = CurrentUser.vendorId();
         if (vendorId == null) throw new BusinessException(40310, "Tenant context is required.");
         return vendorId;
+    }
+
+    private void publishPurchaseOrderCreated(Order order) {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null || order == null || order.getId() == null) return;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("orderId", order.getId());
+        payload.put("type", order.getType());
+        payload.put("status", order.getStatus());
+        payload.put("outletId", order.getOutletId());
+        payload.put("supplierId", order.getFromId());
+        payload.put("invoiceNumber", order.getInvoiceNumber());
+        payload.put("orderDate", order.getOrderDate());
+        payload.put("totalCost", order.getTotalCost());
+        webhooks.publish(vendorId, "purchase.order.created", payload,
+                PosApiWebhookService.stableEventId("purchase.order.created", vendorId + ":" + order.getId()));
+    }
+
+    private void publishPurchaseReceiptCompleted(PurchaseReceiptResult result) {
+        Long vendorId = CurrentUser.vendorId();
+        if (vendorId == null || result == null || result.receiptId() == null) return;
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("receiptId", result.receiptId());
+        payload.put("orderId", result.orderId());
+        payload.put("status", result.status());
+        payload.put("outletId", CurrentUser.outletId());
+        payload.put("receivedAt", result.receivedAt());
+        webhooks.publish(vendorId, "purchase.receipt.completed", payload,
+                PosApiWebhookService.stableEventId("purchase.receipt.completed",
+                        vendorId + ":" + result.receiptId()));
     }
 }

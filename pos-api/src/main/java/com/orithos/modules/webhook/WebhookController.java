@@ -127,7 +127,10 @@ public class WebhookController {
             @Schema(description = "Public HTTPS endpoint that receives signed POST deliveries.",
                     example = "https://example.com/orithos/webhook")
             String endpointUrl,
-            @Schema(description = "Event names to subscribe to; `*` subscribes to every event.")
+            @Schema(description = "Event names to subscribe to; `*` subscribes to every event. Supported events "
+                    + "include product.created, product.updated, product.deleted, inventory.adjusted, "
+                    + "inventory.replaced, sale.completed, refund.completed, customer.created, customer.updated, "
+                    + "customer.deleted, purchase.order.created, purchase.receipt.completed, and webhook.test.")
             Set<String> events) {
     }
 

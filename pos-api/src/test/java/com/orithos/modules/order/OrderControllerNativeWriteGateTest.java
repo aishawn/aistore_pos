@@ -3,6 +3,7 @@ package com.orithos.modules.order;
 import com.orithos.common.BusinessException;
 import com.orithos.config.NativePosGate;
 import com.orithos.modules.ai.invoice.InvoiceScanService;
+import com.orithos.posapi.PosApiWebhookService;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,7 +19,8 @@ class OrderControllerNativeWriteGateTest {
         NativePosGate gate = mock(NativePosGate.class);
         doThrow(new BusinessException(40300, "Native Orithos POS is not enabled for this store."))
                 .when(gate).requireEnabled();
-        OrderController controller = new OrderController(mapper, service, invoiceScanService, gate);
+        OrderController controller = new OrderController(mapper, service, invoiceScanService, gate,
+                mock(PosApiWebhookService.class));
 
         BusinessException denied = assertThrows(BusinessException.class,
                 () -> controller.createTransfer(new CreateTransferRequest()));
@@ -36,7 +38,8 @@ class OrderControllerNativeWriteGateTest {
         NativePosGate gate = mock(NativePosGate.class);
         doThrow(new BusinessException(40300, "Native Orithos POS is not enabled for this store."))
                 .when(gate).requireEnabled();
-        OrderController controller = new OrderController(mapper, service, invoiceScanService, gate);
+        OrderController controller = new OrderController(mapper, service, invoiceScanService, gate,
+                mock(PosApiWebhookService.class));
 
         BusinessException denied = assertThrows(BusinessException.class, () ->
                 controller.receiveLines(42L, "receipt-1", new PurchaseReceiptRequest(null)));

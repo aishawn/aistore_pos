@@ -6,6 +6,7 @@ import com.orithos.modules.product.Product;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.modules.register.OutletMapper;
 import com.orithos.modules.supplier.SupplierMapper;
+import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.AuthUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,7 +96,7 @@ class PurchaseReceiptServiceTest {
 
     @Test
     void orderDetailReadsReceivedBatchesFromTheAuthenticatedStore() {
-        var controller = new OrderController(orders, service, null, null);
+        var controller = new OrderController(orders, service, null, null, mock(PosApiWebhookService.class));
         Order order = order("RECEIVED");
         when(orders.findByIdForVendor(12L, 5L)).thenReturn(order);
         var batch = new Order.ReceivedBatch(44L, 71L, "L01", java.time.LocalDate.parse("2026-11-28"), new BigDecimal("6"), PurchaseReceiptRequest.DateType.BEST_BEFORE);
