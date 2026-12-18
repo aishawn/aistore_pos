@@ -584,8 +584,8 @@ API Token/Webhook 相关定向测试通过。
   `verify_webhook_api.py` 22/22。
 - 生产未执行价格写入；写入、审计和跨 outlet 拒绝由本地完整上下文验证。
 
-- 已知后续：第十三轮已加固产品主 CRUD 与价格、条码、标签、供应商、竞争价等子资源；库存端点仍
-  按 vendor 范围，barcode 全局唯一性检查和标签/供应商子 ID 校验仍需继续审计。
+- 已知后续：第十三、十四轮已加固产品主 CRUD、子资源、库存、条码可用性和标签/供应商校验；
+  剩余产品库存汇总（`stockQuantity`）和其他调用产品写入的后台服务。
 
 ## 产品目录 outlet 隔离加固（2026-12-18 第十三轮）
 
@@ -620,8 +620,50 @@ API Token/Webhook 相关定向测试通过。
   （41.7%），81 个有 example；Product 38/38 字段有说明。
 - 生产未执行产品写入；创建、更新、子资源归属和跨 outlet 拒绝由本地完整上下文验证。
 
-- 仍需继续：库存 adjust/list/set 端点仍按 vendor 检查；条码可用性检查仍是全库查询；标签和供应商
-  子 ID 尚未校验属于当前 outlet；其他调用产品写入的后台服务需继续审计。
+- 当时仍需继续：库存 adjust/list/set 端点、条码可用性和标签/供应商子 ID 校验；这些已在第十四轮
+  收口。剩余产品库存汇总（`stockQuantity`）和其他后台调用方。
+
+## 产品库存与关系子资源 outlet 收口（2026-12-18 第十四轮）
+
+- 产品库存接口改为按当前 outlet：
+  - `GET /api/products/{id}/inventory` 只返回当前 outlet 的一行。
+  - `POST /api/products/{id}/adjust-inventory` 的 body `outletId` 必须是当前 outlet。
+  - `PUT /api/products/{id}/inventory` 的行 `outletId` 必须是当前 outlet。
+  - 库存事件的 `inventory` payload 也只包含当前 outlet 行。
+- 条码可用性检查改为当前 outlet 范围，新增
+  `ProductMapper.findProductIdByBarcodeForOutlet`；不再使用全库条码所有者查询。
+- 标签/供应商关联插入改为 `JOIN` 当前 outlet 的 tag/supplier 且 `deleted_at IS NULL`；找不到时
+  控制器返回 `40400`，批量替换在事务中回滚。
+
+本地完整上下文验证（临时 PostgreSQL 18）：
+
+- 种子数据：vendor 1 的 outlet 1/2、vendor 999 的 outlet 3；product 901/902/903；
+  inventory `901:1=5`、`901:2=7`、`902:2=9`；barcode `4006381333931` 属于 product 902/outlet 2；
+  tag 7001/7002、supplier 8001/8002 分属 outlet 1/2。
+- `catalog:write` token：
+  - 读取 product 901 inventory 只得到 `1:5`；跨 outlet 读取 product 902 inventory 返回 `40400`。
+  - adjust/set 传 outlet 2 返回 `40400`；当前 outlet adjust 成功，set 后为 `1:8`，outlet 2 仍为
+    `7`。
+  - 检查 outlet 2 的条码 `available=true`；把同条码关联到 product 901 成功，数据库出现
+    `901/outlet 1` 与 `902/outlet 2` 两行。
+  - 关联 outlet 2 的 tag/supplier 返回 `40400`；outlet 1 的 tag/supplier 成功；子表
+    `outlet_id` 正确。
+- 测试：ProductControllerInventoryScopeTest 10、ProductControllerRelationScopeTest 7、
+  ProductControllerWebhookTest 5、ProductServiceScopeTest 4、ProductControllerPriceReviewTest 3；
+  全部通过。
+
+线上只读验证（2026-12-18，运行版本 `01d1e3e9`）：
+
+- 两店 `catalog:read` token 均可读取自己的产品详情、价格和当前 outlet 库存；读取另一店产品详情
+  返回空数据，`/prices`、`/revisions`、`/inventory` 返回 `40400`。
+- `verify_product_scope_api.py` 18/18、`verify_openapi_docs.py` 34/34、
+  `verify_webhook_api.py` 22/22、`verify_bulk_price_api.py` 12/12 通过。
+- OpenAPI 保持 351 个 path、453 个操作、598 个 schema、3374 个属性；1408 个有 description
+  （41.7%），81 个有 example。
+- 生产未执行产品、库存、条码或关系写入；写入路径由本地完整上下文验证。
+
+- 剩余：产品列表的 `stockQuantity` 仍汇总 vendor 全部 outlet 库存；其他产品写入调用方/后台服务
+  需继续审计。
 
 ## 后续方案
 

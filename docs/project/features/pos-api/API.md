@@ -37,8 +37,9 @@ revisions. Other legacy bulk-price-edit routes remain retired.
 
 Product catalog writes (create, update, delete, prices, barcodes, tags, suppliers, and competition
 prices) are validated against the authenticated vendor and outlet. Inventory adjust/list/set
-endpoints remain vendor-scoped; global barcode availability checks and some child-id validation
-still need follow-up.
+endpoints also use the current outlet, and barcode availability plus tag/supplier associations are
+validated against that outlet. Product list `stockQuantity` still aggregates across the vendor's
+outlets.
 
 Promotion definitions are available read-only through `GET /api/promotions` and
 `GET /api/promotions/{id}` with the `pricing:read` token scope. Promotion categories are available
