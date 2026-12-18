@@ -203,9 +203,18 @@ export function setAccessCookie(response: NextResponse, token: string | null, ma
 export function clearAuthCookies(response: NextResponse) {
   setAccessCookie(response, null);
   setRefreshCookie(response, null);
-  // Expire legacy path-scoped cookies from earlier releases.
-  response.cookies.set(ACCESS_COOKIE, "", { httpOnly: true, path: "/api", maxAge: 0 });
-  response.cookies.set(REFRESH_COOKIE, "", { httpOnly: true, path: "/api/auth", maxAge: 0 });
+  // NextResponse.cookies keeps one entry per cookie name, so setting the same
+  // name for "/" and a legacy path would drop the first deletion. Append the
+  // legacy expirations directly so every path is actually cleared.
+  expireCookie(response, ACCESS_COOKIE, "/api");
+  expireCookie(response, REFRESH_COOKIE, "/api/auth");
+}
+
+function expireCookie(response: NextResponse, name: string, path: string) {
+  response.headers.append(
+    "Set-Cookie",
+    `${name}=; Path=${path}; Max-Age=0; HttpOnly; SameSite=strict${process.env.NODE_ENV === "production" ? "; Secure" : ""}`,
+  );
 }
 
 export async function respondWithAuthTokens(backendResponse: Response, clearOnFailure = false) {

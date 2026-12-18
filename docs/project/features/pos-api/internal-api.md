@@ -68,7 +68,7 @@
 可用的内部 API 业务域（按 OpenAPI 标签）：
 
 - Auth & account、Catalog & inventory、Pricing & promotions、Sales & checkout
-- Registers & payments、Customers & gift cards、Purchasing & suppliers、Reports & analytics
+- Registers & payments、Customers & accounts、Purchasing & suppliers、Reports & analytics
 - AI & insights、Integrations & sync、Settings & configuration、Platform & public
 
 仍由门禁返回 410 的主要功能域（不是本次文档变更造成的，而是现有原生账本边界）：
@@ -103,7 +103,7 @@ ESLint 通过。
 
 ## 仍需完善
 
-- 仍保留的 437 个操作目前主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
+- 仍保留的 426 个操作目前主要依赖生成式 schema；请求/响应字段的业务说明、枚举值和示例尚未逐项补齐。
 - 175 个受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - 合作伙伴 API 是否恢复、开放哪些资源与 scope，需要单独的产品和安全决策；本轮没有创建对外 API。
 
@@ -124,7 +124,31 @@ ESLint 通过。
   经现有 `/api/**` 代理访问，脚本可使用 Bearer；浏览器 Cookie 会话保持不变。
 - OpenAPI 设置全局 `bearerAuth`，公共或使用服务令牌的操作显式标记 `security: []`；修正标签描述
   与通用方法摘要，并移除 14 个始终返回 HTTP 410 的 Shopfront / 样例数据操作。
+- 浏览器登出及刷新失败时的 Cookie 清理此前只发出旧路径 `/api`、`/api/auth` 的过期指令：
+  NextResponse 的 Cookie 存储按名称去重，`/` 上的 access/refresh Cookie 被覆盖而没有失效。
+  现在追加旧路径的过期 `Set-Cookie`，同时清除当前 `/` 和旧路径，并新增 `server-auth.test.ts`
+  覆盖该行为。
 - 增加后端单测覆盖 4xx 映射、OpenAPI 安全声明、退役操作判定和摘要生成。
+
+线上回归（2026-12-18，POS 提交/运行版本 `51970c19`，品牌站提交 `d321c75`）：
+
+- Demo 与 SKR 的 `/api/public/version` 均报告前端/后端 `51970c19`。
+- 两店 `/api/openapi.json` 与门店 `/openapi.json` 一致：OpenAPI 3.0.1、326 个 path、426 个操作、
+  165 个 GET；全局 `bearerAuth` 生效，公共/服务令牌操作为 `security: []`；14 个总是返回 410 的
+  操作已移除，同时新增 3 个 JSON 令牌操作。
+- Demo 与 SKR 的 `POST /api/auth/token` 都返回 `accessToken` / `refreshToken`；Bearer 访问
+  `/api/auth/me` 成功；`POST /api/auth/token/refresh` 轮换成功；`POST /api/auth/token/logout`
+  后旧 access token 返回 401，旧 refresh token 返回业务码 `40103`。浏览器 `POST /api/auth/login`
+  的 HttpOnly Cookie 会话仍可用。跨店 token 返回 403（`40310`）。
+- 认证后逐一探测两店 165 个 GET 操作：Demo 为 148 个 200、17 个 400；SKR 为 147 个 200、
+  16 个 400、2 个 404；没有 401 / 403 / 410 / 429 / 5xx / 超时。400 来自缺必填参数或无效路径参数
+  （现在返回 400 而不是 500），404 是指定的测试 ID 不存在。
+- `GET /api/customer-payments` 在空筛选、按客户、按状态和客户+状态四种情况下都为 200；此前空
+  筛选返回 503。
+- 缺少必填 query 参数、缺少必填 header、无效 UUID 路径参数分别返回 400；未知认证路径返回 404；
+  错误 HTTP 方法返回 405；公开的 `GET /api/public/subdomain-available?slug=demo` 返回 200。
+- 品牌站 `/api-docs`、Demo/SKR 的 `Settings → Account → Developer & API` 都显示新的 JSON 令牌
+  流程；品牌页在桌面和 390px 视口无横向溢出。
 
 ## 后续方案
 
