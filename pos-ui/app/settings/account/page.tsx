@@ -230,8 +230,9 @@ function DeveloperApiPanel() {
             </li>
             <li>
               The browser sign-in route <code className="text-[var(--oh-text)]">POST /api/auth/login</code> sets
-              HttpOnly session cookies and does not return tokens in JSON. Scripts and integrations should use{" "}
-              <code className="text-[var(--oh-text)]">POST /api/auth/token</code>.
+              HttpOnly session cookies and does not return tokens in JSON. Scripts that need user session tokens
+              should use <code className="text-[var(--oh-text)]">POST /api/auth/token</code>; long-running
+              integrations should use a scoped API token above.
             </li>
             <li>
               Server-side calls need no browser origin. If a browser client on another origin calls the API,

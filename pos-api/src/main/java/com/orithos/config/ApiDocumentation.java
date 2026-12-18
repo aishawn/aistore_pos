@@ -28,8 +28,9 @@ final class ApiDocumentation {
             Public routes and service-token integration callbacks use their own credentials; operations
             marked with an empty security requirement do not accept the store-user Bearer token.
 
-            Long-lived API tokens: create a scoped token with POST /api/api-tokens, or in
-            Settings → Account → Developer & API. The raw `orithos_sk_...` value is shown once; send it
+            Long-lived API tokens: a store administrator or a role with the integrations permission can
+            create a scoped token with POST /api/api-tokens, or in Settings → Account → Developer & API.
+            The raw `orithos_sk_...` value is shown once; send it
             as `Authorization: Bearer orithos_sk_...`. Tokens are bound to one store and outlet, can
             expire, and can be revoked immediately. Available scope modules are %s. Each module supports
             `module:read` and `module:write`; a write scope includes reads. Operations that require
