@@ -21,7 +21,8 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 - **功能覆盖：覆盖门店日常主流程，但不是“全门店功能”且不是公开 API。** 初次检查时同一份生产文档中
   437 个操作可调用（后续稳定性和退役清理后为 426 个；第三轮增加 scoped token 管理操作后为 432 个；
   第四轮开放库存列表与 Express 盘点后为 439 个；第五轮开放促销读取后为 441 个；第六轮开放礼品卡
-  读取后为 444 个；第七轮开放 Webhook 管理后（含并行 AI 提交）为 450 个），覆盖认证/账户、商品、价格、库存、销售收银、
+  读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
+  为 451 个），覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
   礼品卡发放/核销/导入导出、促销写入、通知、票据模板、部分客户/供应链/报表写入等仍被
@@ -111,8 +112,8 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；其余生成式 schema
-  仍在逐步补齐（本地生成的 3314 个属性中 1243 个已有 description）。
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；生产 3373 个属性中
+  1248 个已有 description（37.0%），其余生成式 schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
 - Webhook 管理、签名、投递审计和 `product.*`/`webhook.test` 事件已开放；销售、支付、库存等其他
   业务事件仍待接入。
@@ -452,6 +453,18 @@ P1 的 webhook、礼品卡、促销三个域在生产库中目前都为空，促
 
 测试：OpenApiConfigTest 4、OpenApiModelDocumentationTest 2、ApiDocumentationTest 2，以及
 API Token/Webhook 相关定向测试通过。
+
+线上验证（2026-12-18，运行版本 `3b2887f4`）：
+
+- Demo/SKR OpenAPI 一致：349 个 path、451 个操作；598 个 schema、3373 个属性；1248 个属性有
+  description（37.0%），43 个有 example；51 个 public 操作、343 个带 scope 操作。
+- 451 个操作都有 `default` 错误响应；非公开操作都有 401/403；343 个带 scope 操作都有 429；
+  public 操作不声明 401/403；`default` 均引用共享 `DefaultError`。
+- 8 个组件错误响应、`TooManyRequests` 配额响应头、`ApiError` schema 均存在。
+- Product 37/37、GiftCard 8/8、Promotion 13/13、StockListRow 11/11、ApiTokenView 11/11
+  字段均有说明；Product.status 带 enum 与 example；四个去重 schema 名称存在。
+- 品牌站 `/api-docs` 已更新，说明 OpenAPI 包含字段说明、枚举、示例、错误信封和配额响应头。
+- 仓库内 `.local/api-audit/verify_openapi_docs.py`：23/23 通过。
 
 ## 后续方案
 
