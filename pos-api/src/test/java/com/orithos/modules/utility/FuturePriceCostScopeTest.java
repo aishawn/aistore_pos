@@ -117,6 +117,8 @@ class FuturePriceCostScopeTest {
                         .orElseThrow();
                 String sql = String.join(" ", method.getAnnotation(Select.class).value());
                 assertTrue(sql.contains("outlet_id = #{outletId}"), mapper.getSimpleName() + "." + methodName);
+                assertTrue(sql.contains("productId != null"), mapper.getSimpleName() + "." + methodName);
+                assertTrue(!sql.contains("IS NULL"), mapper.getSimpleName() + "." + methodName);
             }
         }
     }

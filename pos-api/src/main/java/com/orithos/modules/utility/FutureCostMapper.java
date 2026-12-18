@@ -7,16 +7,26 @@ import java.util.List;
 @Mapper
 public interface FutureCostMapper {
 
-    @Select("SELECT * FROM future_cost WHERE outlet_id = #{outletId} "
-            + "AND (#{productId} IS NULL OR product_id = #{productId}) "
-            + "ORDER BY effective_time DESC LIMIT #{size} OFFSET #{offset}")
+    @Select("""
+            <script>
+            SELECT * FROM future_cost
+            WHERE outlet_id = #{outletId}
+            <if test="productId != null"> AND product_id = #{productId}</if>
+            ORDER BY effective_time DESC LIMIT #{size} OFFSET #{offset}
+            </script>
+            """)
     List<FutureCost> page(@Param("productId") Long productId,
                           @Param("outletId") Long outletId,
                           @Param("size") int size,
                           @Param("offset") int offset);
 
-    @Select("SELECT COUNT(*) FROM future_cost WHERE outlet_id = #{outletId} "
-            + "AND (#{productId} IS NULL OR product_id = #{productId})")
+    @Select("""
+            <script>
+            SELECT COUNT(*) FROM future_cost
+            WHERE outlet_id = #{outletId}
+            <if test="productId != null"> AND product_id = #{productId}</if>
+            </script>
+            """)
     long count(@Param("productId") Long productId, @Param("outletId") Long outletId);
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
