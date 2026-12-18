@@ -71,6 +71,7 @@ class OpenApiConfigTest {
                 new PathItem().get(new Operation()).put(new Operation()));
         paths.addPathItem("/api/gift-cards/movements", new PathItem().get(new Operation()));
         paths.addPathItem("/api/gift-cards/export", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/gift-cards/import-template", new PathItem().get(new Operation()));
         openApi.setPaths(paths);
 
         OpenApiCustomizer customizer = new OpenApiConfig().orithosOpenApiCustomizer(true);
@@ -100,7 +101,9 @@ class OpenApiConfigTest {
         assertTrue(openApi.getPaths().containsKey("/api/gift-cards"));
         assertTrue(openApi.getPaths().containsKey("/api/gift-cards/{id}"));
         assertTrue(openApi.getPaths().containsKey("/api/gift-cards/movements"));
-        assertFalse(openApi.getPaths().containsKey("/api/gift-cards/export"));
+        assertTrue(openApi.getPaths().containsKey("/api/gift-cards/export"));
+        assertTrue(openApi.getPaths().containsKey("/api/gift-cards/import-template"));
+        assertNull(openApi.getPaths().get("/api/gift-cards/export").getPost());
         assertNull(openApi.getPaths().get("/api/gift-cards").getPost());
         assertNull(openApi.getPaths().get("/api/gift-cards/{id}").getPut());
         assertFalse(openApi.getPaths().containsKey("/api/integrations/shopfront/snapshot"));

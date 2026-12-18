@@ -6,6 +6,7 @@ import com.orithos.security.PermissionAccess;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -28,15 +29,19 @@ class GiftCardControllerScopeTest {
 
     private GiftCardMapper mapper;
     private PermissionAccess permissions;
+    private GiftCardImportService importService;
+    private GiftCardExportService exportService;
     private GiftCardController controller;
 
     @BeforeEach
     void setUp() {
         mapper = mock(GiftCardMapper.class);
+        importService = mock(GiftCardImportService.class);
+        exportService = mock(GiftCardExportService.class);
         permissions = mock(PermissionAccess.class);
         controller = new GiftCardController(mapper,
-                mock(GiftCardImportService.class),
-                mock(GiftCardExportService.class),
+                importService,
+                exportService,
                 permissions);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
@@ -103,5 +108,32 @@ class GiftCardControllerScopeTest {
 
         assertEquals(40100, error.getCode());
         verify(mapper, never()).pageForOutlet(any(), any(), any(), any(), anyInt(), anyInt());
+    }
+
+    @Test
+    void exportUsesAuthenticatedOutletAndPermission() throws Exception {
+        byte[] workbook = new byte[]{1, 2, 3};
+        when(exportService.exportXlsx("one", true, OUTLET_ID)).thenReturn(workbook);
+
+        var response = controller.export("one", true);
+
+        verify(permissions).requirePermission("customers.gift_cards");
+        verify(exportService).exportXlsx("one", true, OUTLET_ID);
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+                response.getHeaders().getContentType());
+    }
+
+    @Test
+    void importTemplateRequiresGiftCardPermission() throws Exception {
+        byte[] workbook = new byte[]{4, 5, 6};
+        when(importService.importTemplateXlsx()).thenReturn(workbook);
+
+        var response = controller.importTemplate();
+
+        verify(permissions).requirePermission("customers.gift_cards");
+        verify(importService).importTemplateXlsx();
+        assertEquals(200, response.getStatusCode().value());
     }
 }

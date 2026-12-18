@@ -65,9 +65,10 @@ public class GiftCardController {
 
     @GetMapping("/export")
     public ResponseEntity<byte[]> export(@RequestParam(required = false) String code,
-                                         @RequestParam(required = false) Boolean redeemedExpiredOnly,
-                                         @RequestParam(required = false) Long outletId) throws IOException {
-        byte[] xlsx = exportService.exportXlsx(code, redeemedExpiredOnly, outletId);
+                                         @RequestParam(required = false) Boolean redeemedExpiredOnly) throws IOException {
+        permissions.requirePermission("customers.gift_cards");
+        Scope scope = requireScope();
+        byte[] xlsx = exportService.exportXlsx(code, redeemedExpiredOnly, scope.outletId());
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"gift-cards.xlsx\"")
                 .contentType(MediaType.parseMediaType(
@@ -77,6 +78,8 @@ public class GiftCardController {
 
     @GetMapping("/import-template")
     public ResponseEntity<byte[]> importTemplate() throws IOException {
+        permissions.requirePermission("customers.gift_cards");
+        requireScope();
         byte[] xlsx = importService.importTemplateXlsx();
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"gift-cards-import-template.xlsx\"")

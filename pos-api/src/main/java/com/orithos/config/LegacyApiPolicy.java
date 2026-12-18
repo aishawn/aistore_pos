@@ -245,6 +245,8 @@ final class LegacyApiPolicy {
         return "GET".equalsIgnoreCase(method)
                 && (path.equals("/api/gift-cards")
                         || path.equals("/api/gift-cards/movements")
+                        || path.equals("/api/gift-cards/export")
+                        || path.equals("/api/gift-cards/import-template")
                         || path.matches("/api/gift-cards/[0-9]+"));
     }
 

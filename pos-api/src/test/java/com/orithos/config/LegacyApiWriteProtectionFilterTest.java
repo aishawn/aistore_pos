@@ -476,7 +476,9 @@ class LegacyApiWriteProtectionFilterTest {
         for (String[] route : new String[][]{
                 {"GET", "/api/gift-cards"},
                 {"GET", "/api/gift-cards/12"},
-                {"GET", "/api/gift-cards/movements"}
+                {"GET", "/api/gift-cards/movements"},
+                {"GET", "/api/gift-cards/export"},
+                {"GET", "/api/gift-cards/import-template"}
         }) {
             MockHttpServletRequest request = new MockHttpServletRequest(route[0], route[1]);
             MockHttpServletResponse response = new MockHttpServletResponse();
@@ -486,8 +488,6 @@ class LegacyApiWriteProtectionFilterTest {
             assertSame(request, (ServletRequest) chain.getRequest());
         }
         for (String[] route : new String[][]{
-                {"GET", "/api/gift-cards/export"},
-                {"GET", "/api/gift-cards/import-template"},
                 {"POST", "/api/gift-cards"},
                 {"PUT", "/api/gift-cards/12"},
                 {"POST", "/api/gift-cards/12/movements"},
