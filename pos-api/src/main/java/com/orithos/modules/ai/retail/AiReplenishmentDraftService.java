@@ -10,6 +10,7 @@ import com.orithos.modules.order.Order;
 import com.orithos.modules.order.OrderService;
 import com.orithos.modules.order.ReceiveLineRequest;
 import com.orithos.security.AuthUser;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,6 +27,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -35,32 +37,39 @@ import java.util.Set;
  *
  * <p>The platform's SHADOW/EXECUTABLE admission is a hard gate: nothing here
  * runs while replenishment is still SHADOW. Only the top 100 eligible lines by
- * value are included, every line must carry a LANDED cost and resolve to a POS
- * product and supplier, and the user who approves is recorded. Purchase orders
- * are created OPEN and are never sent to a supplier.
+ * value are included, every line must carry a usable landed or Shopfront
+ * catalogue cost and resolve to a POS product and supplier, and the user who
+ * approves is recorded. The first pilot is additionally capped at a
+ * configurable number of supplier purchase orders (10 by default) so the gate
+ * opening can be reviewed before the next run. Purchase orders are created
+ * OPEN and are never sent to a supplier.
  */
 @Service
 public class AiReplenishmentDraftService {
 
     static final int MAX_LINES = 100;
+    static final int DEFAULT_MAX_ORDERS = 10;
 
     private final JdbcTemplate jdbc;
     private final RetailShadowService shadowService;
     private final RetailShadowPosLookup posLookup;
     private final OrderService orderService;
     private final ObjectMapper objectMapper;
+    private final int maxOrders;
 
     public AiReplenishmentDraftService(
             JdbcTemplate jdbc,
             RetailShadowService shadowService,
             RetailShadowPosLookup posLookup,
             OrderService orderService,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            @Value("${app.ai.retail.draft-max-orders:10}") int maxOrders) {
         this.jdbc = jdbc;
         this.shadowService = shadowService;
         this.posLookup = posLookup;
         this.orderService = orderService;
         this.objectMapper = objectMapper;
+        this.maxOrders = Math.max(0, maxOrders);
     }
 
     @Transactional
@@ -123,8 +132,9 @@ public class AiReplenishmentDraftService {
                 outletId, storeKey, List.copyOf(supplierSourceIds));
         Set<String> activeMarks = activeMarks(outletId, storeKey, List.copyOf(skuIds));
 
-        Selection selection = select(lines, supplierIdBySource, activeMarks);
-        int skippedNonLanded = selection.skippedNonLanded();
+        Selection selection = select(lines, supplierIdBySource, activeMarks, maxOrders);
+        int skippedByOrderLimit = selection.skippedByOrderLimit();
+        int skippedNoCost = selection.skippedNoCost();
         int skippedUnmapped = selection.skippedUnmapped();
         int skippedMarked = selection.skippedMarked();
         int skippedNotDraftable = selection.skippedNotDraftable();
@@ -132,9 +142,10 @@ public class AiReplenishmentDraftService {
         List<Candidate> selected = selection.selected();
         if (selected.isEmpty()) {
             throw new BusinessException(40900,
-                    "No draft-eligible lines: " + skippedNonLanded + " without LANDED cost, "
+                    "No draft-eligible lines: " + skippedNoCost + " without a usable cost, "
                             + skippedUnmapped + " without POS product/supplier mapping, "
-                            + skippedMarked + " marked, " + skippedNotDraftable + " not draftable.");
+                            + skippedMarked + " marked, " + skippedNotDraftable + " not draftable, "
+                            + skippedByOrderLimit + " excluded by the first-pilot order limit.");
         }
 
         Map<Long, List<Candidate>> grouped = new LinkedHashMap<>();
@@ -156,6 +167,7 @@ public class AiReplenishmentDraftService {
         }
         String requestHash = hash(vendorId + "|" + outletId + "|" + recommendationId);
         String approvedByName = approver.username() == null ? String.valueOf(approver.id()) : approver.username();
+        String pilotLimit = maxOrders > 0 ? "; first pilot max " + maxOrders + " purchase orders" : "";
         int inserted = jdbc.update("""
                 INSERT INTO ai_replenishment_draft
                   (vendor_id, outlet_id, store_key, recommendation_id, idempotency_key, request_hash,
@@ -192,8 +204,8 @@ public class AiReplenishmentDraftService {
             request.setReference("AI replenishment " + asOf);
             request.setNotes("AI draft recommendation " + recommendationId);
             request.setInternalNotes("Approved by " + approvedByName
-                    + "; cost_source=LANDED; top " + MAX_LINES + " by value; not sent. Recommendation "
-                    + recommendationId + ".");
+                    + "; cost_source=LANDED or SHOPFRONT catalogue; top " + MAX_LINES + " by value"
+                    + pilotLimit + "; not sent. Recommendation " + recommendationId + ".");
             request.setLines(supplierLines.stream().map(AiReplenishmentDraftService::toLine).toList());
             Order created = orderService.create(request);
             String supplierName = supplierName(supplierLines.getFirst().line());
@@ -209,8 +221,15 @@ public class AiReplenishmentDraftService {
 
         List<String> messages = new ArrayList<>();
         messages.add("Created " + orders.size() + " OPEN draft purchase order(s); nothing was sent to a supplier.");
-        if (skippedNonLanded > 0) {
-            messages.add(skippedNonLanded + " line(s) excluded: cost is not LANDED.");
+        if (skippedByLimit > 0) {
+            messages.add(skippedByLimit + " lower-value line(s) excluded by the top-100 draft limit.");
+        }
+        if (skippedByOrderLimit > 0) {
+            messages.add(skippedByOrderLimit + " line(s) from lower-value supplier groups excluded by the "
+                    + maxOrders + "-purchase-order first-pilot limit.");
+        }
+        if (skippedNoCost > 0) {
+            messages.add(skippedNoCost + " line(s) excluded: no usable cost.");
         }
         if (skippedUnmapped > 0) {
             messages.add(skippedUnmapped + " line(s) excluded: POS product or supplier mapping is missing.");
@@ -220,9 +239,6 @@ public class AiReplenishmentDraftService {
         }
         if (skippedNotDraftable > 0) {
             messages.add(skippedNotDraftable + " line(s) excluded: not draftable.");
-        }
-        if (skippedByLimit > 0) {
-            messages.add(skippedByLimit + " lower-value line(s) excluded by the top-100 draft limit.");
         }
 
         Result result = new Result(
@@ -238,7 +254,8 @@ public class AiReplenishmentDraftService {
                 totalUnits.doubleValue(),
                 totalValue.toPlainString(),
                 skippedByLimit,
-                skippedNonLanded,
+                skippedByOrderLimit,
+                skippedNoCost,
                 skippedUnmapped,
                 skippedMarked,
                 skippedNotDraftable,
@@ -271,14 +288,16 @@ public class AiReplenishmentDraftService {
     }
 
     /**
-     * Applies the execution policy and returns the top 100 lines by value.
+     * Applies the execution policy, keeps the top 100 lines by value and, for a
+     * limited first pilot, the top supplier groups.
      * Kept separate from the database and HTTP work so the policy is testable.
      */
     static Selection select(
             List<RetailShadowDtos.Line> lines,
             Map<String, Long> supplierIdBySource,
-            Set<String> activeMarks) {
-        int skippedNonLanded = 0;
+            Set<String> activeMarks,
+            int maxOrders) {
+        int skippedNoCost = 0;
         int skippedUnmapped = 0;
         int skippedMarked = 0;
         int skippedNotDraftable = 0;
@@ -304,13 +323,13 @@ public class AiReplenishmentDraftService {
                 skippedMarked++;
                 continue;
             }
-            if (!isLanded(line.costSource())) {
-                skippedNonLanded++;
+            if (!isShopfrontCostSource(line.costSource())) {
+                skippedNoCost++;
                 continue;
             }
             BigDecimal unitCost = decimal(line.unitCostExGst());
             if (unitCost == null || unitCost.signum() <= 0) {
-                skippedNonLanded++;
+                skippedNoCost++;
                 continue;
             }
             Long posProductId = line.posProductId();
@@ -332,7 +351,33 @@ public class AiReplenishmentDraftService {
         List<Candidate> selected = candidates.size() > MAX_LINES
                 ? List.copyOf(candidates.subList(0, MAX_LINES))
                 : List.copyOf(candidates);
-        return new Selection(selected, skippedByLimit, skippedNonLanded, skippedUnmapped,
+        int skippedByOrderLimit = 0;
+        if (maxOrders > 0) {
+            Map<Long, List<Candidate>> groups = new LinkedHashMap<>();
+            for (Candidate candidate : selected) {
+                groups.computeIfAbsent(candidate.supplierId(), ignored -> new ArrayList<>()).add(candidate);
+            }
+            if (groups.size() > maxOrders) {
+                List<Long> orderedSuppliers = groups.entrySet().stream()
+                        .sorted(Comparator
+                                .comparing((Map.Entry<Long, List<Candidate>> entry) -> sumValue(entry.getValue()),
+                                        Comparator.reverseOrder())
+                                .thenComparing(Map.Entry::getKey))
+                        .map(Map.Entry::getKey)
+                        .toList();
+                Set<Long> keptSuppliers = new LinkedHashSet<>(orderedSuppliers.subList(0, maxOrders));
+                List<Candidate> afterOrderLimit = new ArrayList<>();
+                for (Candidate candidate : selected) {
+                    if (keptSuppliers.contains(candidate.supplierId())) {
+                        afterOrderLimit.add(candidate);
+                    } else {
+                        skippedByOrderLimit++;
+                    }
+                }
+                selected = List.copyOf(afterOrderLimit);
+            }
+        }
+        return new Selection(selected, skippedByLimit, skippedByOrderLimit, skippedNoCost, skippedUnmapped,
                 skippedMarked, skippedNotDraftable);
     }
 
@@ -417,8 +462,24 @@ public class AiReplenishmentDraftService {
         return "AI-" + compactDate + "-" + suffix + "-" + supplierId;
     }
 
-    private static boolean isLanded(String costSource) {
-        return costSource != null && costSource.toUpperCase(java.util.Locale.ROOT).startsWith("LANDED");
+    private static boolean isShopfrontCostSource(String costSource) {
+        if (costSource == null) {
+            return false;
+        }
+        String source = costSource.trim().toUpperCase(Locale.ROOT);
+        return source.startsWith("LANDED")
+                || source.startsWith("CATALOGUE")
+                || source.startsWith("SHOPFRONT");
+    }
+
+    private static BigDecimal sumValue(List<Candidate> candidates) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (Candidate candidate : candidates) {
+            if (candidate.value() != null) {
+                total = total.add(candidate.value());
+            }
+        }
+        return total;
     }
 
     private static BigDecimal decimal(String value) {
@@ -471,7 +532,8 @@ public class AiReplenishmentDraftService {
     record Selection(
             List<Candidate> selected,
             int skippedByLimit,
-            int skippedNonLanded,
+            int skippedByOrderLimit,
+            int skippedNoCost,
             int skippedUnmapped,
             int skippedMarked,
             int skippedNotDraftable) { }

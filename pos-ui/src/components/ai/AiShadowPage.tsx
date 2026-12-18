@@ -430,7 +430,8 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
                 <h2>Ready for human approval</h2>
                 <p>
                   Approve up to the top 100 eligible lines to create OPEN draft purchase orders grouped by
-                  supplier. Lines without a LANDED cost, a POS mapping, or marked Ordered/Ignored are excluded.
+                  supplier. The first pilot is capped at the top 10 supplier purchase orders. Lines without a
+                  usable LANDED or Shopfront cost, a POS mapping, or marked Ordered/Ignored are excluded.
                   Nothing is sent to a supplier.
                 </p>
               </div>
@@ -548,11 +549,16 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
             <h2 id="ai-draft-title">Approve draft purchase orders</h2>
             <p>
               This creates OPEN draft purchase orders in Orithos for up to the top 100 eligible AI lines by
-              value, grouped by supplier. Nothing is sent to a supplier.
+              value, grouped by supplier. The first pilot is limited to the top 10 supplier groups; lower-value
+              groups are excluded and reported in the result. Nothing is sent to a supplier.
             </p>
             <ul>
-              <li>Only lines with LANDED cost and a native POS product/supplier mapping are included.</li>
+              <li>
+                Only lines with a usable LANDED or Shopfront cost and a native POS product/supplier mapping are
+                included.
+              </li>
               <li>Lines marked Ordered or Ignored are excluded.</li>
+              <li>Lower-value supplier groups beyond the 10-PO first-pilot limit are excluded.</li>
               <li>Recommendation {recommendationId} · as of {formatShadowDate(snapshot?.replenishment?.asOf)}.</li>
             </ul>
             {draftError ? (

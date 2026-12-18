@@ -53,8 +53,12 @@ public final class AiReplenishmentDraftDtos {
             String totalValueExGst,
             @Schema(description = "Lines skipped by the top-100 draft limit.", example = "0")
             int skippedByLimit,
-            @Schema(description = "Lines skipped because their cost is not LANDED.", example = "1")
-            int skippedNonLanded,
+            @Schema(description = "Lines from lower-value supplier groups skipped by the first-pilot order limit.",
+                    example = "0")
+            int skippedByOrderLimit,
+            @Schema(description = "Lines skipped because no usable landed or Shopfront cost is available.",
+                    example = "1")
+            int skippedNoCost,
             @Schema(description = "Lines skipped because the POS product or supplier mapping is missing.",
                     example = "0")
             int skippedUnmapped,
@@ -71,7 +75,7 @@ public final class AiReplenishmentDraftDtos {
         public Result replayed(boolean value) {
             return new Result(recommendationId, idempotencyKey, status, asOf, approvedBy, createdAt,
                     value, includedLines, supplierCount, totalUnits, totalValueExGst,
-                    skippedByLimit, skippedNonLanded, skippedUnmapped, skippedMarked,
+                    skippedByLimit, skippedByOrderLimit, skippedNoCost, skippedUnmapped, skippedMarked,
                     skippedNotDraftable, orders, messages);
         }
     }

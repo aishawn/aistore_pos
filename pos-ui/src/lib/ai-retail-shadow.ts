@@ -80,7 +80,8 @@ export type ShadowDraftResult = {
   totalUnits: number;
   totalValueExGst: string;
   skippedByLimit: number;
-  skippedNonLanded: number;
+  skippedByOrderLimit: number;
+  skippedNoCost: number;
   skippedUnmapped: number;
   skippedMarked: number;
   skippedNotDraftable: number;

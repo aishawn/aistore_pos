@@ -32,7 +32,7 @@ import static org.mockito.Mockito.when;
 class AiReplenishmentDraftServiceTest {
 
     @Test
-    void selectsOnlyLandedDraftableUnmarkedLinesWithPosMappings() {
+    void selectsDraftableUnmarkedLinesWithShopfrontOrLandedCostAndPosMappings() {
         List<RetailShadowDtos.Line> lines = List.of(
                 line("OK", "REORDER", true, "40", "LANDED", "10", "SUP-1", 101L),
                 line("CATALOGUE", "REORDER", true, "50", "CATALOGUE_AS_CASE", "10", "SUP-1", 102L),
@@ -40,19 +40,21 @@ class AiReplenishmentDraftServiceTest {
                 line("UNMAPPED", "REORDER", true, "70", "LANDED_EX_GST", "10", "SUP-X", 104L),
                 line("NOTDRAFT", "REORDER", false, "80", "LANDED_EX_GST", "10", "SUP-1", 105L),
                 line("SUFFICIENT", "STOCK_SUFFICIENT", true, "90", "LANDED_EX_GST", "10", "SUP-1", 106L),
-                line("NOCOST", "REORDER", true, "95", "LANDED_EX_GST", null, "SUP-1", 107L)
+                line("NOCOST", "REORDER", true, "95", "LANDED_EX_GST", null, "SUP-1", 107L),
+                line("UNKNOWN-COST", "REORDER", true, "96", "SOURCE_EX_GST", "10", "SUP-1", 108L)
         );
 
         AiReplenishmentDraftService.Selection selection = AiReplenishmentDraftService.select(
-                lines, Map.of("SUP-1", 501L), Set.of("MARKED"));
+                lines, Map.of("SUP-1", 501L), Set.of("MARKED"), AiReplenishmentDraftService.DEFAULT_MAX_ORDERS);
 
         assertThat(selection.selected()).extracting(candidate -> candidate.line().skuId())
-                .containsExactly("OK");
-        assertThat(selection.skippedNonLanded()).isEqualTo(2);
+                .containsExactly("CATALOGUE", "OK");
+        assertThat(selection.skippedByLimit()).isZero();
+        assertThat(selection.skippedByOrderLimit()).isZero();
+        assertThat(selection.skippedNoCost()).isEqualTo(2);
         assertThat(selection.skippedUnmapped()).isEqualTo(1);
         assertThat(selection.skippedMarked()).isEqualTo(1);
         assertThat(selection.skippedNotDraftable()).isEqualTo(1);
-        assertThat(selection.skippedByLimit()).isZero();
         assertThat(selection.selected().getFirst().supplierId()).isEqualTo(501L);
     }
 
@@ -65,13 +67,35 @@ class AiReplenishmentDraftServiceTest {
         }
 
         AiReplenishmentDraftService.Selection selection = AiReplenishmentDraftService.select(
-                lines, Map.of("SUP-1", 501L), Set.of());
+                lines, Map.of("SUP-1", 501L), Set.of(), AiReplenishmentDraftService.DEFAULT_MAX_ORDERS);
 
         assertThat(selection.selected()).hasSize(AiReplenishmentDraftService.MAX_LINES);
         assertThat(selection.skippedByLimit()).isEqualTo(1);
         assertThat(selection.selected().getFirst().line().skuId()).isEqualTo("SKU-101");
         assertThat(selection.selected().getLast().line().skuId()).isEqualTo("SKU-2");
         assertThat(selection.selected()).noneMatch(candidate -> candidate.line().skuId().equals("SKU-1"));
+    }
+
+    @Test
+    void capsTheFirstPilotAtTheTopSupplierPurchaseOrders() {
+        List<RetailShadowDtos.Line> lines = new ArrayList<>();
+        Map<String, Long> supplierIds = new java.util.HashMap<>();
+        for (int index = 1; index <= 12; index++) {
+            String supplier = "SUP-" + index;
+            lines.add(line("SKU-" + index, "REORDER", true, String.valueOf(index),
+                    "CATALOGUE_EX_GST", "1", supplier, 1000L + index));
+            supplierIds.put(supplier, 500L + index);
+        }
+
+        AiReplenishmentDraftService.Selection selection = AiReplenishmentDraftService.select(
+                lines, supplierIds, Set.of(), 10);
+
+        assertThat(selection.selected()).hasSize(10);
+        assertThat(selection.skippedByLimit()).isZero();
+        assertThat(selection.skippedByOrderLimit()).isEqualTo(2);
+        assertThat(selection.selected()).extracting(candidate -> candidate.line().skuId())
+                .containsExactly("SKU-12", "SKU-11", "SKU-10", "SKU-9", "SKU-8", "SKU-7",
+                        "SKU-6", "SKU-5", "SKU-4", "SKU-3");
     }
 
     @Test
@@ -83,7 +107,8 @@ class AiReplenishmentDraftServiceTest {
         when(shadowService.tenantFor(55L)).thenReturn("skr");
         when(shadowService.snapshot(55L, 87L, true)).thenReturn(snapshot("SHADOW"));
         AiReplenishmentDraftService service = new AiReplenishmentDraftService(
-                jdbc, shadowService, posLookup, orderService, new ObjectMapper());
+                jdbc, shadowService, posLookup, orderService, new ObjectMapper(),
+                AiReplenishmentDraftService.DEFAULT_MAX_ORDERS);
 
         assertThatThrownBy(() -> service.create(55L, 87L, "key-1", "rec_test",
                 new AuthUser(7L, "shawn", true, 87L, 55L)))
@@ -117,14 +142,16 @@ class AiReplenishmentDraftServiceTest {
             return order;
         });
         AiReplenishmentDraftService service = new AiReplenishmentDraftService(
-                jdbc, shadowService, posLookup, orderService, new ObjectMapper());
+                jdbc, shadowService, posLookup, orderService, new ObjectMapper(),
+                AiReplenishmentDraftService.DEFAULT_MAX_ORDERS);
 
         AiReplenishmentDraftDtos.Result result = service.create(55L, 87L, "key-1", "rec_test",
                 new AuthUser(7L, "shawn", true, 87L, 55L));
 
-        assertThat(result.includedLines()).isEqualTo(2);
+        assertThat(result.includedLines()).isEqualTo(3);
         assertThat(result.supplierCount()).isEqualTo(2);
-        assertThat(result.skippedNonLanded()).isEqualTo(1);
+        assertThat(result.skippedNoCost()).isZero();
+        assertThat(result.skippedByOrderLimit()).isZero();
         assertThat(result.orders()).hasSize(2);
         assertThat(result.orders()).extracting(AiReplenishmentDraftDtos.DraftOrder::supplierId)
                 .containsExactlyInAnyOrder(501L, 502L);
