@@ -503,7 +503,7 @@ API Token/Webhook 相关定向测试通过。
 - `POST /api/sales/{id}/refunds` 在退款服务返回后发布 `refund.completed`；payload 包含
   `refundSaleId`、`originalSaleId`、`invoiceId`、`amount`、`gst`、`cashPaid`、`reason`、`outletId`。
 - 幂等重放：
-  - `PosApiWebhookService.publish` 新增可传入 eventId 的重载；Three-arg 版本仍随机生成 eventId。
+  - `PosApiWebhookService.publish` 新增可传入 eventId 的重载；三参数版本仍随机生成 eventId。
   - checkout 使用 `sale.completed + vendorId + saleId`，refund 使用 `refund.completed + vendorId +
     refundSaleId` 派生稳定 UUID；重复请求命中 `(webhook_id,event_id)` 唯一约束，不会产生重复
     Delivery。
@@ -513,6 +513,15 @@ API Token/Webhook 相关定向测试通过。
   RefundServiceTest 5、PosApiWebhookServiceTest 6；全部通过。
 - 尚未用本地完整结账流程验证 delivery 入队；生产只读验证也无法触发结账写入。现有验证覆盖
   控制器事件发布条件、payload、稳定 eventId 与底层 webhook 服务。
+
+线上验证（2026-12-18，运行版本 `168d205e`）：
+
+- Demo/SKR 的 `/api/public/version` 均报告 frontend/backend 为 `168d205e`；OpenAPI 保持
+  349 个 path、451 个操作；Webhook 管理路径、scope 和错误响应 schema 均未回退。
+- Webhook 管理专项验证 22/22 通过；OpenAPI 文档验证 23/23 通过。
+- 品牌站 `/api-docs` 的剩余缺口已改为 `additional webhook event types`，不再列出 sales/payment。
+- 生产未执行 checkout/refund 写入，因此 `sale.completed`/`refund.completed` 的线上入队未验证；
+  控制器发布条件、payload、稳定 eventId 由单测覆盖，底层 webhook 投递机制沿用已验证路径。
 
 ## 后续方案
 
