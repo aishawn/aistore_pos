@@ -28,7 +28,9 @@ public class TenantSampleDataController {
         this.vendorMapper = vendorMapper;
     }
 
-    public record PurgeRequest(String confirmation) {}
+    public record PurgeRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Confirmation text that must match the expected phrase.")
+            String confirmation) {}
 
     @GetMapping("/status")
     @PreAuthorize("isAuthenticated()")

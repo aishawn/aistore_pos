@@ -376,7 +376,9 @@ public class ProductController {
         return ApiResult.ok();
     }
 
-    public record MergeRequest(List<Long> sourceIds) {}
+    public record MergeRequest(
+            @Schema(description = "Product identifiers to merge.")
+            List<Long> sourceIds) {}
 
     // ---- inventory adjustment ----
     @PostMapping("/{id}/adjust-inventory")
@@ -494,7 +496,9 @@ public class ProductController {
             @Schema(description = "Reorder rounding rule.", example = "CASE")
             String reorderRounding) {}
 
-    public record SetInventoryRequest(List<InventoryRow> rows) {}
+    public record SetInventoryRequest(
+            @Schema(description = "Inventory rows to set.")
+            List<InventoryRow> rows) {}
 
     // ---- barcodes ----
     @PostMapping("/{id}/barcodes")
@@ -515,7 +519,9 @@ public class ProductController {
         return ApiResult.ok();
     }
 
-    public record BarcodeRequest(String barcode) {}
+    public record BarcodeRequest(
+            @Schema(description = "Barcode value.")
+            String barcode) {}
 
     // ---- tags ----
     @PostMapping("/{id}/tags")
@@ -543,9 +549,13 @@ public class ProductController {
         return ApiResult.ok();
     }
 
-    public record TagRequest(Long tagId) {}
+    public record TagRequest(
+            @Schema(description = "Tag identifier.")
+            Long tagId) {}
 
-    public record SetTagsRequest(List<Long> tagIds) {}
+    public record SetTagsRequest(
+            @Schema(description = "Tag identifiers to assign.")
+            List<Long> tagIds) {}
 
     // ---- suppliers ----
     @PutMapping("/{id}/suppliers")
@@ -563,7 +573,9 @@ public class ProductController {
         return ApiResult.ok();
     }
 
-    public record SetSuppliersRequest(List<Long> supplierIds) {}
+    public record SetSuppliersRequest(
+            @Schema(description = "Supplier identifiers to assign.")
+            List<Long> supplierIds) {}
 
     // ---- prices ----
     @PutMapping("/{id}/price")
@@ -642,7 +654,9 @@ public class ProductController {
 
     public record PriceRow(Long id, BigDecimal quantity, BigDecimal price) {}
 
-    public record SetPricesRequest(List<PriceRow> prices) {}
+    public record SetPricesRequest(
+            @Schema(description = "Price rows to set.")
+            List<PriceRow> prices) {}
 
     // ---- competition prices ----
     @GetMapping("/{id}/competition-prices")
@@ -680,5 +694,7 @@ public class ProductController {
         return ApiResult.ok();
     }
 
-    public record AssociateRequest(String associatedProductId) {}
+    public record AssociateRequest(
+            @Schema(description = "Associated product identifier.")
+            String associatedProductId) {}
 }

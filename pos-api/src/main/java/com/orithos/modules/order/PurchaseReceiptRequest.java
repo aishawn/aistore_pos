@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
-public record PurchaseReceiptRequest(List<Line> lines) {
+    public record PurchaseReceiptRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Received lines.")
+            List<Line> lines) {
     public record Line(Long orderProductId, BigDecimal quantity, List<Batch> batches) {
         public Line(Long orderProductId, BigDecimal quantity) {
             this(orderProductId, quantity, List.of());

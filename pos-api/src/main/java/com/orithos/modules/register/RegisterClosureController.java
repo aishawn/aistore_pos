@@ -46,7 +46,9 @@ public class RegisterClosureController {
         return ApiResult.ok();
     }
 
-    public record NoteRequest(String note) {}
+    public record NoteRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Closure note.")
+            String note) {}
 
     private static Long requireOutlet() {
         Long outletId = CurrentUser.outletId();

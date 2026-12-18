@@ -16,6 +16,7 @@ public class SellSearchResponse {
         private Long id;
         private String name;
         private BigDecimal price;
+        @io.swagger.v3.oas.annotations.media.Schema(description = "Units per case for the case quantity action.", example = "6")
         private BigDecimal caseQuantity;
     }
 

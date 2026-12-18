@@ -70,5 +70,7 @@ public class RegisterPaymentMethodController {
         return register;
     }
 
-    public record AssignmentRequest(List<Long> paymentMethodIds) {}
+    public record AssignmentRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Payment method identifiers assigned to the register.")
+            List<Long> paymentMethodIds) {}
 }

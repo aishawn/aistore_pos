@@ -102,7 +102,11 @@ public class AdminTenantController {
             Boolean dummyData
     ) {}
 
-    public record StatusBody(@NotBlank String status, String reason) {
+    public record StatusBody(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Tenant status.", example = "ACTIVE")
+            @NotBlank String status,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Reason for the status change.")
+            String reason) {
         public StatusBody(String status) { this(status, null); }
     }
 
@@ -114,7 +118,9 @@ public class AdminTenantController {
         public TrialBody(Integer days) { this(days, null); }
     }
 
-    public record ReasonBody(String reason) {}
+    public record ReasonBody(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Reason for the action.")
+            String reason) {}
 
     @GetMapping("/{id}/audit")
     @PreAuthorize("hasAuthority('ROLE_ADMIN')")

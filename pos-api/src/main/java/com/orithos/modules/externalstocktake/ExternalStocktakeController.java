@@ -98,5 +98,7 @@ public class ExternalStocktakeController {
         return ApiResult.ok();
     }
 
-    public record BarcodeRequest(String barcode) {}
+    public record BarcodeRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Barcode value.")
+            String barcode) {}
 }

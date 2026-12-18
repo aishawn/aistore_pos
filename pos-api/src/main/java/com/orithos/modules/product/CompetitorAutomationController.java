@@ -101,7 +101,11 @@ public class CompetitorAutomationController {
         }
     }
 
-    public record RunStartRequest(@NotNull @Positive Long outletId, @NotNull @Positive Long sourceId) {
+    public record RunStartRequest(
+            @Schema(description = "Outlet identifier.", example = "1")
+            @NotNull @Positive Long outletId,
+            @Schema(description = "Competitor source identifier.", example = "3")
+            @NotNull @Positive Long sourceId) {
     }
 
     public record RunFinishRequest(

@@ -23,6 +23,7 @@ public class SupplierAdditionalContact {
     @Schema(description = "Display order among the supplier's additional contacts.")
     private Integer sortOrder;
 
+    @Schema(description = "Whether the contact name, email and phone are all blank.")
     public boolean isBlank() {
         return isBlank(name) && isBlank(email) && isBlank(phone);
     }

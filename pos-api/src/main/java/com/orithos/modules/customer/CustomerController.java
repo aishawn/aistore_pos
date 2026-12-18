@@ -254,7 +254,9 @@ public class CustomerController {
         return ApiResult.ok();
     }
 
-    public record MergeRequest(List<Long> sourceIds) {}
+    public record MergeRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Customer identifiers to merge.")
+            List<Long> sourceIds) {}
 
     // ----- customer groups -----
     @GetMapping("/groups")

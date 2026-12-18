@@ -119,7 +119,9 @@ public class RetailRegisterController {
         return ApiResult.ok(service.close(registerId, key, body.countedCash(), body.countedTenders(), body.note()));
     }
 
-    public record OpenRequest(BigDecimal openingFloat) {}
+    public record OpenRequest(
+            @Schema(description = "Opening cash float.", example = "200.00")
+            BigDecimal openingFloat) {}
     public record CashMovementRequest(
             @Schema(description = "Movement type: CASH_IN or CASH_OUT.", example = "CASH_IN")
             String type,

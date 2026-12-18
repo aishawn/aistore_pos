@@ -31,5 +31,10 @@ public class ShopfrontProductOfferController {
                 offers.currentOffers(vendorId, outletId, List.of(id)).getOrDefault(id, List.of())));
     }
 
-    public record Offers(String timeZone, List<ShopfrontProductOfferService.Offer> items) {}
+    public record Offers(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Business timezone used for offer dates.",
+                    example = "Australia/Melbourne")
+            String timeZone,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Current offers.")
+            List<ShopfrontProductOfferService.Offer> items) {}
 }

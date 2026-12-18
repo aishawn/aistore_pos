@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 public class KitchenScreen {
     private Long id;
     private String name;
+    @Schema(description = "Kitchen screen display rules.")
     private String rules;
     private LocalDateTime createdAt;
     @Schema(description = "Outlet that owns this kitchen screen.", example = "1",

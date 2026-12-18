@@ -226,7 +226,9 @@ public class ReportController {
         return ApiResult.ok(r == null ? null : r.getFilter());
     }
 
-    public record EmailSettingsRequest(String emailSettings) {}
+    public record EmailSettingsRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Email delivery settings.")
+            String emailSettings) {}
 
     @PostMapping
     @SuppressWarnings("unchecked")

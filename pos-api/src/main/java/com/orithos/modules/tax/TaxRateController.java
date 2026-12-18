@@ -135,5 +135,7 @@ public class TaxRateController {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "Tax rate not found");
     }
 
-    public record MergeRequest(List<Long> sourceIds) {}
+    public record MergeRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Tax rate identifiers to merge.")
+            List<Long> sourceIds) {}
 }

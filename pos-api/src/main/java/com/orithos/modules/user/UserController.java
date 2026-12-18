@@ -171,7 +171,9 @@ public class UserController {
             @io.swagger.v3.oas.annotations.media.Schema(description = "Outlet identifier for the user.", example = "1")
             Long outletId) {}
 
-    public record DashboardRequest(String dashboard) {}
+    public record DashboardRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Dashboard identifier.", example = "sales")
+            String dashboard) {}
 
     public record SetUserPasswordRequest(
             @io.swagger.v3.oas.annotations.media.Schema(description = "New password.")

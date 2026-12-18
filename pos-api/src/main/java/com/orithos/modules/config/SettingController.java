@@ -108,7 +108,9 @@ public class SettingController {
         return ApiResult.ok(s);
     }
 
-    public record LoyaltyRequest(String loyalty) {}
+    public record LoyaltyRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Loyalty settings value.")
+            String loyalty) {}
 
     private Long requireVendor() {
         Long vendorId = CurrentUser.vendorId();

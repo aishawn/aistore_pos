@@ -164,5 +164,9 @@ public class RoleController {
         }
     }
 
-    public record RoleRequest(String name, List<Integer> permissionIds) {}
+    public record RoleRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Role display name.")
+            String name,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Permission identifiers assigned to the role.")
+            List<Integer> permissionIds) {}
 }

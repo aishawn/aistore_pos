@@ -95,7 +95,11 @@ public class SupplierController {
         return ApiResult.ok();
     }
 
-    public record MergeRequest(List<Long> sourceIds) {}
+    public record MergeRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Supplier identifiers to merge.")
+            List<Long> sourceIds) {}
 
-    public record AssignProductsRequest(List<Long> productIds) {}
+    public record AssignProductsRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Product identifiers to assign.")
+            List<Long> productIds) {}
 }

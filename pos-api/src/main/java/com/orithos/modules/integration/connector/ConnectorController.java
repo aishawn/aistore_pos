@@ -21,7 +21,9 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/integrations/connectors")
 public class ConnectorController {
-    public record MapProductRequest(Long productId) {}
+    public record MapProductRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Orithos product identifier.", example = "42")
+            Long productId) {}
 
     private final ConnectorService service;
     private final ConnectorAdapterCatalog catalog;

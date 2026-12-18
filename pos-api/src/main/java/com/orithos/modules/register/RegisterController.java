@@ -87,9 +87,13 @@ public class RegisterController {
         return ApiResult.ok();
     }
 
-    public record InvoiceNumberRequest(String invoiceNumber) {}
+    public record InvoiceNumberRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Next invoice number.", example = "1001")
+            String invoiceNumber) {}
 
-    public record SurchargingRequest(String surcharging) {}
+    public record SurchargingRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Surcharging configuration JSON.")
+            String surcharging) {}
 
     private Register requireRegister(Long id) {
         Register register = mapper.findByIdAndVendor(id, requireVendor());

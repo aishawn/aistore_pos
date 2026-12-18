@@ -69,5 +69,7 @@ public class ClassificationController {
         return ApiResult.ok();
     }
 
-    public record AssignProductsRequest(List<Long> productIds) {}
+    public record AssignProductsRequest(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Product identifiers to assign.")
+            List<Long> productIds) {}
 }

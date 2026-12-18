@@ -9,7 +9,9 @@ public final class AiReplenishmentDraftDtos {
 
     private AiReplenishmentDraftDtos() { }
 
-    public record Request(String recommendationId) { }
+    public record Request(
+            @Schema(description = "AI replenishment recommendation identifier.")
+            String recommendationId) { }
 
     public record DraftOrder(
             @Schema(description = "Draft purchase order identifier.", example = "501")

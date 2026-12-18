@@ -73,7 +73,11 @@ public class TenantProvisionService {
             Boolean dummyData
     ) {}
 
-    public record OutletSpec(String name, Integer registerCount) {}
+    public record OutletSpec(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Outlet display name.")
+            String name,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Number of registers to create.", example = "2")
+            Integer registerCount) {}
 
     public record ProvisionResult(
             Long vendorId,

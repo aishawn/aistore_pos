@@ -32,5 +32,9 @@ public class CappedPriceService {
         mapper.updateCurrentPrice(priceId, price);
     }
 
-    public record CurrentPriceUpdate(Long priceId, BigDecimal price) {}
+    public record CurrentPriceUpdate(
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Product price row identifier.", example = "77")
+            Long priceId,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "Current price.", example = "24.99")
+            BigDecimal price) {}
 }
