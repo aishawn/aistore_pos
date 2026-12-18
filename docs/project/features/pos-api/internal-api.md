@@ -1160,6 +1160,31 @@ description”的检查集合。本轮只改 OpenAPI 模型说明，不改变任
   （**49.2%**），**242** 个有 example。相比上一轮增加 **144 个说明**和 **106 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 供应计划与竞品采集模型说明（2026-12-18 第二十九轮）
+
+为 7 个高缺口模型补充全部字段的 description 和示例：
+
+- `SupplyPlanView`、`SupplyPlanView.SupplierGroup`、`SupplyPlanView.EmailDraft`、
+  `SupplyPlanView.Line`
+- `CompetitorPriceOverviewService.Quote`
+- `CompetitorPriceController.ObservationRequest`
+- `CompetitorAutomationService.AutomatedObservation`
+
+说明覆盖供应计划的周需求/安全库存/建议箱数/节省金额/置信度/决策文本，竞品报价的 pack 与
+GST 口径，手工观测请求字段及浏览器自动采集结果。`OpenApiModelDocumentationTest` 已把上述
+模型加入“每个字段必须有 description”的检查集合。本轮只改 OpenAPI 模型说明，不改变任何
+接口路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`PurchaseOptimizerTest` 及全部 `Competitor*` 测试通过。
+
+线上只读验证（2026-12-18，运行版本 `a3a17ca8`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `a3a17ca8`。
+- `verify_openapi_docs.py` **46/46** 通过，新增 7 个模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**1765** 个有 description
+  （**52.6%**），**337** 个有 example。相比上一轮增加 **113 个说明**和 **95 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
