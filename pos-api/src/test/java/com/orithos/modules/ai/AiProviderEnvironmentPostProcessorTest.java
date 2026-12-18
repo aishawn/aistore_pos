@@ -23,16 +23,29 @@ class AiProviderEnvironmentPostProcessorTest {
 
     @Test
     void remoteProviderSelectsSpringAiOpenAiModel() {
-        var environment = environment(Map.of("AI_PROVIDER", "remote"));
+        var environment = environment(Map.of("AI_PROVIDER", "remote", "app.ai.enabled", "true"));
         processor.postProcessEnvironment(environment, new SpringApplication());
         assertEquals("openai", environment.getProperty("spring.ai.model.chat"));
     }
 
     @Test
     void remoteIsTheDefaultProvider() {
-        var environment = environment(Map.of());
+        var environment = environment(Map.of("app.ai.enabled", "true"));
         processor.postProcessEnvironment(environment, new SpringApplication());
         assertEquals("openai", environment.getProperty("spring.ai.model.chat"));
+    }
+
+    @Test
+    void disabledAiTurnsOffEveryOpenAiModelAutoConfiguration() {
+        var environment = environment(Map.of("app.ai.enabled", "false"));
+        processor.postProcessEnvironment(environment, new SpringApplication());
+
+        assertEquals("none", environment.getProperty("spring.ai.model.chat"));
+        assertEquals("none", environment.getProperty("spring.ai.model.embedding"));
+        assertEquals("none", environment.getProperty("spring.ai.model.image"));
+        assertEquals("none", environment.getProperty("spring.ai.model.audio.speech"));
+        assertEquals("none", environment.getProperty("spring.ai.model.audio.transcription"));
+        assertEquals("none", environment.getProperty("spring.ai.model.moderation"));
     }
 
     @Test
