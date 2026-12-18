@@ -2,6 +2,7 @@ package com.orithos.modules.product;
 
 import com.orithos.common.BusinessException;
 import com.orithos.common.BusinessTimezoneService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -597,24 +598,51 @@ public class CompetitorAutomationService {
         return trimmed.length() <= max ? trimmed : trimmed.substring(0, max);
     }
 
-    public record AutomatedObservation(            Long productId,
+    public record AutomatedObservation(
+            @Schema(description = "Store product identifier matched by automation.", example = "42")
+            Long productId,
+            @Schema(description = "Product name shown by the competitor.", example = "Example Shiraz 750mL")
             String competitorProductName,
+            @Schema(description = "Barcode recorded for the competitor product, when available.",
+                    example = "9300000000000")
             String barcode,
+            @Schema(description = "Pack volume in millilitres.", example = "750")
             Integer volumeMl,
+            @Schema(description = "Vintage label shown by the competitor.", example = "2023")
             String vintage,
+            @Schema(description = "Number of sellable units in the observed pack.", example = "1")
             Integer packSize,
+            @Schema(description = "Observed price type: STANDARD, PROMOTION, MULTIBUY, MEMBER or CLEARANCE.",
+                    example = "STANDARD")
             String priceType,
+            @Schema(description = "Whether the observed price includes GST: INCLUDES_GST, EXCLUDES_GST or UNKNOWN.",
+                    example = "INCLUDES_GST")
             String priceTaxBasis,
+            @Schema(description = "Observed shelf or online price for the pack.", example = "24.99")
             BigDecimal observedPrice,
+            @Schema(description = "Member-only price recorded with the observation, when available.",
+                    example = "21.99")
             BigDecimal memberPrice,
+            @Schema(description = "Conditions attached to a promotion, member or clearance price.")
             String promotionTerms,
+            @Schema(description = "Promotion start timestamp with offset.", example = "2026-12-01T00:00:00Z")
             OffsetDateTime promotionStartsAt,
+            @Schema(description = "Promotion end timestamp with offset.", example = "2026-12-31T00:00:00Z")
             OffsetDateTime promotionEndsAt,
+            @Schema(description = "URL of the competitor product page.", example = "https://example.com/product")
             String sourceUrl,
+            @Schema(description = "URL of the evidence captured for the observation.",
+                    example = "https://example.com/evidence")
             String evidenceUrl,
+            @Schema(description = "How the competitor product was matched: EAN, ATTRIBUTE or MANUAL.",
+                    example = "ATTRIBUTE")
             String matchMethod,
+            @Schema(description = "Product-match confidence between 0 and 1.", example = "0.95")
             BigDecimal matchConfidence,
+            @Schema(description = "Observation timestamp with offset.", example = "2026-12-18T01:02:03Z")
             OffsetDateTime observedAt,
+            @Schema(description = "IANA timezone in which the observation was recorded.",
+                    example = "Australia/Melbourne")
             String observedTimezone) {
     }
 

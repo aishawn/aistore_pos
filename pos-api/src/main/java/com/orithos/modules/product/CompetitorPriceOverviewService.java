@@ -1,6 +1,7 @@
 package com.orithos.modules.product;
 
 import com.orithos.common.BusinessTimezoneService;
+import io.swagger.v3.oas.annotations.media.Schema;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -452,13 +453,69 @@ public class CompetitorPriceOverviewService {
     public record Tier(double quantity, double unitPrice, double packPrice) {
     }
 
-    public record Quote(long id, long productId, long sourceId, String sourceKey, String sourceName,
-                        String sourceType, String competitorProductName, String barcode, Integer volumeMl,
-                        int packSize, String priceType, double observedPrice, Double memberPrice,
-                        Double unitPrice, String unitPriceBasis, Double perLitre, String observedAt,
-                        String reviewStatus, String matchMethod, Double matchConfidence, String sourceUrl,
-                        String evidenceUrl, String postcode, String fulfillment, Long runId,
-                        String priceTaxBasis) {
+    public record Quote(
+            @Schema(description = "Observation identifier.", example = "1001")
+            long id,
+            @Schema(description = "Store product identifier.", example = "42")
+            long productId,
+            @Schema(description = "Configured competitor source identifier.", example = "3")
+            long sourceId,
+            @Schema(description = "Stable key of the competitor source.", example = "dan-murphys")
+            String sourceKey,
+            @Schema(description = "Competitor source display name.", example = "Dan Murphy's")
+            String sourceName,
+            @Schema(description = "Competitor source type, such as RETAILER or MANUFACTURER.", example = "RETAILER")
+            String sourceType,
+            @Schema(description = "Product name shown by the competitor.", example = "Example Shiraz 750mL")
+            String competitorProductName,
+            @Schema(description = "Barcode recorded for the competitor product, when available.",
+                    example = "9300000000000")
+            String barcode,
+            @Schema(description = "Pack volume in millilitres.", example = "750")
+            Integer volumeMl,
+            @Schema(description = "Number of sellable units in the observed pack.", example = "1")
+            int packSize,
+            @Schema(description = "Observed price type: STANDARD, PROMOTION, MULTIBUY, MEMBER or CLEARANCE.",
+                    example = "STANDARD")
+            String priceType,
+            @Schema(description = "Observed shelf or online price for the pack.", example = "24.99")
+            double observedPrice,
+            @Schema(description = "Member-only price recorded with the observation, when available.",
+                    example = "21.99")
+            Double memberPrice,
+            @Schema(description = "Normalised unit price derived from the observed price and volume.",
+                    example = "33.32")
+            Double unitPrice,
+            @Schema(description = "Basis for unitPrice: PER_LITRE or PER_UNIT.", example = "PER_LITRE")
+            String unitPriceBasis,
+            @Schema(description = "Price per litre derived from the unit price or observed pack price.",
+                    example = "33.32")
+            Double perLitre,
+            @Schema(description = "Observation timestamp in ISO-8601 UTC.", example = "2026-12-18T01:02:03Z")
+            String observedAt,
+            @Schema(description = "Overall observation review status: PENDING_REVIEW, VERIFIED or REJECTED.",
+                    example = "VERIFIED")
+            String reviewStatus,
+            @Schema(description = "How the competitor product was matched: EAN, ATTRIBUTE or MANUAL.",
+                    example = "MANUAL")
+            String matchMethod,
+            @Schema(description = "Product-match confidence between 0 and 1.", example = "0.95")
+            Double matchConfidence,
+            @Schema(description = "URL of the competitor product page.", example = "https://example.com/product")
+            String sourceUrl,
+            @Schema(description = "URL of the evidence captured for the observation.",
+                    example = "https://example.com/evidence")
+            String evidenceUrl,
+            @Schema(description = "Postcode used for the competitor price check.", example = "3004")
+            String postcode,
+            @Schema(description = "Fulfillment context used for the observation, such as IN_STORE or ONLINE_SHIP.",
+                    example = "IN_STORE")
+            String fulfillment,
+            @Schema(description = "Automated capture run identifier; null for manual observations.", example = "77")
+            Long runId,
+            @Schema(description = "Whether the observed price includes GST: INCLUDES_GST, EXCLUDES_GST or UNKNOWN.",
+                    example = "INCLUDES_GST")
+            String priceTaxBasis) {
     }
 
     public record SourcePrice(String sourceKey, String sourceName, int packSize, double packPrice,

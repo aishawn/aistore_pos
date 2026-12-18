@@ -5,6 +5,7 @@ import com.orithos.common.BusinessException;
 import com.orithos.modules.product.mapper.CompetitorPriceMapper;
 import com.orithos.security.AdminAccess;
 import com.orithos.security.CurrentUser;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
@@ -429,27 +430,57 @@ public class CompetitorPriceController {
             boolean confirmedReview) {}
 
     public record ObservationRequest(
+            @Schema(description = "Store product identifier.", example = "42")
             @NotNull @Positive Long productId,
+            @Schema(description = "Configured competitor source identifier.", example = "3")
             @NotNull @Positive Long sourceId,
+            @Schema(description = "Product name shown by the competitor.", example = "Example Shiraz 750mL")
             @NotBlank String competitorProductName,
+            @Schema(description = "Barcode shown for the competitor product, when available.",
+                    example = "9300000000000")
             String barcode,
+            @Schema(description = "Pack volume in millilitres.", example = "750")
             @Positive Integer volumeMl,
+            @Schema(description = "Vintage label shown by the competitor.", example = "2023")
             String vintage,
+            @Schema(description = "Number of sellable units in the observed pack; defaults to 1.", example = "1")
             @Positive Integer packSize,
+            @Schema(description = "Price type: STANDARD, PROMOTION, MULTIBUY, MEMBER or CLEARANCE; defaults to STANDARD.",
+                    example = "STANDARD")
             @Pattern(regexp = "STANDARD|PROMOTION|MULTIBUY|MEMBER|CLEARANCE") String priceType,
+            @Schema(description = "Whether the price includes GST: INCLUDES_GST, EXCLUDES_GST or UNKNOWN.",
+                    example = "INCLUDES_GST")
             @NotBlank @Pattern(regexp = "INCLUDES_GST|EXCLUDES_GST|UNKNOWN") String priceTaxBasis,
+            @Schema(description = "Observed shelf or online price for the pack.", example = "24.99")
             @NotNull @DecimalMin("0.01") BigDecimal observedPrice,
+            @Schema(description = "Member-only price when the observation records one.", example = "21.99")
             @DecimalMin("0.01") BigDecimal memberPrice,
+            @Schema(description = "Conditions attached to a non-standard price type.")
             String promotionTerms,
+            @Schema(description = "Promotion start date-time in observedTimezone.", example = "2026-12-01T09:00:00")
             LocalDateTime promotionStartsAt,
+            @Schema(description = "Promotion end date-time in observedTimezone.", example = "2026-12-31T18:00:00")
             LocalDateTime promotionEndsAt,
+            @Schema(description = "Postcode used for the competitor price check.", example = "3004")
             @NotBlank @Pattern(regexp = "[0-9A-Za-z -]{3,12}") String postcode,
+            @Schema(description = "Fulfillment context used for the observation, such as IN_STORE or ONLINE_SHIP.",
+                    example = "IN_STORE")
             @NotBlank String fulfillment,
+            @Schema(description = "Competitor product URL on the configured source domain.",
+                    example = "https://example.com/product")
             @NotBlank String sourceUrl,
+            @Schema(description = "URL of the evidence captured for the observation.",
+                    example = "https://example.com/evidence")
             @NotBlank String evidenceUrl,
+            @Schema(description = "Product-match method: EAN, ATTRIBUTE or MANUAL; defaults to MANUAL.",
+                    example = "MANUAL")
             @Pattern(regexp = "EAN|ATTRIBUTE|MANUAL") String matchMethod,
+            @Schema(description = "Product-match confidence between 0 and 1.", example = "0.95")
             @DecimalMin("0.0") @DecimalMax("1.0") BigDecimal matchConfidence,
+            @Schema(description = "Observation date-time in observedTimezone.", example = "2026-12-18T12:00:00")
             @NotNull LocalDateTime observedAt,
+            @Schema(description = "IANA timezone used to interpret observation and promotion date-times.",
+                    example = "Australia/Melbourne")
             @NotBlank String observedTimezone) {}
 
     public record ReviewRequest(

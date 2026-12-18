@@ -24,6 +24,9 @@ import com.orithos.modules.product.ProductBarcode;
 import com.orithos.modules.product.ProductInventory;
 import com.orithos.modules.product.ProductPrice;
 import com.orithos.modules.product.CompetitorPriceObservation;
+import com.orithos.modules.product.CompetitorAutomationService;
+import com.orithos.modules.product.CompetitorPriceController;
+import com.orithos.modules.product.CompetitorPriceOverviewService;
 import com.orithos.modules.product.CompetitorSourceView;
 import com.orithos.modules.promotion.Promotion;
 import com.orithos.modules.promotion.PromotionCategory;
@@ -36,6 +39,7 @@ import com.orithos.modules.sale.dto.RefundResponse;
 import com.orithos.modules.supplier.Supplier;
 import com.orithos.modules.supplier.SupplierAdditionalContact;
 import com.orithos.modules.supplier.SupplierDetail;
+import com.orithos.modules.supplychain.SupplyPlanView;
 import com.orithos.modules.webhook.WebhookController;
 import com.orithos.posapi.PosApiWebhookService;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -68,6 +72,11 @@ class OpenApiModelDocumentationTest {
                 CompetitorPriceObservation.class, CompetitorSourceView.class,
                 ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct.class,
                 RecommendCard.class, WineAssistantResponse.class,
+                CompetitorPriceOverviewService.Quote.class,
+                CompetitorPriceController.ObservationRequest.class,
+                CompetitorAutomationService.AutomatedObservation.class,
+                SupplyPlanView.class, SupplyPlanView.SupplierGroup.class,
+                SupplyPlanView.EmailDraft.class, SupplyPlanView.Line.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,
