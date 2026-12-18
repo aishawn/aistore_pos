@@ -86,10 +86,11 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 
 仍由门禁返回 410 的主要功能域（不是本次文档变更造成的，而是现有原生账本边界）：
 
-- legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
-- 礼品卡发放/核销/导入写入、促销写入、通知/推送设备、票据模板/货架标签、厨房屏写入
-- 未来成本/未来价格写入、限价、快捷菜单、安全事件、邮件日志、资源锁
-- 客户合并/客户付款写入（对账单预览与客户导出已开放）；部分供应链写入；部分报表与门店寄存器路由
+- legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货写入、垃圾桶恢复
+- 礼品卡发放/核销/导入写入、促销写入、通知读写、推送设备/票据模板/货架标签/厨房屏写入
+- 未来成本/未来价格写入、限价、快捷菜单写入、安全事件、邮件日志、资源锁
+- 客户合并/客户付款写入（对账单预览与客户导出已开放）；部分供应链写入（订单审核读取已开放，
+  写入仍退役）；部分报表与门店寄存器路由
 
 这些路由需要按域完成原生实现并经授权后再开放，不能仅从文档中删除或重新打开旧写入。
 
@@ -1019,6 +1020,49 @@ LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4、CustomerController
   3401 个属性；1521 个有 description（44.7%），130 个有 example。相比上一轮的 1421 个
   description（41.8%）和 91 个 example，分别增加 100 个说明和 39 个示例。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
+## 管理工具只读接口（2026-12-18 第二十五轮）
+
+开放 7 个受 outlet 范围保护的只读域（写操作继续由 `LegacyApiPolicy` 返回 HTTP 410）：
+
+- `GET /api/product-backorders`、`GET /api/product-backorders/{id}`：权限 `stock.replenishment`，
+  Token scope `inventory:read`；支持可选 `productId`。
+- `GET /api/order-reviews`、`GET /api/order-reviews/{id}`：权限 `stock.purchases`，
+  Token scope `purchasing:read`；支持可选 `orderId`；通过 `purchase_order` 与 `order_review`
+  双重 outlet 过滤。
+- `GET /api/quick-menu`：权限 `settings.view`，Token scope `settings:read`；支持可选 `userId`。
+- `GET /api/push-devices`、`GET /api/push-devices/{id}`：权限 `settings.view`，
+  Token scope `settings:read`。
+- `GET /api/shelf-tickets`、`GET /api/shelf-tickets/{id}`：权限 `settings.view`。
+- `GET /api/ticket-templates`、`GET /api/ticket-templates/{id}`：权限 `settings.view`。
+- `GET /api/ticket-template-pages`、`GET /api/ticket-template-pages/{id}`：权限 `settings.view`；
+  支持可选 `ticketTemplateId`，按模板与页面双重 outlet 过滤。
+
+实现细节：
+
+- 列表/详情从登录用户或 API Token 绑定的 outlet 取范围，不接受客户端 `outletId`；跨 outlet
+  或不存在返回 404。
+- 修复 MyBatis `(#{x} IS NULL OR ...)` 可空参数写法，改为 `<script>`/`<if>`，避免 PostgreSQL
+  无法推断参数类型的 503/50320。
+- 模型新增只读 `outletId`；`TicketTemplate` 的写入路径也补齐 outlet 范围（写入仍被门禁拦截）。
+- 写接口（POST/PUT/DELETE）继续返回 410；本轮未新增或恢复任何写入。
+
+测试：`ManagementReadScopeTest` 6、`LegacyApiWriteProtectionFilterTest` 25、
+`OpenApiConfigTest` 4、`ApiDocumentationTest` 2、`OpenApiModelDocumentationTest` 2 通过。
+
+线上只读验证（2026-12-18，运行版本 `44dbc487`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `44dbc487`。
+- `verify_management_read_api.py` **73/73** 通过：两店 OpenAPI 仅暴露上述 13 个 GET，scope
+  标注正确；`settings:read` token 访问 inventory/purchasing 路径返回 403/40301；三种 scope 的
+  token 请求全部 13 个 GET 返回 200，列表为空数组，缺失/跨 outlet id 返回 404；未认证返回 401。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 373 个 path、475 个操作、600 个 schema、
+  3406 个属性，1526 个有 description（44.8%），136 个有 example。相比上一轮增加 13 个
+  path/操作、5 个属性说明、6 个示例。
+- 生产表 `product_backorder`、`order_review`、`quick_menu_item`、`push_device`、
+  `shelf_ticket`、`ticket_template`、`ticket_template_page`、`notification`、`mail_log`、
+  `security_event` 均为 0 行（只读查询），所以列表为空是预期结果；本轮未执行任何业务写入，
+  只读验证创建并撤销了临时 API Token。
 
 ## 后续方案
 
