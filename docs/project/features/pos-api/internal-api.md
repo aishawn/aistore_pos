@@ -694,7 +694,8 @@ ProductControllerRelationScopeTest 7、ProductControllerWebhookTest 5、ProductS
 ProductControllerPriceReviewTest 3，全部通过。
 
 生产未执行写入；本轮写入验证仅使用本地临时数据库。剩余：其他后台/内部产品写入调用方仍需
-继续审计（包括 AI 命令、发票扫描、采购/收货，以及分类的更新/删除路径）。
+继续审计（包括 AI 命令、发票扫描、采购/收货，以及分类的更新/删除路径；其中 AI 命令、
+采购/收货和分类更新/删除已在第十六轮处理）。
 
 线上只读验证（2026-12-18，运行版本 `98ad4445`）：
 
@@ -713,6 +714,41 @@ ProductControllerPriceReviewTest 3，全部通过。
   本地完整上下文验证。
 - 生产未执行产品、库存、分类关联或价格写入；本轮只读验证创建并撤销了临时 `catalog:read`
   API Token。
+
+## AI 命令、采购收货与分类写路径 outlet 收口（2026-12-18 第十六轮）
+
+- AI 命令：
+  - 解析后、写入 preview 前校验已解析的 product/customer ID 属于当前 vendor/outlet；商品使用
+    `findByIdAndOutlet`，客户使用 `CustomerService.getDetail`。不属于时返回 `40422` / `40410`，
+    不写入 `ai_command_draft`。
+  - 确认执行时，商品改名使用当前 outlet 的查找与更新；改价读取 `findPricesForOutlet`，默认价目行
+    使用 `findDefaultPriceIdForOutlet`，写入使用 `updatePriceByIdForOutlet`；价格缺失或并发变化记为
+    `STALE`。
+  - 确定性客户名称查询改为按 vendor + 当前 outlet 过滤；客户预览和更新使用
+    `CustomerService.getDetail` / `update` 的 outlet 校验；移除 `AiCommandService` 对未限定范围
+    `CustomerMapper` 的依赖。
+- 采购/收货：
+  - 创建采购订单行、直接供应商发票接收行，以及采购订单收货校验产品时，统一使用
+    `ProductMapper.findByIdAndOutlet(productId, vendorId, orderOutletId)`；不再接受同一 vendor
+    其他 outlet 的产品。
+- 分类更新/删除：
+  - `PUT /api/classifications/{type}/{id}` 与 `DELETE /api/classifications/{type}/{id}` 改用带
+    当前 outlet 的 `ClassificationMapper.update` / `softDelete`；分类行属于其他 outlet 时返回
+    `40401`，不再修改或软删共享行。产品关联仍按第十五轮方式只操作当前 outlet 产品。
+
+测试：ClassificationServiceTest 10、AiCommandProductScopeTest 6、OrderServiceProductScopeTest 2、
+PurchaseReceiptServiceTest 10、OrderServiceTenantScopeTest 1、AiCommandParserTest 5、
+AiCommandRepositoryTest 2、AiCommandReplenishmentPreviewTest 3，共 39 个定向测试通过。
+
+生产只读检查（2026-12-18，未执行写入）：
+
+- `order_product` 与 `product.outlet_id` 不一致的行数为 0；没有开放采购订单存在跨 outlet 产品行。
+- 存在 23 个 SKR（vendor 55/outlet 87）产品引用 vendor 1/outlet 1 的类别行，以及 29 个
+  `product_tag` 关联引用 vendor 1/outlet 1 的标签行。这些是既有跨 vendor 分类引用；分类更新/删除
+  收紧后，SKR 不能再通过分类接口修改这些父行。分类可见性与引用清理仍需后续决定。
+- 直接发票接收的 `InvoiceScanService.saveClassic` 仍是私有且不可达的遗留路径（公开 `save` 固定
+  返回 `50101`）；若未来恢复，必须改为按目标 outlet 校验产品。
+- 其他后台/回填写入路径仍需继续审计。
 
 ## 后续方案
 
