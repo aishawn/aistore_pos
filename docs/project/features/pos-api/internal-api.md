@@ -486,7 +486,14 @@ API Token/Webhook 相关定向测试通过。
   替换库存为 10；Delivery 审计返回 2 条，eventType 为 `inventory.replaced` 和
   `inventory.adjusted`。由于未订阅 `product.created`，该事件未入队。
 
-线上验证将在本轮部署后补充；生产验证只做只读检查，不执行库存写入。
+线上验证（2026-12-18，运行版本 `f17792a5`）：
+
+- Demo/SKR 的 `/api/public/version` 均报告 frontend/backend 为 `f17792a5`；OpenAPI 保持
+  349 个 path、451 个操作；Webhook 管理路径、integrations scope 和错误响应 schema 均未回退。
+- Webhook 管理专项验证 22/22 通过；OpenAPI 文档验证 23/23 通过。
+- 品牌站 `/api-docs` 已更新，剩余缺口改为 `webhook delivery for sales and payment events`。
+- 生产没有执行库存写入，因此 `inventory.adjusted`/`inventory.replaced` 的实际线上入队未验证；
+  本地完整上下文已验证两种事件各生成 delivery，事件类型正确。
 
 ## 后续方案
 
