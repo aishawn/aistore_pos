@@ -254,6 +254,7 @@ class LegacyApiWriteProtectionFilterTest {
                 "/api/customers",
                 "/api/customers/42",
                 "/api/customers/42/recent-sales",
+                "/api/customers/statements/preview",
                 "/api/customers/groups",
                 "/api/customers/groups/4",
                 "/api/customers/groups/4/revisions",
@@ -284,7 +285,6 @@ class LegacyApiWriteProtectionFilterTest {
         }
 
         for (String path : new String[]{
-                "/api/customers/statements/preview",
                 "/api/customers/export",
                 "/api/customers/42/payments"
         }) {

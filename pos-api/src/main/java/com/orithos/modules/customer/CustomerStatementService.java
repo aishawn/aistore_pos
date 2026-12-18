@@ -6,6 +6,7 @@ import com.orithos.modules.config.StatementMapper;
 import com.orithos.modules.customer.mapper.CustomerMapper;
 import com.orithos.modules.customer.mapper.CustomerStatementMapper;
 import com.orithos.security.CurrentUser;
+import com.orithos.security.PermissionAccess;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -20,13 +21,16 @@ public class CustomerStatementService {
     private final CustomerStatementMapper statementMapper;
     private final CustomerMapper customerMapper;
     private final StatementMapper templateMapper;
+    private final PermissionAccess permissions;
 
     public CustomerStatementService(CustomerStatementMapper statementMapper,
                                     CustomerMapper customerMapper,
-                                    StatementMapper templateMapper) {
+                                    StatementMapper templateMapper,
+                                    PermissionAccess permissions) {
         this.statementMapper = statementMapper;
         this.customerMapper = customerMapper;
         this.templateMapper = templateMapper;
+        this.permissions = permissions;
     }
 
     public CustomerStatementsPreview preview(Long templateId,
@@ -37,6 +41,9 @@ public class CustomerStatementService {
                                              boolean includeNoGroup,
                                              boolean filterGroups,
                                              Long customerId) {
+        permissions.requirePermission("customers.balances");
+        Long outletId = CurrentUser.outletId();
+        if (outletId == null) throw new BusinessException(40100, "An outlet is required.");
         if (startDate == null || endDate == null) {
             throw new IllegalArgumentException("Start and end dates are required.");
         }
@@ -49,17 +56,16 @@ public class CustomerStatementService {
 
         Statement template = null;
         if (templateId != null) {
-            Long outletId = CurrentUser.outletId();
-            if (outletId == null) throw new BusinessException(40100, "An outlet is required.");
             template = templateMapper.findById(templateId, outletId);
         }
 
         List<Long> customerIds;
         if (customerId != null) {
-            customerIds = customerMapper.findById(customerId) != null ? List.of(customerId) : List.of();
+            customerIds = outletId.equals(customerMapper.findOutletId(customerId))
+                    ? List.of(customerId) : List.of();
         } else {
             customerIds = statementMapper.findCustomerIds(
-                    startAt, endAt, name, groupIds, includeNoGroup, filterGroups);
+                    startAt, endAt, name, groupIds, includeNoGroup, filterGroups, outletId);
         }
 
         List<CustomerStatement> statements = new ArrayList<>();
@@ -67,8 +73,9 @@ public class CustomerStatementService {
             Customer customer = customerMapper.findById(id);
             if (customer == null) continue;
 
-            BigDecimal opening = nz(statementMapper.openingBalance(id, startAt));
-            List<CustomerStatementLine> lines = statementMapper.linesInPeriod(id, startAt, endAt);
+            BigDecimal opening = nz(statementMapper.openingBalance(id, startAt, outletId));
+            List<CustomerStatementLine> lines = statementMapper.linesInPeriod(
+                    id, startAt, endAt, outletId);
 
             BigDecimal charges = BigDecimal.ZERO;
             BigDecimal payments = BigDecimal.ZERO;

@@ -40,6 +40,7 @@ class OpenApiConfigTest {
         paths.addPathItem("/api/webhooks/{id}/test", new PathItem().post(new Operation()));
         paths.addPathItem("/api/stocktakes", new PathItem().get(new Operation()));
         paths.addPathItem("/api/customers/export", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/customers/statements/preview", new PathItem().get(new Operation()));
         paths.addPathItem("/api/products", new PathItem().get(new Operation()));
         paths.addPathItem("/api/sales", new PathItem().post(new Operation()));
         paths.addPathItem("/api/sales/checkout", new PathItem().post(new Operation()));
@@ -85,6 +86,7 @@ class OpenApiConfigTest {
         assertFalse(openApi.getPaths().containsKey("/api/stocktakes"));
         assertFalse(openApi.getPaths().containsKey("/api/external-stocktakes"));
         assertFalse(openApi.getPaths().containsKey("/api/customers/export"));
+        assertTrue(openApi.getPaths().containsKey("/api/customers/statements/preview"));
         assertFalse(openApi.getPaths().containsKey("/api/sales"));
         assertTrue(openApi.getPaths().containsKey("/api/products"));
         assertTrue(openApi.getPaths().containsKey("/api/sales/checkout"));

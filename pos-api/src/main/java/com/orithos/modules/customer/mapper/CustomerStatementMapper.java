@@ -15,6 +15,7 @@ public interface CustomerStatementMapper {
         SELECT c.id
         FROM customer c
         WHERE c.deleted_at IS NULL
+          AND c.outlet_id = #{outletId}
           AND (#{name} IS NULL OR c.name LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
             OR c.code LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
             OR c.email LIKE CONCAT('%', #{name}, '%') ESCAPE '!'
@@ -56,23 +57,27 @@ public interface CustomerStatementMapper {
                                @Param("name") String name,
                                @Param("groupIds") List<Long> groupIds,
                                @Param("includeNoGroup") boolean includeNoGroup,
-                               @Param("filterGroups") boolean filterGroups);
+                               @Param("filterGroups") boolean filterGroups,
+                               @Param("outletId") Long outletId);
 
     @Select("""
         <script>
         SELECT COALESCE((
           SELECT SUM(s.total_price) FROM sale s
           WHERE s.customer_id = #{customerId} AND s.status &lt;&gt; 'VOIDED'
+            AND s.outlet_id = #{outletId}
             AND s.created_at &lt; #{startAt}
         ), 0) - COALESCE((
           SELECT SUM(cp.amount) FROM customer_payment cp
           WHERE cp.customer_id = #{customerId} AND cp.status &lt;&gt; 'VOIDED'
+            AND cp.outlet_id = #{outletId}
             AND cp.timestamp &lt; #{startAt}
         ), 0)
         </script>
         """)
     BigDecimal openingBalance(@Param("customerId") Long customerId,
-                              @Param("startAt") LocalDateTime startAt);
+                              @Param("startAt") LocalDateTime startAt,
+                              @Param("outletId") Long outletId);
 
     @Select("""
         <script>
@@ -83,6 +88,7 @@ public interface CustomerStatementMapper {
                  'CHARGE' AS line_type
           FROM sale s
           WHERE s.customer_id = #{customerId} AND s.status &lt;&gt; 'VOIDED'
+            AND s.outlet_id = #{outletId}
             AND s.created_at &gt;= #{startAt} AND s.created_at &lt; #{endAt}
           UNION ALL
           SELECT cp.timestamp AS occurred_at,
@@ -95,6 +101,7 @@ public interface CustomerStatementMapper {
                  'PAYMENT' AS line_type
           FROM customer_payment cp
           WHERE cp.customer_id = #{customerId} AND cp.status &lt;&gt; 'VOIDED'
+            AND cp.outlet_id = #{outletId}
             AND cp.timestamp &gt;= #{startAt} AND cp.timestamp &lt; #{endAt}
         ) t
         ORDER BY occurred_at, description
@@ -102,5 +109,6 @@ public interface CustomerStatementMapper {
         """)
     List<CustomerStatementLine> linesInPeriod(@Param("customerId") Long customerId,
                                               @Param("startAt") LocalDateTime startAt,
-                                              @Param("endAt") LocalDateTime endAt);
+                                              @Param("endAt") LocalDateTime endAt,
+                                              @Param("outletId") Long outletId);
 }
