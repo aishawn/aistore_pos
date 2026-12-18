@@ -163,10 +163,15 @@ export function ShopfrontConnectionCard({
       label: CONNECTION_LABELS[connection.state],
       tone: connectionTone(connection.state),
     }
-    : {
-      label: SYNC_STATE_LABELS[sync.state],
-      tone: syncTone(sync.state),
-    };
+    : connection.state === "unknown" || sync.state === "unavailable"
+      ? {
+        label: SYNC_STATE_LABELS.unavailable,
+        tone: syncTone("unavailable"),
+      }
+      : {
+        label: SYNC_STATE_LABELS[sync.state],
+        tone: syncTone(sync.state),
+      };
 
   const primary = (() => {
     if (connection.state === "needs-credentials") {
