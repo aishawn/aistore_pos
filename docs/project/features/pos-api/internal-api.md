@@ -1134,6 +1134,31 @@ LegacyApiWriteProtectionFilterTest 24、OpenApiConfigTest 4、CustomerController
   以及 OpenApiConfigTest、LegacyApiWriteProtectionFilterTest 通过。
 - 本轮未执行业务写入；只读验证创建并撤销了临时 API Token。
 
+## 竞品价格、补货与红酒推荐模型说明（2026-12-18 第二十八轮）
+
+为 5 个高缺口模型补充全部字段的 description 和示例：
+
+- `CompetitorPriceObservation`
+- `CompetitorSourceView`
+- `ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct`
+- `RecommendCard`
+- `WineAssistantResponse`
+
+说明覆盖竞品价格类型/GST 口径/审核状态、来源条款审核、补货窗口与预测质量、红酒匹配度、
+促销截止日期状态等字段。`OpenApiModelDocumentationTest` 已把上述模型加入“每个字段必须有
+description”的检查集合。本轮只改 OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`Competitor*`、`Sommelier*`、
+`ReplenishmentWorkspaceControllerTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `d59a5693`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `d59a5693`。
+- `verify_openapi_docs.py` **39/39** 通过，新增的 5 个模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**1652** 个有 description
+  （**49.2%**），**242** 个有 example。相比上一轮增加 **144 个说明**和 **106 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
