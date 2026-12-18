@@ -662,8 +662,38 @@ API Token/Webhook 相关定向测试通过。
   （41.7%），81 个有 example。
 - 生产未执行产品、库存、条码或关系写入；写入路径由本地完整上下文验证。
 
-- 剩余：产品列表的 `stockQuantity` 仍汇总 vendor 全部 outlet 库存；其他产品写入调用方/后台服务
-  需继续审计。
+- 当时剩余：产品详情的 `stockQuantity` 仍按 vendor 范围汇总（列表查询已按 `p.outlet_id`），已在
+  第十五轮收口；其他产品写入调用方/后台服务需继续审计。
+
+## 产品详情库存汇总与分类关联写入 outlet 收口（2026-12-18 第十五轮）
+
+- 产品详情的 `stockQuantity` 改为当前 outlet 汇总：`ProductController.enrichProduct` 改用新增的
+  `ProductMapper.sumInventoryByProductIdForOutlet(productId, vendorId, outletId)`；SQL 同时约束
+  `o.id = #{outletId}` 和 `o.vendor_id = #{vendorId}`。不再使用的 vendor 范围
+  `sumInventoryByProductId` 与 `findInventoryByProductId` 已移除。`Product.stockQuantity` 的
+  OpenAPI 描述同步改为当前 outlet 的 on-hand 数量。产品列表的 `inventoryJoin` 原本已按
+  `p.outlet_id` 汇总。
+- 分类关联产品 `PUT /api/classifications/{type}/{id}/products` 现在先校验所有 productId 属于
+  当前 outlet 且未删除；任一不属于时返回 `40410`，不执行任何清空或写入。
+- 品牌/类别/家族的清空和赋值 SQL 增加 `outlet_id` 限制；标签清空只删除当前 outlet 产品的关联；
+  标签批量插入从当前 outlet 产品选择，并写入 `outlet_id`。
+
+本地完整上下文验证（临时 PostgreSQL 18，admin 会话 + outlet 1/2）：
+
+- 在 outlet 1 创建 product 1、outlet 2 创建 product 2；用 outlet 1 token 把两者一起提交给
+  brand/tag 关联均返回 `40410`，数据库中未写入。
+- 仅提交 product 1 时 brand 关联成功，product 2 的 `brand_id` 仍为空；tag 关联行为
+  `product 1/outlet 1`。
+- `product_inventory` 同时存在 `1:5` 与 `2:7` 两行时，`GET /api/products/1` 和产品列表的
+  `stockQuantity` 均为 `5`，不再返回 vendor 汇总 `12`。
+- 验证脚本 13/13 通过；结束后已停止临时 PostgreSQL、删除测试数据目录并清理临时 Redis 库。
+
+测试：ClassificationServiceTest 7、ProductControllerInventoryScopeTest 11、
+ProductControllerRelationScopeTest 7、ProductControllerWebhookTest 5、ProductServiceScopeTest 4、
+ProductControllerPriceReviewTest 3，全部通过。
+
+生产未执行写入；本轮写入验证仅使用本地临时数据库。剩余：其他后台/内部产品写入调用方仍需
+继续审计（包括 AI 命令、发票扫描、采购/收货，以及分类的更新/删除路径）。
 
 ## 后续方案
 
