@@ -100,6 +100,10 @@ public class ForecastService {
                 maxHistoryDays);
         log.info("AI forecast history loaded vendorId={} outletId={} products={} elapsedMs={}",
                 tenant.vendorId(), tenant.requireOutletId(), grouped.size(), elapsedMs(startedAt));
+        LocalDate forecastStartDate = businessTimezone.today(tenant.vendorId());
+        Set<LocalDate> tradingClosures = tradingClosures(tenant,
+                forecastStartDate.minusDays(maxHistoryDays + horizon + 1L),
+                forecastStartDate.plusDays(horizon + 1L));
         int shopfrontStockoutDays = shopfrontStockoutDays(tenant);
         boolean useShopfrontStockouts = shopfrontStockoutDays >= STOCKOUT_MIN_COMPLETE_DAYS;
         int completeSnapshotDays = useShopfrontStockouts ? 0 : completeSnapshotDays(tenant);
@@ -125,8 +129,9 @@ public class ForecastService {
             List<Boolean> stockoutFlags = stockoutHistoryUsable
                     ? stockoutFlags(dates, byDate, knownZeroStockDays.getOrDefault(entry.getKey(), Set.of()))
                     : List.of();
+            List<Boolean> closedFlags = dates.stream().map(tradingClosures::contains).toList();
             series.add(new ForecastDtos.Series(entry.getKey(), dates, units, stockoutFlags,
-                    segmentModel(units), stockoutDataQuality));
+                    closedFlags, segmentModel(units), stockoutDataQuality));
         }
         if (series.isEmpty()) throw new BusinessException(40431, "No valid daily sales history is available.");
         String sourceVersion = loadSourceVersion(tenant);
@@ -135,7 +140,6 @@ public class ForecastService {
         series.forEach(item -> expectedProducts.add(item.productId()));
         List<ForecastDtos.Item> items = new ArrayList<>();
         ForecastDtos.Response firstBatch = null;
-        LocalDate forecastStartDate = businessTimezone.today(tenant.vendorId());
         List<List<ForecastDtos.Series>> requestBatches = requestBatches(
                 series, tenant, horizon, sourceVersion, forecastStartDate);
         ExecutorService executor = Executors.newFixedThreadPool(Math.min(4, requestBatches.size()));
@@ -172,6 +176,7 @@ public class ForecastService {
         } finally {
             executor.shutdownNow();
         }
+        items = applyTradingClosures(items, tradingClosures);
         ForecastDtos.Response response = new ForecastDtos.Response(firstBatch.model(), firstBatch.modelVersion(),
                 sourceVersion, horizon, items);
         if (items.size() != expectedProducts.size()
@@ -327,6 +332,42 @@ public class ForecastService {
                 tenant.vendorId(), tenant.requireOutletId(), STOCKOUT_SOURCE_SHOPFRONT,
                 businessTimezone.zoneForVendor(tenant.vendorId()).getId(), STOCKOUT_LOOKBACK_DAYS);
         return result;
+    }
+
+    private Set<LocalDate> tradingClosures(TenantContext tenant, LocalDate from, LocalDate to) {
+        Set<LocalDate> result = new HashSet<>();
+        jdbc.query("""
+                SELECT c.calendar_date
+                FROM ai_forecast_trading_closure c
+                JOIN outlet o ON o.id = c.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
+                WHERE c.outlet_id = ? AND c.calendar_date BETWEEN ? AND ?
+                """, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                        result.add(rs.getDate("calendar_date").toLocalDate()),
+                tenant.vendorId(), tenant.requireOutletId(), from, to);
+        return result;
+    }
+
+    static List<ForecastDtos.Item> applyTradingClosures(List<ForecastDtos.Item> items,
+                                                         Set<LocalDate> closures) {
+        if (closures.isEmpty()) return items;
+        List<ForecastDtos.Item> adjusted = new ArrayList<>(items.size());
+        for (ForecastDtos.Item item : items) {
+            List<ForecastDtos.Point> points = new ArrayList<>(item.forecast().size());
+            boolean changed = false;
+            for (ForecastDtos.Point point : item.forecast()) {
+                if (closures.contains(point.date())) {
+                    points.add(new ForecastDtos.Point(point.date(), 0d, 0d, 0d));
+                    changed = true;
+                } else {
+                    points.add(point);
+                }
+            }
+            adjusted.add(changed
+                    ? new ForecastDtos.Item(item.productId(), points, item.dataQuality(), item.confidence(),
+                            item.model(), item.selectionStatus(), item.selectionMetric())
+                    : item);
+        }
+        return adjusted;
     }
 
     private int completeSnapshotDays(TenantContext tenant) {

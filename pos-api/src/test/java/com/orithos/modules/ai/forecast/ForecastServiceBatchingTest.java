@@ -75,4 +75,21 @@ class ForecastServiceBatchingTest {
         assertEquals(true, flags.get(7));
         assertEquals(false, flags.get(8));
     }
+
+    @Test
+    void zeroesForecastPointsOnKnownTradingClosures() {
+        LocalDate closed = LocalDate.of(2026, 12, 25);
+        LocalDate open = closed.plusDays(1);
+        ForecastDtos.Item item = new ForecastDtos.Item(
+                1L,
+                List.of(new ForecastDtos.Point(closed, 5, 7, 9),
+                        new ForecastDtos.Point(open, 4, 6, 8)),
+                "VALID", "HIGH");
+
+        List<ForecastDtos.Item> result = ForecastService.applyTradingClosures(List.of(item), Set.of(closed));
+
+        assertEquals(new ForecastDtos.Point(closed, 0, 0, 0), result.getFirst().forecast().getFirst());
+        assertEquals(new ForecastDtos.Point(open, 4, 6, 8), result.getFirst().forecast().get(1));
+        assertEquals("VALID", result.getFirst().dataQuality());
+    }
 }
