@@ -330,8 +330,12 @@ public class ForecastService {
         jdbc.query("""
                 SELECT day.product_id, day.business_date
                 FROM ai_forecast_stockout_day day
+                JOIN shopfront_inventory_history h
+                  ON h.outlet_id = day.outlet_id AND h.source = day.source
+                 AND h.product_id = day.product_id AND h.business_date = day.business_date
                 JOIN outlet o ON o.id = day.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
                 WHERE day.outlet_id = ? AND day.source = ?
+                  AND h.quantity = 0
                   AND day.business_date >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
                 """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> result
                         .computeIfAbsent(rs.getLong("product_id"), ignored -> new HashSet<>())
@@ -398,7 +402,7 @@ public class ForecastService {
                   ON c.outlet_id = snap.outlet_id AND c.business_date = snap.business_date
                  AND c.capture_status = 'COMPLETE'
                 JOIN outlet o ON o.id = snap.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
-                WHERE snap.outlet_id = ? AND snap.quantity <= 0
+                WHERE snap.outlet_id = ? AND snap.quantity = 0
                   AND snap.business_date >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
                 """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> result
                         .computeIfAbsent(rs.getLong("product_id"), ignored -> new HashSet<>())

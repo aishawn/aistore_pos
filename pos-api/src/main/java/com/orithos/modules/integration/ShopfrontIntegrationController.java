@@ -1001,9 +1001,10 @@ public class ShopfrontIntegrationController {
 
     /**
      * Import the complete daily Inventory At Date report as historical stock and
-     * derive forecast stockout labels from its non-positive rows. The crawler
-     * sends Shopfront product ids; this boundary resolves each target store's POS
-     * product ids and outlet itself.
+     * derive forecast stockout labels from confirmed zero rows. Negative on-hand
+     * is an unresolved stock figure, not an empty shelf, so it must not censor
+     * demand. The crawler sends Shopfront product ids; this boundary resolves
+     * each target store's POS product ids and outlet itself.
      */
     @PostMapping("/inventory-history:upsert")
     @Transactional
@@ -1080,7 +1081,7 @@ public class ShopfrontIntegrationController {
                 double quantity = quantityNode.asDouble();
                 mapped++;
                 historyRows.add(new Object[]{outletId, source, productId, businessDate, quantity});
-                if (quantity <= 0d && forecastCandidates.contains(productId)) {
+                if (quantity == 0d && forecastCandidates.contains(productId)) {
                     labelRows.add(new Object[]{outletId, source, productId, businessDate});
                 }
             }

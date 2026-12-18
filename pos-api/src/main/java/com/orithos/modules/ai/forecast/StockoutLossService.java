@@ -88,8 +88,12 @@ public class StockoutLossService {
                         JOIN ai_forecast_stockout_source_day sd
                           ON sd.outlet_id = st.outlet_id AND sd.source = st.source
                          AND sd.business_date = st.business_date AND sd.complete = TRUE
+                        JOIN shopfront_inventory_history h
+                          ON h.outlet_id = st.outlet_id AND h.source = st.source
+                         AND h.product_id = st.product_id AND h.business_date = st.business_date
                         LEFT JOIN sales s ON s.product_id = st.product_id AND s.sale_day = st.business_date
                         WHERE st.outlet_id = ? AND st.source = ?
+                          AND h.quantity = 0
                           AND st.business_date BETWEEN b.loss_start AND b.end_date
                           AND NOT EXISTS (
                               SELECT 1 FROM ai_forecast_trading_closure c
