@@ -25,4 +25,10 @@ public class ForecastController {
         permissions.requirePermission("ai.report.query");
         return ApiResult.ok(service.forecast(tenantFactory.fromSecurity(), horizonDays));
     }
+
+    @PostMapping("/revenue")
+    public ApiResult<ForecastDtos.RevenueResponse> revenue(@RequestParam(defaultValue = "14") int horizonDays) {
+        permissions.requirePermission("ai.report.query");
+        return ApiResult.ok(service.revenueForecast(tenantFactory.fromSecurity(), horizonDays));
+    }
 }

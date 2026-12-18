@@ -96,17 +96,7 @@ public class ForecastService {
             series.add(new ForecastDtos.Series(entry.getKey(), dates, units, stockoutFlags));
         }
         if (series.isEmpty()) throw new BusinessException(40431, "No valid daily sales history is available.");
-        String sourceVersion = jdbc.query("""
-                SELECT MAX(s.updated_at)::text FROM sale s
-                JOIN outlet o ON o.id = s.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
-                WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
-                  AND s.linked_sale_id IS NULL AND COALESCE(s.total_price, 0) >= 0
-                """, rs -> {
-                    if (!rs.next()) return "unknown";
-                    String updatedAt = rs.getString(1);
-                    return updatedAt == null || updatedAt.isBlank() ? "unknown" : "orithos-ledger-" + updatedAt;
-                },
-                tenant.vendorId(), tenant.requireOutletId());
+        String sourceVersion = loadSourceVersion(tenant);
         requireVerifiedSourceVersion(sourceVersion);
         Set<Long> expectedProducts = new HashSet<>();
         series.forEach(item -> expectedProducts.add(item.productId()));
@@ -159,6 +149,82 @@ public class ForecastService {
         log.info("AI forecast completed vendorId={} outletId={} products={} elapsedMs={}",
                 tenant.vendorId(), tenant.requireOutletId(), items.size(), elapsedMs(startedAt));
         return response;
+    }
+
+    public ForecastDtos.RevenueResponse revenueForecast(TenantContext tenant, int horizonDays) {
+        if (!enabled) throw new BusinessException(50332, "AI forecast is disabled.");
+        int horizon = Math.max(1, Math.min(horizonDays, 90));
+        LocalDate today = businessTimezone.today(tenant.vendorId());
+        Map<LocalDate, Double> revenueByDate = new HashMap<>();
+        jdbc.query("""
+                SELECT COALESCE(s.business_date, s.local_sold_at::date) AS business_date,
+                       SUM(si.total_price - COALESCE(si.tax, 0))::double precision AS net_revenue
+                FROM sale s
+                JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                JOIN outlet o ON o.id = s.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
+                WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
+                  AND s.linked_sale_id IS NULL AND COALESCE(s.total_price, 0) >= 0
+                  AND COALESCE(s.business_date, s.local_sold_at::date)
+                      >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
+                GROUP BY 1
+                ORDER BY 1
+                """, rs -> {
+                    revenueByDate.put(rs.getDate("business_date").toLocalDate(),
+                            Math.max(0d, rs.getDouble("net_revenue")));
+                },
+                tenant.vendorId(), tenant.requireOutletId(),
+                businessTimezone.zoneForVendor(tenant.vendorId()).getId(), maxHistoryDays);
+        if (revenueByDate.isEmpty()) {
+            throw new BusinessException(40431, "No valid daily net revenue history is available.");
+        }
+        LocalDate end = revenueByDate.keySet().stream().max(LocalDate::compareTo).orElseThrow();
+        LocalDate start = end.minusDays(maxHistoryDays - 1L);
+        List<LocalDate> dates = new ArrayList<>();
+        List<Double> revenue = new ArrayList<>();
+        for (LocalDate day = start; !day.isAfter(end); day = day.plusDays(1)) {
+            dates.add(day);
+            revenue.add(revenueByDate.getOrDefault(day, 0d));
+        }
+        String sourceVersion = loadSourceVersion(tenant);
+        requireVerifiedSourceVersion(sourceVersion);
+        ForecastDtos.Response response = client.forecast(new ForecastDtos.Request(
+                tenant.vendorId(), tenant.requireOutletId(), horizon, sourceVersion, today,
+                List.of(new ForecastDtos.Series(
+                        tenant.requireOutletId(), dates, revenue, List.of(), "seasonal_naive_v1"))));
+        if (response == null || response.items() == null || response.items().size() != 1) {
+            throw new BusinessException(50331, "Forecast service returned an incomplete revenue forecast.");
+        }
+        ForecastDtos.Item item = response.items().getFirst();
+        if (item == null || item.productId() != tenant.requireOutletId() || item.forecast() == null
+                || item.forecast().size() != horizon) {
+            throw new BusinessException(50331, "Forecast service returned an invalid revenue forecast.");
+        }
+        for (int index = 0; index < item.forecast().size(); index++) {
+            ForecastDtos.Point point = item.forecast().get(index);
+            if (point == null || point.p50() < 0d || point.p80() < 0d || point.p90() < 0d
+                    || !today.plusDays(index + 1L).equals(point.date())) {
+                throw new BusinessException(50331, "Forecast service returned an invalid revenue forecast.");
+            }
+        }
+        persistRevenueSnapshot(tenant, response, item.model());
+        return new ForecastDtos.RevenueResponse(
+                item.model(), response.modelVersion(), response.sourceVersion(), "NET_REVENUE_EX_GST",
+                horizon, item.forecast(), item.dataQuality(), item.confidence(),
+                item.selectionStatus(), item.selectionMetric());
+    }
+
+    private String loadSourceVersion(TenantContext tenant) {
+        return jdbc.query("""
+                SELECT MAX(s.updated_at)::text FROM sale s
+                JOIN outlet o ON o.id = s.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
+                WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
+                  AND s.linked_sale_id IS NULL AND COALESCE(s.total_price, 0) >= 0
+                """, rs -> {
+                    if (!rs.next()) return "unknown";
+                    String updatedAt = rs.getString(1);
+                    return updatedAt == null || updatedAt.isBlank() ? "unknown" : "orithos-ledger-" + updatedAt;
+                },
+                tenant.vendorId(), tenant.requireOutletId());
     }
 
     static void requireVerifiedSourceVersion(String sourceVersion) {
@@ -264,6 +330,22 @@ public class ForecastService {
         } catch (RuntimeException error) {
             // Forecasts remain read-only and usable when audit storage is temporarily unavailable.
             log.warn("AI forecast snapshot persistence failed vendorId={} outletId={} causeType={}",
+                    tenant.vendorId(), tenant.requireOutletId(), error.getClass().getSimpleName());
+        }
+    }
+
+    void persistRevenueSnapshot(TenantContext tenant, ForecastDtos.Response response, String modelName) {
+        try {
+            jdbc.update("""
+                    INSERT INTO ai_forecast_snapshot
+                      (id, vendor_id, outlet_id, forecast_type, model_name, model_version,
+                       source_version, horizon_days, data_as_of, status, forecast_json)
+                    VALUES (?, ?, ?, 'REVENUE', ?, ?, ?, ?, ?, 'COMPLETED', ?::jsonb)
+                    """, java.util.UUID.randomUUID(), tenant.vendorId(), tenant.requireOutletId(),
+                    modelName, response.modelVersion(), response.sourceVersion(), response.horizonDays(),
+                    Timestamp.from(Instant.now()), json(response));
+        } catch (RuntimeException error) {
+            log.warn("AI revenue forecast snapshot persistence failed vendorId={} outletId={} causeType={}",
                     tenant.vendorId(), tenant.requireOutletId(), error.getClass().getSimpleName());
         }
     }
