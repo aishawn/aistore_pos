@@ -18,6 +18,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -66,6 +67,21 @@ class ProductControllerInventoryScopeTest {
 
         verify(mapper).findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID);
         verify(mapper, never()).findById(PRODUCT_ID);
+    }
+
+    @Test
+    void productDetailStockQuantityUsesAuthenticatedOutlet() {
+        Product product = new Product();
+        product.setId(PRODUCT_ID);
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(product);
+        when(mapper.sumInventoryByProductIdForOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID))
+                .thenReturn(new BigDecimal("5.00"));
+        when(mapper.findPricesForOutlet(PRODUCT_ID, OUTLET_ID)).thenReturn(List.of());
+
+        controller.get(PRODUCT_ID);
+
+        assertEquals(0, product.getStockQuantity().compareTo(new BigDecimal("5.00")));
+        verify(mapper).sumInventoryByProductIdForOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID);
     }
 
     @Test
@@ -134,12 +150,14 @@ class ProductControllerInventoryScopeTest {
     }
 
     @Test
-    void inventoryTotalSqlExcludesOtherVendors() throws Exception {
+    void inventoryTotalSqlIsScopedToVendorAndOutlet() throws Exception {
         Method method = List.of(ProductMapper.class.getDeclaredMethods()).stream()
-                .filter(candidate -> candidate.getName().equals("sumInventoryByProductId"))
+                .filter(candidate -> candidate.getName().equals("sumInventoryByProductIdForOutlet"))
                 .findFirst()
                 .orElseThrow();
-        assertTrue(String.join(" ", method.getAnnotation(Select.class).value()).contains("vendor_id = #{vendorId}"));
+        String sql = String.join(" ", method.getAnnotation(Select.class).value());
+        assertTrue(sql.contains("vendor_id = #{vendorId}"));
+        assertTrue(sql.contains("o.id = #{outletId}"));
     }
 
     private static void assertVendorBoundWriteSql(String methodName) throws Exception {

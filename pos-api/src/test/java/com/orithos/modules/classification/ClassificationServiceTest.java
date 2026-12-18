@@ -3,6 +3,7 @@ package com.orithos.modules.classification;
 import com.orithos.modules.classification.mapper.ClassificationMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.security.AuthUser;
+import com.orithos.common.BusinessException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,10 +15,12 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -106,5 +109,46 @@ class ClassificationServiceTest {
         service.delete("category", 5L);
 
         verify(mapper).softDeleteById("category", 5L);
+    }
+
+    @Test
+    void setProductsRejectsProductFromAnotherOutlet() {
+        Classification existing = new Classification();
+        existing.setId(5L);
+        when(mapper.findVisible(ClassificationType.BRAND, 5L, 3L)).thenReturn(existing);
+        when(productMapper.countActiveProductsForOutlet(List.of(42L), 3L)).thenReturn(0L);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> service.setProducts("brand", 5L, List.of(42L)));
+
+        assertEquals(40410, error.getCode());
+        verify(productMapper, never()).clearBrandAssignment(5L, 3L);
+        verify(productMapper, never()).assignBrandProducts(5L, List.of(42L), 3L);
+    }
+
+    @Test
+    void setProductsScopesBrandAssignmentToCurrentOutlet() {
+        Classification existing = new Classification();
+        existing.setId(5L);
+        when(mapper.findVisible(ClassificationType.BRAND, 5L, 3L)).thenReturn(existing);
+        when(productMapper.countActiveProductsForOutlet(List.of(42L), 3L)).thenReturn(1L);
+
+        service.setProducts("brand", 5L, List.of(42L));
+
+        verify(productMapper).clearBrandAssignment(5L, 3L);
+        verify(productMapper).assignBrandProducts(5L, List.of(42L), 3L);
+    }
+
+    @Test
+    void setProductsScopesTagAssignmentToCurrentOutlet() {
+        Classification existing = new Classification();
+        existing.setId(6L);
+        when(mapper.findVisible(ClassificationType.TAG, 6L, 3L)).thenReturn(existing);
+        when(productMapper.countActiveProductsForOutlet(List.of(42L), 3L)).thenReturn(1L);
+
+        service.setProducts("tag", 6L, List.of(42L));
+
+        verify(productMapper).clearTagAssignment(6L, 3L);
+        verify(productMapper).assignTagProducts(6L, List.of(42L), 3L);
     }
 }

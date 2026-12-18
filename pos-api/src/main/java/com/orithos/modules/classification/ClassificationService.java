@@ -110,23 +110,33 @@ public class ClassificationService {
                 .filter(pid -> pid != null && pid > 0)
                 .distinct()
                 .toList();
+        requireProductsInOutlet(ids, outletId);
         switch (ct) {
             case BRAND -> {
-                productMapper.clearBrandAssignment(id);
-                if (!ids.isEmpty()) productMapper.assignBrandProducts(id, ids);
+                productMapper.clearBrandAssignment(id, outletId);
+                if (!ids.isEmpty()) productMapper.assignBrandProducts(id, ids, outletId);
             }
             case CATEGORY -> {
-                productMapper.clearCategoryAssignment(id);
-                if (!ids.isEmpty()) productMapper.assignCategoryProducts(id, ids);
+                productMapper.clearCategoryAssignment(id, outletId);
+                if (!ids.isEmpty()) productMapper.assignCategoryProducts(id, ids, outletId);
             }
             case FAMILY -> {
-                productMapper.clearFamilyAssignment(id);
-                if (!ids.isEmpty()) productMapper.assignFamilyProducts(id, ids);
+                productMapper.clearFamilyAssignment(id, outletId);
+                if (!ids.isEmpty()) productMapper.assignFamilyProducts(id, ids, outletId);
             }
             case TAG -> {
-                productMapper.clearTagAssignment(id);
-                if (!ids.isEmpty()) productMapper.assignTagProducts(id, ids);
+                productMapper.clearTagAssignment(id, outletId);
+                if (!ids.isEmpty()) productMapper.assignTagProducts(id, ids, outletId);
             }
+        }
+    }
+
+    private void requireProductsInOutlet(List<Long> ids, Long outletId) {
+        if (ids.isEmpty()) {
+            return;
+        }
+        if (productMapper.countActiveProductsForOutlet(ids, outletId) != ids.size()) {
+            throw new BusinessException(40410, "Product not found in this outlet.");
         }
     }
 

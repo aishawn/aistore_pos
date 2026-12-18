@@ -161,24 +161,11 @@ public interface ProductMapper {
 
     @Select("SELECT COALESCE(SUM(pi.quantity), 0) FROM product_inventory pi "
             + "JOIN outlet o ON o.id = pi.outlet_id "
-            + "WHERE pi.product_id = #{productId} AND o.vendor_id = #{vendorId} AND o.deleted_at IS NULL")
-    BigDecimal sumInventoryByProductId(@Param("productId") Long productId,
-                                       @Param("vendorId") Long vendorId);
-
-    @Select("SELECT o.id AS outletId, o.name AS outletName, "
-            + "COALESCE(pi.quantity, 0) AS quantity, "
-            + "pi.reorder_level AS reorderLevel, "
-            + "pi.reorder_amount AS reorderAmount, "
-            + "pi.reorder_limit AS reorderLimit, "
-            + "pi.max_quantity AS maxQuantity, "
-            + "COALESCE(pi.on_order, 0) AS onOrder, "
-            + "COALESCE(pi.reorder_rounding, 'NONE') AS reorderRounding "
-            + "FROM outlet o "
-            + "LEFT JOIN product_inventory pi ON pi.outlet_id = o.id AND pi.product_id = #{productId} "
-            + "WHERE o.deleted_at IS NULL AND o.vendor_id = #{vendorId} "
-            + "ORDER BY o.name")
-    List<ProductInventory> findInventoryByProductId(@Param("productId") Long productId,
-                                                    @Param("vendorId") Long vendorId);
+            + "WHERE pi.product_id = #{productId} AND o.id = #{outletId} "
+            + "AND o.vendor_id = #{vendorId} AND o.deleted_at IS NULL")
+    BigDecimal sumInventoryByProductIdForOutlet(@Param("productId") Long productId,
+                                                @Param("vendorId") Long vendorId,
+                                                @Param("outletId") Long outletId);
 
     @Select("SELECT o.id AS outletId, o.name AS outletName, "
             + "COALESCE(pi.quantity, 0) AS quantity, "
@@ -311,25 +298,38 @@ public interface ProductMapper {
                       @Param("quantity") BigDecimal quantity,
                       @Param("price") BigDecimal price);
 
-    @Update("UPDATE product SET brand_id = NULL WHERE brand_id = #{brandId}")
-    int clearBrandAssignment(@Param("brandId") Long brandId);
+    @Update("UPDATE product SET brand_id = NULL WHERE brand_id = #{brandId} AND outlet_id = #{outletId}")
+    int clearBrandAssignment(@Param("brandId") Long brandId, @Param("outletId") Long outletId);
 
-    int assignBrandProducts(@Param("brandId") Long brandId, @Param("ids") List<Long> ids);
+    int assignBrandProducts(@Param("brandId") Long brandId, @Param("ids") List<Long> ids,
+                            @Param("outletId") Long outletId);
 
-    @Update("UPDATE product SET category_id = NULL WHERE category_id = #{categoryId}")
-    int clearCategoryAssignment(@Param("categoryId") Long categoryId);
+    @Update("UPDATE product SET category_id = NULL WHERE category_id = #{categoryId} AND outlet_id = #{outletId}")
+    int clearCategoryAssignment(@Param("categoryId") Long categoryId, @Param("outletId") Long outletId);
 
-    int assignCategoryProducts(@Param("categoryId") Long categoryId, @Param("ids") List<Long> ids);
+    int assignCategoryProducts(@Param("categoryId") Long categoryId, @Param("ids") List<Long> ids,
+                               @Param("outletId") Long outletId);
 
-    @Update("UPDATE product SET family_id = NULL WHERE family_id = #{familyId}")
-    int clearFamilyAssignment(@Param("familyId") Long familyId);
+    @Update("UPDATE product SET family_id = NULL WHERE family_id = #{familyId} AND outlet_id = #{outletId}")
+    int clearFamilyAssignment(@Param("familyId") Long familyId, @Param("outletId") Long outletId);
 
-    int assignFamilyProducts(@Param("familyId") Long familyId, @Param("ids") List<Long> ids);
+    int assignFamilyProducts(@Param("familyId") Long familyId, @Param("ids") List<Long> ids,
+                             @Param("outletId") Long outletId);
 
-    @Delete("DELETE FROM product_tag WHERE tag_id = #{tagId}")
-    int clearTagAssignment(@Param("tagId") Long tagId);
+    @Delete("DELETE FROM product_tag pt USING product p "
+            + "WHERE pt.product_id = p.id AND pt.tag_id = #{tagId} AND p.outlet_id = #{outletId}")
+    int clearTagAssignment(@Param("tagId") Long tagId, @Param("outletId") Long outletId);
 
-    int assignTagProducts(@Param("tagId") Long tagId, @Param("ids") List<Long> ids);
+    int assignTagProducts(@Param("tagId") Long tagId, @Param("ids") List<Long> ids,
+                          @Param("outletId") Long outletId);
+
+    @Select({
+            "<script>",
+            "SELECT COUNT(*) FROM product WHERE deleted_at IS NULL AND outlet_id = #{outletId} AND id IN",
+            "<foreach collection='ids' item='id' open='(' separator=',' close=')'>#{id}</foreach>",
+            "</script>"
+    })
+    long countActiveProductsForOutlet(@Param("ids") List<Long> ids, @Param("outletId") Long outletId);
 
     @Select("SELECT name FROM category WHERE id = #{id}")
     String findCategoryName(@Param("id") Long id);

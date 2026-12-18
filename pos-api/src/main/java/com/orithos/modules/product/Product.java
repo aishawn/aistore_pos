@@ -78,7 +78,7 @@ public class Product {
     private List<Long> supplierIds;
     @Schema(description = "Barcodes for this product; populated on read.", accessMode = Schema.AccessMode.READ_ONLY)
     private List<ProductBarcode> barcodes;
-    @Schema(description = "Total on-hand quantity across the vendor's outlets.",
+    @Schema(description = "On-hand quantity for the product's outlet.", example = "5",
             accessMode = Schema.AccessMode.READ_ONLY)
     private BigDecimal stockQuantity;
     @Schema(description = "Price rows for this product; populated on read.", accessMode = Schema.AccessMode.READ_ONLY)

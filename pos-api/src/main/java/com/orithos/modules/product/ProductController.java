@@ -281,7 +281,8 @@ public class ProductController {
         product.setTagIds(mapper.findTagIdsByProductId(id));
         product.setSupplierIds(mapper.findSupplierIdsByProductId(id));
         product.setBarcodes(mapper.findBarcodesByProductId(id));
-        product.setStockQuantity(mapper.sumInventoryByProductId(id, CurrentUser.vendorId()));
+        product.setStockQuantity(mapper.sumInventoryByProductIdForOutlet(
+                id, CurrentUser.vendorId(), requireOutletId()));
         product.setPrices(mapper.findPricesForOutlet(id, requireOutletId()));
         if (product.getFamilyId() != null) {
             product.setFamilyMemberNames(mapper.findFamilyMemberNames(product.getFamilyId(), id));

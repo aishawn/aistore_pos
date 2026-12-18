@@ -370,31 +370,37 @@
     </update>
 
     <update id="assignBrandProducts">
-        UPDATE product SET brand_id = #{brandId} WHERE id IN
+        UPDATE product SET brand_id = #{brandId} WHERE outlet_id = #{outletId} AND deleted_at IS NULL AND id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
     </update>
 
     <update id="assignCategoryProducts">
-        UPDATE product SET category_id = #{categoryId} WHERE id IN
+        UPDATE product SET category_id = #{categoryId} WHERE outlet_id = #{outletId} AND deleted_at IS NULL AND id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
     </update>
 
     <update id="assignFamilyProducts">
-        UPDATE product SET family_id = #{familyId} WHERE id IN
+        UPDATE product SET family_id = #{familyId} WHERE outlet_id = #{outletId} AND deleted_at IS NULL AND id IN
         <foreach collection="ids" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
     </update>
 
     <insert id="assignTagProducts">
-        INSERT INTO product_tag (product_id, tag_id) VALUES
-        <foreach collection="ids" item="id" separator=",">
-            (#{id}, #{tagId})
-        </foreach>
+        INSERT INTO product_tag (product_id, tag_id, outlet_id)
+        SELECT p.id, #{tagId}, p.outlet_id
+        FROM product p
+        WHERE p.outlet_id = #{outletId}
+          AND p.deleted_at IS NULL
+          AND p.id IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+        ON CONFLICT (product_id, tag_id) DO NOTHING
     </insert>
 
     <insert id="assignSupplierProducts">
