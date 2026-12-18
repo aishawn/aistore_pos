@@ -24,7 +24,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
   读取后为 444 个；第七轮开放 Webhook 管理后为 450 个；第八轮文档补强后（含并行 AI/库存提交）
   为 451 个；第十二轮开放批量改价后为 453 个；运行版本 `98ad4445` 含并行补货改动后为 454 个；
   第十九轮开放未来价格/成本只读后为 456 个；第二十轮开放厨房屏只读后为 458 个；第二十一轮
-  开放礼品卡导出与导入模板后为 460 个），
+  开放礼品卡导出与导入模板后为 460 个；第二十二轮开放客户对账单预览后为 461 个），
   覆盖认证/账户、商品、价格、库存、销售收银、
   班次/支付、客户、采购、报表、AI、集成、设置和平台管理。库存盘点主流程已走原生商品/库存 API，
   库存列表与 Express 盘点也已开放；legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、
@@ -88,7 +88,7 @@ scoped API Token，但仍是门店范围的内部 API；合作伙伴级 SLA、�
 - legacy stocktake 列表/完整 CRUD、external stocktake 导入/导出、商品缺货、垃圾桶恢复
 - 礼品卡发放/核销/导入写入、促销写入、通知/推送设备、票据模板/货架标签、厨房屏写入
 - 未来成本/未来价格写入、限价、快捷菜单、安全事件、邮件日志、资源锁
-- 客户导出/对账单/合并/客户付款写入；部分供应链写入；部分报表与门店寄存器路由
+- 客户导出/合并/客户付款写入（对账单预览已开放）；部分供应链写入；部分报表与门店寄存器路由
 
 这些路由需要按域完成原生实现并经授权后再开放，不能仅从文档中删除或重新打开旧写入。
 
@@ -115,7 +115,7 @@ ESLint 通过。
 
 ## 仍需完善
 
-- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `634e31e6`
+- OpenAPI 已为关键模型、通用字段和错误响应补充说明、枚举、示例与 schema；运行版本 `8b4688e6`
   的生产文档中 3401 个属性里 1421 个已有 description（41.8%），91 个有 example，其余生成式
   schema 仍在逐步补齐。
 - 仍受门禁保护的功能域如果必须通过 API 提供，需要产品确定优先级并建设原生接口。
@@ -939,6 +939,37 @@ OpenApiConfigTest 4 通过。
 - `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 358 个 path、460 个操作、600 个 schema、
   3401 个属性，1421 个有 description（41.8%），91 个有 example。
 - 生产未执行礼品卡写入；只读验证创建并撤销了临时 `customers:read` API Token。
+
+## 客户对账单预览（2026-12-18 第二十二轮）
+
+恢复客户视图使用的只读对账单预览接口：
+
+- `GET /api/customers/statements/preview`
+
+实现要点：
+
+- 要求 `customers.balances`；API Token 沿用 `customers:read` 模块映射。
+- 客户查询、销售与付款流水、对账单模板全部按当前 vendor/outlet 过滤；显式传入
+  `customerId` 时也先校验该客户属于当前 outlet，跨 outlet 返回空 statements，不返回其他门店数据。
+- 其他客户导出、合并、`/api/customers/{id}/payments` 与客户付款写入继续由门禁返回 410。
+- `CustomerStatementService` 使用动态 `<if>` 处理可空姓名过滤，避免 PostgreSQL 无法推断绑定
+  参数类型。
+
+测试：CustomerStatementPreviewScopeTest 5、LegacyApiWriteProtectionFilterTest 24、
+OpenApiConfigTest 4、CustomerControllerWebhookTest 3 通过。
+
+上线验证中发现并修复：首次上线的 `0cd2f490` 在不传 `customerId` 时返回 `503/50320`，原因是
+`CustomerStatementMapper.findCustomerIds` 使用 `(#{name} IS NULL OR ...)` 接收可空姓名参数。
+`8b4688e6` 改为 `<if test="name != null and name != ''">` 动态拼接，并补充 SQL 断言后重新部署。
+
+线上只读验证（2026-12-18，运行版本 `8b4688e6`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `8b4688e6`。
+- `verify_statement_preview_api.py` 11/11 通过：两店 `customers:read` token 可按当前 outlet
+  预览对账单；传入另一门店客户 ID 时 statements 为空；未认证访问返回 `401`。
+- `verify_openapi_docs.py` 34/34 通过；OpenAPI 为 359 个 path、461 个操作、600 个 schema、
+  3401 个属性，1421 个有 description（41.8%），91 个有 example。
+- 生产未执行客户或对账单写入；只读验证创建并撤销了临时 `customers:read` API Token。
 
 ## 后续方案
 
