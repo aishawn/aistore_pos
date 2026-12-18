@@ -1270,6 +1270,35 @@ OpenAPI 模型说明，不改变任何接口路径、参数或业务行为。
   （**63.7%**），**609** 个有 example。相比上一轮增加 **122 个说明**和 **95 个示例**。
 - 生产未执行任何业务写入；本轮只读验证未创建 API Token。
 
+## 红酒请求、订单、用户与 EFTPOS 模型说明（2026-12-18 第三十三轮）
+
+为以下高缺口模型补充全部字段的 description 和示例：
+
+- `RecommendRequest`、`CustomerWineProfile`
+- `CreateOrderRequest`、`CreateReceiveRequest`
+- `User`
+- `CappedPriceRow`、`SupplyChainRows.PriceRow`
+- `InvoiceScanSessionDtos.LineView`
+- `ForecastDtos.RevenueResponse`
+- `RegisterSessionSummary`（含 `Tender`）、`RegisterEftposBindingView`
+
+说明覆盖红酒口味偏好、采购订单/收货请求、用户账号属性、限价行、供应商报价、发票行匹配、
+收入预测响应、收银班次汇总和 EFTPOS 绑定等字段。上述模型已加入
+`OpenApiModelDocumentationTest` 的逐字段检查。本轮只改 OpenAPI 模型说明，不改变任何接口
+路径、参数或业务行为。
+
+测试：`OpenApiModelDocumentationTest`、`Forecast*`、`InvoiceScanSession*`、`Sommelier*`、
+`CappedPriceReadScopeTest`、`EftposServiceTest`、`Order*`、`RegisterSessionServiceTest`、
+`PurchaseOptimizerTest`、`UserService*`、`ReplenishmentForecastIntegrationTest` 通过。
+
+线上只读验证（2026-12-18，运行版本 `3b6045a8`）：
+
+- Demo 与 SKR 的 frontend/backend 均为 `3b6045a8`。
+- `verify_openapi_docs.py` **85/85** 通过，新增模型均有 0 个缺说明字段。
+- OpenAPI 为 379 个 path、481 个操作、596 个 schema、3357 个属性；**2252** 个有 description
+  （**67.1%**），**705** 个有 example。相比上一轮增加 **115 个说明**和 **96 个示例**。
+- 生产未执行任何业务写入；本轮只读验证未创建 API Token。
+
 ## 后续方案
 
 目标：把“文档可信、凭证可控、缺失接口可补齐”分阶段落地。旧接口不能因为文档里删掉了就重新
