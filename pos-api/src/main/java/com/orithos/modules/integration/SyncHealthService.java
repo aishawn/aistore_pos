@@ -61,7 +61,14 @@ public class SyncHealthService {
         long normalisedRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND source_quantity<0", outletId);
         Instant inventorySyncedAt = instant("SELECT MAX(updated_at) FROM product_inventory WHERE outlet_id=?", outletId);
         long landedCosts = count("SELECT COUNT(*) FROM product_cost WHERE outlet_id=? AND landed_cost>0", outletId);
-        long catalogueCosts = count("SELECT COUNT(*) FROM product WHERE outlet_id=? AND deleted_at IS NULL AND cost>0", outletId);
+        // "Catalogue only" must not double-count products that now have a verified
+        // purchase-line cost; the cost card reports the two coverage groups separately.
+        long catalogueOnlyCosts = count("""
+                SELECT COUNT(*) FROM product p
+                LEFT JOIN product_cost pc ON pc.product_id=p.id AND pc.outlet_id=p.outlet_id
+                WHERE p.outlet_id=? AND p.deleted_at IS NULL AND p.cost>0
+                  AND COALESCE(pc.landed_cost,0)<=0
+                """, outletId);
         long sales = count("SELECT COUNT(*) FROM sale WHERE outlet_id=? AND source_system='shopfront'", outletId);
         Instant salesSyncedAt = instant("SELECT MAX(created_at) FROM sale WHERE outlet_id=? AND source_system='shopfront'", outletId);
         long purchases = count("SELECT COUNT(*) FROM purchase_order WHERE outlet_id=?", outletId);
@@ -98,7 +105,7 @@ public class SyncHealthService {
 
         Map<String, Object> cost = new LinkedHashMap<>();
         cost.put("landedProducts", landedCosts);
-        cost.put("catalogueProducts", catalogueCosts);
+        cost.put("catalogueProducts", catalogueOnlyCosts);
         cost.put("landedShare", products <= 0 ? null : round(landedCosts / (double) products));
 
         Map<String, Object> result = new LinkedHashMap<>();
