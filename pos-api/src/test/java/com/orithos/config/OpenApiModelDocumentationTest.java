@@ -6,8 +6,11 @@ import com.orithos.modules.apikey.ApiTokenController;
 import com.orithos.modules.apikey.ApiTokenService;
 import com.orithos.modules.apikey.ApiTokenView;
 import com.orithos.modules.ai.dto.AssistantResponse;
+import com.orithos.modules.ai.grocery.GroceryRecommendCard;
 import com.orithos.modules.ai.invoice.InvoiceScanResponse;
 import com.orithos.modules.ai.invoice.InvoiceScanSessionDtos;
+import com.orithos.modules.ai.replenishment.AssistantReplenishmentPreviewResponse;
+import com.orithos.modules.ai.replenishment.AssistantStoreOpportunitiesBriefResponse;
 import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceView;
 import com.orithos.modules.ai.retail.AiReplenishmentDraftDtos;
 import com.orithos.modules.ai.sommelier.dto.RecommendCard;
@@ -47,6 +50,10 @@ import com.orithos.modules.supplier.SupplierDetail;
 import com.orithos.modules.supplychain.SupplyPlanView;
 import com.orithos.modules.webhook.WebhookController;
 import com.orithos.posapi.PosApiWebhookService;
+import com.orithos.tenant.PlatformAdminAuditEntry;
+import com.orithos.tenant.PlatformAlert;
+import com.orithos.tenant.PlatformFailureEvent;
+import com.orithos.tenant.TenantProvisionAttemptDetails;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.junit.jupiter.api.Test;
 
@@ -86,6 +93,14 @@ class OpenApiModelDocumentationTest {
                 AssistantResponse.class, WineCatalogueRow.class,
                 CompetitorPriceOverviewService.SourceView.class,
                 AiReplenishmentDraftDtos.Result.class, ReplenishmentWorkspaceView.class,
+                AssistantReplenishmentPreviewResponse.class,
+                AssistantStoreOpportunitiesBriefResponse.class,
+                AssistantStoreOpportunitiesBriefResponse.OpportunitiesSalesSection.class,
+                AssistantStoreOpportunitiesBriefResponse.OpportunitiesReplenishmentSection.class,
+                InvoiceScanSessionDtos.SaveRequest.class,
+                GroceryRecommendCard.class,
+                PlatformFailureEvent.class, PlatformAdminAuditEntry.class, PlatformAlert.class,
+                TenantProvisionAttemptDetails.class,
                 com.orithos.modules.stocklist.StockListRow.class,
                 ApiTokenView.class, ApiTokenAuditEntry.class, ApiTokenService.Created.class,
                 ApiTokenController.CreateRequest.class,
