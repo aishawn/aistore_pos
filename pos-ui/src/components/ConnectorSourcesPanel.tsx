@@ -706,9 +706,9 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
   if (!canManage) {
     return (
       <section className="mt-8">
-        <h2 className="text-lg font-semibold text-[var(--oh-text)]">Data sources</h2>
+        <h2 className="text-lg font-semibold text-[var(--oh-text)]">Other data sources</h2>
         <p className="mt-2 text-sm text-[var(--oh-muted)]">
-          Integrations permission is required to manage data sources.
+          Integrations permission is required to manage additional data sources.
         </p>
       </section>
     );
@@ -735,19 +735,18 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
   }
 
   return (
-    <section className="mt-8">
+    <section className="mt-10 border-t border-[var(--oh-border)] pt-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--oh-text)]">Data sources</h2>
-          <p className="mt-1 max-w-3xl text-sm text-[var(--oh-muted)]">
-            Connect an upstream store portal with a username and password. A read-only runner
-            logs in, collects the selected datasets on the configured interval, and stages them
-            for review. Scraping itself never changes the ledger; mapped data is applied only
-            through the import actions below.
+          <h2 className="text-lg font-semibold text-[var(--oh-text)]">Other data sources</h2>
+          <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
+            Optional connections for another supplier or store portal. Your Shopfront connection
+            above is managed automatically by the Shopfront crawler. Each source below signs in with
+            its own account and can be tested before it is enabled.
           </p>
         </div>
         {!form && (
-          <button type="button" className={PRIMARY} onClick={openCreate} disabled={loading || adapters.length === 0}>
+          <button type="button" className={SECONDARY} onClick={openCreate} disabled={loading || adapters.length === 0}>
             Add data source
           </button>
         )}
@@ -1043,9 +1042,13 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
           <p className="text-sm text-[var(--oh-muted)]">Loading data sources…</p>
         )}
         {!loading && sources.length === 0 && !form && (
-          <p className="rounded-lg border border-dashed border-[var(--oh-border)] px-4 py-6 text-sm text-[var(--oh-muted)]">
-            No data sources yet. Add one to sync an upstream store portal on a schedule.
-          </p>
+          <div className="rounded-xl border border-dashed border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-5">
+            <p className="text-sm font-medium text-[var(--oh-text)]">No other data sources</p>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--oh-muted)]">
+              Your Shopfront sync is handled in the Shopfront section above. Add a source here only
+              if this store also imports from another portal.
+            </p>
+          </div>
         )}
         {sources.map((source) => {
           const busy = busyId === source.id;
@@ -1063,7 +1066,13 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-semibold text-[var(--oh-text)]">{source.name}</h3>
-                    <span className="rounded-full border border-[var(--oh-border)] px-2 py-0.5 text-xs font-medium text-[var(--oh-text-secondary)]">
+                    <span className={`rounded-full border px-2 py-0.5 text-xs font-medium ${
+                      source.status === "ACTIVE"
+                        ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                        : source.status === "PAUSED"
+                          ? "border-amber-200 bg-amber-50 text-amber-800"
+                          : "border-[var(--oh-border)] bg-[var(--oh-surface)] text-[var(--oh-text-secondary)]"
+                    }`}>
                       {source.status === "ACTIVE" ? "Enabled" : source.status === "PAUSED" ? "Paused" : "Draft"}
                     </span>
                     {!source.credentialConfigured && (
@@ -1077,6 +1086,13 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
                     {adapter?.name ?? source.adapterKey} · {source.strategy} · every {source.intervalMinutes} min ·{" "}
                     {source.datasets.join(", ") || "no datasets"}
                   </p>
+                  {source.status !== "ACTIVE" ? (
+                    <p className={`mt-1 text-xs font-medium ${source.testPassedAt ? "text-emerald-800" : "text-amber-800"}`}>
+                      {source.testPassedAt
+                        ? "Connection tested. Next step: enable the source."
+                        : "Next step: test the connection."}
+                    </p>
+                  ) : null}
                   <p className="mt-1 text-xs text-[var(--oh-muted)]">
                     Last success: {formatTime(source.lastSuccessAt)} · Next run:{" "}
                     {formatTime(source.nextRunAt)} · Test:{" "}
