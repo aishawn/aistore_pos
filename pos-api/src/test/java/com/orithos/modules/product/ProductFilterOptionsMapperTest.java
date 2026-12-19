@@ -1,6 +1,8 @@
 package com.orithos.modules.product;
 
 import com.orithos.modules.product.mapper.ProductMapper;
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.io.Resources;
 import org.apache.ibatis.mapping.MappedStatement;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.BeforeEach;
@@ -8,6 +10,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Map;
+import java.io.InputStream;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,6 +49,31 @@ class ProductFilterOptionsMapperTest {
         String typeSql = boundSql("listTypeFilterOptions").toLowerCase();
         assertTrue(typeSql.contains("vendor_id"));
         assertTrue(typeSql.contains("outlet_id") || typeSql.contains("o.id = #{outletid}"));
+
+        assertTrue(boundSql("listCategoryFilterOptions").toLowerCase().contains("c.outlet_id = p.outlet_id"));
+        assertTrue(boundSql("listFamilyFilterOptions").toLowerCase().contains("f.outlet_id = p.outlet_id"));
+        assertTrue(boundSql("listTagFilterOptions").toLowerCase().contains("t.outlet_id = p.outlet_id"));
+        assertTrue(boundSql("listSupplierFilterOptions").toLowerCase().contains("s.outlet_id = p.outlet_id"));
+    }
+
+    @Test
+    void productSearchUsesCaseInsensitiveMatching() throws Exception {
+        Configuration config = new Configuration();
+        try (InputStream xml = Resources.getResourceAsStream("mapper/ProductMapper.xml")) {
+            new XMLMapperBuilder(xml, config, "mapper/ProductMapper.xml", config.getSqlFragments()).parse();
+        }
+        ProductQuery query = new ProductQuery();
+        query.setName("beer");
+        String sql = config
+                .getMappedStatement(ProductMapper.class.getName() + ".page")
+                .getBoundSql(Map.of("q", query))
+                .getSql()
+                .toLowerCase();
+        assertTrue(sql.contains("p.name ilike"));
+        assertTrue(sql.contains("pb.code ilike"));
+        assertTrue(sql.contains("psk.code ilike"));
+        assertTrue(sql.contains("p.region ilike"));
+        assertTrue(sql.contains("p.vintage ilike"));
     }
 
     private String boundSql(String method) {

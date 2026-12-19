@@ -67,6 +67,7 @@ public class ProductService {
         requireVendor();
         p.setOutletId(requireOutlet());
         ensureUniqueActiveName(p.getName(), null);
+        ensureCategoryBelongsToOutlet(p.getCategoryId(), p.getOutletId());
         CaseQuantityUtils.validate(p.getCaseQuantity());
         QuantityUtils.validateNonNegative(p.getCost(), "Cost");
         PriceQuantityUtils.validatePrice(p.getPrice());
@@ -99,6 +100,7 @@ public class ProductService {
         if (p.getName() != null) {
             ensureUniqueActiveName(p.getName(), p.getId());
         }
+        ensureCategoryBelongsToOutlet(p.getCategoryId(), outletId);
         CaseQuantityUtils.validate(p.getCaseQuantity());
         QuantityUtils.validateNonNegative(p.getCost(), "Cost");
         PriceQuantityUtils.validatePrice(p.getPrice());
@@ -178,6 +180,14 @@ public class ProductService {
             throw new BusinessException(40100, "Authenticated outlet is required.");
         }
         return outletId;
+    }
+
+    private void ensureCategoryBelongsToOutlet(Long categoryId, Long outletId) {
+        if (categoryId == null) return;
+        Long categoryOutletId = mapper.findCategoryOutletId(categoryId);
+        if (categoryOutletId == null || !categoryOutletId.equals(outletId)) {
+            throw new BusinessException(40000, "Category does not belong to this outlet.");
+        }
     }
 
     public void associateBarcode(Long productId, String barcode) {

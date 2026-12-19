@@ -958,6 +958,9 @@
   flex-direction: column;
   gap: 16px;
   margin-top: -108px;
+  /* The rail is pulled up 108px; reserve the same space below it so the
+   * composer that follows the grid never sits on top of the last insight. */
+  margin-bottom: 108px;
   padding-top: 20px;
 }
 .ov-pulse-panel,
@@ -1141,6 +1144,7 @@
     width: auto;
     max-height: none;
     margin-top: 4px;
+    margin-bottom: 0;
     overflow: visible;
     order: 2;
   }

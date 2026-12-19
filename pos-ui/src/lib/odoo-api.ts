@@ -1255,6 +1255,7 @@ export async function updateOdooProduct(productId: number, values: Partial<OdooP
 export async function createOdooProduct(values: {
   name: string;
   list_price: number;
+  caseQuantity?: number;
   default_code: string;
   barcode: string;
   pos_categ_ids: number[];
@@ -1264,6 +1265,7 @@ export async function createOdooProduct(values: {
   const created = await api.post<{ id: number; name: string }>("/api/products", {
     name: values.name,
     price: values.list_price,
+    caseQuantity: values.caseQuantity ?? 1,
     categoryId: values.pos_categ_ids[0] ?? null,
     status: values.available_in_pos ? "ACTIVE" : "INACTIVE",
     type: "STANDARD",

@@ -4797,6 +4797,13 @@ public class ShopfrontIntegrationController {
 
     private Long ensureLookup(String table, String name, long outletId) {
         if (name == null || name.isBlank()) return null;
+        name = name.trim();
+        // The Shopfront source still carries the historical "CONFECTIONRY"
+        // spelling. Map it to the corrected catalogue name so a later sync does
+        // not recreate the typo that the startup repair just removed.
+        if ("category".equals(table) && "CONFECTIONRY".equalsIgnoreCase(name)) {
+            name = "CONFECTIONERY";
+        }
         if (!Set.of("brand", "category", "family", "tag").contains(table)) {
             throw new IllegalArgumentException("Unsupported classification table: " + table);
         }

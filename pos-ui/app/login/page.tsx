@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, LogIn } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, LogIn } from "lucide-react";
 import { OrithosLogo } from "@/components/OrithosLogo";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
@@ -35,6 +35,7 @@ export default function LoginPage() {
   const [selectedUsername, setSelectedUsername] = useState("");
   const [staffLoading, setStaffLoading] = useState(false);
   const [requirePassword, setRequirePassword] = useState(true);
+  const signingInRef = useRef(false);
 
   useEffect(() => {
     const host = window.location.host;
@@ -110,8 +111,11 @@ export default function LoginPage() {
   }, [recoverSession]);
 
   async function doLogin() {
+    if (signingInRef.current) return;
+    signingInRef.current = true;
     setSigningIn(true);
     setError(null);
+    let navigating = false;
     try {
       // Control plane: no subdomain — API uses the platform-operator vendor.
       // Store host: tenant comes from Host; do not send subdomain.
@@ -130,20 +134,26 @@ export default function LoginPage() {
           ? res.redirectHost
           : `${res.redirectHost}/`);
         url.searchParams.set("token", res.bootstrapToken);
+        navigating = true;
         window.location.assign(url.toString());
         return;
       }
 
       const returnPath = normalizeAuthReturnPath(new URLSearchParams(window.location.search).get("next"));
       if (controlPlane) {
+        navigating = true;
         window.location.assign(controlPlaneLandingPath(returnPath));
         return;
       }
+      navigating = true;
       window.location.assign(storeLandingPath(returnPath, res.user));
     } catch (err) {
       setError(err instanceof Error ? err.message : "We couldn’t sign you in. Check your details and try again.");
     } finally {
-      setSigningIn(false);
+      if (!navigating) {
+        signingInRef.current = false;
+        setSigningIn(false);
+      }
     }
   }
 
@@ -189,22 +199,31 @@ export default function LoginPage() {
           <div>
             <label htmlFor="username" className="mb-1.5 block text-sm font-medium text-[var(--oh-text-secondary)]">{tenantSlug ? "Select user" : "Username"}</label>
             {tenantSlug ? (
-              <select
-                id="username"
-                name="username"
-                value={selectedUsername}
-                onChange={(event) => {
-                  setSelectedUsername(event.target.value);
-                  setUsername(event.target.value);
-                }}
-                required
-                disabled={staffLoading || staff.length === 0}
-                className="h-11 w-full rounded-md border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-3 text-base text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/20 disabled:opacity-60"
-              >
-                {staffLoading && <option value="">Loading staff…</option>}
-                {!staffLoading && staff.length === 0 && <option value="">No staff available</option>}
-                {staff.map((person) => <option key={person.id} value={person.username}>{person.name || person.username}</option>)}
-              </select>
+              <span className="relative block">
+                <select
+                  id="username"
+                  name="username"
+                  value={selectedUsername}
+                  onChange={(event) => {
+                    setSelectedUsername(event.target.value);
+                    setUsername(event.target.value);
+                    // Never carry one staff member's password into another user's login.
+                    setPassword("");
+                  }}
+                  required
+                  disabled={staffLoading || staff.length === 0}
+                  className="h-11 w-full appearance-none rounded-md border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-3 pr-11 text-base text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/20 disabled:opacity-60"
+                >
+                  {staffLoading && <option value="">Loading staff…</option>}
+                  {!staffLoading && staff.length === 0 && <option value="">No staff available</option>}
+                  {staff.map((person) => <option key={person.id} value={person.username}>{person.name || person.username}</option>)}
+                </select>
+                <ChevronDown
+                  size={18}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-[13px] top-1/2 -translate-y-1/2 text-[var(--oh-placeholder)]"
+                />
+              </span>
             ) : (
               <input
                 id="username"

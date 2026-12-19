@@ -10,6 +10,7 @@ import { useSalesHistoryUiOptional } from "@/components/SalesHistoryUiProvider";
 import { REGISTER_CLOSED_EVENT } from "@/lib/register-events";
 import { RegisterSellCartAside } from "@/components/register-sell/RegisterSellCartAside";
 import { RegisterSellCatalogWorkspace } from "@/components/register-sell/RegisterSellCatalogWorkspace";
+import { RegisterSellDiscountDialog } from "@/components/register-sell/RegisterSellDiscountDialog";
 import { RegisterSellParkedList } from "@/components/register-sell/RegisterSellParkedList";
 import { RegisterSellPaymentBar } from "@/components/register-sell/RegisterSellPaymentBar";
 import {
@@ -207,6 +208,7 @@ export function OdooRegisterPage() {
   const checkoutBusy = useRef(false);
   const productSearchRef = useRef<HTMLInputElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [transientError, setTransientError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<CompletedReceipt | null>(null);
   const [cashTendered, setCashTendered] = useState("");
   const [cashOutOpen, setCashOutOpen] = useState(false);
@@ -215,6 +217,14 @@ export function OdooRegisterPage() {
   const [cashOutReasonIsCustom, setCashOutReasonIsCustom] = useState(false);
   const [cashOutReasons, setCashOutReasons] = useState<string[]>([]);
   const [discountReasonRequired, setDiscountReasonRequired] = useState<boolean | null>(null);
+  const [discountTarget, setDiscountTarget] = useState<{
+    productId: number;
+    packFactor: number;
+    name: string;
+    baseTotal: number;
+    currentPercent: number;
+    currentReason: string;
+  } | null>(null);
   const [parkedSaleNoteRequired, setParkedSaleNoteRequired] = useState<boolean | null>(null);
   const [saleKeysPosition, setSaleKeysPosition] = useState("RIGHT");
   const [eftposRecoveryAvailable, setEftposRecoveryAvailable] = useState(false);
@@ -390,6 +400,12 @@ export function OdooRegisterPage() {
   useEffect(() => { void loadPos(true); }, [loadPos]);
 
   useEffect(() => {
+    if (!transientError) return;
+    const timer = window.setTimeout(() => setTransientError(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [transientError]);
+
+  useEffect(() => {
     const updateConnection = () => setIsOnline(navigator.onLine);
     updateConnection();
     window.addEventListener("online", updateConnection);
@@ -524,11 +540,15 @@ export function OdooRegisterPage() {
       setProductsLoadingMore(false);
       return;
     }
-    // Keep the previous grid visible while the debounced search returns to avoid flash-empty.
+    // Keep the previous grid visible during the short typing debounce, then clear it
+    // as soon as the new request starts so an earlier category/search result can
+    // never be shown as if it matched the current filter.
     setProductsError(null);
     setProductsLoading(true);
     setProductsLoadingMore(false);
     const timer = window.setTimeout(async () => {
+      setProducts([]);
+      setProductsHasNext(false);
       try {
         const result = await searchRetailRecords<RetailProductRecord>("products", {
           query,
@@ -551,7 +571,7 @@ export function OdooRegisterPage() {
       } finally {
         if (revision === searchRevision.current) setProductsLoading(false);
       }
-    }, 220);
+    }, query.trim() ? 220 : 0);
     return () => window.clearTimeout(timer);
   }, [query, categoryId, connected, productRetryKey, hideOutOfStock, prefsHydrated]);
 
@@ -886,7 +906,7 @@ export function OdooRegisterPage() {
     if (event.key !== "Enter" || barcodeLookupBusy.current || !query.trim()) return;
     event.preventDefault();
     barcodeLookupBusy.current = true;
-    setError(null);
+    setTransientError(null);
     try {
       // Barcode scanners usually send Enter after the final character. Search
       // immediately instead of relying on the debounced text search response.
@@ -906,11 +926,11 @@ export function OdooRegisterPage() {
         setQuery("");
         return;
       }
-      setError(matches.length > 1
+      setTransientError(matches.length > 1
         ? "More than one product uses this barcode or code. Search and select the correct product."
         : `No product matches barcode or code “${query.trim()}”.`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Barcode lookup failed.");
+      setTransientError(cause instanceof Error ? cause.message : "Barcode lookup failed.");
     } finally {
       barcodeLookupBusy.current = false;
     }
@@ -1434,37 +1454,48 @@ export function OdooRegisterPage() {
     if (!canDiscount) return;
     const line = targetCartLine();
     if (!line) return;
-    const input = window.prompt("Discount percentage (0-100)", String(line.discountPercent ?? 0));
-    if (input === null) return;
-    const value = Number(input);
-    if (!Number.isFinite(value) || value < 0 || value > 100) {
-      setError("Discount must be a percentage from 0 to 100.");
-      return;
-    }
-    const rounded = Math.round(value * 100) / 100;
-    let discountReason: string | undefined;
-    if (rounded > 0 && discountReasonRequired === null) {
-      setError("Discount policy is unavailable. Refresh the register before applying a discount.");
-      return;
-    }
-    if (rounded > 0 && discountReasonRequired) {
-      const reasonInput = window.prompt("Discount reason");
-      if (reasonInput === null) return;
-      discountReason = reasonInput.trim();
-      if (!discountReason) {
-        setError("A discount reason is required.");
-        return;
-      }
-      if (discountReason.length > 255) {
-        setError("Discount reason must be 255 characters or fewer.");
-        return;
-      }
-    }
+    const factor = line.packFactor || 1;
+    const currentPercent = line.discountPercent ?? 0;
+    const quotedLine = quoteIsCurrent
+      ? quote?.lines.find((item) => item.productId === line.product.id && item.uomFactor === factor)
+      : undefined;
+    // Checkout applies the percentage to the line total before discount. Reverse
+    // the current percentage so the dialog's dollar mode is measured against that total.
+    const baseTotal = quotedLine && currentPercent < 100
+      ? quotedLine.total / (1 - currentPercent / 100)
+      : provisionalLineUnit(line.product, factor) * line.quantity;
+    setDiscountTarget({
+      productId: line.product.id,
+      packFactor: factor,
+      name: friendlyProductName(line.product.display_name || line.product.name),
+      baseTotal: Math.max(0, Math.round(baseTotal * 100) / 100),
+      currentPercent,
+      currentReason: line.discountReason ?? "",
+    });
+    setError(null);
+  }
+
+  function applyDiscountPercent(percent: number, discountReason: string | undefined) {
+    if (!discountTarget) return;
+    const target = discountTarget;
     setLines((current) => current.map((item) =>
-      item.product.id === line.product.id && (item.packFactor || 1) === (line.packFactor || 1)
-        ? { ...item, discountPercent: rounded || undefined, discountReason: rounded ? discountReason : undefined }
+      item.product.id === target.productId && (item.packFactor || 1) === target.packFactor
+        ? { ...item, discountPercent: percent || undefined, discountReason: percent ? discountReason : undefined }
         : item,
     ));
+    setDiscountTarget(null);
+    setError(null);
+  }
+
+  function clearDiscount() {
+    if (!discountTarget) return;
+    const target = discountTarget;
+    setLines((current) => current.map((item) =>
+      item.product.id === target.productId && (item.packFactor || 1) === target.packFactor
+        ? { ...item, discountPercent: undefined, discountReason: undefined }
+        : item,
+    ));
+    setDiscountTarget(null);
     setError(null);
   }
 
@@ -1643,6 +1674,12 @@ export function OdooRegisterPage() {
             {eftposRecoveryAvailable && <p className="mt-2 text-sm font-medium text-red-900">A store administrator must reconcile the terminal and Linkly journal before this register can be unlocked. No second payment can be started from this screen.</p>}
           </div>
           <button type="button" onClick={() => setError(null)} aria-label="Dismiss" className="grid h-11 w-11 shrink-0 place-items-center rounded-md font-bold hover:bg-red-100">×</button>
+        </div>
+      )}
+      {transientError && (
+        <div role="alert" className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+          <p className="min-w-0 flex-1">{transientError}</p>
+          <button type="button" onClick={() => setTransientError(null)} aria-label="Dismiss" className="grid h-11 w-11 shrink-0 place-items-center rounded-md font-bold hover:bg-amber-100">×</button>
         </div>
       )}
 
@@ -1899,6 +1936,19 @@ export function OdooRegisterPage() {
             </div>
           </section>
         </div>
+      )}
+
+      {discountTarget && (
+        <RegisterSellDiscountDialog
+          lineName={discountTarget.name}
+          baseTotal={discountTarget.baseTotal}
+          currentPercent={discountTarget.currentPercent}
+          currentReason={discountTarget.currentReason}
+          reasonRequired={discountReasonRequired !== false}
+          onApply={applyDiscountPercent}
+          onClear={clearDiscount}
+          onCancel={() => setDiscountTarget(null)}
+        />
       )}
 
             {pendingPaymentDialogOpen && pendingCheckout && <div className="fixed inset-0 z-[65] grid place-items-center overflow-y-auto bg-black/45 p-4">

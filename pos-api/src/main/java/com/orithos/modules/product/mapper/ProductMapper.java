@@ -334,6 +334,9 @@ public interface ProductMapper {
     @Select("SELECT name FROM category WHERE id = #{id}")
     String findCategoryName(@Param("id") Long id);
 
+    @Select("SELECT outlet_id FROM category WHERE id = #{id} AND deleted_at IS NULL")
+    Long findCategoryOutletId(@Param("id") Long id);
+
     @Select("SELECT * FROM product WHERE deleted_at IS NULL "
             + "AND LOWER(TRIM(name)) = LOWER(TRIM(#{name})) LIMIT 1")
     Product findActiveByName(@Param("name") String name);
@@ -425,7 +428,7 @@ public interface ProductMapper {
             FROM product p
             INNER JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
-            INNER JOIN category c ON c.id = p.category_id
+            INNER JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
             GROUP BY c.id, c.name
             ORDER BY c.name
@@ -438,7 +441,7 @@ public interface ProductMapper {
             FROM product p
             INNER JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
-            INNER JOIN family f ON f.id = p.family_id
+            INNER JOIN family f ON f.id = p.family_id AND f.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
             GROUP BY f.id, f.name
             ORDER BY f.name
@@ -452,7 +455,7 @@ public interface ProductMapper {
             INNER JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             INNER JOIN product_tag pt ON pt.product_id = p.id
-            INNER JOIN tag t ON t.id = pt.tag_id
+            INNER JOIN tag t ON t.id = pt.tag_id AND t.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
             GROUP BY t.id, t.name
             ORDER BY t.name
@@ -466,7 +469,7 @@ public interface ProductMapper {
             INNER JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             INNER JOIN product_supplier ps ON ps.product_id = p.id
-            INNER JOIN supplier s ON s.id = ps.supplier_id
+            INNER JOIN supplier s ON s.id = ps.supplier_id AND s.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
             GROUP BY s.id, s.name
             ORDER BY s.name

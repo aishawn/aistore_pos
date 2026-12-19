@@ -95,7 +95,7 @@ export function FilterMultiSelect({
           aria-haspopup="listbox"
           aria-controls={listboxId}
           onClick={() => setOpen((v) => !v)}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-[13px] text-[var(--oh-text)] outline-none focus:border-[var(--oh-orange)] focus:ring-1 focus:ring-[var(--oh-orange)]"
+          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-between rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15"
         >
         <span className={values.length === 0 ? "text-[var(--oh-muted)]" : "text-[var(--oh-text)]"}>{display}</span>
           <SelectChevronIcon size={14} className="shrink-0 text-[var(--oh-muted)]" />
@@ -105,7 +105,7 @@ export function FilterMultiSelect({
             type="button"
             aria-label={`Clear ${label}`}
             onClick={() => onChange([])}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
           >
             <XIcon size={14} />
           </button>

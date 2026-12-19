@@ -348,11 +348,15 @@ export function RegisterSellCartAside({
             </button>
           </div>
         )}
-        {showFinaliseHint && (
-          <p role="status" className="mb-2 text-xs font-medium text-amber-800">
-            {finaliseLabel}
-          </p>
-        )}
+        {/* Keep the status line's height reserved. "Calculating…" must not
+            push the totals and finalise button up and down while a quote loads. */}
+        <div className="mb-2 h-[18px] overflow-hidden" aria-live="polite">
+          {showFinaliseHint && (
+            <p role="status" title={finaliseLabel} className="truncate text-xs font-medium leading-[18px] text-amber-800">
+              {finaliseLabel}
+            </p>
+          )}
+        </div>
         <div className="flex items-end justify-between gap-3">
           <span className="text-[13px] font-semibold uppercase tracking-wider text-[var(--oh-muted)]">Total</span>
           <p className="text-[32px] font-bold leading-none text-[var(--oh-text)]">

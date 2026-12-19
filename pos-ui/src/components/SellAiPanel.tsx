@@ -65,16 +65,29 @@ function mobileFloatBottomInset(pathname: string, compactRegister: boolean): num
   return compactRegister ? 108 : 88;
 }
 
-function loadAnchor(): FloatAnchor {
-  try {
-    const raw = sessionStorage.getItem(FLOAT_POS_KEY);
-    if (!raw) return defaultAnchor();
-    const parsed = JSON.parse(raw) as FloatAnchor;
-    if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) return parsed;
-  } catch {
-    /* ignore */
+function loadAnchor(): FloatAnchor | null {
+  const stores: Storage[] = [];
+  try { stores.push(window.localStorage); } catch { /* unavailable */ }
+  try { stores.push(window.sessionStorage); } catch { /* unavailable */ }
+  for (const storage of stores) {
+    try {
+      const raw = storage.getItem(FLOAT_POS_KEY);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as FloatAnchor;
+      if (Number.isFinite(parsed?.x) && Number.isFinite(parsed?.y)) return parsed;
+    } catch {
+      /* Try the next storage; unavailable storage must not break the launcher. */
+    }
   }
-  return defaultAnchor();
+  return null;
+}
+
+function saveAnchor(anchor: FloatAnchor) {
+  try {
+    window.localStorage.setItem(FLOAT_POS_KEY, JSON.stringify(anchor));
+  } catch {
+    /* Position remains usable for this mount without browser storage. */
+  }
 }
 
 function clampAnchor(anchor: FloatAnchor, width: number, height: number, bottomInset = 8): FloatAnchor {
@@ -692,15 +705,16 @@ export function SellAiPanel({
     const compactRegister = pathname === "/register/classic" && mobile;
     const size = mobile ? 44 : 64;
     const bottomInset = mobile ? mobileFloatBottomInset(pathname, compactRegister) : 8;
-    const savedAnchor = mobile ? defaultAnchor(bottomInset) : loadAnchor();
-    const safeAnchor = findClearAnchor(savedAnchor, size, size, bottomInset);
+    const savedAnchor = loadAnchor();
+    const preferredAnchor = savedAnchor ?? defaultAnchor(bottomInset);
+    // Only auto-place when there is no remembered position. A position the user
+    // chose (or saw on a previous page) must not be moved by obstacle scanning.
+    const safeAnchor = savedAnchor
+      ? clampAnchor(preferredAnchor, size, size, bottomInset)
+      : findClearAnchor(preferredAnchor, size, size, bottomInset);
     setAnchor(safeAnchor);
-    if (safeAnchor.x !== savedAnchor.x || safeAnchor.y !== savedAnchor.y) {
-      try {
-        sessionStorage.setItem(FLOAT_POS_KEY, JSON.stringify(safeAnchor));
-      } catch {
-        // The route-specific position still applies for this mount.
-      }
+    if (!savedAnchor || safeAnchor.x !== savedAnchor.x || safeAnchor.y !== savedAnchor.y) {
+      saveAnchor(safeAnchor);
     }
   }, [pathname]);
 
@@ -716,12 +730,9 @@ export function SellAiPanel({
         const compactRegister = pathname === "/register/classic" && mobile;
         const size = mobile ? 44 : 64;
         const bottomInset = mobile ? mobileFloatBottomInset(pathname, compactRegister) : 8;
-        const next = findClearAnchor(prev, size, size, bottomInset);
-        try {
-          sessionStorage.setItem(FLOAT_POS_KEY, JSON.stringify(next));
-        } catch {
-          // Dragging still works when browser storage is unavailable.
-        }
+        const next = clampAnchor(prev, size, size, bottomInset);
+        if (next.x === prev.x && next.y === prev.y) return prev;
+        saveAnchor(next);
         return next;
       });
     }
@@ -790,21 +801,16 @@ export function SellAiPanel({
       /* already released */
     }
     if (moved) {
-      requestAnimationFrame(() => {
+      setAnchor((prev) => {
         const el = floatRef.current;
-        if (!el) return;
-        setAnchor((prev) => {
-          const mobile = window.matchMedia("(max-width: 767px)").matches;
-          const compactRegister = pathname === "/register/classic" && mobile;
-          const bottomInset = mobile ? mobileFloatBottomInset(pathname, compactRegister) : 8;
-          const next = findClearAnchor(prev, el.offsetWidth, el.offsetHeight, bottomInset);
-          try {
-            sessionStorage.setItem(FLOAT_POS_KEY, JSON.stringify(next));
-          } catch {
-            // Position remains usable for this mount without browser storage.
-          }
-          return next;
-        });
+        const mobile = window.matchMedia("(max-width: 767px)").matches;
+        const compactRegister = pathname === "/register/classic" && mobile;
+        const bottomInset = mobile ? mobileFloatBottomInset(pathname, compactRegister) : 8;
+        // Honour the release point. Only clamp it when it is outside the viewport;
+        // never run the obstacle scan and jump away from the user's position.
+        const next = clampAnchor(prev, el?.offsetWidth ?? (mobile ? 44 : 64), el?.offsetHeight ?? (mobile ? 44 : 64), bottomInset);
+        saveAnchor(next);
+        return next;
       });
     }
     return moved;

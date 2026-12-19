@@ -15,6 +15,12 @@ describe("quoteOdooPosOrder", () => {
 });
 
 describe("mapNativeProduct cost provenance", () => {
+  it("normalises a float-artefact shelf price to cents", () => {
+    const product = mapNativeProduct({ id: 1, name: "Wine", price: 16.989999771118164 });
+    assert.equal(product.list_price, 16.99);
+    assert.equal(product.price_included, 16.99);
+  });
+
   it("does not call a POS cost Shopfront cost without source timestamp evidence", () => {
     const product = mapNativeProduct({ id: 1, name: "Wine", cost: 10.35, caseQuantity: 6 });
     assert.equal(product.standard_price, 10.35);

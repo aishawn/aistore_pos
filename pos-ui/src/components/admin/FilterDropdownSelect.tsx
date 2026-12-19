@@ -14,12 +14,16 @@ export function FilterDropdownSelect({
   options,
   value,
   onChange,
+  disabled = false,
+  ariaBusy = false,
 }: {
   label: string;
   placeholder?: string;
   options: SelectOption[];
   value: string;
   onChange: (value: string) => void;
+  disabled?: boolean;
+  ariaBusy?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -63,7 +67,7 @@ export function FilterDropdownSelect({
 
   return (
     <div ref={wrapRef} className="relative flex min-w-0 flex-1 flex-col font-sans">
-      <span className="mb-1.5 text-[13px] font-medium text-[var(--oh-text-secondary)]">{label}</span>
+      <span className="mb-1 block h-4 truncate whitespace-nowrap text-[13px] font-medium leading-4 text-[var(--oh-text-secondary)]">{label}</span>
       <div className="flex items-center gap-1.5">
         <button
           ref={triggerRef}
@@ -72,6 +76,8 @@ export function FilterDropdownSelect({
           aria-expanded={open}
           aria-haspopup="listbox"
           aria-controls={listboxId}
+          aria-busy={ariaBusy || undefined}
+          disabled={disabled}
           onClick={() => setOpen((v) => !v)}
           onKeyDown={(event) => {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -79,7 +85,7 @@ export function FilterDropdownSelect({
               setOpen(true);
             }
           }}
-          className="flex min-h-11 min-w-0 flex-1 items-center justify-between rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-[14px] text-[var(--oh-text)] outline-none focus:border-[var(--oh-orange)] focus:ring-1 focus:ring-[var(--oh-orange)]"
+          className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center justify-between rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 disabled:cursor-not-allowed disabled:opacity-60"
         >
           <span className={value ? "truncate text-[var(--oh-text)]" : "truncate text-[var(--oh-placeholder)]"}>{display}</span>
           <SelectChevronIcon size={14} className="shrink-0 text-[var(--oh-muted)]" />
@@ -89,7 +95,7 @@ export function FilterDropdownSelect({
             type="button"
             aria-label={`Clear ${label}`}
             onClick={() => onChange("")}
-            className="grid h-11 w-11 shrink-0 place-items-center rounded-md text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
           >
             <XIcon size={14} />
           </button>
@@ -130,7 +136,7 @@ export function FilterDropdownSelect({
                 closeMenu();
               }}
               className={cn(
-                "flex min-h-11 w-full items-center px-3 py-2 text-left text-[14px] text-[var(--oh-text)] hover:bg-[var(--oh-surface-muted)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]",
+                "flex min-h-11 w-full cursor-pointer items-center px-3 py-2 text-left text-sm text-[var(--oh-text)] hover:bg-[var(--oh-surface-muted)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]",
                 value === o.value && "bg-[var(--oh-surface-muted)] font-medium",
               )}
             >

@@ -33,6 +33,7 @@ import { StockListPage } from "@/components/admin/StockListPage";
 import { CostReconciliationPanel } from "@/components/CostReconciliationPanel";
 import { ClassificationsPanel } from "@/components/admin/ClassificationsPanel";
 import { FilterMultiSelect } from "@/components/admin/FilterMultiSelect";
+import { FilterDropdownSelect } from "@/components/admin/FilterDropdownSelect";
 import { OdooStocktakePanel } from "@/components/admin/OdooStocktakePanel";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useShopfrontSyncRefresh } from "@/hooks/useShopfrontSyncRefresh";
@@ -764,12 +765,17 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     const form = new FormData(event.currentTarget);
     const name = String(form.get("name") ?? "").trim();
     const price = Number(form.get("list_price"));
+    const caseQuantity = Number(form.get("case_quantity"));
     if (!name) {
       setCreateError("Enter a product name.");
       return;
     }
     if (!Number.isFinite(price) || price < 0 || price > 1_000_000) {
       setCreateError("Enter a sale price between 0 and 1,000,000.");
+      return;
+    }
+    if (!Number.isInteger(caseQuantity) || caseQuantity < 1) {
+      setCreateError("Enter a case quantity of 1 or more.");
       return;
     }
     setCreatingProduct(true);
@@ -779,6 +785,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
       await createRetailProduct({
         name,
         list_price: price,
+        caseQuantity,
         default_code: String(form.get("default_code") ?? "").trim(),
         barcode: String(form.get("barcode") ?? "").trim(),
         pos_categ_ids: form.getAll("pos_categ_ids").map(Number),
@@ -922,25 +929,42 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                   values={brandIds}
                   onChange={(values) => { requestRevision.current += 1; setLoading(true); setBrandIds(values); }}
                 />
-                <select aria-label="Filter by category" aria-busy={categoryLoading} value={categoryId ?? ""} onChange={(event) => selectCategory(event.target.value)} disabled={categoryLoading} className="h-11 min-w-0 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 disabled:opacity-60">
-                  <option value="">Category</option>
-                  {(filterOptions?.categories ?? []).map((option) => {
-                    const id = parseFilterOptionId(option.id);
-                    return id ? <option key={option.id} value={id}>{option.name}</option> : null;
-                  })}
-                </select>
-                <select aria-label="Filter by family" aria-busy={categoryLoading} value={familyId ?? ""} onChange={(event) => { requestRevision.current += 1; setLoading(true); setFamilyId(event.target.value ? parseFilterOptionId(event.target.value) : null); }} disabled={categoryLoading} className="h-11 min-w-0 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 disabled:opacity-60">
-                  <option value="">Family</option>
-                  {(filterOptions?.families ?? []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                </select>
-                <select aria-label="Filter by tag" aria-busy={categoryLoading} value={tagId ?? ""} onChange={(event) => { requestRevision.current += 1; setLoading(true); setTagId(event.target.value ? parseFilterOptionId(event.target.value) : null); }} disabled={categoryLoading} className="h-11 min-w-0 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 disabled:opacity-60">
-                  <option value="">Tag</option>
-                  {(filterOptions?.tags ?? []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                </select>
-                <select aria-label="Filter by supplier" aria-busy={categoryLoading} value={supplierId ?? ""} onChange={(event) => { requestRevision.current += 1; setLoading(true); setSupplierId(event.target.value ? parseFilterOptionId(event.target.value) : null); }} disabled={categoryLoading} className="h-11 min-w-0 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 disabled:opacity-60">
-                  <option value="">Supplier</option>
-                  {(filterOptions?.suppliers ?? []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                </select>
+                <FilterDropdownSelect
+                  label="Category"
+                  placeholder="Category"
+                  options={(filterOptions?.categories ?? []).map((option) => ({ value: option.id, label: option.name }))}
+                  value={categoryId ? String(categoryId) : ""}
+                  onChange={selectCategory}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+                <FilterDropdownSelect
+                  label="Family"
+                  placeholder="Family"
+                  options={(filterOptions?.families ?? []).map((option) => ({ value: option.id, label: option.name }))}
+                  value={familyId ? String(familyId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setFamilyId(parseFilterOptionId(value)); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+                <FilterDropdownSelect
+                  label="Tag"
+                  placeholder="Tag"
+                  options={(filterOptions?.tags ?? []).map((option) => ({ value: option.id, label: option.name }))}
+                  value={tagId ? String(tagId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setTagId(parseFilterOptionId(value)); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+                <FilterDropdownSelect
+                  label="Supplier"
+                  placeholder="Supplier"
+                  options={(filterOptions?.suppliers ?? []).map((option) => ({ value: option.id, label: option.name }))}
+                  value={supplierId ? String(supplierId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setSupplierId(parseFilterOptionId(value)); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
                 <FilterMultiSelect
                   label="Status"
                   placeholder="Status"
@@ -957,12 +981,13 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
               </div>
               {moreFiltersOpen && (
                 <div className="grid items-end gap-3 rounded-lg border border-[var(--oh-border)] bg-white p-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <label className="grid gap-1 text-xs font-medium text-[var(--oh-muted)]">Type
-                    <select aria-label="Filter by product type" value={productType ?? ""} onChange={(event) => { requestRevision.current += 1; setLoading(true); setProductType(event.target.value || null); }} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
-                      <option value="">All types</option>
-                      {(filterOptions?.types ?? []).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                    </select>
-                  </label>
+                  <FilterDropdownSelect
+                    label="Type"
+                    placeholder="All types"
+                    options={(filterOptions?.types ?? []).map((option) => ({ value: option.id, label: option.name }))}
+                    value={productType ?? ""}
+                    onChange={(value) => { requestRevision.current += 1; setLoading(true); setProductType(value || null); }}
+                  />
                   <FilterMultiSelect
                     label="Retail Tax Rate"
                     placeholder="Any retail tax"
@@ -977,13 +1002,16 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                     values={costTaxRateIds}
                     onChange={(values) => { requestRevision.current += 1; setLoading(true); setCostTaxRateIds(values); }}
                   />
-                  <label className="grid gap-1 text-xs font-medium text-[var(--oh-muted)]">Is Vii gift card
-                    <select aria-label="Filter by Vii gift card products" value={viiGiftCard} onChange={(event) => { requestRevision.current += 1; setLoading(true); setViiGiftCard(event.target.value as "ignore" | "yes" | "no"); }} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
-                      <option value="ignore">Ignore</option>
-                      <option value="yes">Yes</option>
-                      <option value="no">No</option>
-                    </select>
-                  </label>
+                  <FilterDropdownSelect
+                    label="Is Vii gift card"
+                    placeholder="Ignore"
+                    options={[
+                      { value: "yes", label: "Yes" },
+                      { value: "no", label: "No" },
+                    ]}
+                    value={viiGiftCard === "ignore" ? "" : viiGiftCard}
+                    onChange={(value) => { requestRevision.current += 1; setLoading(true); setViiGiftCard((value || "ignore") as "ignore" | "yes" | "no"); }}
+                  />
                 </div>
               )}
             </div>
@@ -1088,7 +1116,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                       {inventoryColumns.includes("price") && <td className="px-4 py-3 text-right font-semibold tabular-nums text-[var(--oh-text)]">{!inventoryReport ? sourceUnavailable ? <span className="font-normal text-[var(--oh-muted)]">Price unavailable</span> : typeof product.shopfront_price === "number" ? <>{money(product.shopfront_price)}</> : <span className="font-normal text-[var(--oh-muted)]">No shelf price</span> : <CataloguePrice product={product} />}{!inventoryReport && product.shopfront_price_tiers?.length ? <span className="mt-1 block text-[11px] font-normal text-[var(--oh-muted)]" title="Volume price tiers">{product.shopfront_price_tiers.slice(0, 2).map((tier) => { const priceEx = Number(tier.priceEx ?? tier.price_ex); return `${quantity(Number(tier.quantity) || 1)}+ ${money(Number(tier.price) || 0)}${Number.isFinite(priceEx) ? ` · ex tax ${money(priceEx)}` : ""}`; }).join(" · ")}</span> : null}</td>}
                       {inventoryReport && inventoryColumns.includes("pos") && <td className="px-4 py-3">{product.available_in_pos ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">Available</span> : <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Hidden</span>}</td>}
                       {!inventoryReport && <td className="px-4 py-3"><div className="flex min-w-[140px] flex-col items-center gap-1" title={`${performanceSourceLabel(product.performance_source)} · units sold per day over the past 30 days`}><Sparkline points={product.performance_30d ?? []} width={132} height={36} /><span className="text-[11px] tabular-nums text-[var(--oh-muted)]">{product.performance_30d ? `${quantity(product.performance_30d.reduce((sum, point) => sum + point, 0))} units · 30d ${performanceSourceLabel(product.performance_source)}` : "Performance unavailable"}</span></div></td>}
-                      {!inventoryReport && <td className="px-4 py-3 text-right"><div className="flex items-center justify-end gap-2"><button type="button" onClick={() => setViewingProduct(product)} aria-label={`View ${label}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Eye size={15} /> View</button>{(product.shopfront_source_duplicate_count ?? 0) > 1 ? <span className="text-xs text-amber-800">Review mapping</span> : <><button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Edit ${label}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Pencil size={14} /> Edit</button><button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Delete ${label}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Trash2 size={14} /> Delete</button></>}</div></td>}
+                      {!inventoryReport && <td className="px-4 py-3 text-right"><div className="flex items-center justify-end gap-2"><button type="button" onClick={() => setViewingProduct(product)} aria-label={`View ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Eye size={15} /> View</button>{(product.shopfront_source_duplicate_count ?? 0) > 1 ? <span className="text-xs text-amber-800">Review mapping</span> : <><button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Edit ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Pencil size={14} /> Edit</button><button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Delete ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Trash2 size={14} /> Delete</button></>}</div></td>}
                     </tr>
                   );
                 })}
@@ -1137,7 +1165,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                     </dl>
                     <CatalogueIssues product={product} /><footer className="mt-2 flex items-center justify-between gap-3 border-t border-[var(--oh-border)] pt-2">
                       {(!inventoryReport || inventoryColumns.includes("pos")) && (product.available_in_pos ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">Available in POS</span> : <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Hidden from POS</span>)}
-                      {!inventoryReport && ((product.shopfront_source_duplicate_count ?? 0) > 1 ? <span className="text-xs text-amber-800">Review source mapping</span> : <button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Edit ${label}`} className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] transition-colors hover:border-[var(--oh-primary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"><Pencil size={14} /> Edit</button>)}
+                      {!inventoryReport && ((product.shopfront_source_duplicate_count ?? 0) > 1 ? <span className="text-xs text-amber-800">Review source mapping</span> : <button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Edit ${label}`} className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] transition-colors hover:border-[var(--oh-primary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"><Pencil size={14} /> Edit</button>)}
                     </footer>
                   </article>
                 );
@@ -1178,7 +1206,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
           <form onSubmit={(event) => void saveProduct(event)} className="mt-5 grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Base sale price (AUD)
-                <input ref={productEditPriceInputRef} name="list_price" type="number" min="0" max="1000000" step="0.01" required defaultValue={editingProduct.list_price} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
+                <input ref={productEditPriceInputRef} name="list_price" type="number" min="0" max="1000000" step="0.01" required defaultValue={Number(editingProduct.list_price).toFixed(2)} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
               </label>
               <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">SKU
                 <input name="default_code" maxLength={64} defaultValue={editingProduct.default_code || ""} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
@@ -1262,15 +1290,20 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Base sale price (AUD)
-                <input name="list_price" type="number" min="0" max="1000000" step="0.01" required defaultValue="0" className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
+                <input name="list_price" type="number" min="0" max="1000000" step="0.01" required defaultValue="0.00" className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
               </label>
               <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">SKU
                 <input name="default_code" maxLength={64} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
               </label>
             </div>
-            <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Barcode
-              <input name="barcode" maxLength={64} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
-            </label>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Barcode
+                <input name="barcode" maxLength={64} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
+              </label>
+              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Case quantity <span className="text-red-700">*</span>
+                <input name="case_quantity" type="number" min="1" step="1" required defaultValue="1" className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
+              </label>
+            </div>
             <label className="grid gap-2 text-sm font-medium text-[var(--oh-text)]">Product image <span className="text-xs font-normal text-[var(--oh-muted)]">Optional · use a real product or package photo</span>
               <input name="product_image" type="file" accept="image/jpeg,image/png,image/webp" className="min-w-0 text-xs file:mr-2 file:min-h-10 file:rounded-md file:border-0 file:bg-[var(--oh-surface)] file:px-3 file:font-semibold file:text-[var(--oh-text)]" />
             </label>

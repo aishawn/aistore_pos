@@ -26,7 +26,9 @@ export type NativeProductRow = {
 export function mapNativeProduct(product: NativeProductRow): RetailProductRecord {
   const barcode = product.barcodes?.find((row) => row.code)?.code || false;
   const priceKnown = product.price != null && Number.isFinite(Number(product.price));
-  const price = priceKnown ? Number(product.price) : 0;
+  // Shelf prices are cents. The API may carry a six-decimal derived value; the
+  // edit form must show 16.99 rather than a JavaScript float artefact.
+  const price = priceKnown ? Math.round(Number(product.price) * 100) / 100 : 0;
   const cost = product.cost == null ? null : Number(product.cost);
   const sourceUpdatedAt = product.shopfrontSourceUpdatedAt?.trim() || null;
   const status = (product.status || "ACTIVE").toUpperCase();

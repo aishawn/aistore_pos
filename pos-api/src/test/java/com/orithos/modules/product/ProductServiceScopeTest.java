@@ -60,6 +60,36 @@ class ProductServiceScopeTest {
     }
 
     @Test
+    void createAcceptsACategoryOwnedByTheAuthenticatedOutlet() {
+        Product product = new Product();
+        product.setName("Test Product");
+        product.setCaseQuantity(BigDecimal.ONE);
+        product.setCategoryId(99L);
+        when(mapper.countActiveByNameForOutlet("Test Product", OUTLET_ID)).thenReturn(0L);
+        when(mapper.findCategoryOutletId(99L)).thenReturn(OUTLET_ID);
+
+        service.create(product);
+
+        verify(mapper).findCategoryOutletId(99L);
+        verify(mapper).insert(product);
+    }
+
+    @Test
+    void createRejectsACategoryOwnedByAnotherOutlet() {
+        Product product = new Product();
+        product.setName("Test Product");
+        product.setCaseQuantity(BigDecimal.ONE);
+        product.setCategoryId(99L);
+        when(mapper.countActiveByNameForOutlet("Test Product", OUTLET_ID)).thenReturn(0L);
+        when(mapper.findCategoryOutletId(99L)).thenReturn(71L);
+
+        BusinessException error = assertThrows(BusinessException.class, () -> service.create(product));
+        assertEquals(40000, error.getCode());
+
+        verify(mapper, never()).insert(any());
+    }
+
+    @Test
     void updateRejectsProductsOutsideTheAuthenticatedOutlet() {
         Product product = new Product();
         product.setId(PRODUCT_ID);
