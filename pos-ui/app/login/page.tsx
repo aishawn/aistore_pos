@@ -221,7 +221,7 @@ export default function LoginPage() {
                 <ChevronDown
                   size={18}
                   aria-hidden="true"
-                  className="pointer-events-none absolute right-[13px] top-1/2 -translate-y-1/2 text-[var(--oh-placeholder)]"
+                  className="pointer-events-none absolute right-[18px] top-1/2 -translate-y-1/2 text-[var(--oh-placeholder)]"
                 />
               </span>
             ) : (
