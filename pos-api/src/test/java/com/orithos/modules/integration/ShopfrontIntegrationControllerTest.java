@@ -908,6 +908,29 @@ class ShopfrontIntegrationControllerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void nativeTradingClosureDataReturnsTheOutletClosureCalendar() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("FROM shopfront_store_mapping"), eq("skr")))
+                .thenReturn(List.of(Map.of("outlet_id", 48L, "shopfront_outlet", "skr", "enabled", true)));
+        when(jdbc.queryForObject(contains("COUNT(*)"), eq(Integer.class), any(Object[].class))).thenReturn(1);
+        when(jdbc.queryForList(contains("FROM ai_forecast_trading_closure"), any(Object[].class)))
+                .thenReturn(List.of(Map.of("calendar_date", "2026-12-25",
+                        "source", "INFERRED_GOOD_FRIDAY_AND_CHRISTMAS", "outlet_id", "48")));
+        var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true);
+
+        var result = controller.nativeData("token", "skr", "trading_closures", 1, 100);
+
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) result.data().get("data");
+        assertEquals(1, rows.size());
+        assertEquals("2026-12-25", rows.get(0).get("calendar_date"));
+        assertEquals("INFERRED_GOOD_FRIDAY_AND_CHRISTMAS", rows.get(0).get("source"));
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForList(contains("FROM ai_forecast_trading_closure"), args.capture());
+        assertArrayEquals(new Object[]{48L, 100, 0}, args.getValue());
+    }
+
+    @Test
     void productImportDoesNotPersistSourceMirrorRows() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForList(contains("shopfront_store_mapping"), eq("skr")))

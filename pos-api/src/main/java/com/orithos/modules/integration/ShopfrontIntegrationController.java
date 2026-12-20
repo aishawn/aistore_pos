@@ -2380,8 +2380,8 @@ public class ShopfrontIntegrationController {
         if (inventoryDays < 0 || inventoryDays > 365) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "inventoryDays must be between 0 and 365");
         }
-        if (!Set.of("products", "product_costs", "inventory", "inventory_history", "sales", "sale_items", "payments", "purchase_orders", "purchase_receipts", "promotions").contains(type)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type must be products, product_costs, inventory, inventory_history, sales, sale_items, payments, purchase_orders, purchase_receipts, or promotions");
+        if (!Set.of("products", "product_costs", "inventory", "inventory_history", "sales", "sale_items", "payments", "purchase_orders", "purchase_receipts", "promotions", "trading_closures").contains(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type must be products, product_costs, inventory, inventory_history, sales, sale_items, payments, purchase_orders, purchase_receipts, promotions, or trading_closures");
         }
         ensureMappingTable();
         ensureShadowTables();
@@ -2583,6 +2583,13 @@ public class ShopfrontIntegrationController {
                     + "ORDER BY r.received_at, r.id LIMIT ? OFFSET ?";
             countArgs = new Object[]{storeKey, outletId};
             rowArgs = new Object[]{storeKey, storeKey, outletId, size, (page - 1) * size};
+        } else if ("trading_closures".equals(type)) {
+            countSql = "SELECT COUNT(*) FROM ai_forecast_trading_closure WHERE outlet_id=?";
+            rowsSql = "SELECT calendar_date::text AS calendar_date, source, outlet_id::text AS outlet_id "
+                    + "FROM ai_forecast_trading_closure WHERE outlet_id=? "
+                    + "ORDER BY calendar_date LIMIT ? OFFSET ?";
+            countArgs = new Object[]{outletId};
+            rowArgs = new Object[]{outletId, size, (page - 1) * size};
         } else {
             countSql = "SELECT COUNT(*) FROM sale_payment sp JOIN sale s ON s.id=sp.sale_id AND s.outlet_id=sp.outlet_id "
                     + "WHERE s.outlet_id=? AND s.source_system='shopfront'";
