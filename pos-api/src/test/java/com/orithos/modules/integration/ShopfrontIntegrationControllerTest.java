@@ -707,6 +707,65 @@ class ShopfrontIntegrationControllerTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void nativePromotionDataReturnsSanitisedFlattenedOffersAndPagesDeterministically() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("FROM shopfront_store_mapping"), eq("skr")))
+                .thenReturn(List.of(Map.of("outlet_id", 48L, "shopfront_outlet", "skr", "enabled", true)));
+        String promotions = """
+                [{
+                  "id": "promo-1", "name": "Two for $22", "active": true,
+                  "start": "2026-11-01T13:00:00+0000", "end": "2027-02-07T12:59:59+0000",
+                  "clientId": "must-not-leave", "customerGroups": [{"id": "also-private"}],
+                  "promotionCategory": {"name": "Cellar Savers"},
+                  "criteria": [{
+                    "type": "SELL_TOTAL", "buyAmount": 2, "buyAmountMax": null,
+                    "buyAmountType": "QUANTITY", "quantityType": "EXACT", "discountAmount": 6,
+                    "minQuantity": null, "optional": false, "mixedOnly": false,
+                    "excludePricePoints": false, "excludeCountQuantity": false,
+                    "discountEverydayPromotions": false,
+                    "items": [
+                      {"exclude": false, "rebate": 0, "item": {"id": "sku-1", "mdbId": 160740,
+                        "name": "Red Bull", "__typename": "Product"}},
+                      {"exclude": true, "rebate": 0, "item": {"id": "sku-2", "mdbId": 599,
+                        "name": "Red Bull Zero", "__typename": "Product"}}
+                    ]
+                  }]
+                }]
+                """;
+        when(jdbc.queryForList(contains("FROM shopfront_promotion_snapshot"), eq(48L)))
+                .thenReturn(List.of(Map.of(
+                        "snapshot_at", "2026-12-20T03:16:04.84855Z",
+                        "promotions", promotions)));
+        var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true);
+
+        var first = controller.nativeData("token", "skr", "promotions", 1, 1);
+        List<Map<String, Object>> rows = (List<Map<String, Object>>) first.data().get("data");
+        assertEquals(1, rows.size());
+        assertEquals(2, first.data().get("total"));
+        assertEquals("2026-12-20T03:16:04.84855Z", first.data().get("snapshot_at"));
+        Map<String, Object> offered = rows.get(0);
+        assertEquals("promo-1", offered.get("promotion_id"));
+        assertEquals("sku-1", offered.get("source_product_id"));
+        assertEquals(0, offered.get("criteria_index"));
+        assertEquals(0, offered.get("offer_index"));
+        assertEquals("2026-11-01T13:00:00+0000", offered.get("starts_at"));
+        assertEquals(new BigDecimal("6"), offered.get("discount_amount"));
+        assertEquals(Boolean.FALSE, offered.get("item_exclude"));
+        assertFalse(offered.containsKey("clientId"));
+        assertFalse(offered.containsKey("customerGroups"));
+        assertFalse(offered.containsKey("raw_payload"));
+
+        var second = controller.nativeData("token", "skr", "promotions", 2, 1);
+        List<Map<String, Object>> secondRows = (List<Map<String, Object>>) second.data().get("data");
+        assertEquals(1, secondRows.size());
+        assertEquals("sku-2", secondRows.get(0).get("source_product_id"));
+        assertEquals(1, secondRows.get(0).get("offer_index"));
+        assertEquals(Boolean.TRUE, secondRows.get(0).get("item_exclude"));
+        verify(jdbc, times(2)).queryForList(contains("FROM shopfront_promotion_snapshot"), eq(48L));
+    }
+
+    @Test
     void nativeSaleItemDataReturnsStableSourceLineIdentityAndAmounts() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForList(contains("shopfront_store_mapping"), eq("skr")))

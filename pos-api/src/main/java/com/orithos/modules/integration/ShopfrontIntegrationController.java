@@ -37,6 +37,7 @@ import java.util.Set;
 
 import java.util.LinkedHashMap;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -2225,6 +2226,118 @@ public class ShopfrontIntegrationController {
                 "business_write", false);
     }
 
+    /**
+     * Read-only, sanitised projection of the latest Shopfront promotion
+     * snapshot for demand forecasting. One row is promotion x criterion x
+     * product item. Deliberately allow-lists only mechanics needed for the
+     * model: customer groups, client ids and the raw source payload never
+     * leave this method.
+     */
+    private Map<String, Object> nativePromotionData(String storeKey, long outletId, int page, int size) {
+        List<Map<String, Object>> snapshots = jdbc.queryForList(
+                "SELECT to_char(snapshot_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS snapshot_at, "
+                        + "promotions::text AS promotions FROM shopfront_promotion_snapshot "
+                        + "WHERE outlet_id=? ORDER BY snapshot_at DESC LIMIT 1",
+                outletId);
+        List<Map<String, Object>> offers = new ArrayList<>();
+        String snapshotAt = null;
+        if (!snapshots.isEmpty()) {
+            Map<String, Object> snapshot = snapshots.get(0);
+            snapshotAt = stringValue(snapshot.get("snapshot_at"));
+            JsonNode promotions;
+            try {
+                String raw = stringValue(snapshot.get("promotions"));
+                promotions = objectMapper.readTree(raw == null || raw.isBlank() ? "[]" : raw);
+            } catch (Exception error) {
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,
+                        "Promotion snapshot is not valid JSON");
+            }
+            if (promotions != null && promotions.isArray()) {
+                for (JsonNode promotion : promotions) {
+                    String promotionId = text(promotion, "id");
+                    if (promotionId == null || promotionId.isBlank()) {
+                        continue;
+                    }
+                    JsonNode criteria = promotion.path("criteria");
+                    if (!criteria.isArray()) {
+                        continue;
+                    }
+                    int criteriaIndex = 0;
+                    for (JsonNode criterion : criteria) {
+                        JsonNode items = criterion.path("items");
+                        int offerIndex = 0;
+                        if (items.isArray()) {
+                            for (JsonNode entry : items) {
+                                JsonNode item = entry.path("item");
+                                String skuId = text(item, "id");
+                                if (skuId == null || skuId.isBlank()) {
+                                    offerIndex++;
+                                    continue;
+                                }
+                                Map<String, Object> row = new LinkedHashMap<>();
+                                row.put("promotion_id", promotionId);
+                                row.put("promotion_name", text(promotion, "name"));
+                                row.put("snapshot_at", snapshotAt);
+                                row.put("starts_at", text(promotion, "start"));
+                                row.put("ends_at", text(promotion, "end"));
+                                row.put("active", promotionBoolean(promotion, "active"));
+                                row.put("promotion_category", text(promotion.path("promotionCategory"), "name"));
+                                row.put("criteria_type", text(criterion, "type"));
+                                row.put("criteria_index", criteriaIndex);
+                                row.put("offer_index", offerIndex);
+                                row.put("offer_key", promotionId + ":" + criteriaIndex + ":" + offerIndex);
+                                row.put("source_product_id", skuId);
+                                row.put("source_product_mdb_id", decimal(item, "mdbId"));
+                                row.put("source_product_name", text(item, "name"));
+                                row.put("source_item_type", text(item, "__typename"));
+                                row.put("buy_quantity", decimal(criterion, "buyAmount"));
+                                row.put("buy_quantity_max", decimal(criterion, "buyAmountMax"));
+                                row.put("buy_amount_type", text(criterion, "buyAmountType"));
+                                row.put("quantity_type", text(criterion, "quantityType"));
+                                row.put("discount_amount", decimal(criterion, "discountAmount"));
+                                row.put("min_quantity", decimal(criterion, "minQuantity"));
+                                row.put("optional", promotionBoolean(criterion, "optional"));
+                                row.put("mixed_only", promotionBoolean(criterion, "mixedOnly"));
+                                row.put("exclude_price_points", promotionBoolean(criterion, "excludePricePoints"));
+                                row.put("exclude_count_quantity", promotionBoolean(criterion, "excludeCountQuantity"));
+                                row.put("discount_everyday_promotions", promotionBoolean(criterion, "discountEverydayPromotions"));
+                                row.put("item_exclude", promotionBoolean(entry, "exclude"));
+                                row.put("rebate", decimal(entry, "rebate"));
+                                offers.add(row);
+                                offerIndex++;
+                            }
+                        }
+                        criteriaIndex++;
+                    }
+                }
+            }
+        }
+        offers.sort(Comparator
+                .comparing((Map<String, Object> row) -> String.valueOf(row.get("promotion_id")))
+                .thenComparingInt(row -> ((Number) row.get("criteria_index")).intValue())
+                .thenComparingInt(row -> ((Number) row.get("offer_index")).intValue()));
+        int total = offers.size();
+        long offset = (long) (page - 1) * size;
+        int from = (int) Math.min(total, offset);
+        int to = (int) Math.min(total, offset + size);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("store_key", storeKey);
+        result.put("type", "promotions");
+        result.put("page", page);
+        result.put("size", size);
+        result.put("data", new ArrayList<>(offers.subList(from, to)));
+        result.put("total", total);
+        result.put("snapshot_at", snapshotAt);
+        result.put("projection", "promotion_offer_v1");
+        result.put("source_of_truth", "shopfront_promotion_snapshot");
+        return result;
+    }
+
+    private Boolean promotionBoolean(JsonNode node, String field) {
+        JsonNode value = node == null ? null : node.get(field);
+        return value == null || value.isNull() ? null : value.asBoolean();
+    }
+
     @GetMapping("/snapshot")
     public ApiResult<Map<String, Object>> snapshot(
             @RequestHeader("X-Shopfront-Integration-Token") String supplied,
@@ -2267,8 +2380,8 @@ public class ShopfrontIntegrationController {
         if (inventoryDays < 0 || inventoryDays > 365) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "inventoryDays must be between 0 and 365");
         }
-        if (!Set.of("products", "product_costs", "inventory", "inventory_history", "sales", "sale_items", "payments", "purchase_orders", "purchase_receipts").contains(type)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type must be products, product_costs, inventory, inventory_history, sales, sale_items, payments, purchase_orders, or purchase_receipts");
+        if (!Set.of("products", "product_costs", "inventory", "inventory_history", "sales", "sale_items", "payments", "purchase_orders", "purchase_receipts", "promotions").contains(type)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "type must be products, product_costs, inventory, inventory_history, sales, sale_items, payments, purchase_orders, purchase_receipts, or promotions");
         }
         ensureMappingTable();
         ensureShadowTables();
@@ -2286,6 +2399,9 @@ public class ShopfrontIntegrationController {
         long outletId = longValue(mapping.get("outlet_id"));
         if (outletId <= 0) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "POS outlet mapping has no numeric outlet_id");
+        }
+        if ("promotions".equals(type)) {
+            return ApiResult.ok(nativePromotionData(storeKey, outletId, page, size));
         }
 
         String countSql;
