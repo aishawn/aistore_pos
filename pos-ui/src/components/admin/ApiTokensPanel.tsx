@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { LoaderCircle } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -84,6 +84,7 @@ export function ApiTokensPanel() {
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<CreatedToken | null>(null);
   const [copied, setCopied] = useState(false);
+  const createdPanelRef = useRef<HTMLDivElement | null>(null);
 
   const [auditTokenId, setAuditTokenId] = useState<number | null>(null);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
@@ -94,6 +95,14 @@ export function ApiTokensPanel() {
     const list = await api.get<ApiTokenView[]>("/api/api-tokens");
     setTokens(list);
   }, []);
+
+  useEffect(() => {
+    if (!created) return;
+    const panel = createdPanelRef.current;
+    if (!panel) return;
+    panel.scrollIntoView({ behavior: "smooth", block: "center" });
+    panel.focus({ preventScroll: true });
+  }, [created]);
 
   useEffect(() => {
     if (!allowed) return;
@@ -155,6 +164,7 @@ export function ApiTokensPanel() {
     setError(null);
     setNotice(null);
     setCopied(false);
+    let result: CreatedToken;
     try {
       const payload: {
         name: string;
@@ -169,18 +179,25 @@ export function ApiTokensPanel() {
       };
       if (minuteLimit !== undefined) payload.rateLimitPerMinute = minuteLimit;
       if (quota !== undefined) payload.dailyQuota = quota;
-      const result = await api.post<CreatedToken>("/api/api-tokens", payload);
-      setCreated(result);
-      setName("");
-      setSelectedScopes(new Set());
-      setExpiresInDays("365");
-      setRateLimitPerMinute("");
-      setDailyQuota("");
-      await refreshTokens();
+      result = await api.post<CreatedToken>("/api/api-tokens", payload);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not create the API token.");
-    } finally {
       setCreating(false);
+      return;
+    }
+    setCreated(result);
+    setName("");
+    setSelectedScopes(new Set());
+    setExpiresInDays("365");
+    setRateLimitPerMinute("");
+    setDailyQuota("");
+    setCreating(false);
+    try {
+      await refreshTokens();
+    } catch {
+      // The token exists and its secret is still in the confirmation panel, so
+      // a list reload failure must not look like a failed creation attempt.
+      setNotice("The token was created, but the token list could not be reloaded. Use Refresh to reload it.");
     }
   }
 
@@ -265,30 +282,6 @@ export function ApiTokensPanel() {
         <p role="status" className="mt-4 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text)]">
           {notice}
         </p>
-      )}
-
-      {created && (
-        <div className="mt-4 rounded-lg border border-[var(--oh-primary)] bg-[var(--oh-surface-elevated)] p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="text-sm font-semibold text-[var(--oh-text)]">
-              Copy “{created.view.name}” now
-            </div>
-            <button
-              type="button"
-              onClick={copyToken}
-              className="inline-flex min-h-9 items-center rounded border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:border-[var(--oh-primary)]"
-            >
-              {copied ? "Copied" : "Copy token"}
-            </button>
-          </div>
-          <code className="mt-3 block break-all rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-xs leading-5 text-[var(--oh-text)]">
-            {created.token}
-          </code>
-          <p className="mt-2 text-xs leading-5 text-[var(--oh-muted)]">
-            This is the only time the full token is displayed. Store it in your integration&apos;s secret
-            manager. Send it as <code className="text-[var(--oh-text)]">Authorization: Bearer &lt;token&gt;</code>.
-          </p>
-        </div>
       )}
 
       <form onSubmit={createToken} className="mt-5 grid gap-4 border-t border-[var(--oh-border)] pt-5">
@@ -387,6 +380,36 @@ export function ApiTokensPanel() {
           </button>
         </div>
       </form>
+
+      {created && (
+        <div
+          ref={createdPanelRef}
+          role="status"
+          aria-live="polite"
+          tabIndex={-1}
+          className="mt-5 rounded-lg border border-[var(--oh-primary)] bg-[var(--oh-surface-elevated)] p-4 outline-none"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-sm font-semibold text-[var(--oh-text)]">
+              Token created — copy “{created.view.name}” now
+            </div>
+            <button
+              type="button"
+              onClick={copyToken}
+              className="inline-flex min-h-9 items-center rounded border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:border-[var(--oh-primary)]"
+            >
+              {copied ? "Copied" : "Copy token"}
+            </button>
+          </div>
+          <code className="mt-3 block break-all rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-xs leading-5 text-[var(--oh-text)]">
+            {created.token}
+          </code>
+          <p className="mt-2 text-xs leading-5 text-[var(--oh-muted)]">
+            This is the only time the full token is displayed. Store it in your integration&apos;s secret
+            manager. Send it as <code className="text-[var(--oh-text)]">Authorization: Bearer &lt;token&gt;</code>.
+          </p>
+        </div>
+      )}
 
       <div className="mt-5 border-t border-[var(--oh-border)] pt-5">
         <div className="flex items-center justify-between gap-2">
