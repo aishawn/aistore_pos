@@ -100,8 +100,13 @@ export function ApiTokensPanel() {
     if (!created) return;
     const panel = createdPanelRef.current;
     if (!panel) return;
-    panel.scrollIntoView({ behavior: "smooth", block: "center" });
-    panel.focus({ preventScroll: true });
+    try {
+      panel.scrollIntoView({ behavior: "smooth", block: "center" });
+      panel.focus({ preventScroll: true });
+    } catch {
+      // The token has already been created. Browser focus or scroll support
+      // problems must not replace the confirmation with an error page.
+    }
   }, [created]);
 
   useEffect(() => {
