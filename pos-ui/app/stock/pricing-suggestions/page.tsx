@@ -1,13 +1,9 @@
 export const dynamic = "force-dynamic";
 export const fetchCache = "force-no-store";
 
-import { Suspense } from "react";
-import { AiShadowPage } from "@/components/ai/AiShadowPage";
+import { redirect } from "next/navigation";
 
-export default function PricingSuggestionsRoute() {
-  return (
-    <Suspense fallback={<div className="grid h-full place-items-center p-8 text-sm text-[var(--oh-muted)]">Loading pricing suggestions…</div>}>
-      <AiShadowPage pricingOnly />
-    </Suspense>
-  );
+/** Compatibility alias from the retired platform-pricing operator entry. */
+export default function LegacyPricingSuggestionsRoute() {
+  redirect("/stock/price-suggestions");
 }

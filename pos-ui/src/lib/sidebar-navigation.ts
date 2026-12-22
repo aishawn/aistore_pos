@@ -87,10 +87,10 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
         hint: "Forecast-driven replenishment, stock risks and draft RFQs",
       },
       {
-        label: "Pricing suggestions",
-        href: "/stock/pricing-suggestions",
+        label: "Price suggestions",
+        href: "/stock/price-suggestions",
         permission: "stock.replenishment",
-        hint: "Read-only pricing suggestions from the retail platform",
+        hint: "Target-margin review from Orithos cost, shelf price and recent sales",
       },
     ],
   },

@@ -71,23 +71,21 @@ type AiView = {
 };
 
 /**
- * Read-only advisory surface for the retail-platform shadow run.
+ * Admin-only, read-only benchmark for the retail-platform shadow run.
  *
  * <p>Every number comes from the platform snapshot; the POS ledger only adds
  * on-hand/on-order/lead time. There is deliberately no approve, edit, or order
  * action here — the owner reads, filters, and exports.
  */
-export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
-  pricingOnly?: boolean; adminBenchmark?: boolean;
-} = {}) {
+export function AiShadowPage() {
   const router = useRouter();
   const { ready, hasPermission, user } = useAuth();
-  const allowed = ready && hasPermission("stock.replenishment");
   const isAdmin = user?.isAdmin === true;
+  const allowed = ready && isAdmin && hasPermission("stock.replenishment");
   const [snapshot, setSnapshot] = useState<ShadowSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [tab, setTab] = useState<Tab>(pricingOnly ? "pricing" : "replenishment");
+  const [tab, setTab] = useState<Tab>("replenishment");
   const [query, setQuery] = useState("");
   const [risk, setRisk] = useState<RiskFilter>("ALL");
   const [criticalOnly, setCriticalOnly] = useState(false);
@@ -124,8 +122,8 @@ export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
   }, [allowed, load]);
 
   useEffect(() => {
-    if (ready && allowed && !pricingOnly && !isAdmin) router.replace("/stock/replenishment");
-  }, [allowed, isAdmin, pricingOnly, ready, router]);
+    if (ready && !isAdmin) router.replace("/stock/replenishment");
+  }, [isAdmin, ready, router]);
 
   useEffect(() => {
     try {
@@ -234,7 +232,7 @@ export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
   if (!ready) {
     return <p className="ai-shadow-status">Loading…</p>;
   }
-  if (!pricingOnly && !isAdmin) {
+  if (!isAdmin) {
     return <p className="ai-shadow-status" role="status">Redirecting to Replenishment…</p>;
   }
   if (!allowed) {
@@ -259,8 +257,9 @@ export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
           </Link>
           <h1>
             <Sparkles size={20} aria-hidden="true" />
-            {pricingOnly ? "Pricing suggestions" : adminBenchmark ? "AI shadow benchmark" : "AI suggestions"}
-            {pricingOnly ? <span className="ai-shadow-readonly">Read-only</span> : <><span className="ai-shadow-badge">{adminBenchmark ? "Benchmark" : "Shadow"}</span><span className="ai-shadow-readonly">Read-only</span></>}
+            AI shadow benchmark
+            <span className="ai-shadow-badge">Benchmark</span>
+            <span className="ai-shadow-readonly">Read-only</span>
           </h1>
           <p className="ai-shadow-meta">
             {snapshot?.asOf
@@ -301,8 +300,8 @@ export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
         <p className="ai-shadow-status" role="status">No shadow run recorded for this store yet.</p>
       ) : snapshot ? (
         <>
-          {!pricingOnly && <SummaryStrip snapshot={snapshot} />}
-          {!pricingOnly && <nav className="ai-shadow-tabs" aria-label="Suggestion type">
+          <SummaryStrip snapshot={snapshot} />
+          <nav className="ai-shadow-tabs" aria-label="Suggestion type">
             <button
               type="button"
               className={tab === "replenishment" ? "is-active" : undefined}
@@ -317,7 +316,7 @@ export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
             >
               Pricing <span>{pricingLines.length}</span>
             </button>
-          </nav>}
+          </nav>
 
           <div className="ai-shadow-toolbar">
             <label className="ai-shadow-search">
@@ -474,11 +473,7 @@ export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
           )}
 
           <p className="ai-shadow-note">
-            {pricingOnly
-              ? "Read-only pricing suggestions from the retail platform. Pricing is separate from replenishment and never creates a purchase order or changes a price automatically."
-              : adminBenchmark
-                ? "Administrator benchmark only · the retail-platform shadow run is a comparison view. The operator ordering path is Stock → Replenishment (native Draft RFQ)."
-                : "Read-only shadow data. Values are estimates from the retail platform and should be checked against the shelf before ordering. This page never creates purchase orders or changes prices."}
+            Administrator benchmark only · the retail-platform shadow run is a comparison view. The operator ordering path is Stock → Replenishment (native Draft RFQ); price review is Stock → Price suggestions.
           </p>
         </>
       ) : null}
