@@ -147,7 +147,9 @@ public class PriceSuggestionService {
                     outletId, pattern, pattern, pattern, pattern, pattern);
             total = value == null ? 0L : value;
         }
-        List<PriceSuggestionView> items = rows.stream().map(row -> evaluate(row, margin)).toList();
+        List<PriceSuggestionView> items = rows.stream()
+                .map(row -> evaluate(row, margin, vendorId, outletId))
+                .toList();
         return new PriceSuggestionPage(margin, items, total, safeOffset / size + 1, size,
                 Instant.now().toString(), ENGINE_VERSION);
     }
@@ -162,12 +164,16 @@ public class PriceSuggestionService {
     }
 
     static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget) {
+        return evaluate(row, marginTarget, 0L, 0L);
+    }
+
+    static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget, long vendorId, long outletId) {
         PriceSuggestionPolicy.Evaluation evaluation = PriceSuggestionPolicy.evaluate(
                 new PriceSuggestionPolicy.Input(row.type(), row.categoryName(), row.currentPrice(), row.cost(),
                         row.taxPercent(), row.onHand(), row.costSource()), marginTarget);
         boolean costsProvenance = "product_cost.landed_cost".equals(row.costSource());
         String vintage = row.vintage() == null || row.vintage().isBlank() ? null : row.vintage().trim();
-        return new PriceSuggestionView(
+        PriceSuggestionView withoutIdentity = new PriceSuggestionView(
                 row.id(), row.name(), row.sku() == null ? "" : row.sku(), row.abv(), row.volumeMl(), vintage,
                 "units", row.soldUnits(), row.onHand(), row.cost(), row.currentPrice(), evaluation.currentMargin(),
                 evaluation.suggestedPrice(), evaluation.suggestedMargin(), evaluation.status(), evaluation.reason(),
@@ -177,7 +183,20 @@ public class PriceSuggestionService {
                 costsProvenance ? row.costBasis() : null,
                 costsProvenance ? row.costObservedAt() : null,
                 costsProvenance ? row.costSampleUnits() : null,
-                row.taxPercent(), row.type(), row.categoryName());
+                row.taxPercent(), row.type(), row.categoryName(), null, null);
+        String inputsHash = PriceSuggestionIdentity.inputsHash(vendorId, outletId, marginTarget, withoutIdentity);
+        return new PriceSuggestionView(
+                withoutIdentity.id(), withoutIdentity.name(), withoutIdentity.sku(), withoutIdentity.abv(),
+                withoutIdentity.volumeMl(), withoutIdentity.vintage(), withoutIdentity.unit(),
+                withoutIdentity.soldUnits(), withoutIdentity.onHand(), withoutIdentity.cost(),
+                withoutIdentity.currentPrice(), withoutIdentity.currentMargin(), withoutIdentity.suggestedPrice(),
+                withoutIdentity.suggestedMargin(), withoutIdentity.status(), withoutIdentity.reason(),
+                withoutIdentity.reasonCodes(), withoutIdentity.currentNetPrice(), withoutIdentity.currentGst(),
+                withoutIdentity.suggestedNetPrice(), withoutIdentity.suggestedGst(),
+                withoutIdentity.currentListPrice(), withoutIdentity.suggestedListPrice(),
+                withoutIdentity.costSource(), withoutIdentity.costBasis(), withoutIdentity.costObservedAt(),
+                withoutIdentity.costSampleUnits(), withoutIdentity.taxPercent(), withoutIdentity.type(),
+                withoutIdentity.categoryName(), PriceSuggestionIdentity.suggestionId(inputsHash), inputsHash);
     }
 
     private static SuggestionRow mapRow(ResultSet rs) throws SQLException {

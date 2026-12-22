@@ -12,6 +12,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -168,5 +169,30 @@ class PriceSuggestionServiceTest {
         assertEquals("missing_cost", missing.status());
         assertNotNull(missing.reasonCodes());
         assertTrue(missing.reasonCodes().contains("COST_PERCENTAGE_UNSUPPORTED"));
+    }
+
+    @Test
+    void suggestionIdentityIsStableForIdenticalInputsAndChangesWithInputsOrScope() {
+        PriceSuggestionService.SuggestionRow row = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 5.0, 40.0);
+
+        PriceSuggestionView first = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
+        PriceSuggestionView same = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
+        assertEquals(first.inputsHash(), same.inputsHash());
+        assertEquals(first.suggestionId(), same.suggestionId());
+        assertEquals(64, first.inputsHash().length());
+        assertEquals("pr-" + first.inputsHash(), first.suggestionId());
+        assertEquals(67, first.suggestionId().length());
+
+        assertNotEquals(first.suggestionId(), PriceSuggestionService.evaluate(row, 0.35, 1L, 87L).suggestionId());
+        assertNotEquals(first.suggestionId(), PriceSuggestionService.evaluate(row, 0.30, 1L, 88L).suggestionId());
+        PriceSuggestionService.SuggestionRow changedPrice = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
+                10.5, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 5.0, 40.0);
+        assertNotEquals(first.suggestionId(),
+                PriceSuggestionService.evaluate(changedPrice, 0.30, 1L, 87L).suggestionId());
     }
 }

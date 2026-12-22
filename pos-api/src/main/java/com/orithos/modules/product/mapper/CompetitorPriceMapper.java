@@ -249,9 +249,10 @@ public interface CompetitorPriceMapper {
     @Insert("""
             INSERT INTO price_suggestion_interaction
               (vendor_id, outlet_id, product_id, user_id, event_type, current_price,
-               suggested_price, margin_target, page_generated_at)
+               suggested_price, margin_target, page_generated_at, suggestion_id, engine_version)
             SELECT #{vendorId}, #{outletId}, #{productId}, #{userId}, #{eventType},
-                   #{currentPrice}, #{suggestedPrice}, #{marginTarget}, #{pageGeneratedAt}
+                   #{currentPrice}, #{suggestedPrice}, #{marginTarget}, #{pageGeneratedAt},
+                   #{suggestionId}, #{engineVersion}
             WHERE EXISTS (
               SELECT 1 FROM product p JOIN outlet o ON o.id = p.outlet_id
               WHERE p.id = #{productId} AND p.outlet_id = #{outletId} AND o.vendor_id = #{vendorId}
@@ -264,7 +265,9 @@ public interface CompetitorPriceMapper {
                                     @Param("currentPrice") BigDecimal currentPrice,
                                     @Param("suggestedPrice") BigDecimal suggestedPrice,
                                     @Param("marginTarget") BigDecimal marginTarget,
-                                    @Param("pageGeneratedAt") LocalDateTime pageGeneratedAt);
+                                    @Param("pageGeneratedAt") LocalDateTime pageGeneratedAt,
+                                    @Param("suggestionId") String suggestionId,
+                                    @Param("engineVersion") String engineVersion);
 
     @Select("""
             SELECT EXISTS (SELECT 1 FROM outlet_competitor_source

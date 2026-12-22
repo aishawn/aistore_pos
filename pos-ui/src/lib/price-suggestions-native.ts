@@ -52,6 +52,9 @@ export type PriceSuggestionProduct = {
   taxPercent?: number | null;
   type?: string | null;
   categoryName?: string | null;
+  /** Deterministic server identity for the exact inputs and outcome shown. */
+  suggestionId?: string;
+  inputsHash?: string;
   competitorPrices: CompetitorObservation[];
   market: CompetitorReference | null;
 };

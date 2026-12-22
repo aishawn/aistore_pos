@@ -2,7 +2,6 @@ package com.orithos.modules.ai.decision;
 
 import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.pricing.NativePriceSuggestionService;
-import com.orithos.modules.ai.pricing.PriceSuggestionService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.forecast.ForecastDtos;
@@ -12,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -39,12 +39,31 @@ public class AiDecisionService {
 
     public Map<String, Object> previewPricing(TenantContext tenant) {
         permissions.requirePermission("ai.price_suggestions");
-        var result = pricing.review(tenant);
-        if (result == null) throw new BusinessException(50320, "Pricing source data is unavailable");
-        Instant at = Instant.now();
-        Map<String, Object> engine = Map.of("status", "NATIVE_LEDGER", "version", PriceSuggestionService.ENGINE_VERSION);
-        UUID id = insert(tenant, "PRICING", at, PriceSuggestionService.ENGINE_VERSION, Map.of("result", result));
-        return Map.of("snapshotId", id, "type", "PRICING", "status", "PREVIEW", "dataAsOf", at, "result", result, "engine", engine);
+        var detailed = pricing.detailedReview(tenant);
+        if (detailed == null) throw new BusinessException(50320, "Pricing source data is unavailable");
+        var result = detailed.brief();
+        var page = detailed.page();
+        Instant at = Instant.parse(page.generatedAt());
+        Map<String, Object> engine = Map.of("status", "NATIVE_LEDGER", "version", page.engineVersion());
+        // Persist the complete evaluated page (inputs, provenance, steps and suggestion ids),
+        // not only the three-line chat brief, so a snapshot can actually be audited/replayed.
+        Map<String, Object> snapshot = new LinkedHashMap<>();
+        snapshot.put("result", result);
+        snapshot.put("review", page);
+        snapshot.put("engine", engine);
+        snapshot.put("itemsEvaluated", page.items().size());
+        snapshot.put("catalogTotal", page.total());
+        UUID id = insert(tenant, "PRICING", at, page.engineVersion(), snapshot);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("snapshotId", id);
+        response.put("type", "PRICING");
+        response.put("status", "PREVIEW");
+        response.put("dataAsOf", at);
+        response.put("result", result);
+        response.put("engine", engine);
+        response.put("itemsEvaluated", page.items().size());
+        response.put("catalogTotal", page.total());
+        return response;
     }
 
     public Map<String, Object> previewReplenishment(TenantContext tenant) {

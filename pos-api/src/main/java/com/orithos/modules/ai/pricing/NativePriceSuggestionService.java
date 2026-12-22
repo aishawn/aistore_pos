@@ -33,6 +33,15 @@ public class NativePriceSuggestionService {
     }
 
     public PriceReviewBrief review(TenantContext tenant, double marginTarget, String productSearch) {
+        DetailedReview detailed = detailedReview(tenant, marginTarget, productSearch);
+        return detailed == null ? null : detailed.brief();
+    }
+
+    public DetailedReview detailedReview(TenantContext tenant) {
+        return detailedReview(tenant, PriceSuggestionService.DEFAULT_MARGIN, null);
+    }
+
+    public DetailedReview detailedReview(TenantContext tenant, double marginTarget, String productSearch) {
         if (tenant == null || tenant.requireOutletId() == null || !tenant.canQueryCost()) return null;
         PriceSuggestionPage page = suggestions.page(tenant, marginTarget, 0, REVIEW_SCAN_SIZE, productSearch);
         if (page == null) return null;
@@ -48,6 +57,10 @@ public class NativePriceSuggestionService {
                 .toList();
         // matchedProducts keeps its existing meaning: rows examined (capped at 80), not the
         // catalogue size. Shadow readiness uses that to detect a truncated scan.
-        return new PriceReviewBrief(margin, reviews, page.items().size());
+        return new DetailedReview(new PriceReviewBrief(margin, reviews, page.items().size()), page);
+    }
+
+    /** Brief plus the full server-evaluated page, used to persist an auditable preview snapshot. */
+    public record DetailedReview(PriceReviewBrief brief, PriceSuggestionPage page) {
     }
 }

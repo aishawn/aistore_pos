@@ -8,6 +8,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,7 +24,7 @@ class NativePriceSuggestionServiceTest {
         return new PriceSuggestionView(id, "Product " + id, "sku-" + id, null, 750, null, "units",
                 soldUnits, 5, 8.0, currentPrice, null, suggestedPrice, null, status, "reason " + status,
                 List.of(), null, null, null, null, currentPrice, suggestedPrice, "product_cost.landed_cost",
-                null, null, null, 10.0, "STANDARD", "Wine");
+                null, null, null, 10.0, "STANDARD", "Wine", "pr-test-" + id, "hash-" + id);
     }
 
     @Test
@@ -67,5 +68,20 @@ class NativePriceSuggestionServiceTest {
         assertEquals(0.35, brief.marginTarget());
         assertEquals(0, brief.matchedProducts());
         verify(suggestions).page(tenant, 0.35, 0, 80, "Shiraz");
+    }
+
+    @Test
+    void detailedReviewExposesTheFullEvaluatedPageForTheAuditSnapshot() {
+        PriceSuggestionPage page = new PriceSuggestionPage(0.30, List.of(
+                view(1, "raise", 90, 10.0, 12.6),
+                view(2, "ok", 80, 10.0, null)
+        ), 2, 1, 80, "2026-12-22T00:00:00Z", PriceSuggestionService.ENGINE_VERSION);
+        when(suggestions.page(tenant, 0.30, 0, 80, null)).thenReturn(page);
+
+        NativePriceSuggestionService.DetailedReview detailed = service.detailedReview(tenant);
+
+        assertSame(page, detailed.page());
+        assertEquals(1, detailed.brief().top().size());
+        assertEquals("margin-review-v2", detailed.page().engineVersion());
     }
 }

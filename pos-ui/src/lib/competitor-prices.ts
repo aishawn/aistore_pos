@@ -362,6 +362,8 @@ export function logPriceSuggestionInteraction(input: {
   suggestedPrice: number | null;
   marginTarget: number;
   pageGeneratedAt: string;
+  suggestionId?: string | null;
+  engineVersion?: string | null;
 }) {
   return api.post<void>("/api/competition-prices/suggestion-interactions", input);
 }

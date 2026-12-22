@@ -187,7 +187,8 @@ public class CompetitorPriceController {
         }
         if (mapper.insertSuggestionInteraction(scope.vendorId(), scope.outletId(), body.productId(), CurrentUser.id(),
                 body.eventType(), body.currentPrice(), body.suggestedPrice(), body.marginTarget(),
-                body.pageGeneratedAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime()) == 0) {
+                body.pageGeneratedAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(),
+                body.suggestionId(), body.engineVersion()) == 0) {
             throw new BusinessException(40410, "Product not found in this outlet.");
         }
         return ApiResult.ok();
@@ -525,5 +526,9 @@ public class CompetitorPriceController {
             @Schema(description = "Margin target from 0 to 1.", example = "0.35")
             @DecimalMin("0.0") @DecimalMax("1.0") BigDecimal marginTarget,
             @Schema(description = "Timestamp when the suggestion page was generated.")
-            @NotNull OffsetDateTime pageGeneratedAt) {}
+            @NotNull OffsetDateTime pageGeneratedAt,
+            @Schema(description = "Server-computed suggestion id shown to the user.", example = "pr-0123...")
+            @Size(max = 80) String suggestionId,
+            @Schema(description = "Pricing engine version that produced the suggestion.", example = "margin-review-v2")
+            @Size(max = 32) String engineVersion) {}
 }

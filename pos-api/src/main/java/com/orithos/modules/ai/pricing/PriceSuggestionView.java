@@ -33,6 +33,8 @@ public record PriceSuggestionView(
         Double costSampleUnits,
         Double taxPercent,
         String type,
-        String categoryName
+        String categoryName,
+        String suggestionId,
+        String inputsHash
 ) {
 }

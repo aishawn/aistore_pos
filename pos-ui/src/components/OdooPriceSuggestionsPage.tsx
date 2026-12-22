@@ -109,7 +109,7 @@ function costSourceLabel(source: string | null | undefined) {
 }
 
 function downloadSuggestions(products: PriceSuggestionProduct[]) {
-  const headers = ["Product", "SKU", "Status", "Unit cost (AUD)", "Cost source", "Current shelf incl tax (AUD)", "Suggested shelf incl tax (AUD)", "Current net margin", "Suggested net margin", "Sold units (28d)", "On hand", "Reason", "Reason codes", "Current net", "Current tax", "Suggested net", "Suggested tax"];
+  const headers = ["Product", "SKU", "Status", "Unit cost (AUD)", "Cost source", "Current shelf incl tax (AUD)", "Suggested shelf incl tax (AUD)", "Current net margin", "Suggested net margin", "Sold units (28d)", "On hand", "Reason", "Reason codes", "Current net", "Current tax", "Suggested net", "Suggested tax", "Suggestion ID"];
   const rows = products.map((product) => [
     product.name,
     product.sku,
@@ -125,6 +125,7 @@ function downloadSuggestions(products: PriceSuggestionProduct[]) {
     product.reason,
     (product.reasonCodes ?? []).join("|"),
     product.currentNetPrice ?? null, product.currentGst ?? null, product.suggestedNetPrice ?? null, product.suggestedGst ?? null,
+    product.suggestionId ?? "",
   ]);
   const csv = [headers, ...rows].map((row) => row.map((value) => csvCell(value)).join(",")).join("\r\n");
   const blob = new Blob([`\uFEFF${csv}\r\n`], { type: "text/csv;charset=utf-8" });
@@ -178,6 +179,9 @@ function SuggestionDetail({
         <span>Cost source: <span className="font-medium text-[var(--oh-text-secondary)]">{costSourceLabel(product.costSource)}</span></span>
         {product.reasonCodes?.length ? <span>Reason codes: {product.reasonCodes.join(", ")}</span> : null}
         {product.costBasis ? <span>Cost basis: {product.costBasis}</span> : null}
+        {product.costObservedAt ? <span>Cost observed: {product.costObservedAt.slice(0, 10)}</span> : null}
+        {product.costSampleUnits != null ? <span>Sample: {product.costSampleUnits} units</span> : null}
+        {product.suggestionId ? <span title={product.inputsHash}>Suggestion: {product.suggestionId.slice(0, 18)}…</span> : null}
       </p>
       <CompetitorPriceEditor
         productId={product.id}
@@ -317,6 +321,8 @@ export function OdooPriceSuggestionsPage() {
       suggestedPrice: product.suggestedPrice,
       marginTarget: data.marginTarget,
       pageGeneratedAt: data.generatedAt,
+      suggestionId: product.suggestionId ?? null,
+      engineVersion: data.engineVersion ?? null,
     }).catch(() => undefined);
   }
 
