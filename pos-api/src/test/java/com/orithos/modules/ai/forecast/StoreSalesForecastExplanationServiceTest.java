@@ -274,7 +274,7 @@ class StoreSalesForecastExplanationServiceTest {
                 totals, new StoreSalesForecastDtos.Backtest(88, 365, LocalDate.of(2025, 3, 23),
                 LocalDate.of(2026, 11, 22), new StoreSalesForecastDtos.MetricBacktest(0.058187d, -0.000754d),
                 new StoreSalesForecastDtos.MetricBacktest(0.06d, 0.01d)),
-                noneComparisons(), List.of("test limitation"));
+                noneComparisons(), List.of("test limitation"), StoreSalesForecastDtos.Publication.provisional());
         return new StoreSalesForecastService.ForecastBundle(response, history, Map.of());
     }
 

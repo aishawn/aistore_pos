@@ -348,6 +348,11 @@ function ForecastContent({ data, onExplain }: {
             <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
               Net sales uses a recency-weighted seasonal ridge model with weekday, multi-harmonic annual seasonality, store-specific VIC public-holiday effects and a dedicated fixed-date retail event for Christmas Eve. Selected store and horizon profiles apply a small causal correction from previously completed forecast errors only. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
             </p>
+            <p className="mt-2 max-w-3xl text-xs leading-5 text-[var(--oh-muted)]">
+              {data.publication.finalized
+                ? `Official daily version for ${formatDate(data.publication.publicationDate ?? data.completeThrough, true)}. Reopening the page reuses this frozen revision; corrected inputs are published as a new numbered revision.`
+                : "Provisional on-demand preview. Today's daily version has not been published yet; refreshing later may use a newer snapshot."}
+            </p>
           </div>
         </div>
         <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_1.05fr]">
@@ -373,8 +378,8 @@ function ForecastContent({ data, onExplain }: {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-[var(--oh-muted)]">Generated</dt>
-                <dd className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--oh-text)]"><Clock3 size={13} aria-hidden="true" /> {generatedLabel(data.generatedAt, data.timezone)}</dd>
+                <dt className="text-xs text-[var(--oh-muted)]">{data.publication.finalized ? "Finalized" : "Provisional generated"}</dt>
+                <dd className="mt-1 inline-flex items-center gap-1.5 text-sm font-medium text-[var(--oh-text)]"><Clock3 size={13} aria-hidden="true" /> {generatedLabel(data.publication.finalized ? data.publication.finalizedAt ?? data.generatedAt : data.generatedAt, data.timezone)}</dd>
               </div>
               <div>
                 <dt className="text-xs text-[var(--oh-muted)]">Currency & basis</dt>
@@ -466,6 +471,19 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
             <div className="flex items-center gap-2">
               <h1 className="text-xl font-semibold text-[var(--oh-text)]">Sales forecast</h1>
               <span className="rounded-full border border-[var(--oh-border)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Store outlook</span>
+              {activeData && (
+                <span
+                  data-testid="forecast-publication-status"
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide",
+                    activeData.publication.finalized
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-900"
+                      : "border-amber-200 bg-amber-50 text-amber-900",
+                  )}
+                >
+                  {activeData.publication.finalized ? `Daily final · rev ${activeData.publication.revision}` : "Provisional preview"}
+                </span>
+              )}
             </div>
             <p className="mt-1 text-sm text-[var(--oh-muted)]">Whole-store net sales and units, forecast separately from replenishment</p>
           </div>

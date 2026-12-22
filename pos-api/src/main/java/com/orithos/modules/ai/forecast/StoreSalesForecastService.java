@@ -22,6 +22,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -55,40 +56,46 @@ public class StoreSalesForecastService {
     private final JdbcTemplate jdbc;
     private final BusinessTimezoneService businessTimezone;
     private final ObjectMapper mapper;
+    private final StoreSalesForecastPublicationRepository publications;
     private final int maxHistoryDays;
 
     public StoreSalesForecastService(JdbcTemplate jdbc, BusinessTimezoneService businessTimezone,
                                      ObjectMapper mapper,
-                                     @Value("${app.ai.forecast.store-sales.max-history-days:1830}") int maxHistoryDays) {
+                                     @Value("${app.ai.forecast.store-sales.max-history-days:1830}") int maxHistoryDays,
+                                     StoreSalesForecastPublicationRepository publications) {
         this.jdbc = jdbc;
         this.businessTimezone = businessTimezone;
         this.mapper = mapper;
+        this.publications = publications;
         this.maxHistoryDays = Math.max(StoreSalesForecastEngine.MIN_HISTORY_DAYS,
                 Math.min(maxHistoryDays, MAX_LOOKBACK_DAYS - LOOKBACK_WARMUP_DAYS));
     }
 
     public StoreSalesForecastDtos.Response forecast(TenantContext tenant, int requestedHorizon) {
-        return loadForecast(tenant, requestedHorizon, true).response();
+        int horizon = clampHorizon(requestedHorizon);
+        return currentPublished(tenant, horizon).orElseGet(() -> computeBundle(tenant, horizon)).response();
     }
 
     /**
      * Same deterministic outlook and history as {@link #forecast}, without
-     * writing another audit snapshot. Used only to ground an on-demand
-     * explanation against the exact figures the forecast endpoint returns.
+     * writing another audit snapshot. When today's daily version is final this
+     * returns the frozen response and the exact evidence inputs stored with it;
+     * otherwise it returns a provisional on-demand computation.
      */
     ForecastBundle forecastForExplanation(TenantContext tenant, int requestedHorizon) {
-        return loadForecast(tenant, requestedHorizon, false);
+        int horizon = clampHorizon(requestedHorizon);
+        return currentPublished(tenant, horizon).orElseGet(() -> computeBundle(tenant, horizon));
     }
 
-    private ForecastBundle loadForecast(TenantContext tenant, int requestedHorizon, boolean persist) {
-        int horizonDays = Math.max(1, Math.min(requestedHorizon, MAX_HORIZON_DAYS));
+    /** Computes a fresh, unsaved provisional forecast and its grounding inputs. */
+    ForecastBundle computeBundle(TenantContext tenant, int horizonDays) {
         long vendorId = tenant.vendorId();
         long outletId = tenant.requireOutletId();
         try {
             // Preserve what today's promotion schedule looked like before the
             // next sync overwrites the latest-only source snapshot. This is
             // history capture only; it does not change the baseline forecast.
-            if (persist) PromotionCalendarSnapshots.captureLatestIfMissing(jdbc, mapper, outletId);
+            PromotionCalendarSnapshots.captureLatestIfMissing(jdbc, mapper, outletId);
         } catch (RuntimeException error) {
             log.warn("Promotion calendar history capture skipped outletId={} causeType={}",
                     outletId, error.getClass().getSimpleName());
@@ -155,7 +162,8 @@ public class StoreSalesForecastService {
                     chartHistory, todaySales, List.of(), List.of(), List.of(), null,
                     new StoreSalesForecastDtos.Backtest(0, StoreSalesForecastEngine.MIN_BACKTEST_TRAIN_DAYS,
                             null, null, emptyMetric(), emptyMetric()),
-                    emptyComparisons(horizonStart, horizonEnd), limitations);
+                    emptyComparisons(horizonStart, horizonEnd), limitations,
+                    StoreSalesForecastDtos.Publication.provisional());
             return new ForecastBundle(insufficient, allCompleted, Map.of());
         }
 
@@ -183,11 +191,30 @@ public class StoreSalesForecastService {
                 "AUD", timezone, generatedAt, completeThrough, horizonStart, horizonEnd, horizonDays,
                 modelDates.size(), dataQuality, confidence, chartHistory, todaySales,
                 computation.forecast(), computation.weeks(), categories, computation.totals(),
-                computation.backtest(), comparisons, limitations);
-        if (persist) persistSnapshot(tenant, response, modelDates.size());
+                computation.backtest(), comparisons, limitations,
+                StoreSalesForecastDtos.Publication.provisional());
         log.info("Store sales forecast vendorId={} outletId={} horizonDays={} historyDays={} missingTaxDays={} quality={} confidence={} model={}",
                 vendorId, outletId, horizonDays, modelDates.size(), missingTaxDays, dataQuality, confidence, modelName);
         return new ForecastBundle(response, allCompleted, holidayTypes);
+    }
+
+    private int clampHorizon(int requestedHorizon) {
+        return Math.max(1, Math.min(requestedHorizon, MAX_HORIZON_DAYS));
+    }
+
+    private Optional<ForecastBundle> currentPublished(TenantContext tenant, int horizonDays) {
+        try {
+            LocalDate publicationDate = businessTimezone.today(tenant.vendorId());
+            Optional<StoreSalesForecastPublicationRepository.StoredForecast> stored = publications.current(
+                    tenant.vendorId(), tenant.requireOutletId(), horizonDays, publicationDate);
+            return stored.map(StoreSalesForecastPublicationRepository.StoredForecast::bundle);
+        } catch (RuntimeException error) {
+            // The deterministic provisional computation remains available if
+            // publication storage is temporarily unavailable.
+            log.warn("Daily store sales publication lookup failed vendorId={} outletId={} horizonDays={} causeType={}",
+                    tenant.vendorId(), tenant.requireOutletId(), horizonDays, error.getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     private Map<LocalDate, DailyRow> loadDailyRows(TenantContext tenant, LocalDate from, LocalDate to) {
@@ -335,7 +362,7 @@ public class StoreSalesForecastService {
         return source == null || source.isBlank() ? "unknown" : "orithos-ledger-" + source;
     }
 
-    private void persistSnapshot(TenantContext tenant, StoreSalesForecastDtos.Response response, int historyDays) {
+    void persistSnapshot(TenantContext tenant, StoreSalesForecastDtos.Response response, int historyDays) {
         try {
             String json = mapper.writeValueAsString(response);
             jdbc.update("""

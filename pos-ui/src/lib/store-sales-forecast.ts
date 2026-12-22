@@ -56,6 +56,14 @@ export type StoreSalesPeriodComparison = {
   unitsChangePct: number | null;
 };
 
+export type StoreSalesForecastPublication = {
+  finalized: boolean;
+  publicationDate: string | null;
+  revision: number;
+  finalizedAt: string | null;
+  trigger: string;
+};
+
 export type StoreSalesForecast = {
   status: StoreSalesForecastStatus;
   model: string;
@@ -80,6 +88,7 @@ export type StoreSalesForecast = {
   backtest: StoreSalesBacktest;
   comparisons: { previousPeriod: StoreSalesPeriodComparison; yearAgo: StoreSalesPeriodComparison };
   limitations: string[];
+  publication: StoreSalesForecastPublication;
 };
 
 function num(value: unknown, fallback = 0): number {
@@ -128,6 +137,17 @@ function normalizeComparison(value: unknown): StoreSalesPeriodComparison {
     units: nullableNum(row.units),
     netRevenueChangePct: nullableNum(row.netRevenueChangePct),
     unitsChangePct: nullableNum(row.unitsChangePct),
+  };
+}
+
+function normalizePublication(value: unknown): StoreSalesForecastPublication {
+  const row = (value ?? {}) as Record<string, unknown>;
+  return {
+    finalized: row.finalized === true && typeof row.publicationDate === "string" && num(row.revision) > 0,
+    publicationDate: typeof row.publicationDate === "string" ? row.publicationDate : null,
+    revision: Math.max(0, num(row.revision)),
+    finalizedAt: typeof row.finalizedAt === "string" ? row.finalizedAt : null,
+    trigger: str(row.trigger, "PROVISIONAL"),
   };
 }
 
@@ -218,6 +238,7 @@ export function normalizeStoreSalesForecast(raw: Record<string, unknown>): Store
       yearAgo: normalizeComparison(comparisonsRow.yearAgo),
     },
     limitations: Array.isArray(raw.limitations) ? raw.limitations.filter((item): item is string => typeof item === "string") : [],
+    publication: normalizePublication(raw.publication),
   };
 }
 

@@ -63,8 +63,39 @@ public final class StoreSalesForecastDtos {
             @Schema(description = "Like-for-like prior-period and year-ago comparisons.")
             Comparisons comparisons,
             @Schema(description = "Known limits of this first store-level baseline.")
-            List<String> limitations
-    ) { }
+            List<String> limitations,
+            @Schema(description = "Daily publication state. Null on legacy stored responses; a provisional response is explicitly not a final publication.")
+            Publication publication
+    ) {
+        public Response withPublication(Publication value) {
+            return new Response(status, model, modelVersion, sourceVersion, currency, timezone, generatedAt,
+                    completeThrough, forecastStartDate, forecastEndDate, horizonDays, historyDaysUsed,
+                    dataQuality, confidence, history, today, forecast, weeks, categories, totals, backtest,
+                    comparisons, limitations, value);
+        }
+    }
+
+    /**
+     * One immutable daily publication. A revision is a new row; the previous
+     * revision remains available for audit. A response computed on demand
+     * before the daily publication is explicitly PROVISIONAL and revision 0.
+     */
+    public record Publication(
+            @Schema(description = "True only for a persisted daily final or one of its traceable revisions.")
+            boolean finalized,
+            @Schema(description = "Store business date on which this daily version was published.")
+            LocalDate publicationDate,
+            @Schema(description = "One-based immutable revision within publicationDate; 0 for a provisional preview.")
+            int revision,
+            @Schema(description = "When this revision was frozen.")
+            Instant finalizedAt,
+            @Schema(description = "DAILY_SCHEDULE, STARTUP_CATCHUP, MANUAL_INITIAL or MANUAL_REVISION; PROVISIONAL for an on-demand preview.")
+            String trigger
+    ) {
+        public static Publication provisional() {
+            return new Publication(false, null, 0, null, "PROVISIONAL");
+        }
+    }
 
     public record DailyHistory(
             @Schema(description = "Store business date.")

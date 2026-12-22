@@ -63,6 +63,36 @@ test("store sales forecast normalizes the valid response and its nullable accura
   assert.equal(result.comparisons.yearAgo.netRevenue, null);
   assert.equal(result.today.netRevenueSoFar, 1515.1);
   assert.deepEqual(result.limitations, ["No public holiday calendar."]);
+  assert.equal(result.publication.finalized, false);
+  assert.equal(result.publication.trigger, "PROVISIONAL");
+  assert.equal(result.publication.revision, 0);
+});
+
+test("a frozen daily publication keeps its business date and revision, and cannot be faked without a positive revision", () => {
+  const frozen = normalizeStoreSalesForecast({
+    ...validPayload,
+    publication: {
+      finalized: true,
+      publicationDate: "2026-12-22",
+      revision: 2,
+      finalizedAt: "2026-12-22T20:15:00Z",
+      trigger: "MANUAL_REVISION",
+    },
+  });
+  assert.ok(frozen);
+  assert.deepEqual(frozen.publication, {
+    finalized: true,
+    publicationDate: "2026-12-22",
+    revision: 2,
+    finalizedAt: "2026-12-22T20:15:00Z",
+    trigger: "MANUAL_REVISION",
+  });
+  const notFinal = normalizeStoreSalesForecast({
+    ...validPayload,
+    publication: { finalized: true, publicationDate: "2026-12-22", revision: 0 },
+  });
+  assert.ok(notFinal);
+  assert.equal(notFinal.publication.finalized, false);
 });
 
 test("insufficient history is a valid non-numeric response, not an error", () => {
