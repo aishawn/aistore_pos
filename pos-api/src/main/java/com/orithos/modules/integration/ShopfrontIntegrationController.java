@@ -2221,6 +2221,19 @@ public class ShopfrontIntegrationController {
                 SET snapshot_at = EXCLUDED.snapshot_at, promotions = EXCLUDED.promotions
                 WHERE shopfront_promotion_snapshot.snapshot_at < EXCLUDED.snapshot_at
                 """, outletId, observedAt, scoped.toString());
+        if (written == 1) {
+            try {
+                int captured = com.orithos.modules.ai.forecast.PromotionCalendarSnapshots.capture(
+                        jdbc, outletId, observedAt.toInstant(), scoped);
+                log.info("Promotion calendar history captured outletId={} observedAt={} rows={}",
+                        outletId, observedAt.toInstant(), captured);
+            } catch (RuntimeException error) {
+                // Do not make checkout-facing promotion state depend on the
+                // optional forecast history; the failed capture is visible.
+                log.warn("Promotion calendar history capture failed outletId={} observedAt={} causeType={}",
+                        outletId, observedAt.toInstant(), error.getClass().getSimpleName());
+            }
+        }
         return Map.of("status", written == 1 ? "STAGED" : "SUPERSEDED",
                 "store_key", store, "entity_type", "promotions", "snapshot_count", scoped.size(),
                 "business_write", false);

@@ -31,5 +31,25 @@ public class ForecastTradingCalendarSchemaMigrator implements CommandLineRunner 
                     PRIMARY KEY (outlet_id, calendar_date)
                 )
                 """);
+        // Point-in-time promotion calendar history for future feature
+        // validation. The live snapshot table keeps only its latest row.
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS ai_forecast_promotion_calendar_snapshot (
+                    outlet_id BIGINT NOT NULL,
+                    observed_at TIMESTAMPTZ NOT NULL,
+                    promotion_id TEXT NOT NULL,
+                    promotion_name VARCHAR(240),
+                    active BOOLEAN NOT NULL,
+                    starts_at TIMESTAMPTZ,
+                    ends_at TIMESTAMPTZ,
+                    criteria_count INTEGER NOT NULL,
+                    item_count INTEGER NOT NULL,
+                    PRIMARY KEY (outlet_id, observed_at, promotion_id)
+                )
+                """);
+        jdbc.execute("""
+                CREATE INDEX IF NOT EXISTS idx_ai_forecast_promotion_calendar_outlet
+                    ON ai_forecast_promotion_calendar_snapshot (outlet_id, observed_at)
+                """);
     }
 }

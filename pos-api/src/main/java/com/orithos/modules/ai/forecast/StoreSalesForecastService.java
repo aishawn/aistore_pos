@@ -63,6 +63,15 @@ public class StoreSalesForecastService {
         int horizonDays = Math.max(1, Math.min(requestedHorizon, MAX_HORIZON_DAYS));
         long vendorId = tenant.vendorId();
         long outletId = tenant.requireOutletId();
+        try {
+            // Preserve what today's promotion schedule looked like before the
+            // next sync overwrites the latest-only source snapshot. This is
+            // history capture only; it does not change the baseline forecast.
+            PromotionCalendarSnapshots.captureLatestIfMissing(jdbc, mapper, outletId);
+        } catch (RuntimeException error) {
+            log.warn("Promotion calendar history capture skipped outletId={} causeType={}",
+                    outletId, error.getClass().getSimpleName());
+        }
         ZoneId zone = businessTimezone.zoneForVendor(vendorId);
         LocalDate today = businessTimezone.today(vendorId);
         LocalDate completeThrough = today.minusDays(1);
