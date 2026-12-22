@@ -159,6 +159,26 @@ public class PriceSuggestionService {
         return page(vendorId, outletId, marginTarget, 0, 80, search).items();
     }
 
+    /**
+     * Re-evaluates one product through the same query and policy, used to verify
+     * a client's suggestionId before an interaction or outcome is recorded.
+     * Returns null when the product is not an active product of this outlet.
+     */
+    public PriceSuggestionView suggestionForProduct(long vendorId, long outletId, long productId, double marginTarget) {
+        double margin = normalizeMargin(marginTarget);
+        String zoneId = businessTimezone.zoneForVendor(vendorId).getId();
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(zoneId);
+        arguments.add(outletId);
+        arguments.add(outletId);
+        arguments.add(productId);
+        arguments.add(1);
+        arguments.add(0);
+        List<SuggestionRow> rows = jdbc.query(SUGGESTION_SQL + "  AND p.id = ?\n" + SUGGESTION_TAIL,
+                (rs, rowNum) -> mapRow(rs), arguments.toArray());
+        return rows.isEmpty() ? null : evaluate(rows.getFirst(), margin, vendorId, outletId);
+    }
+
     public static double normalizeMargin(double marginTarget) {
         return marginTarget > 0 && marginTarget < 1 ? marginTarget : DEFAULT_MARGIN;
     }

@@ -85,7 +85,7 @@ function matchesFilter(product: PriceSuggestionProduct, filter: FilterId) {
 function bulkEditHref(product: PriceSuggestionProduct) {
   const search = encodeURIComponent(product.sku || product.name);
   const suggestion = product.status === "raise" && product.suggestedListPrice != null
-    ? `&productId=${product.id}&suggestedPrice=${product.suggestedListPrice}&expectedPrice=${product.currentListPrice}`
+    ? `&productId=${product.id}&suggestedPrice=${product.suggestedListPrice}&expectedPrice=${product.currentListPrice}${product.suggestionId ? `&suggestionId=${encodeURIComponent(product.suggestionId)}` : ""}`
     : "";
   return `/stock/bulk-price-edit?search=${search}${suggestion}`;
 }

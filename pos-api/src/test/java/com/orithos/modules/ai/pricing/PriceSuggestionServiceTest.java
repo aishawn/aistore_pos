@@ -195,4 +195,20 @@ class PriceSuggestionServiceTest {
         assertNotEquals(first.suggestionId(),
                 PriceSuggestionService.evaluate(changedPrice, 0.30, 1L, 87L).suggestionId());
     }
+
+    @Test
+    void singleProductVerificationUsesTheSameScopedQueryAndReturnsNothingWhenAbsent() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        PriceSuggestionService service = mockedService(jdbc);
+
+        assertNull(service.suggestionForProduct(1L, 87L, 42L, 0.30));
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
+        assertArrayEquals(new Object[]{"Australia/Melbourne", 87L, 87L, 42L, 1, 0}, arguments.getValue());
+        assertTrue(sql.getValue().contains("AND p.id = ?"));
+        assertTrue(sql.getValue().contains("s.status = 'COMPLETED'"));
+        assertTrue(sql.getValue().contains("LIMIT ? OFFSET ?"));
+    }
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RefreshCw, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { recordPriceSuggestionOutcome } from "@/lib/competitor-prices";
 import { searchRetailRecords, updateRetailProduct, type RetailProductRecord } from "@/lib/retail-api";
 import { friendlyProductName } from "@/lib/product-display-name";
 
@@ -78,6 +79,22 @@ export function OdooBulkPriceEditPage() {
               : { state: "unknown", message: cause instanceof Error ? cause.message : "Result pending confirmation. Check Orithos before making another change." };
           } catch {
             outcome = { state: "unknown", message: "Cannot confirm the result. Check Orithos before retrying." };
+          }
+        }
+        const suggestionId = params.get("suggestionId");
+        const suggestionProductId = Number(params.get("productId"));
+        if (outcome.state === "confirmed" && suggestionId && product.id === suggestionProductId) {
+          try {
+            const recorded = await recordPriceSuggestionOutcome({
+              productId: product.id,
+              suggestionId,
+              appliedPrice: next,
+            });
+            outcome = recorded.outcome === "APPLIED"
+              ? { state: "confirmed", message: "Saved; server readback confirmed the new price (suggestion applied)." }
+              : { state: "unknown", message: `Saved, but server readback is ${recorded.readbackPrice == null ? "unavailable" : money.format(recorded.readbackPrice)} instead of ${money.format(next)}. Check the product before retrying.` };
+          } catch {
+            outcome = { ...outcome, message: `${outcome.message} The suggestion outcome could not be recorded.` };
           }
         }
         setOutcomes((previous) => ({ ...previous, [product.id]: outcome }));

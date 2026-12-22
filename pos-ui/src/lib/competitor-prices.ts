@@ -367,3 +367,24 @@ export function logPriceSuggestionInteraction(input: {
 }) {
   return api.post<void>("/api/competition-prices/suggestion-interactions", input);
 }
+
+export type PriceSuggestionOutcome = {
+  id: number;
+  suggestionId: string;
+  outcome: "APPLIED" | "MISMATCH";
+  appliedPrice: number;
+  readbackPrice: number | null;
+  previousPrice: number | null;
+  suggestedPrice: number | null;
+  engineVersion: string | null;
+};
+
+/** After a manual price save, ask the server to re-read the price ledger for this suggestion. */
+export function recordPriceSuggestionOutcome(input: {
+  productId: number;
+  suggestionId: string;
+  appliedPrice: number;
+  engineVersion?: string | null;
+}) {
+  return api.post<PriceSuggestionOutcome>("/api/products/price-suggestions/outcomes", input);
+}

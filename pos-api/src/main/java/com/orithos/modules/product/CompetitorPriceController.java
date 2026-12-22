@@ -2,6 +2,8 @@ package com.orithos.modules.product;
 
 import com.orithos.common.ApiResult;
 import com.orithos.common.BusinessException;
+import com.orithos.modules.ai.pricing.PriceSuggestionService;
+import com.orithos.modules.ai.pricing.PriceSuggestionView;
 import com.orithos.modules.product.mapper.CompetitorPriceMapper;
 import com.orithos.security.AdminAccess;
 import com.orithos.security.CurrentUser;
@@ -44,14 +46,17 @@ public class CompetitorPriceController {
     private final CompetitorReferenceService referenceService;
     private final CompetitorPriceOverviewService overviewService;
     private final CompetitorSourceReviewService reviewService;
+    private final PriceSuggestionService priceSuggestions;
 
     public CompetitorPriceController(CompetitorPriceMapper mapper, CompetitorReferenceService referenceService,
                                      CompetitorPriceOverviewService overviewService,
-                                     CompetitorSourceReviewService reviewService) {
+                                     CompetitorSourceReviewService reviewService,
+                                     PriceSuggestionService priceSuggestions) {
         this.mapper = mapper;
         this.referenceService = referenceService;
         this.overviewService = overviewService;
         this.reviewService = reviewService;
+        this.priceSuggestions = priceSuggestions;
     }
 
     /**
@@ -185,10 +190,29 @@ public class CompetitorPriceController {
         if (!mapper.productBelongsToOutlet(body.productId(), scope.vendorId(), scope.outletId())) {
             throw new BusinessException(40410, "Product not found in this outlet.");
         }
+        BigDecimal currentPrice = body.currentPrice();
+        BigDecimal suggestedPrice = body.suggestedPrice();
+        BigDecimal marginTarget = body.marginTarget();
+        String engineVersion = body.engineVersion();
+        if (body.suggestionId() != null) {
+            double margin = PriceSuggestionService.normalizeMargin(body.marginTarget() == null
+                    ? PriceSuggestionService.DEFAULT_MARGIN : body.marginTarget().doubleValue());
+            PriceSuggestionView view = priceSuggestions.suggestionForProduct(
+                    scope.vendorId(), scope.outletId(), body.productId(), margin);
+            if (view == null || !body.suggestionId().equals(view.suggestionId())) {
+                throw new BusinessException(40910,
+                        "The price suggestion has changed. Refresh before recording this interaction.");
+            }
+            // Persist the server evaluation, not client-editable amounts, for identified suggestions.
+            currentPrice = view.currentPrice() == null ? null : BigDecimal.valueOf(view.currentPrice());
+            suggestedPrice = view.suggestedPrice() == null ? null : BigDecimal.valueOf(view.suggestedPrice());
+            marginTarget = BigDecimal.valueOf(margin);
+            engineVersion = PriceSuggestionService.ENGINE_VERSION;
+        }
         if (mapper.insertSuggestionInteraction(scope.vendorId(), scope.outletId(), body.productId(), CurrentUser.id(),
-                body.eventType(), body.currentPrice(), body.suggestedPrice(), body.marginTarget(),
+                body.eventType(), currentPrice, suggestedPrice, marginTarget,
                 body.pageGeneratedAt().withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime(),
-                body.suggestionId(), body.engineVersion()) == 0) {
+                body.suggestionId(), engineVersion) == 0) {
             throw new BusinessException(40410, "Product not found in this outlet.");
         }
         return ApiResult.ok();
