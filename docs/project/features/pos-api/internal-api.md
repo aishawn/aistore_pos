@@ -1809,18 +1809,18 @@ Developer 标签页 Token，而“第一个用户”尚未创建时也没有可�
   Cookie 浏览器流程保留；跨源无 Bearer 仍拒绝）；`npx tsc --noEmit`、针对改动文件的 ESLint 通过。
 - `orithos-brand`：`npx tsc --noEmit` 通过。
 
-### 线上验证（SCA 门店，运行版本 `bb050889`，2026-12-22 14:13 +08）
+### 线上验证（SCA 门店，运行版本 `4e340c27`，2026-12-22 14:22 +08；`bb050889` 上也复测通过）
 
 证据：`deliverables/2026-12-22-api-token-identity-scope/live-evidence.json`、
 `openapi-check.json`、`developer-ui-check.json`、`brand-docs-after.json` 与两张 UI 截图。
 
-- 部署：SCA `sca.orithos.com.au` 前后端 `/api/public/version` 均为 `bb05088976953cb979dbc605d4a3085c72758308`
+- 部署：SCA `sca.orithos.com.au` 前后端 `/api/public/version` 均为 `4e340c27…`（最终复测；此前的 `bb050889` 也 27/27）
   （我们的 API Token 迭代 `9226b6fb` → BFF Bearer `6de4e4d7` → BFF 租户头 `87579eaa` 已包含在内）。
 - OpenAPI：2 个安全方案；485 个操作 = 398 scoped + 51 public + 36 session-only + 0 unavailable
   （本轮前为 377 / 51 / 57）；`/api/users` POST `identity:write` security `apiTokenAuth|bearerAuth`；
   `/api/auth/work-context`、`/api/auth/logout`、`/api/api-tokens`、`/api/platform/metrics/ai` 仅 `bearerAuth`。
 - 现场用 owner 会话（`POST /api/auth/token`）创建 3 个短期 Token（identity:read / identity:write /
-  catalog:read），全部用后撤销（id 116–118，`revoked=true`），会话已退出；证据文件不含明文 Token。
+  catalog:read），全部用后撤销（最终批次 id 119–121，`revoked=true`），会话已退出；证据文件不含明文 Token。
 - 27/27 检查符合预期：
   - `identity:read`：`GET /api/users`、`/api/auth/me`、`/api/account/stores`、`/api/roles`、`/api/permissions`
     全部 200/code 0；`POST /api/users`、`DELETE /api/users/999999999` 403/40301（提示缺 `identity:write`）；
