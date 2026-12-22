@@ -132,6 +132,7 @@ public class PosActivationService {
                 UPDATE connector_source SET status = 'PAUSED', next_run_at = NULL, updated_at = ?
                  WHERE id = ? AND vendor_id = ? AND outlet_id = ?
                 """, ts(now), epoch.connectorSourceId(), vendorId, outletId);
+        prepareCheckoutDefaults(outletId);
         jdbc.update("UPDATE outlet SET workspace_mode = 'POS_ENABLED' WHERE id = ? AND vendor_id = ?",
                 outletId, vendorId);
         jdbc.update("""
@@ -160,6 +161,26 @@ public class PosActivationService {
                 "SELECT workspace_mode FROM outlet WHERE id = ? AND vendor_id = ? AND deleted_at IS NULL",
                 String.class, outletId, vendorId);
         if (!WorkspaceMode.AI_ONLY.name().equals(mode)) throw new BusinessException(40900, message);
+    }
+
+    /**
+     * Give a newly converted AI-only outlet the same minimal checkout setup an
+     * ordinary POS trial receives. Never changes existing register/payment rows.
+     */
+    private void prepareCheckoutDefaults(long outletId) {
+        if (count("SELECT COUNT(*) FROM register WHERE outlet_id = ? AND deleted_at IS NULL", outletId) == 0) {
+            jdbc.update("""
+                    INSERT INTO register (name, outlet_id, invoice_number, closed)
+                    VALUES ('Register #1', ?, '1000', 1)
+                    """, outletId);
+        }
+        if (count("SELECT COUNT(*) FROM payment_method WHERE outlet_id = ? AND deleted_at IS NULL", outletId) == 0) {
+            jdbc.update("""
+                    INSERT INTO payment_method (name, type, surcharge, always_open_drawer, always_print,
+                                                use_rounding, default_pay_exact, outlet_id)
+                    VALUES ('Cash', 'CASH', 0, 1, 0, 1, 0, ?)
+                    """, outletId);
+        }
     }
 
     /**
@@ -243,9 +264,9 @@ public class PosActivationService {
         if (missing > 0) blockers.add(missing + " mapped product(s) have no unambiguous non-negative stock quantity in the latest complete snapshot.");
         if (ambiguous > 0) blockers.add(ambiguous + " mapped product(s) appear at multiple external stock locations; the opening balance is ambiguous.");
         if (opening.isEmpty() && linkCount > 0 && run != null) blockers.add("No usable opening stock rows could be derived from the final snapshot.");
-        if (sellable == 0) warnings.add("No native-sellable products yet: imported products still need ACTIVE status, a tax rate and a shelf price.");
-        if (registers == 0) warnings.add("No Orithos register exists yet; create one after switching to use checkout.");
-        if (paymentMethods == 0) warnings.add("No native payment method exists yet; configure checkout payments after switching.");
+        if (sellable == 0) blockers.add("No native-sellable products yet: import prices, costs and tax (or set them in Orithos) so at least one product has ACTIVE status, a tax rate and a shelf price.");
+        if (registers == 0) warnings.add("No Orithos register exists yet; Register #1 will be created when you activate.");
+        if (paymentMethods == 0) warnings.add("No native payment method exists yet; a Cash payment method will be created when you activate.");
         return new Snapshot(run == null ? null : run.id(), run == null ? null : run.finishedAt(),
                 linkCount, snapshotRows, opening, blockers, warnings, sellable, registers, paymentMethods);
     }

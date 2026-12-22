@@ -64,7 +64,7 @@ public class AiTrialService {
         for (Long sourceId : sourceIds) {
             try {
                 if (readiness.readiness(sourceId, vendorId, outletId)
-                        .get("inventoryAdvice") instanceof ConnectorReadinessService.InventoryReadiness advice
+                        .get("inventoryAdvice") instanceof ConnectorReadinessService.AdviceReadiness advice
                         && advice.ready()) {
                     Instant endsAt = now.plus(TRIAL_DAYS, ChronoUnit.DAYS);
                     int updated = jdbc.update("""

@@ -52,8 +52,8 @@ class PosActivationServiceTest {
     @Test
     void absenceOfMappingsOrSnapshotBlocksAndWarnsAboutIncompleteCheckoutSetup() {
         var empty = PosActivationService.evaluateSnapshot(List.of(), null, Map.of(), 0, 0, 0, 0);
-        assertEquals(2, empty.blockers().size());
-        assertEquals(3, empty.warnings().size());
+        assertEquals(3, empty.blockers().size());
+        assertEquals(2, empty.warnings().size());
         assertTrue(empty.opening().isEmpty());
     }
 

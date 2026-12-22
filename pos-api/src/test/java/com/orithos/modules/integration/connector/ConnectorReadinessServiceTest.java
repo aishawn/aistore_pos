@@ -42,4 +42,21 @@ class ConnectorReadinessServiceTest {
         assertFalse(blocked.ready());
         assertEquals("BLOCKED", blocked.level());
     }
+
+    @Test
+    void pricingAdviceNeedsPricesCostsTaxActiveProductsAndSales() {
+        var ready = service.pricingAdvice(25, 25, 25, 25, 25, 120);
+        assertTrue(ready.ready());
+        assertEquals("READY", ready.level());
+
+        var missingCosts = service.pricingAdvice(25, 25, 10, 25, 25, 120);
+        assertFalse(missingCosts.ready());
+        assertEquals("PARTIAL", missingCosts.level());
+        assertTrue(missingCosts.reasons().stream().anyMatch(reason -> reason.contains("15 mapped product(s) have no cost")));
+
+        var noEconomics = service.pricingAdvice(25, 0, 0, 0, 0, 0);
+        assertFalse(noEconomics.ready());
+        assertEquals("BLOCKED", noEconomics.level());
+        assertTrue(noEconomics.reasons().stream().anyMatch(reason -> reason.contains("shelf price")));
+    }
 }

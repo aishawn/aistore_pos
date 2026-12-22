@@ -29,6 +29,7 @@ public class ConnectorController {
 
     private final ConnectorService service;
     private final ConnectorSalesImportService salesImport;
+    private final ConnectorCatalogImportService catalogImport;
     private final ConnectorReadinessService readiness;
     private final AiTrialService aiTrial;
     private final AuthorityEpochService authority;
@@ -36,11 +37,13 @@ public class ConnectorController {
     private final PermissionAccess permissions;
 
     public ConnectorController(ConnectorService service, ConnectorSalesImportService salesImport,
+                               ConnectorCatalogImportService catalogImport,
                                ConnectorReadinessService readiness, AiTrialService aiTrial,
                                AuthorityEpochService authority, ConnectorAdapterCatalog catalog,
                                PermissionAccess permissions) {
         this.service = service;
         this.salesImport = salesImport;
+        this.catalogImport = catalogImport;
         this.readiness = readiness;
         this.aiTrial = aiTrial;
         this.authority = authority;
@@ -189,6 +192,20 @@ public class ConnectorController {
         authority.claimExternalAuthority(vendorId(), CurrentUser.outletId(), id);
         Map<String, Object> result = salesImport.importSales(id, vendorId(),
                 CurrentUser.outletId(), CurrentUser.id());
+        aiTrial.maybeStartTrial(CurrentUser.outletId(), vendorId());
+        return ApiResult.ok(result);
+    }
+
+    /**
+     * Mirror external shelf price, unit cost and tax into the native product
+     * (read-only while AI-only). Valid tax+price activates the product for AI
+     * pricing advice and a later cutover; missing values are never invented.
+     */
+    @PostMapping("/sources/{id}/import/products")
+    public ApiResult<Map<String, Object>> importProducts(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        authority.claimExternalAuthority(vendorId(), CurrentUser.outletId(), id);
+        Map<String, Object> result = catalogImport.importProducts(id, vendorId(), CurrentUser.outletId(), CurrentUser.id());
         aiTrial.maybeStartTrial(CurrentUser.outletId(), vendorId());
         return ApiResult.ok(result);
     }

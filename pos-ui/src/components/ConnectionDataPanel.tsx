@@ -17,7 +17,7 @@ type Source = {
 type Readiness = {
   sourceId: number;
   workspaceMode?: string;
-  products: { staged: number; mapped: number; unmapped: number };
+  products: { staged: number; mapped: number; unmapped: number; priced?: number; costed?: number; taxed?: number; active?: number };
   inventory: { imported: boolean; stockRows: number; completeSnapshotAvailable: boolean };
   sales: {
     stagedSales: number;
@@ -82,18 +82,20 @@ export function ConnectionDataPanel({ allowActions = true }: { allowActions?: bo
     void refresh();
   }, [refresh]);
 
-  async function act(kind: "inventory" | "sales") {
+  async function act(kind: "inventory" | "sales" | "products") {
     if (!sources?.length || busy) return;
     const source = sources[0];
     setBusy(kind);
     setMessage(null);
     setError(null);
     try {
-      const result = await api.post<{ applied?: number; unmatched?: number; skipped?: number; created?: number; updated?: number }>(
+      const result = await api.post<{ applied?: number; unmatched?: number; skipped?: number; created?: number; updated?: number; activated?: number }>(
         `/api/integrations/connectors/sources/${source.id}/import/${kind}`,
       );
       if (kind === "inventory") {
         setMessage(`Stock snapshot imported: ${result.applied ?? 0} product balances applied${result.unmatched ? `, ${result.unmatched} unmatched` : ""}.`);
+      } else if (kind === "products") {
+        setMessage(`Product prices, costs and tax updated: ${result.applied ?? 0} products processed, ${result.activated ?? 0} now have both a tax rate and a shelf price${result.skipped ? `, ${result.skipped} skipped as unusable or non-AUD` : ""}.`);
       } else {
         setMessage(`Sales imported into AI facts: ${result.created ?? 0} new, ${result.updated ?? 0} updated${result.unmatched ? `, ${result.unmatched} excluded because lines were not fully mapped` : ""}${result.skipped ? `, ${result.skipped} skipped as unusable` : ""}.`);
       }
@@ -189,6 +191,14 @@ export function ConnectionDataPanel({ allowActions = true }: { allowActions?: bo
                 className="min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold disabled:opacity-50"
               >
                 {busy === "inventory" ? "Importing stock…" : "Import current stock snapshot"}
+              </button>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => void act("products")}
+                className="min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold disabled:opacity-50"
+              >
+                {busy === "products" ? "Importing prices & costs…" : "Import prices, costs & tax"}
               </button>
               <button
                 type="button"

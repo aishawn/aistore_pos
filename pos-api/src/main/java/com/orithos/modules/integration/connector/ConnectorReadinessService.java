@@ -46,6 +46,29 @@ public class ConnectorReadinessService {
                   JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
                  WHERE l.source_id = ?
                 """, outletId, sourceId);
+        int pricedProducts = count("""
+                SELECT COUNT(*) FROM connector_product_link l
+                  JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                 WHERE l.source_id = ?
+                   AND EXISTS (SELECT 1 FROM product_price pp
+                                WHERE pp.product_id = p.id AND pp.outlet_id = p.outlet_id)
+                """, outletId, sourceId);
+        int costedProducts = count("""
+                SELECT COUNT(*) FROM connector_product_link l
+                  JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                 WHERE l.source_id = ? AND p.cost IS NOT NULL AND p.cost > 0
+                """, outletId, sourceId);
+        int taxedProducts = count("""
+                SELECT COUNT(*) FROM connector_product_link l
+                  JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                  JOIN tax_rate tr ON tr.id = p.tax_rate_id AND tr.outlet_id = p.outlet_id AND tr.deleted_at IS NULL
+                 WHERE l.source_id = ?
+                """, outletId, sourceId);
+        int activeProducts = count("""
+                SELECT COUNT(*) FROM connector_product_link l
+                  JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                 WHERE l.source_id = ? AND p.status = 'ACTIVE'
+                """, outletId, sourceId);
         int stockRows = count("""
                 SELECT COUNT(*) FROM connector_product_link l
                   JOIN product_inventory pi ON pi.product_id = l.product_id AND pi.outlet_id = ?
@@ -113,15 +136,19 @@ public class ConnectorReadinessService {
             return timestamp == null ? null : timestamp.toInstant();
         }, sourceId);
 
-        InventoryReadiness advice = inventoryAdvice(
+        AdviceReadiness advice = inventoryAdvice(
                 mappedProducts, stockRows, importedSales, coverageDays, completeSalesSync, inventoryImported);
-        List<String> pricingReasons = List.of(
-                "Cost, shelf price and tax from external connectors are not yet applied to the native product, so margin advice is unavailable.");
+        AdviceReadiness pricing = pricingAdvice(
+                mappedProducts, pricedProducts, costedProducts, taxedProducts, activeProducts, importedSales);
 
         Map<String, Object> products = new LinkedHashMap<>();
         products.put("staged", stagedProducts);
         products.put("mapped", mappedProducts);
         products.put("unmapped", Math.max(0, stagedProducts - mappedProducts));
+        products.put("priced", pricedProducts);
+        products.put("costed", costedProducts);
+        products.put("taxed", taxedProducts);
+        products.put("active", activeProducts);
 
         Map<String, Object> inventory = new LinkedHashMap<>();
         inventory.put("imported", inventoryImported);
@@ -147,16 +174,13 @@ public class ConnectorReadinessService {
         result.put("inventory", inventory);
         result.put("sales", sales);
         result.put("inventoryAdvice", advice);
-        result.put("pricingAdvice", Map.of(
-                "level", "BLOCKED",
-                "ready", false,
-                "reasons", pricingReasons));
+        result.put("pricingAdvice", pricing);
         result.put("generatedAt", Instant.now());
         return result;
     }
 
-    InventoryReadiness inventoryAdvice(int mappedProducts, int stockRows, int importedSales,
-                                       long coverageDays, boolean completeSalesSync, boolean inventoryImported) {
+    AdviceReadiness inventoryAdvice(int mappedProducts, int stockRows, int importedSales,
+                                    long coverageDays, boolean completeSalesSync, boolean inventoryImported) {
         List<String> reasons = new ArrayList<>();
         if (mappedProducts == 0) reasons.add("No staged products are mapped to this store's catalogue yet.");
         if (stockRows == 0) reasons.add("No imported stock is available for mapped products yet.");
@@ -171,7 +195,30 @@ public class ConnectorReadinessService {
         }
         boolean ready = reasons.isEmpty();
         String level = ready ? "READY" : (mappedProducts > 0 || importedSales > 0 ? "PARTIAL" : "BLOCKED");
-        return new InventoryReadiness(level, ready, reasons);
+        return new AdviceReadiness(level, ready, reasons);
+    }
+
+    AdviceReadiness pricingAdvice(int mappedProducts, int pricedProducts, int costedProducts,
+                                  int taxedProducts, int activeProducts, int importedSales) {
+        List<String> reasons = new ArrayList<>();
+        if (mappedProducts == 0) reasons.add("No staged products are mapped to this store's catalogue yet.");
+        if (mappedProducts > 0 && pricedProducts < mappedProducts) {
+            reasons.add((mappedProducts - pricedProducts) + " mapped product(s) have no shelf price yet.");
+        }
+        if (mappedProducts > 0 && taxedProducts < mappedProducts) {
+            reasons.add((mappedProducts - taxedProducts) + " mapped product(s) have no tax rate yet.");
+        }
+        if (mappedProducts > 0 && costedProducts < mappedProducts) {
+            reasons.add((mappedProducts - costedProducts) + " mapped product(s) have no cost yet; margin advice is limited for them.");
+        }
+        if (mappedProducts > 0 && activeProducts < mappedProducts) {
+            reasons.add((mappedProducts - activeProducts) + " mapped product(s) are not ACTIVE yet.");
+        }
+        if (importedSales == 0) reasons.add("No external sales have been imported into AI facts yet.");
+        boolean ready = reasons.isEmpty();
+        String level = ready ? "READY"
+                : (pricedProducts > 0 || costedProducts > 0 || taxedProducts > 0 ? "PARTIAL" : "BLOCKED");
+        return new AdviceReadiness(level, ready, reasons);
     }
 
     private int count(String sql, Object... args) {
@@ -179,5 +226,5 @@ public class ConnectorReadinessService {
         return value == null ? 0 : value;
     }
 
-    public record InventoryReadiness(String level, boolean ready, List<String> reasons) {}
+    public record AdviceReadiness(String level, boolean ready, List<String> reasons) {}
 }
