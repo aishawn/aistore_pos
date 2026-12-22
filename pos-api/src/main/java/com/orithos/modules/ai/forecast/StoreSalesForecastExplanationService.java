@@ -67,6 +67,7 @@ public class StoreSalesForecastExplanationService {
     private static final Pattern CERTAINTY = Pattern.compile(
             "(?i)\\b(guarantee\\w*|definitely|certainly|certain to|will certainly|no risk|risk-free|"
                     + "proves|proof that)\\b");
+    private static final Pattern NUMERIC_TOKEN = Pattern.compile("[+-]?\\d[\\d,]*(?:\\.\\d+)?");
     private static final Map<String, String> HOLIDAY_LABELS = Map.ofEntries(
             Map.entry("new_year", "New Year's Day"),
             Map.entry("australia_day", "Australia Day"),
@@ -136,8 +137,12 @@ public class StoreSalesForecastExplanationService {
             return response("LLM_GENERATED", dayScope ? "DAY" : "HORIZON", forecastDate, forecast, false,
                     explanation, evidence);
         } catch (RuntimeException failure) {
-            log.warn("Store sales forecast explanation unavailable outletId={} horizonDays={} dayScope={} causeType={}",
-                    tenant.requireOutletId(), horizon, dayScope, failure.getClass().getSimpleName());
+            // IllegalArgumentException messages are our fixed validation
+            // reasons (no model prose), safe for operations diagnostics.
+            String reason = failure instanceof IllegalArgumentException ? ": " + failure.getMessage()
+                    : failure instanceof IllegalStateException ? ": " + failure.getMessage() : "";
+            log.warn("Store sales forecast explanation unavailable outletId={} horizonDays={} dayScope={} causeType={}{}",
+                    tenant.requireOutletId(), horizon, dayScope, failure.getClass().getSimpleName(), reason);
             return response("EVIDENCE_ONLY", dayScope ? "DAY" : "HORIZON", forecastDate, forecast, false,
                     null, evidence);
         }
@@ -169,8 +174,9 @@ public class StoreSalesForecastExplanationService {
                 + "Use Australian English, plain text only. No markdown, HTML, URLs, emoji, or lists inside a field. "
                 + "Write one short headline, a summary of at most two sentences, and three drivers (two to four allowed). "
                 + "Each driver must cite at least one existing evidence id and together cite at least two distinct ids. "
-                + "IMPORTANT: do not use any digits, currency amounts, percentages or dates in your wording. "
-                + "The interface displays exact verified numbers next to your explanation. "
+                + "IMPORTANT: do not introduce any numeric value that is absent from the evidence. Prefer names and "
+                + "words over digits. If you mention a number, copy it exactly from an evidence field; never calculate, "
+                + "round or format a new one. The interface also displays the exact verified figures beside your explanation. "
                 + "Explain what the forecast gives weight to using only the supplied evidence. Do not invent causes, "
                 + "recommend actions, mention other stores or claim certainty. Never mention weather, promotions, "
                 + "discounts, stockouts, inventory, traffic, competitors, school holidays, local events or any other "
@@ -214,7 +220,29 @@ public class StoreSalesForecastExplanationService {
             drivers.add(new StoreSalesForecastExplanationDtos.Driver(title, detail, List.copyOf(ids)));
         }
         if (cited.size() < 2) throw new IllegalArgumentException("At least two distinct evidence ids must be cited");
+        Set<String> allowedNumbers = new HashSet<>();
+        for (StoreSalesForecastExplanationDtos.Evidence item : evidence) {
+            allowedNumbers.addAll(numbersIn(item.label() + " " + item.value() + " " + item.context()));
+        }
+        StringBuilder narrative = new StringBuilder(headline).append(' ').append(summary);
+        for (StoreSalesForecastExplanationDtos.Driver driver : drivers) {
+            narrative.append(' ').append(driver.title()).append(' ').append(driver.detail());
+        }
+        for (String number : numbersIn(narrative.toString())) {
+            if (!allowedNumbers.contains(number)) {
+                throw new IllegalArgumentException("Narrative introduced a numeric value absent from verified evidence");
+            }
+        }
         return new StoreSalesForecastExplanationDtos.Explanation(headline, summary, List.copyOf(drivers));
+    }
+
+    private static Set<String> numbersIn(String text) {
+        Set<String> values = new HashSet<>();
+        Matcher matcher = NUMERIC_TOKEN.matcher(text);
+        while (matcher.find()) {
+            values.add(matcher.group().replace(",", "").replaceFirst("^\\+", ""));
+        }
+        return values;
     }
 
     /** Plain, digit-free, factor-grounded narrative text only. */
@@ -226,11 +254,6 @@ public class StoreSalesForecastExplanationService {
                 || text.contains("```") || text.toLowerCase(Locale.ROOT).contains("http://")
                 || text.toLowerCase(Locale.ROOT).contains("https://") || text.toLowerCase(Locale.ROOT).contains("www.")) {
             throw new IllegalArgumentException("Markup or links are not allowed in explanation wording");
-        }
-        for (int index = 0; index < text.length(); index++) {
-            if (Character.isDigit(text.charAt(index))) {
-                throw new IllegalArgumentException("Narrative must not introduce numeric claims");
-            }
         }
         if (UNSUPPORTED_FACTOR.matcher(text).find()) {
             throw new IllegalArgumentException("Narrative mentioned an unsupported forecast factor");

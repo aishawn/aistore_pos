@@ -80,7 +80,7 @@ class StoreSalesForecastExplanationServiceTest {
         when(forecasts.forecastForExplanation(TENANT, 7)).thenReturn(bundle(false));
         var bad = goodExplanation();
         bad = new StoreSalesForecastExplanationDtos.Explanation(bad.headline(),
-                "The forecast should gain 5% according to the seasonal evidence.", bad.drivers());
+                "The forecast should gain 987654% according to the seasonal evidence.", bad.drivers());
         when(gateway.completeStructured(any(), eq(AiTask.EXPLANATION),
                 eq(StoreSalesForecastExplanationService.PROMPT), anyString(),
                 eq(StoreSalesForecastExplanationDtos.Explanation.class))).thenReturn(completion(bad));
@@ -93,6 +93,26 @@ class StoreSalesForecastExplanationServiceTest {
         assertEquals(7, response.evidence().size());
         assertEquals("Median forecast", response.evidence().getFirst().label());
         assertTrue(response.evidence().getFirst().value().contains("$29,437.38"));
+    }
+
+    @Test
+    void aNumberCopiedExactlyFromVerifiedEvidenceIsAllowed() {
+        var forecasts = mock(StoreSalesForecastService.class);
+        var gateway = mock(AiGateway.class);
+        when(forecasts.forecastForExplanation(TENANT, 7)).thenReturn(bundle(false));
+        var grounded = goodExplanation();
+        grounded = new StoreSalesForecastExplanationDtos.Explanation(
+                grounded.headline() + " towards $29,437.38",
+                grounded.summary(), grounded.drivers());
+        when(gateway.completeStructured(any(), eq(AiTask.EXPLANATION),
+                eq(StoreSalesForecastExplanationService.PROMPT), anyString(),
+                eq(StoreSalesForecastExplanationDtos.Explanation.class))).thenReturn(completion(grounded));
+        var service = new StoreSalesForecastExplanationService(forecasts, gateway, new ObjectMapper());
+
+        var response = service.explain(TENANT, 7, null);
+
+        assertEquals("LLM_GENERATED", response.source());
+        assertTrue(response.explanation().headline().contains("$29,437.38"));
     }
 
     @Test
