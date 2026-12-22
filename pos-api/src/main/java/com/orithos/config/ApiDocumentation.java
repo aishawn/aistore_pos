@@ -73,7 +73,7 @@ final class ApiDocumentation {
             new ApiTag("Reports & analytics",
                     "Store sales, purchasing, and profit reports."),
             new ApiTag("AI & insights",
-                    "Assistant, forecasts, replenishment, invoice capture, retail shadow, and wine guidance."),
+                    "Assistant, forecasts, replenishment, margin-based price review, invoice capture, retail shadow, and wine guidance."),
             new ApiTag("Integrations & sync",
                     "Shopfront sync, data-source connectors, sync health, and webhook registration/delivery. Service callbacks use dedicated integration tokens."),
             new ApiTag("Settings & configuration",
@@ -144,7 +144,7 @@ final class ApiDocumentation {
                 "AiConfigController", "AiDecisionController", "AiInvoicePreviewController",
                 "AiManagerDailyBriefController", "ForecastController", "ForecastRiskController",
                 "GroceryRecommendController", "InvoiceScanIngestController", "InvoiceScanSessionController",
-                "ReplenishmentWorkspaceController", "RetailShadowController", "RetailShadowMarksController",
+                "PriceSuggestionController", "ReplenishmentWorkspaceController", "RetailShadowController", "RetailShadowMarksController",
                 "SommelierController", "WineCatalogueController", "WineKnowledgeController");
         assign(map, "Integrations & sync",
                 "ShopfrontIntegrationController", "SettingsImportController", "ConnectorController",

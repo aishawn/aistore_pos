@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils";
 import {
   fetchPriceSuggestions,
   canBulkEditPriceSuggestion,
-  suggestionUplift,
+  suggestionGrossProfitGap,
   type PriceSuggestionData,
   type PriceSuggestionProduct,
   type SuggestionStatus,
@@ -95,13 +95,27 @@ function csvCell(value: string | number | null) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
+function costSourceLabel(source: string | null | undefined) {
+  if (!source) return "Unavailable";
+  const labels: Record<string, string> = {
+    "product_cost.landed_cost": "Landed cost from purchase history",
+    "product_cost.average_cost": "Average cost",
+    "product_cost.cost": "Product cost",
+    "product.cost": "Catalogue cost",
+    cost_percentage: "Cost percentage rule (not supported for margin pricing)",
+    missing: "Missing",
+  };
+  return labels[source] ?? source;
+}
+
 function downloadSuggestions(products: PriceSuggestionProduct[]) {
-  const headers = ["Product", "SKU", "Status", "Standard cost (AUD)", "Current shelf incl tax (AUD)", "Suggested shelf incl tax (AUD)", "Current net margin", "Suggested net margin", "Sold units (28d)", "On hand", "Reason", "Current net", "Current tax", "Suggested net", "Suggested tax"];
+  const headers = ["Product", "SKU", "Status", "Unit cost (AUD)", "Cost source", "Current shelf incl tax (AUD)", "Suggested shelf incl tax (AUD)", "Current net margin", "Suggested net margin", "Sold units (28d)", "On hand", "Reason", "Reason codes", "Current net", "Current tax", "Suggested net", "Suggested tax"];
   const rows = products.map((product) => [
     product.name,
     product.sku,
     statusLabel(product.status),
     product.cost == null ? "" : product.cost.toFixed(2),
+    product.costSource ?? "",
     product.currentPrice == null ? "" : product.currentPrice.toFixed(2),
     product.suggestedPrice == null ? "" : product.suggestedPrice.toFixed(2),
     product.currentMargin == null ? "" : `${(product.currentMargin * 100).toFixed(1)}%`,
@@ -109,6 +123,7 @@ function downloadSuggestions(products: PriceSuggestionProduct[]) {
     product.soldUnits,
     product.onHand,
     product.reason,
+    (product.reasonCodes ?? []).join("|"),
     product.currentNetPrice ?? null, product.currentGst ?? null, product.suggestedNetPrice ?? null, product.suggestedGst ?? null,
   ]);
   const csv = [headers, ...rows].map((row) => row.map((value) => csvCell(value)).join(",")).join("\r\n");
@@ -159,6 +174,11 @@ function SuggestionDetail({
       className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 pb-4 pt-3"
     >
       <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">{product.reason}</p>
+      <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--oh-muted)]">
+        <span>Cost source: <span className="font-medium text-[var(--oh-text-secondary)]">{costSourceLabel(product.costSource)}</span></span>
+        {product.reasonCodes?.length ? <span>Reason codes: {product.reasonCodes.join(", ")}</span> : null}
+        {product.costBasis ? <span>Cost basis: {product.costBasis}</span> : null}
+      </p>
       <CompetitorPriceEditor
         productId={product.id}
         productName={product.name}
@@ -265,8 +285,8 @@ export function OdooPriceSuggestionsPage() {
     [data],
   );
 
-  const potentialUplift = useMemo(
-    () => raiseItems.reduce((sum, product) => sum + suggestionUplift(product), 0),
+  const potentialGrossProfitGap = useMemo(
+    () => raiseItems.reduce((sum, product) => sum + suggestionGrossProfitGap(product), 0),
     [raiseItems],
   );
 
@@ -280,7 +300,7 @@ export function OdooPriceSuggestionsPage() {
       })
       .slice()
       .sort((a, b) => {
-        const impact = suggestionUplift(b) - suggestionUplift(a);
+        const impact = suggestionGrossProfitGap(b) - suggestionGrossProfitGap(a);
         if (impact !== 0) return impact;
         const volume = (b.soldUnits ?? -1) - (a.soldUnits ?? -1);
         if (volume !== 0) return volume;
@@ -391,16 +411,16 @@ export function OdooPriceSuggestionsPage() {
                   <span className="font-semibold tabular-nums text-[var(--oh-text)]">{whole.format(counts.raise)}</span>{" "}
                   {counts.raise === 1 ? "product is" : "products are"} below the{" "}
                   <span className="font-semibold text-[var(--oh-text)]">{(marginTarget * 100).toFixed(0)}%</span> target
-                  {potentialUplift > 0 ? (
+                  {potentialGrossProfitGap > 0 ? (
                     <>
                       {" · "}
                       <span
                         className="font-semibold tabular-nums text-[var(--oh-orange-dark)]"
-                        title={`${money.format(potentialUplift)} across the loaded products at the last 28 days of volume`}
+                        title={`${money.format(potentialGrossProfitGap)} if the last 28 days of units had sold at the suggested prices, with unchanged cost. Illustrative only; not a forecast.`}
                       >
-                        {potentialUplift >= 1000 ? moneyRound.format(potentialUplift) : money.format(potentialUplift)}
+                        {potentialGrossProfitGap >= 1000 ? moneyRound.format(potentialGrossProfitGap) : money.format(potentialGrossProfitGap)}
                       </span>{" "}
-                      potential per 28 days
+                      illustrative gross-profit gap at 28-day volume
                     </>
                   ) : null}
                 </>
@@ -559,7 +579,7 @@ export function OdooPriceSuggestionsPage() {
               <>
               <div className="hidden overflow-x-auto xl:block">
                 <table className="w-full min-w-[840px] table-fixed border-collapse text-sm">
-                  <caption className="sr-only">Price suggestions sorted by commercial impact</caption>
+                  <caption className="sr-only">Price suggestions sorted by illustrative gross-profit gap</caption>
                   <thead>
                     <tr className="border-b border-[var(--oh-border)] bg-[var(--oh-surface)] text-left text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--oh-muted)]">
                       <th scope="col" className="px-4 py-2.5 font-semibold">Product</th>
@@ -822,7 +842,7 @@ export function OdooPriceSuggestionsPage() {
 
             <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-5 text-[var(--oh-muted)]">
-                Loaded in 28-day sales order; rows are ranked by potential uplift. Prices are applied in Bulk price edit; missing costs are never estimated.
+                Loaded in 28-day sales order; rows are ranked by illustrative gross-profit gap. Prices are applied in Bulk price edit; missing costs are never estimated.
               </p>
               <div className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
                 {loadingMore ? (

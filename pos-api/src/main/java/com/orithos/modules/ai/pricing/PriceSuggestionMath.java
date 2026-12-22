@@ -5,8 +5,9 @@ import java.math.RoundingMode;
 import java.util.List;
 
 /**
- * Port of {@code pos-ui/src/lib/price-suggestion-math.ts} for in-chat pricing briefs.
- * Does not invent GST — only simple percentage sale taxes from the native catalogue.
+ * Margin-review arithmetic shared by {@link PriceSuggestionPolicy} and the
+ * assistant brief. Does not invent GST — only simple percentage sale taxes from
+ * the native catalogue.
  */
 public final class PriceSuggestionMath {
 
@@ -26,8 +27,15 @@ public final class PriceSuggestionMath {
         boolean priceInclude = taxes.get(0).priceInclude();
         double stored = priceInclude ? net * (1 + rate) : net;
         double step = priceInclude ? 0.05 : 0.01;
-        double rounded = Math.ceil(stored / step - 1e-9) * step;
-        return roundCents(rounded);
+        double rounded = roundCents(Math.ceil(stored / step - 1e-9) * step);
+        // The displayed net price is rounded to cents. Step up one shelf step when
+        // that cent-rounding would otherwise show a margin a hair below the target.
+        int guard = 0;
+        while (guard++ < 100
+                && roundCents(priceInclude ? rounded / (1 + rate) : rounded) + 1e-9 < net) {
+            rounded = roundCents(rounded + step);
+        }
+        return rounded;
     }
 
     public static Double netMargin(double netPrice, double cost) {

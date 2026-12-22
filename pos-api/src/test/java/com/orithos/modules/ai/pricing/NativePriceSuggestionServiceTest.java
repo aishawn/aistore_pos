@@ -1,57 +1,71 @@
 package com.orithos.modules.ai.pricing;
 
-import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.report.TenantContext;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
 
-import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
 
-import org.mockito.ArgumentCaptor;
-
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class NativePriceSuggestionServiceTest {
+    private final PriceSuggestionService suggestions = mock(PriceSuggestionService.class);
+    private final NativePriceSuggestionService service = new NativePriceSuggestionService(suggestions);
+    private final TenantContext tenant = new TenantContext(1L, 1L, 87L, List.of(87L), Set.of("ROLE_ADMIN"));
 
-    @Test
-    void bindsOutletBeforeTimezoneForTheSalesQuery() {
-        JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
-        when(timezone.zoneForVendor(1L)).thenReturn(ZoneId.of("Australia/Melbourne"));
-        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
-        NativePriceSuggestionService service = new NativePriceSuggestionService(jdbc, timezone);
-        TenantContext tenant = new TenantContext(1L, 1L, 87L, List.of(87L), Set.of("ROLE_ADMIN"));
-
-        service.review(tenant);
-
-        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
-        verify(jdbc).query(anyString(), any(RowMapper.class), arguments.capture());
-        assertArrayEquals(new Object[]{87L, "Australia/Melbourne", 87L}, arguments.getValue());
+    private static PriceSuggestionView view(long id, String status, double soldUnits,
+                                            Double currentPrice, Double suggestedPrice) {
+        return new PriceSuggestionView(id, "Product " + id, "sku-" + id, null, 750, null, "units",
+                soldUnits, 5, 8.0, currentPrice, null, suggestedPrice, null, status, "reason " + status,
+                List.of(), null, null, null, null, currentPrice, suggestedPrice, "product_cost.landed_cost",
+                null, null, null, 10.0, "STANDARD", "Wine");
     }
 
     @Test
-    void scopesProductPriceReviewToTheRequestedProduct() {
-        JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
-        when(timezone.zoneForVendor(1L)).thenReturn(ZoneId.of("Australia/Melbourne"));
-        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
-        NativePriceSuggestionService service = new NativePriceSuggestionService(jdbc, timezone);
-        TenantContext tenant = new TenantContext(1L, 1L, 87L, List.of(87L), Set.of("ROLE_ADMIN"));
+    void requiresCostPermissionWithoutTouchingTheSharedQuery() {
+        TenantContext clerk = new TenantContext(1L, 1L, 87L, List.of(87L), Set.of("ROLE_CLERK"));
 
-        service.review(tenant, "Shiraz");
+        assertNull(service.review(clerk));
+        assertNull(service.review(null));
+        verifyNoInteractions(suggestions);
+    }
 
-        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
-        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
-        org.junit.jupiter.api.Assertions.assertTrue(sql.getValue().contains("p.name ILIKE ?"));
-        assertArrayEquals(new Object[]{87L, "Australia/Melbourne", 87L, "%Shiraz%"}, arguments.getValue());
+    @Test
+    void reviewsOnlyActionableRowsFromTheSharedPageAndKeepsSalesOrder() {
+        when(suggestions.page(tenant, 0.30, 0, 80, null)).thenReturn(new PriceSuggestionPage(0.30, List.of(
+                view(1, "raise", 90, 10.0, 12.6),
+                view(2, "ok", 80, 10.0, null),
+                view(3, "fixed_price", 70, 5.0, null),
+                view(4, "review_stock", 60, 10.0, null),
+                view(5, "missing_cost", 50, 10.0, null),
+                view(6, "review_tax", 40, 10.0, null)
+        ), 1000, 1, 80, "2026-12-22T00:00:00Z", PriceSuggestionService.ENGINE_VERSION));
+
+        PriceReviewBrief brief = service.review(tenant);
+
+        assertEquals(0.30, brief.marginTarget());
+        assertEquals(3, brief.top().size());
+        assertEquals(List.of("raise", "review_stock", "missing_cost"),
+                brief.top().stream().map(PriceReviewItem::status).toList());
+        assertEquals(List.of(1L, 4L, 5L), brief.top().stream().map(PriceReviewItem::productId).toList());
+        assertEquals(6, brief.matchedProducts()); // rows examined, not the catalogue total
+        verify(suggestions).page(tenant, 0.30, 0, 80, null);
+    }
+
+    @Test
+    void forwardsTheRequestedTargetAndProductSearch() {
+        when(suggestions.page(tenant, 0.35, 0, 80, "Shiraz")).thenReturn(new PriceSuggestionPage(
+                0.35, List.of(), 0, 1, 80, "2026-12-22T00:00:00Z", PriceSuggestionService.ENGINE_VERSION));
+
+        PriceReviewBrief brief = service.review(tenant, 0.35, "Shiraz");
+
+        assertEquals(0.35, brief.marginTarget());
+        assertEquals(0, brief.matchedProducts());
+        verify(suggestions).page(tenant, 0.35, 0, 80, "Shiraz");
     }
 }

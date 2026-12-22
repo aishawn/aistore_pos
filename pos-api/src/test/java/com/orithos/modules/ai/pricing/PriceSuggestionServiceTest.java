@@ -1,0 +1,172 @@
+package com.orithos.modules.ai.pricing;
+
+import com.orithos.common.BusinessTimezoneService;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+import java.time.ZoneId;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class PriceSuggestionServiceTest {
+
+    @SuppressWarnings("unchecked")
+    private static PriceSuggestionService mockedService(JdbcTemplate jdbc) {
+        BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
+        when(timezone.zoneForVendor(1L)).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(2L);
+        return new PriceSuggestionService(jdbc, timezone);
+    }
+
+    @Test
+    void usesCanonicalNetCompletedSalesForThe28BusinessDaysInVendorTimezone() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        PriceSuggestionService service = mockedService(jdbc);
+
+        PriceSuggestionPage page = service.page(1L, 87L, 0.30, 0, 80, null);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
+        assertArrayEquals(new Object[]{"Australia/Melbourne", 87L, 87L, 80, 0}, arguments.getValue());
+        String query = sql.getValue();
+        assertTrue(query.contains("s.status = 'COMPLETED'"));
+        assertTrue(query.contains("s.refund_reason IS NULL"));
+        assertTrue(query.contains("s.linked_sale_id IS NULL"));
+        assertTrue(query.contains("COALESCE(s.total_price, 0) >= 0"));
+        assertTrue(query.contains("BETWEEN b.today - 27 AND b.today"));
+        assertTrue(query.contains("ORDER BY COALESCE(sold.units, 0) DESC, p.name, p.id"));
+        assertTrue(query.contains("COALESCE(inv.total_qty, 0) AS on_hand"));
+        assertEquals(2L, page.total());
+        assertEquals(1, page.page());
+        assertEquals(80, page.size());
+        assertEquals(PriceSuggestionService.ENGINE_VERSION, page.engineVersion());
+    }
+
+    @Test
+    void costPrecedenceIsLandedThenAverageThenLedgerCostThenSafeCatalogueCost() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        PriceSuggestionService service = mockedService(jdbc);
+        service.page(1L, 87L, 0.30, 0, 80, null);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), any(Object[].class));
+        String query = sql.getValue();
+        int percentage = query.indexOf("COALESCE(p.cost_percentage, 0) <> 0 THEN NULL");
+        int landed = query.indexOf("WHEN pc.landed_cost > 0 THEN pc.landed_cost");
+        int average = query.indexOf("WHEN pc.average_cost > 0 THEN pc.average_cost");
+        int ledger = query.indexOf("WHEN pc.cost > 0 THEN pc.cost");
+        int catalogue = query.indexOf("p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL");
+        assertTrue(percentage >= 0 && percentage < landed && landed < average && average < ledger && ledger < catalogue);
+    }
+
+    @Test
+    void searchMatchesNameBarcodeSupplierRegionAndVintageAndStaysScopedToOutlet() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        PriceSuggestionService service = mockedService(jdbc);
+
+        service.page(1L, 87L, 0.30, 0, 80, "  Shiraz  ");
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
+        assertEquals(10, arguments.getValue().length);
+        assertArrayEquals(new Object[]{"Australia/Melbourne", 87L, 87L,
+                "%Shiraz%", "%Shiraz%", "%Shiraz%", "%Shiraz%", "%Shiraz%", 80, 0}, arguments.getValue());
+        String query = sql.getValue();
+        assertTrue(query.contains("p.name ILIKE ?"));
+        assertTrue(query.contains("product_barcode pb"));
+        assertTrue(query.contains("product_supplier ps"));
+        assertTrue(query.contains("p.region ILIKE ?"));
+        assertTrue(query.contains("p.vintage ILIKE ?"));
+        assertTrue(query.contains("WHERE p.outlet_id = ?"));
+
+        ArgumentCaptor<Object[]> countArguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForObject(anyString(), eq(Long.class), countArguments.capture());
+        assertArrayEquals(new Object[]{87L, "%Shiraz%", "%Shiraz%", "%Shiraz%", "%Shiraz%", "%Shiraz%"},
+                countArguments.getValue());
+    }
+
+    @Test
+    void normalizesMarginLimitOffsetAndWhitespace() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        PriceSuggestionService service = mockedService(jdbc);
+
+        PriceSuggestionPage page = service.page(1L, 87L, 1.5, -5, 1000, "  Shiraz  ");
+
+        assertEquals(0.30, page.marginTarget());
+        assertEquals(100, page.size());
+        assertEquals(1, page.page());
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(anyString(), any(RowMapper.class), arguments.capture());
+        assertEquals(100, arguments.getValue()[8]);
+        assertEquals(0, arguments.getValue()[9]);
+        assertEquals(0.35, PriceSuggestionService.normalizeMargin(0.35));
+        assertEquals(0.30, PriceSuggestionService.normalizeMargin(0));
+    }
+
+    @Test
+    void returnsCostProvenanceOnlyWhenTheLandedCostWon() {
+        PriceSuggestionService.SuggestionRow landed = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, " 2022 ",
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 5.0, 40.0);
+        PriceSuggestionView view = PriceSuggestionService.evaluate(landed, 0.30);
+
+        assertEquals("raise", view.status());
+        assertEquals(12.60, view.suggestedPrice());
+        assertEquals("product_cost.landed_cost", view.costSource());
+        assertEquals("AS_RECORDED", view.costBasis());
+        assertEquals("2026-12-20T00:00:00Z", view.costObservedAt());
+        assertEquals(25.0, view.costSampleUnits());
+        assertEquals("932", view.sku());
+        assertEquals("2022", view.vintage());
+        assertEquals(12.5, view.abv());
+        assertEquals(750, view.volumeMl());
+        assertEquals(40.0, view.soldUnits());
+        assertTrue(view.reasonCodes().contains("MARGIN_BELOW_TARGET"));
+
+        PriceSuggestionService.SuggestionRow average = new PriceSuggestionService.SuggestionRow(
+                2L, "Shiraz", "STANDARD", "Wine", "933", 12.5, 750, "2022",
+                10.0, 8.0, "product_cost.average_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 5.0, 40.0);
+        PriceSuggestionView fallback = PriceSuggestionService.evaluate(average, 0.30);
+        assertEquals("product_cost.average_cost", fallback.costSource());
+        assertNull(fallback.costBasis());
+        assertNull(fallback.costObservedAt());
+        assertNull(fallback.costSampleUnits());
+    }
+
+    @Test
+    void negativeStockAndPercentageCostCannotProduceANumericSuggestion() {
+        PriceSuggestionService.SuggestionRow negativeStock = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                5.0, 4.0, "product_cost.landed_cost", null, null, null, 10.0, -13.0, 40.0);
+        PriceSuggestionView blocked = PriceSuggestionService.evaluate(negativeStock, 0.30);
+        assertEquals("review_stock", blocked.status());
+        assertNull(blocked.suggestedPrice());
+        assertNull(blocked.suggestedListPrice());
+
+        PriceSuggestionService.SuggestionRow percentageCost = new PriceSuggestionService.SuggestionRow(
+                2L, "Shiraz", "STANDARD", "Wine", "933", null, 750, null,
+                10.0, null, "cost_percentage", null, null, null, 10.0, 5.0, 40.0);
+        PriceSuggestionView missing = PriceSuggestionService.evaluate(percentageCost, 0.30);
+        assertEquals("missing_cost", missing.status());
+        assertNotNull(missing.reasonCodes());
+        assertTrue(missing.reasonCodes().contains("COST_PERCENTAGE_UNSUPPORTED"));
+    }
+}

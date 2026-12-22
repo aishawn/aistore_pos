@@ -2,6 +2,7 @@ package com.orithos.modules.ai.decision;
 
 import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.pricing.NativePriceSuggestionService;
+import com.orithos.modules.ai.pricing.PriceSuggestionService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.forecast.ForecastDtos;
@@ -41,8 +42,8 @@ public class AiDecisionService {
         var result = pricing.review(tenant);
         if (result == null) throw new BusinessException(50320, "Pricing source data is unavailable");
         Instant at = Instant.now();
-        Map<String, Object> engine = Map.of("status", "NATIVE_LEDGER", "version", "margin-review-v1");
-        UUID id = insert(tenant, "PRICING", at, "margin-review-v1", Map.of("result", result));
+        Map<String, Object> engine = Map.of("status", "NATIVE_LEDGER", "version", PriceSuggestionService.ENGINE_VERSION);
+        UUID id = insert(tenant, "PRICING", at, PriceSuggestionService.ENGINE_VERSION, Map.of("result", result));
         return Map.of("snapshotId", id, "type", "PRICING", "status", "PREVIEW", "dataAsOf", at, "result", result, "engine", engine);
     }
 

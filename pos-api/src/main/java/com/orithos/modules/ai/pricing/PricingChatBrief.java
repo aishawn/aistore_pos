@@ -130,18 +130,22 @@ public class PricingChatBrief {
         if (chinese) {
             return switch (status) {
                 case "raise" -> "低于目标毛利";
+                case "review_stock" -> "库存需复核";
                 case "review_cost" -> "复核成本";
                 case "review_tax" -> "复核税额";
                 case "missing_cost" -> "缺少成本";
+                case "fixed_price" -> "固定面值商品";
                 case "unsaleable" -> "不可销售";
                 default -> status.replace('_', ' ');
             };
         }
         return switch (status) {
             case "raise" -> "below target margin";
+            case "review_stock" -> "review stock";
             case "review_cost" -> "review cost";
             case "review_tax" -> "review tax";
             case "missing_cost" -> "missing cost";
+            case "fixed_price" -> "fixed-price product";
             case "unsaleable" -> "unsaleable";
             default -> status.replace('_', ' ');
         };
