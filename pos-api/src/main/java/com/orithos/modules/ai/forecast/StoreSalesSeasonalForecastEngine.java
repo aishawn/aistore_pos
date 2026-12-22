@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Store-weekly v3 for retail net revenue.
+ * Store-weekly v4 for retail net revenue.
  *
  * <p>A deterministic, recency-weighted ridge regression on
  * {@code log(net revenue)}. It keeps six weekday indicators, VIC
@@ -18,26 +18,30 @@ import java.util.Set;
  * this lets the mostly-annual shape be estimated from all available history
  * without giving noisy short cycles equal freedom. The weekday and annual
  * penalties are separate, so the two kinds of signal can shrink differently.
- * Predictions use Duan's smearing factor. Units deliberately remain the
- * transparent four-week weekday baseline.</p>
+ * v4 adds a separately regularised fixed-date retail-calendar indicator for
+ * Christmas Eve (24 December), a recurring peak omitted by the statutory
+ * public-holiday list. Predictions use Duan's smearing factor. Units
+ * deliberately remain the transparent four-week weekday baseline.</p>
  *
- * <p>All fits are causal. v3 trains on the full available history window:
+ * <p>All fits are causal. v4 trains on the full available history window:
  * SKR 1,062 days and SCA 1,004 days at the 2026-12-22 cut (the service loads
  * up to five years). The same recent 88 Sunday-aligned origins are reported
  * for 7d and 28d. Calibration also sees earlier completed weekly origins
  * (SKR has 96 eligible); it never reads an origin whose full target window
  * was not finished before the forecast being corrected.</p>
  *
- * <p>Two small store-specific bias corrections were selected only on these
- * causal rolling-origin results. For SKR, the median of previous completed
- * actual/predicted totals is shrunk to a fraction of the adjustment. For SCA
- * 28d, a winsorised aggregate actual/predicted ratio is used. The correction
- * is deliberately modest and capped to a recent trailing window; it is not a
- * guarantee against level shifts or a substitute for new leading data.</p>
+ * <p>Adding the event changes each store/horizon's residual bias, so v4 keeps
+ * a causal correction only where the uncorrected residual bias is material.
+ * SKR 28d and SCA 7d use the aggregate actual/predicted ratio over up to 52
+ * already-completed weekly origins, raised to a shrinkage exponent (0.10 and
+ * 0.50 respectively). SKR 7d and SCA 28d need no correction. A factor never
+ * reads an origin whose full target window was not finished at that origin;
+ * this is a modest trailing recalibration, not a guarantee against level
+ * shifts or a substitute for new leading data.</p>
  */
 final class StoreSalesSeasonalForecastEngine {
-    static final String MODEL = "store_weekday_harmonic_ridge_v3";
-    static final String MODEL_VERSION = "store-weekly-3";
+    static final String MODEL = "store_weekday_harmonic_ridge_v4";
+    static final String MODEL_VERSION = "store-weekly-4";
     static final int MIN_SEASONAL_HISTORY_DAYS = 365;
     static final int EVALUATION_HORIZON_DAYS = 28;
     static final int MAX_BACKTEST_FOLDS = 88;
@@ -57,7 +61,7 @@ final class StoreSalesSeasonalForecastEngine {
             "easter_sunday", "easter_monday", "anzac_day", "kings_birthday",
             "afl_grand_final_friday", "melbourne_cup", "christmas", "boxing_day");
 
-    enum CalibrationMode { NONE, MEDIAN_RATIO, WINSOR_RATIO_SUM }
+    enum CalibrationMode { NONE, MEDIAN_RATIO, WINSOR_RATIO_SUM, RATIO_SUM }
 
     /** Causal correction based only on already-completed rolling-origin errors. */
     record BiasCalibration(CalibrationMode mode, int maxCompletedOrigins, double shrink) {
@@ -80,16 +84,25 @@ final class StoreSalesSeasonalForecastEngine {
      */
     record Config(double halfLifeDays, double weekdayRidge, double annualRidge,
                   double holidayRidgeMultiplier, int harmonics, double harmonicDecay,
+                  double retailEventRidge,
                   BiasCalibration shortBias, BiasCalibration longBias) {
         Config(double halfLifeDays, double weekdayAndSeasonRidge, double holidayRidgeMultiplier) {
             this(halfLifeDays, weekdayAndSeasonRidge, weekdayAndSeasonRidge, holidayRidgeMultiplier,
-                    1, 0d, BiasCalibration.none(), BiasCalibration.none());
+                    1, 0d, 0d, BiasCalibration.none(), BiasCalibration.none());
+        }
+
+        Config(double halfLifeDays, double weekdayRidge, double annualRidge,
+               double holidayRidgeMultiplier, int harmonics, double harmonicDecay,
+               BiasCalibration shortBias, BiasCalibration longBias) {
+            this(halfLifeDays, weekdayRidge, annualRidge, holidayRidgeMultiplier, harmonics, harmonicDecay,
+                    0d, shortBias, longBias);
         }
 
         Config {
             if (!(halfLifeDays > 0d) || !(weekdayRidge > 0d) || !(annualRidge > 0d)
                     || !(holidayRidgeMultiplier >= 0d) || harmonics < 1 || harmonics > 6
-                    || !(harmonicDecay >= 0d) || shortBias == null || longBias == null) {
+                    || !(harmonicDecay >= 0d) || !(retailEventRidge >= 0d)
+                    || shortBias == null || longBias == null) {
                 throw new IllegalArgumentException("Invalid seasonal forecast profile");
             }
         }
@@ -107,19 +120,20 @@ final class StoreSalesSeasonalForecastEngine {
     static Config configForOutlet(long outletId, int horizonDays) {
         if (outletId == 87L) {
             // SKR, Cellarbrations at St Kilda Road. Four harmonics with k^4
-            // penalty; mild median trailing-bias shrinkage at both horizons.
-            return new Config(42d, 2d, 60d, 5d, 4, 4d,
-                    new BiasCalibration(CalibrationMode.MEDIAN_RATIO, 20, 0.16d),
-                    new BiasCalibration(CalibrationMode.MEDIAN_RATIO, 8, 0.10d));
+            // penalty. With Christmas Eve explicit, only 28d needs a modest
+            // aggregate trailing ratio correction.
+            return new Config(42d, 2d, 60d, 5d, 4, 4d, 1.0d,
+                    BiasCalibration.none(),
+                    new BiasCalibration(CalibrationMode.RATIO_SUM, 52, 0.10d));
         }
         if (outletId == 205L) {
-            // SCA, Savvy Cellars Altona. Three harmonics; short horizon raw.
-            // The long horizon uses a winsorised trailing actual/pred ratio.
-            return new Config(150d, 20d, 20d, 0.2d, 3, 4d,
-                    BiasCalibration.none(),
-                    new BiasCalibration(CalibrationMode.WINSOR_RATIO_SUM, 52, 0.5d));
+            // SCA, Savvy Cellars Altona. Three harmonics. With Christmas Eve
+            // explicit, only 7d needs the aggregate trailing ratio correction.
+            return new Config(150d, 20d, 20d, 0.2d, 3, 4d, 0.25d,
+                    new BiasCalibration(CalibrationMode.RATIO_SUM, 52, 0.5d),
+                    BiasCalibration.none());
         }
-        return new Config(90d, 10d, 10d, 1d, 1, 0d, BiasCalibration.none(), BiasCalibration.none());
+        return new Config(90d, 10d, 10d, 1d, 1, 0d, 0d, BiasCalibration.none(), BiasCalibration.none());
     }
 
     private StoreSalesSeasonalForecastEngine() { }
@@ -149,9 +163,10 @@ final class StoreSalesSeasonalForecastEngine {
         boolean[] closed = new boolean[historyDays];
         for (int index = 0; index < historyDays; index++) closed[index] = isClosed(closures, dates.get(index));
         Map<LocalDate, String> holidays = holidayTypes == null ? Map.of() : holidayTypes;
+        boolean retailEvents = config.retailEventRidge() > 0d;
         double[][] design = new double[historyDays][];
         for (int index = 0; index < historyDays; index++) {
-            design[index] = features(dates.get(index), holidays, config.harmonics());
+            design[index] = features(dates.get(index), holidays, config.harmonics(), retailEvents);
         }
 
         LocalDate completeThrough = dates.get(historyDays - 1);
@@ -174,7 +189,7 @@ final class StoreSalesSeasonalForecastEngine {
         for (int offset = 0; offset < horizon; offset++) {
             LocalDate target = completeThrough.plusDays(offset + 1L);
             rawLatest[offset] = isClosed(closures, target) ? 0d
-                    : prediction(lastFit, features(target, holidays, config.harmonics()));
+                    : prediction(lastFit, features(target, holidays, config.harmonics(), retailEvents));
         }
 
         // Base daily forecast for every calibration origin (all are causal).
@@ -384,6 +399,17 @@ final class StoreSalesSeasonalForecastEngine {
             double meanRatio = sum / count;
             return Math.pow(1d / meanRatio, calibration.shrink());
         }
+        if (calibration.mode() == CalibrationMode.RATIO_SUM) {
+            double actualSum = 0d;
+            double predictedSum = 0d;
+            for (int j = first; j <= eligibleLast; j++) {
+                if (!(predictedTotals[j] > 0d) || !(actualTotals[j] > 0d)) continue;
+                actualSum += actualTotals[j];
+                predictedSum += predictedTotals[j];
+            }
+            if (!(actualSum > 0d) || !(predictedSum > 0d)) return 1d;
+            return Math.pow(actualSum / predictedSum, calibration.shrink());
+        }
         double[] ratios = new double[eligibleLast - first + 1];
         int count = 0;
         for (int j = first; j <= eligibleLast; j++) {
@@ -436,8 +462,13 @@ final class StoreSalesSeasonalForecastEngine {
             } else if (a < holidayStart) {
                 int harmonic = (a - 7) / 2 + 1;
                 gram[a][a] += config.annualRidge() * Math.pow(harmonic, config.harmonicDecay());
-            } else {
+            } else if (a < holidayStart + HOLIDAY_TYPES.size()) {
                 gram[a][a] += config.annualRidge() * config.holidayRidgeMultiplier();
+            } else {
+                // One fixed-date retail-calendar event: Christmas Eve.  Its
+                // shrinkage is independent of the rare statutory holiday
+                // types so a recurring two-store peak is not erased.
+                gram[a][a] += config.retailEventRidge();
             }
         }
         double[] beta = solve(gram, rhs);
@@ -454,8 +485,9 @@ final class StoreSalesSeasonalForecastEngine {
         return new Fit(beta, smearing);
     }
 
-    private static double[] features(LocalDate date, Map<LocalDate, String> holidayTypes, int harmonics) {
-        int p = 7 + 2 * harmonics + HOLIDAY_TYPES.size();
+    private static double[] features(LocalDate date, Map<LocalDate, String> holidayTypes, int harmonics,
+                                     boolean retailEvents) {
+        int p = 7 + 2 * harmonics + HOLIDAY_TYPES.size() + (retailEvents ? 1 : 0);
         double[] x = new double[p];
         x[0] = 1d;
         int weekday = date.getDayOfWeek().getValue();
@@ -469,6 +501,9 @@ final class StoreSalesSeasonalForecastEngine {
         if (holiday != null) {
             int holidayIndex = HOLIDAY_TYPES.indexOf(holiday);
             if (holidayIndex >= 0) x[7 + 2 * harmonics + holidayIndex] = 1d;
+        }
+        if (retailEvents && date.getMonthValue() == 12 && date.getDayOfMonth() == 24) {
+            x[p - 1] = 1d;
         }
         return x;
     }

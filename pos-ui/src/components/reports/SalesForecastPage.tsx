@@ -11,8 +11,13 @@ import {
   Minus,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
   TrendingUp,
 } from "lucide-react";
+import {
+  ForecastExplanationDialog,
+  type ForecastExplanationTarget,
+} from "@/components/reports/ForecastExplanationDialog";
 import { SalesForecastChart } from "@/components/reports/SalesForecastChart";
 import {
   fetchStoreSalesForecast,
@@ -170,7 +175,10 @@ function InsufficientHistory({ data, onRefresh }: { data: StoreSalesForecast; on
   );
 }
 
-function ForecastContent({ data }: { data: StoreSalesForecast }) {
+function ForecastContent({ data, onExplain }: {
+  data: StoreSalesForecast;
+  onExplain: (target: ForecastExplanationTarget) => void;
+}) {
   const totals = data.totals;
   if (!totals) return null;
   const range = formatRange(data.forecastStartDate, data.forecastEndDate);
@@ -180,14 +188,24 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
   return (
     <>
       <div className="grid gap-4 lg:grid-cols-3">
-        <section aria-labelledby="sales-forecast-title" className="relative overflow-hidden rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[0_10px_36px_rgba(28,43,69,0.04)] md:p-6">
+        <section aria-labelledby="sales-forecast-title" className="group relative overflow-hidden rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[0_10px_36px_rgba(28,43,69,0.04)] transition-[border-color,box-shadow] hover:border-[var(--oh-primary)] hover:shadow-[0_14px_42px_rgba(28,43,69,0.10)] md:p-6">
           <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-[var(--oh-primary)]" />
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={`Explain how the median retail net sales forecast for the next ${data.horizonDays} days was produced`}
+            onClick={() => onExplain({ scope: "HORIZON" })}
+            className="absolute inset-0 z-10 cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[var(--oh-primary)]"
+          />
           <div className="flex items-center justify-between gap-3">
             <h2 id="sales-forecast-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--oh-muted)]">Retail net sales forecast</h2>
             <span className="rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--oh-muted)]">P50 median</span>
           </div>
           <p className="mt-4 text-3xl font-semibold tracking-[-0.04em] text-[var(--oh-text)] tabular-nums md:text-4xl">{money(totals.netRevenue.p50, data.currency)}</p>
           <p className="mt-1.5 text-sm text-[var(--oh-muted)]">Retail trading ex GST · {range}</p>
+          <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--oh-primary)]">
+            <Sparkles size={14} aria-hidden="true" /> Explain with AI <span className="font-normal text-[var(--oh-muted)]">· click for evidence</span>
+          </p>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--oh-border)] pt-3 text-xs">
             <span className="text-[var(--oh-muted)]">P90 upper planning bound</span>
             <span className="font-semibold text-[var(--oh-text)] tabular-nums">Up to {money(totals.netRevenue.p90, data.currency)}</span>
@@ -243,7 +261,11 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
       </div>
 
       <div className="mt-4">
-        <SalesForecastChart key={`${data.horizonDays}:${data.generatedAt}:${data.forecastStartDate}`} data={data} />
+        <SalesForecastChart
+          key={`${data.horizonDays}:${data.generatedAt}:${data.forecastStartDate}`}
+          data={data}
+          onExplainRevenueDay={(date) => onExplain({ scope: "DAY", date })}
+        />
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
@@ -324,7 +346,7 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
           <div>
             <h2 id="forecast-method-title" className="text-base font-semibold text-[var(--oh-text)]">How this forecast is made</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
-              Net sales uses a recency-weighted seasonal ridge model with weekday, multi-harmonic annual seasonality and store-specific VIC public-holiday effects. Selected store and horizon profiles apply a small causal correction from previously completed forecast errors only. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
+              Net sales uses a recency-weighted seasonal ridge model with weekday, multi-harmonic annual seasonality, store-specific VIC public-holiday effects and a dedicated fixed-date retail event for Christmas Eve. Selected store and horizon profiles apply a small causal correction from previously completed forecast errors only. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
             </p>
           </div>
         </div>
@@ -397,6 +419,7 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [explanationTarget, setExplanationTarget] = useState<ForecastExplanationTarget | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -420,6 +443,7 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
     setData(null);
     setError(null);
     setLoading(true);
+    setExplanationTarget(null);
     setHorizon(next);
     const url = new URL(window.location.href);
     url.searchParams.set("horizon", String(next));
@@ -429,6 +453,7 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
   const refresh = useCallback(() => {
     setError(null);
     setLoading(true);
+    setExplanationTarget(null);
     setRefreshKey((value) => value + 1);
   }, []);
 
@@ -487,10 +512,18 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
           )}
           {!activeData && !error && <ForecastSkeleton />}
           {activeData?.status === "INSUFFICIENT_HISTORY" && <InsufficientHistory data={activeData} onRefresh={refresh} />}
-          {activeData?.status === "VALID" && <ForecastContent data={activeData} />}
+          {activeData?.status === "VALID" && <ForecastContent data={activeData} onExplain={setExplanationTarget} />}
           {loading && activeData && <span className="sr-only" role="status">Refreshing the sales forecast.</span>}
         </div>
       </div>
+      {activeData?.status === "VALID" && explanationTarget && (
+        <ForecastExplanationDialog
+          key={`${activeData.horizonDays}:${activeData.generatedAt}:${explanationTarget.scope}:${explanationTarget.scope === "DAY" ? explanationTarget.date : "horizon"}`}
+          data={activeData}
+          target={explanationTarget}
+          onClose={() => setExplanationTarget(null)}
+        />
+      )}
     </main>
   );
 }

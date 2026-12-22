@@ -36,7 +36,7 @@ class StoreSalesSeasonalForecastEngineTest {
     }
 
     @Test
-    void v3KeepsExplicitClosuresZeroAndProducesFiniteBounds() {
+    void v4KeepsExplicitClosuresZeroAndProducesFiniteBounds() {
         List<LocalDate> dates = dates(START, 730);
         List<Double> revenue = new ArrayList<>();
         List<Double> units = new ArrayList<>();
@@ -123,6 +123,7 @@ class StoreSalesSeasonalForecastEngineTest {
         var config = new StoreSalesSeasonalForecastEngine.Config(
                 production.halfLifeDays(), production.weekdayRidge(), production.annualRidge(),
                 production.holidayRidgeMultiplier(), production.harmonics(), production.harmonicDecay(),
+                production.retailEventRidge(),
                 StoreSalesSeasonalForecastEngine.BiasCalibration.none(),
                 StoreSalesSeasonalForecastEngine.BiasCalibration.none());
         var withHoliday = StoreSalesSeasonalForecastEngine.compute(dates, revenue, units, Set.of(), holidays, 28, config);
@@ -141,7 +142,7 @@ class StoreSalesSeasonalForecastEngineTest {
     }
 
     @Test
-    void v3UsesMoreHistoryForCalibrationButKeepsTheReported88OriginsAligned() {
+    void v4UsesMoreHistoryForCalibrationButKeepsTheReported88OriginsAligned() {
         List<LocalDate> dates = dates(LocalDate.of(2024, 1, 25), 1062);
         List<Integer> reported = StoreSalesSeasonalForecastEngine.backtestOrigins(dates);
         List<Integer> calibration = StoreSalesSeasonalForecastEngine.backtestOrigins(
@@ -164,7 +165,7 @@ class StoreSalesSeasonalForecastEngineTest {
     }
 
     @Test
-    void v3BiasCorrectionOnlyUsesAlreadyCompletedOrigins() {
+    void v4BiasCorrectionOnlyUsesAlreadyCompletedOrigins() {
         double[] predicted = new double[12];
         double[] actual = new double[12];
         java.util.Arrays.fill(predicted, 110d);
@@ -187,32 +188,85 @@ class StoreSalesSeasonalForecastEngineTest {
                 predicted, actual, 28, longCalibration);
         for (int index = 0; index < 4; index++) assertEquals(1d, longFactors[index], 1e-12);
         assertTrue(longFactors[4] < 1d);
+
+        // v4's aggregate actual/predicted policy is causal in the same way:
+        // no correction for a target that was not complete at its origin.
+        var ratioCalibration = new StoreSalesSeasonalForecastEngine.BiasCalibration(
+                StoreSalesSeasonalForecastEngine.CalibrationMode.RATIO_SUM, 52, 0.5d);
+        double[] shortRatio = StoreSalesSeasonalForecastEngine.calibrationFactors(
+                predicted, actual, 7, ratioCalibration);
+        assertEquals(1d, shortRatio[0], 1e-12);
+        for (int index = 1; index < shortRatio.length; index++) {
+            assertEquals(Math.sqrt(100d / 110d), shortRatio[index], 1e-12);
+        }
+        double[] longRatio = StoreSalesSeasonalForecastEngine.calibrationFactors(
+                predicted, actual, 28, ratioCalibration);
+        for (int index = 0; index < 4; index++) assertEquals(1d, longRatio[index], 1e-12);
+        assertEquals(Math.sqrt(100d / 110d), longRatio[4], 1e-12);
     }
 
     @Test
-    void v3ProductionProfilesExposeMultiHarmonicAndHorizonPolicies() {
+    void v4ProductionProfilesExposeCalendarEventAndHorizonPolicies() {
         var skr = StoreSalesSeasonalForecastEngine.configForOutlet(87L, 28);
         assertEquals(4, skr.harmonics());
         assertEquals(4d, skr.harmonicDecay(), 1e-12);
         assertEquals(2d, skr.weekdayRidge(), 1e-12);
         assertEquals(60d, skr.annualRidge(), 1e-12);
-        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.MEDIAN_RATIO, skr.shortBias().mode());
-        assertEquals(20, skr.shortBias().maxCompletedOrigins());
-        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.MEDIAN_RATIO, skr.longBias().mode());
-        assertEquals(8, skr.longBias().maxCompletedOrigins());
+        assertEquals(1.0d, skr.retailEventRidge(), 1e-12);
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.NONE, skr.shortBias().mode());
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.RATIO_SUM, skr.longBias().mode());
+        assertEquals(52, skr.longBias().maxCompletedOrigins());
+        assertEquals(0.10d, skr.longBias().shrink(), 1e-12);
 
         var sca = StoreSalesSeasonalForecastEngine.configForOutlet(205L, 28);
         assertEquals(3, sca.harmonics());
         assertEquals(4d, sca.harmonicDecay(), 1e-12);
-        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.NONE, sca.shortBias().mode());
-        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.WINSOR_RATIO_SUM, sca.longBias().mode());
-        assertEquals(52, sca.longBias().maxCompletedOrigins());
-        assertEquals("store_weekday_harmonic_ridge_v3", StoreSalesSeasonalForecastEngine.MODEL);
-        assertEquals("store-weekly-3", StoreSalesSeasonalForecastEngine.MODEL_VERSION);
+        assertEquals(0.25d, sca.retailEventRidge(), 1e-12);
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.RATIO_SUM, sca.shortBias().mode());
+        assertEquals(52, sca.shortBias().maxCompletedOrigins());
+        assertEquals(0.50d, sca.shortBias().shrink(), 1e-12);
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.NONE, sca.longBias().mode());
+        assertEquals("store_weekday_harmonic_ridge_v4", StoreSalesSeasonalForecastEngine.MODEL);
+        assertEquals("store-weekly-4", StoreSalesSeasonalForecastEngine.MODEL_VERSION);
 
         var fallback = StoreSalesSeasonalForecastEngine.configForOutlet(999L, 28);
         assertEquals(1, fallback.harmonics());
+        assertEquals(0d, fallback.retailEventRidge(), 1e-12);
         assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.NONE, fallback.longBias().mode());
+    }
+
+    @Test
+    void christmasEveTermLiftsTheMatchingDateUsingEarlierCompletedYearsOnly() {
+        LocalDate end = LocalDate.of(2026, 12, 1);
+        List<LocalDate> dates = dates(START, (int) (end.toEpochDay() - START.toEpochDay() + 1));
+        List<Double> revenue = new ArrayList<>();
+        List<Double> units = new ArrayList<>();
+        for (LocalDate date : dates) {
+            double weekday = 0.8d + 0.05d * date.getDayOfWeek().getValue();
+            double annual = 1d + 0.10d * Math.cos(2d * Math.PI * (date.getDayOfYear() - 350) / 365.25d);
+            double eves = date.getMonthValue() == 12 && date.getDayOfMonth() == 24 ? 2.2d : 1d;
+            revenue.add(1000d * weekday * annual * eves);
+            units.add(100d * weekday * annual * eves);
+        }
+        var base = new StoreSalesSeasonalForecastEngine.Config(42d, 2d, 60d, 5d, 4, 4d, 0d,
+                StoreSalesSeasonalForecastEngine.BiasCalibration.none(),
+                StoreSalesSeasonalForecastEngine.BiasCalibration.none());
+        var withEvent = new StoreSalesSeasonalForecastEngine.Config(42d, 2d, 60d, 5d, 4, 4d, 1d,
+                StoreSalesSeasonalForecastEngine.BiasCalibration.none(),
+                StoreSalesSeasonalForecastEngine.BiasCalibration.none());
+        var without = StoreSalesSeasonalForecastEngine.compute(dates, revenue, units, Set.of(), Map.of(), 28, base);
+        var learned = StoreSalesSeasonalForecastEngine.compute(dates, revenue, units, Set.of(), Map.of(), 28, withEvent);
+        LocalDate target = LocalDate.of(2026, 12, 24);
+        int index = (int) (target.toEpochDay() - dates.getLast().toEpochDay() - 1);
+        assertTrue(index >= 0 && index < 28);
+        double withoutLift = without.forecast().get(index).netRevenueP50();
+        double withLift = learned.forecast().get(index).netRevenueP50();
+        assertTrue(withLift > withoutLift * 1.03d,
+                "Christmas Eve should be lifted from prior completed years: with=" + withLift + " without=" + withoutLift);
+        // The event is localised: an adjacent ordinary day is not materially lifted.
+        int adjacent = index - 1;
+        assertTrue(Math.abs(learned.forecast().get(adjacent).netRevenueP50()
+                / without.forecast().get(adjacent).netRevenueP50() - 1d) < 0.10d);
     }
 
     private static List<LocalDate> dates(LocalDate start, int count) {

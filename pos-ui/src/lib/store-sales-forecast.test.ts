@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isValidHorizon, normalizeStoreSalesForecast } from "./store-sales-forecast.ts";
+import {
+  isValidHorizon,
+  normalizeStoreSalesForecast,
+  normalizeStoreSalesForecastExplanation,
+} from "./store-sales-forecast.ts";
 
 const validPayload = {
   status: "VALID",
-  model: "store_weekday_harmonic_ridge_v3",
-  modelVersion: "store-weekly-3",
+  model: "store_weekday_harmonic_ridge_v4",
+  modelVersion: "store-weekly-4",
   currency: "AUD",
   timezone: "Australia/Melbourne",
   generatedAt: "2026-12-22T06:30:00Z",
@@ -89,4 +93,53 @@ test("unknown response statuses are rejected and only 7/28 day horizons are sele
   assert.equal(isValidHorizon(28), true);
   assert.equal(isValidHorizon(14), false);
   assert.equal(isValidHorizon("28"), false);
+});
+
+const validExplanation = {
+  source: "LLM_GENERATED",
+  scope: "HORIZON",
+  forecastDate: null,
+  model: "store_weekday_harmonic_ridge_v4",
+  modelVersion: "store-weekly-4",
+  horizonDays: 7,
+  completeThrough: "2026-12-21",
+  cached: false,
+  explanation: {
+    headline: "Recent momentum and seasonal pattern",
+    summary: "Recent sales and the approaching calendar peak give weight to the outlook.",
+    drivers: [{
+      title: "Recent momentum",
+      detail: "Recent completed sales receive more weight.",
+      evidenceIds: ["e1", "e2"],
+    }],
+  },
+  evidence: [
+    { id: "e1", label: "Median forecast", value: "$27,171.05 for the next 7 days", context: "Net sales ex GST." },
+    { id: "e2", label: "Recent momentum", value: "+3.2%", context: "Last 7 vs prior 7 completed days." },
+  ],
+  disclaimer: "This is not a promise and does not use weather.",
+};
+
+test("forecast explanation keeps verified evidence and referenced AI drivers", () => {
+  const result = normalizeStoreSalesForecastExplanation(validExplanation);
+  assert.ok(result);
+  assert.equal(result.source, "LLM_GENERATED");
+  assert.equal(result.explanation?.drivers[0].title, "Recent momentum");
+  assert.equal(result.evidence[0].value, "$27,171.05 for the next 7 days");
+  assert.equal(result.cached, false);
+});
+
+test("explanation fallback is explicit and a narrative citing nonexistent evidence is rejected", () => {
+  const fallback = normalizeStoreSalesForecastExplanation({
+    ...validExplanation, source: "EVIDENCE_ONLY", explanation: null,
+  });
+  assert.ok(fallback);
+  assert.equal(fallback.explanation, null);
+  assert.equal(normalizeStoreSalesForecastExplanation({
+    ...validExplanation,
+    explanation: { ...validExplanation.explanation, drivers: [{ title: "Other", detail: "Unsupported.", evidenceIds: ["e99"] }] },
+  }), null);
+  assert.equal(normalizeStoreSalesForecastExplanation({
+    ...validExplanation, source: "EVIDENCE_ONLY", explanation: null, evidence: [],
+  }), null);
 });

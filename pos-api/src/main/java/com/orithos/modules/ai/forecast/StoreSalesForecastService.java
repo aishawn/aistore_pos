@@ -45,7 +45,7 @@ public class StoreSalesForecastService {
             "Today is still in progress and is excluded from both training and the completed-day accuracy check.");
     private static final List<String> LIMITATIONS_SEASONAL = List.of(
             "Retail net sales excludes configured non-merchandise/accounting ledger lines; raw ledger values remain available for reconciliation. No promotion, school-holiday, weather, event, price or stockout features are applied.",
-            "Net sales uses a recency-weighted ridge model with weekday, multi-harmonic annual seasonality (higher harmonics more strongly penalised) and VIC public-holiday type effects. Some store/horizon profiles apply a small causal correction using only previously completed rolling-origin errors. Units use the recent four-week same-weekday average. Explicit closures are zero; no long-term growth trend is extrapolated.",
+            "Net sales uses a recency-weighted ridge model with weekday, multi-harmonic annual seasonality (higher harmonics more strongly penalised), VIC public-holiday type effects and a separate recurring retail-calendar effect for Christmas Eve (24 December). Some store/horizon profiles apply a small causal correction using only previously completed rolling-origin errors. Units use the recent four-week same-weekday average. Explicit closures are zero; no long-term growth trend is extrapolated.",
             "Daily and horizon planning bounds are heuristic upper ranges from rolling weekly-origin residuals; they are not guarantees and are not additive across days.",
             "Retail net sales and units are ex-GST AUD from reportable Orithos ledger lines; units are forecast independently of revenue.",
             "Today is still in progress and is excluded from both training and the completed-day accuracy check.");
@@ -68,6 +68,19 @@ public class StoreSalesForecastService {
     }
 
     public StoreSalesForecastDtos.Response forecast(TenantContext tenant, int requestedHorizon) {
+        return loadForecast(tenant, requestedHorizon, true).response();
+    }
+
+    /**
+     * Same deterministic outlook and history as {@link #forecast}, without
+     * writing another audit snapshot. Used only to ground an on-demand
+     * explanation against the exact figures the forecast endpoint returns.
+     */
+    ForecastBundle forecastForExplanation(TenantContext tenant, int requestedHorizon) {
+        return loadForecast(tenant, requestedHorizon, false);
+    }
+
+    private ForecastBundle loadForecast(TenantContext tenant, int requestedHorizon, boolean persist) {
         int horizonDays = Math.max(1, Math.min(requestedHorizon, MAX_HORIZON_DAYS));
         long vendorId = tenant.vendorId();
         long outletId = tenant.requireOutletId();
@@ -75,7 +88,7 @@ public class StoreSalesForecastService {
             // Preserve what today's promotion schedule looked like before the
             // next sync overwrites the latest-only source snapshot. This is
             // history capture only; it does not change the baseline forecast.
-            PromotionCalendarSnapshots.captureLatestIfMissing(jdbc, mapper, outletId);
+            if (persist) PromotionCalendarSnapshots.captureLatestIfMissing(jdbc, mapper, outletId);
         } catch (RuntimeException error) {
             log.warn("Promotion calendar history capture skipped outletId={} causeType={}",
                     outletId, error.getClass().getSimpleName());
@@ -135,7 +148,7 @@ public class StoreSalesForecastService {
                 StoreSalesForecastEngine.round(todayRow == null ? 0d : todayRow.units(), false));
 
         if (modelDates.size() < StoreSalesForecastEngine.MIN_HISTORY_DAYS) {
-            return new StoreSalesForecastDtos.Response(
+            StoreSalesForecastDtos.Response insufficient = new StoreSalesForecastDtos.Response(
                     "INSUFFICIENT_HISTORY", modelName, modelVersion,
                     sourceVersion, "AUD", timezone, generatedAt, completeThrough, horizonStart, horizonEnd,
                     horizonDays, modelDates.size(), "INSUFFICIENT_HISTORY", "LOW",
@@ -143,11 +156,13 @@ public class StoreSalesForecastService {
                     new StoreSalesForecastDtos.Backtest(0, StoreSalesForecastEngine.MIN_BACKTEST_TRAIN_DAYS,
                             null, null, emptyMetric(), emptyMetric()),
                     emptyComparisons(horizonStart, horizonEnd), limitations);
+            return new ForecastBundle(insufficient, allCompleted, Map.of());
         }
 
         StoreSalesForecastEngine.Computation computation;
+        Map<LocalDate, String> holidayTypes = Map.of();
         if (seasonal) {
-            Map<LocalDate, String> holidayTypes = publicHolidayTypes(modelDates.getFirst(), horizonEnd);
+            holidayTypes = publicHolidayTypes(modelDates.getFirst(), horizonEnd);
             computation = StoreSalesSeasonalForecastEngine.compute(modelDates, revenue, units, closures, holidayTypes,
                     horizonDays, StoreSalesSeasonalForecastEngine.configForOutlet(outletId, horizonDays));
         } else {
@@ -169,10 +184,10 @@ public class StoreSalesForecastService {
                 modelDates.size(), dataQuality, confidence, chartHistory, todaySales,
                 computation.forecast(), computation.weeks(), categories, computation.totals(),
                 computation.backtest(), comparisons, limitations);
-        persistSnapshot(tenant, response, modelDates.size());
+        if (persist) persistSnapshot(tenant, response, modelDates.size());
         log.info("Store sales forecast vendorId={} outletId={} horizonDays={} historyDays={} missingTaxDays={} quality={} confidence={} model={}",
                 vendorId, outletId, horizonDays, modelDates.size(), missingTaxDays, dataQuality, confidence, modelName);
-        return response;
+        return new ForecastBundle(response, allCompleted, holidayTypes);
     }
 
     private Map<LocalDate, DailyRow> loadDailyRows(TenantContext tenant, LocalDate from, LocalDate to) {
@@ -359,4 +374,11 @@ public class StoreSalesForecastService {
     private record DailyRow(double revenue, double tax, double units, long taxMissingSales) { }
 
     private record CategoryRow(String category, double netRevenue) { }
+
+    /** Internal read model for explanation grounding; never returned raw to a model provider. */
+    record ForecastBundle(
+            StoreSalesForecastDtos.Response response,
+            Map<LocalDate, StoreSalesForecastDtos.DailyHistory> completedHistory,
+            Map<LocalDate, String> holidayTypes
+    ) { }
 }

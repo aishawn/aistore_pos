@@ -234,3 +234,105 @@ export async function fetchStoreSalesForecast(horizonDays: 7 | 28, signal?: Abor
 export function isValidHorizon(value: unknown): value is 7 | 28 {
   return value === 7 || value === 28;
 }
+
+export type StoreSalesForecastExplanationSource = "LLM_GENERATED" | "RULE_BASED" | "EVIDENCE_ONLY";
+
+export type StoreSalesForecastExplanationEvidence = {
+  id: string;
+  label: string;
+  value: string;
+  context: string;
+};
+
+export type StoreSalesForecastExplanationDriver = {
+  title: string;
+  detail: string;
+  evidenceIds: string[];
+};
+
+export type StoreSalesForecastExplanationNarrative = {
+  headline: string;
+  summary: string;
+  drivers: StoreSalesForecastExplanationDriver[];
+};
+
+export type StoreSalesForecastExplanation = {
+  source: StoreSalesForecastExplanationSource;
+  scope: "HORIZON" | "DAY";
+  forecastDate: string | null;
+  model: string;
+  modelVersion: string;
+  horizonDays: number;
+  completeThrough: string;
+  cached: boolean;
+  explanation: StoreSalesForecastExplanationNarrative | null;
+  evidence: StoreSalesForecastExplanationEvidence[];
+  disclaimer: string;
+};
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+/**
+ * Normalizes the server's evidence-grounding contract. Unknown source states
+ * are rejected rather than labelled as AI output by accident.
+ */
+export function normalizeStoreSalesForecastExplanation(raw: Record<string, unknown>): StoreSalesForecastExplanation | null {
+  const source = str(raw.source);
+  if (source !== "LLM_GENERATED" && source !== "RULE_BASED" && source !== "EVIDENCE_ONLY") return null;
+  const scope = str(raw.scope);
+  if (scope !== "HORIZON" && scope !== "DAY") return null;
+  const evidence = Array.isArray(raw.evidence)
+    ? raw.evidence.map((entry) => {
+      const row = (entry ?? {}) as Record<string, unknown>;
+      return { id: str(row.id), label: str(row.label), value: str(row.value), context: str(row.context) };
+    }).filter((entry) => entry.id && entry.label && entry.value)
+    : [];
+  if (evidence.length === 0) return null;
+  const rawNarrative = raw.explanation == null ? null : raw.explanation as Record<string, unknown>;
+  let explanation: StoreSalesForecastExplanationNarrative | null = null;
+  if (rawNarrative) {
+    const drivers = Array.isArray(rawNarrative.drivers)
+      ? rawNarrative.drivers.map((entry) => {
+        const row = (entry ?? {}) as Record<string, unknown>;
+        return { title: str(row.title), detail: str(row.detail), evidenceIds: stringList(row.evidenceIds) };
+      }).filter((entry) => entry.title && entry.detail && entry.evidenceIds.length > 0)
+      : [];
+    if (!str(rawNarrative.headline) || !str(rawNarrative.summary) || drivers.length === 0) return null;
+    explanation = { headline: str(rawNarrative.headline), summary: str(rawNarrative.summary), drivers };
+  }
+  if (source !== "EVIDENCE_ONLY" && !explanation) return null;
+  if (source === "LLM_GENERATED" && explanation?.drivers.some((driver) => driver.evidenceIds.some((id) => !evidence.some((item) => item.id === id)))) {
+    return null;
+  }
+  return {
+    source,
+    scope,
+    forecastDate: typeof raw.forecastDate === "string" ? raw.forecastDate : null,
+    model: str(raw.model),
+    modelVersion: str(raw.modelVersion),
+    horizonDays: num(raw.horizonDays),
+    completeThrough: str(raw.completeThrough),
+    cached: Boolean(raw.cached),
+    explanation,
+    evidence,
+    disclaimer: str(raw.disclaimer),
+  };
+}
+
+export async function fetchStoreSalesForecastExplanation(
+  horizonDays: 7 | 28,
+  forecastDate?: string,
+  signal?: AbortSignal,
+): Promise<StoreSalesForecastExplanation> {
+  const query = new URLSearchParams({ horizonDays: String(horizonDays) });
+  if (forecastDate) query.set("date", forecastDate);
+  const response = await fetchOrithosApi(`/ai/forecast/store-sales/explanation?${query}`, { method: "POST", signal });
+  const body = await response.json().catch(() => null) as { data?: Record<string, unknown>; message?: string } | null;
+  const data = body?.data ? normalizeStoreSalesForecastExplanation(body.data) : null;
+  if (!response.ok || !data) {
+    throw new Error(body?.message || "The forecast explanation is unavailable right now.");
+  }
+  return data;
+}

@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useMemo, useState, type PointerEvent } from "react";
+import { useId, useMemo, useState, type MouseEvent, type PointerEvent } from "react";
+import { Sparkles } from "lucide-react";
 import type { StoreSalesForecast } from "@/lib/store-sales-forecast";
 import { cn } from "@/lib/utils";
 
@@ -66,7 +67,10 @@ function linePath(points: Array<{ x: number; y: number }>) {
   return points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
 }
 
-export function SalesForecastChart({ data }: { data: StoreSalesForecast }) {
+export function SalesForecastChart({ data, onExplainRevenueDay }: {
+  data: StoreSalesForecast;
+  onExplainRevenueDay?: (date: string) => void;
+}) {
   const [metric, setMetric] = useState<Metric>("revenue");
   const [hovered, setHovered] = useState<string | null>(null);
   const gradientId = `${useId().replace(/:/g, "")}-actual-area`;
@@ -121,15 +125,24 @@ export function SalesForecastChart({ data }: { data: StoreSalesForecast }) {
     ? `Actual and forecast ${metric === "revenue" ? `net sales in ${data.currency}` : "units"} from ${shortDate(data.history[0]?.date ?? data.forecastStartDate)} to ${shortDate(data.forecastEndDate)}. Median forecast ${formatMetric(displayTotal?.p50 ?? 0, metric, data.currency)}.`
     : "No completed sales history is available for a chart.";
 
-  const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+  const nearestPoint = (event: PointerEvent<SVGSVGElement> | MouseEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
-    if (bounds.width <= 0) return;
+    if (bounds.width <= 0) return null;
     const viewX = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
     let nearest = plot.points[0];
     for (const point of plot.points) {
       if (Math.abs(point.x - viewX) < Math.abs(nearest.x - viewX)) nearest = point;
     }
-    setHovered(nearest.key);
+    return nearest;
+  };
+  const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    const nearest = nearestPoint(event);
+    if (nearest) setHovered(nearest.key);
+  };
+  const onChartClick = (event: MouseEvent<SVGSVGElement>) => {
+    if (metric !== "revenue" || !onExplainRevenueDay) return;
+    const nearest = nearestPoint(event);
+    if (nearest?.kind === "forecast") onExplainRevenueDay(nearest.date);
   };
 
   return (
@@ -170,11 +183,12 @@ export function SalesForecastChart({ data }: { data: StoreSalesForecast }) {
           <div className="relative min-w-[720px]">
             <svg
               viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-              className="block h-auto w-full touch-pan-y select-none"
+              className={cn("block h-auto w-full touch-pan-y select-none", metric === "revenue" && onExplainRevenueDay && "cursor-pointer")}
               role="img"
               aria-label={ariaSummary}
               onPointerMove={onPointerMove}
               onPointerLeave={() => setHovered(null)}
+              onClick={onChartClick}
             >
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
@@ -252,6 +266,9 @@ export function SalesForecastChart({ data }: { data: StoreSalesForecast }) {
                 {hoveredPoint.kind === "forecast" && !hoveredPoint.closed && (
                   <p className="tabular-nums text-[var(--oh-muted)]">P90 {formatMetric(hoveredPoint.p90, metric, data.currency)}</p>
                 )}
+                {hoveredPoint.kind === "forecast" && metric === "revenue" && onExplainRevenueDay && (
+                  <p className="mt-1 text-[var(--oh-primary)]">Click for AI explanation</p>
+                )}
               </div>
             )}
           </div>
@@ -260,8 +277,31 @@ export function SalesForecastChart({ data }: { data: StoreSalesForecast }) {
           {closedDays.length > 0
             ? `Closed in this outlook: ${closedDays.map((point) => shortDate(point.date)).join(", ")}. `
             : ""}
-          Hover a point for P50, P80 and P90. The shaded band is a planning range, not a guarantee.
+          Hover a point for P50, P80 and P90. {metric === "revenue" && onExplainRevenueDay
+            ? "Click any forecast point to see the reasoning behind it. "
+            : onExplainRevenueDay ? "Switch to Net sales to open AI explanations. " : ""}
+          The shaded band is a planning range, not a guarantee.
         </p>
+        {onExplainRevenueDay && metric === "revenue" && (
+          <details className="px-2 pb-3 md:px-3">
+            <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg text-xs font-semibold text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+              <Sparkles size={13} aria-hidden="true" /> Choose a forecast day to explain
+            </summary>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {plot.forecast.map((point) => (
+                <button
+                  key={`explain:${point.date}`}
+                  type="button"
+                  onClick={() => onExplainRevenueDay(point.date)}
+                  aria-label={`Explain the ${longDate(point.date)} net sales forecast`}
+                  className="min-h-9 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2.5 text-xs font-medium text-[var(--oh-text)] hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oh-primary)]"
+                >
+                  {shortDate(point.date)}{point.closed ? " · closed" : ""}
+                </button>
+              ))}
+            </div>
+          </details>
+        )}
       </div>
     </section>
   );
