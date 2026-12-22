@@ -70,7 +70,7 @@ export function SalesForecastCard() {
           <p className="mt-1 text-[28px] font-semibold leading-tight tracking-[-0.04em] text-[var(--oh-text)] tabular-nums">{money(totals.netRevenue.p50, valid.currency)}</p>
           <dl className="mt-2 space-y-1 text-sm">
             <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-              <dt className="text-[var(--oh-muted)]">P50 median sales</dt>
+              <dt className="text-[var(--oh-muted)]">Units · P50 median</dt>
               <dd className="font-medium text-[var(--oh-text)]">{whole(totals.units.p50)} units</dd>
             </div>
             <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">

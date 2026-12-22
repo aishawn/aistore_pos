@@ -238,7 +238,7 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
         <div className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Today so far · in progress</p>
           <p className="mt-2 text-sm font-semibold text-[var(--oh-text)]">{money(data.today.netRevenueSoFar, data.currency)} <span className="font-normal text-[var(--oh-muted)]">net · {whole(data.today.unitsSoFar)} units</span></p>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">Partial day. Excluded from training and backtest; today's forecast estimates the full day.</p>
+          <p className="mt-1 text-xs text-[var(--oh-muted)]">Partial day. Excluded from training and backtest; today&apos;s forecast estimates the full day.</p>
         </div>
       </div>
 
@@ -247,7 +247,7 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
       </div>
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
-        <section aria-labelledby="week-summary-title" className="rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[0_10px_36px_rgba(28,43,69,0.04)]">
+        <section aria-labelledby="week-summary-title" className="min-w-0 rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[0_10px_36px_rgba(28,43,69,0.04)]">
           <header className="px-4 pb-2 pt-4 md:px-6 md:pt-5">
             <h2 id="week-summary-title" className="text-base font-semibold text-[var(--oh-text)]">Week by week</h2>
             <p className="mt-1 text-sm text-[var(--oh-muted)]">Median forecast by seven-day block from the first forecast day</p>
@@ -284,7 +284,7 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
           </div>
         </section>
 
-        <section aria-labelledby="category-mix-title" className="rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[0_10px_36px_rgba(28,43,69,0.04)] md:p-6">
+        <section aria-labelledby="category-mix-title" className="min-w-0 rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[0_10px_36px_rgba(28,43,69,0.04)] md:p-6">
           <h2 id="category-mix-title" className="text-base font-semibold text-[var(--oh-text)]">Category contribution</h2>
           <p className="mt-1 text-sm text-[var(--oh-muted)]">Indicative share of the median outlook, using the last 28 completed days of category mix</p>
           {data.categories.length === 0 ? (
@@ -345,7 +345,10 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
               </div>
               <div>
                 <dt className="text-xs text-[var(--oh-muted)]">Model</dt>
-                <dd className="mt-1 break-all font-mono text-xs font-medium text-[var(--oh-text)]">{data.model} · {data.modelVersion}</dd>
+                <dd className="mt-1 font-mono text-xs font-medium text-[var(--oh-text)]">
+                  <span className="block break-words">{data.model}</span>
+                  <span className="block text-[var(--oh-muted)]">{data.modelVersion}</span>
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-[var(--oh-muted)]">Generated</dt>
