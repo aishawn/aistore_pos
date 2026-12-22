@@ -388,3 +388,17 @@ export function recordPriceSuggestionOutcome(input: {
 }) {
   return api.post<PriceSuggestionOutcome>("/api/products/price-suggestions/outcomes", input);
 }
+
+export type PriceSuggestionOutcomeReport = {
+  days: number;
+  since: string;
+  total: number;
+  applied: number;
+  mismatch: number;
+  items: Array<PriceSuggestionOutcome & { productId: number; productName: string; createdAt: string }>;
+};
+
+/** Latest server-readback outcomes for this outlet, with counts across the requested window. */
+export function getPriceSuggestionOutcomes(days = 30, limit = 10) {
+  return api.get<PriceSuggestionOutcomeReport>("/api/products/price-suggestions/outcomes", { days, limit });
+}

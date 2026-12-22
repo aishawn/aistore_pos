@@ -61,6 +61,19 @@ public class PriceSuggestionController {
                 body.suggestionId(), body.appliedPrice(), body.engineVersion()));
     }
 
+    /** Reconciliation view: server readback outcomes for this store in a bounded window. */
+    @GetMapping("/price-suggestions/outcomes")
+    public ApiResult<PriceSuggestionOutcomeService.OutcomeReport> outcomeReport(
+            @RequestParam(defaultValue = "30") int days,
+            @RequestParam(defaultValue = "10") int limit) {
+        Long vendorId = CurrentUser.vendorId();
+        Long outletId = CurrentUser.outletId();
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        return ApiResult.ok(outcomes.report(vendorId, outletId, days, limit));
+    }
+
     public record OutcomeRequest(
             @NotNull @Positive Long productId,
             @NotBlank @Pattern(regexp = "pr-[0-9a-f]{64}") String suggestionId,

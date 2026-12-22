@@ -7,11 +7,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -94,5 +97,57 @@ class PriceSuggestionOutcomeServiceTest {
                 1L, 87L, 5L, 999L, "pr-" + "c".repeat(64), new BigDecimal("12.60"), null));
 
         assertEquals(40410, error.getCode());
+    }
+
+    @Test
+    void outcomeReportIsScopedToOutletAndClampsWindowAndLimit() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(new PriceSuggestionOutcomeService.Counts(4, 3, 1));
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of(
+                new PriceSuggestionOutcomeService.OutcomeRow(77L, 42L, "Test product",
+                        "pr-" + "a".repeat(64), "APPLIED", new BigDecimal("12.60"),
+                        new BigDecimal("12.6000"), new BigDecimal("10.00"), new BigDecimal("12.60"),
+                        "margin-review-v2", "2026-12-22T15:40:00Z")));
+        PriceSuggestionOutcomeService service = new PriceSuggestionOutcomeService(jdbc);
+
+        var report = service.report(1L, 87L, 0, 500);
+
+        assertEquals(1, report.days());
+        assertEquals(4, report.total());
+        assertEquals(3, report.applied());
+        assertEquals(1, report.mismatch());
+        assertEquals(1, report.items().size());
+        assertEquals(42L, report.items().getFirst().productId());
+        Instant.parse(report.since());
+        Instant.parse(report.items().getFirst().createdAt());
+
+        ArgumentCaptor<Object[]> summaryArgs = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForObject(anyString(), any(RowMapper.class), summaryArgs.capture());
+        assertEquals(1L, summaryArgs.getValue()[0]);
+        assertEquals(87L, summaryArgs.getValue()[1]);
+        assertTrue(summaryArgs.getValue()[2] instanceof Timestamp);
+
+        ArgumentCaptor<Object[]> listArgs = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(anyString(), any(RowMapper.class), listArgs.capture());
+        assertEquals(1L, listArgs.getValue()[0]);
+        assertEquals(87L, listArgs.getValue()[1]);
+        assertTrue(listArgs.getValue()[2] instanceof Timestamp);
+        assertEquals(100, listArgs.getValue()[3]);
+    }
+
+    @Test
+    void outcomeReportCapsTheWindowAtOneYear() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(new PriceSuggestionOutcomeService.Counts(0, 0, 0));
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
+        PriceSuggestionOutcomeService service = new PriceSuggestionOutcomeService(jdbc);
+
+        var report = service.report(1L, 87L, 999, 0);
+
+        assertEquals(365, report.days());
+        assertEquals(0, report.total());
+        assertTrue(report.items().isEmpty());
     }
 }

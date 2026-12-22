@@ -28,8 +28,13 @@ import {
 import { loadStoreCompanyProfile } from "@/lib/store-company-settings";
 import { CompetitorSourcesPanel } from "@/components/CompetitorSourcesPanel";
 import { CompetitorPriceEditor } from "@/components/CompetitorPriceEditor";
-import { logPriceSuggestionInteraction } from "@/lib/competitor-prices";
-import { getCompetitorSources, type CompetitorSource } from "@/lib/competitor-prices";
+import {
+  getCompetitorSources,
+  getPriceSuggestionOutcomes,
+  logPriceSuggestionInteraction,
+  type CompetitorSource,
+  type PriceSuggestionOutcomeReport,
+} from "@/lib/competitor-prices";
 
 const money = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
 const moneyRound = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD", maximumFractionDigits: 0 });
@@ -221,6 +226,7 @@ export function OdooPriceSuggestionsPage() {
   const [needsConnection, setNeedsConnection] = useState(false);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [storeTimezone, setStoreTimezone] = useState("Australia/Melbourne");
+  const [outcomeReport, setOutcomeReport] = useState<PriceSuggestionOutcomeReport | null>(null);
   const requestRevision = useRef(0);
 
   const load = useCallback(async (refresh = false, append = false) => {
@@ -270,6 +276,14 @@ export function OdooPriceSuggestionsPage() {
   }, [load]);
 
   useEffect(() => { void getCompetitorSources().then(setCompetitorSources).catch(() => setCompetitorSources([])); }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getPriceSuggestionOutcomes(30, 10)
+      .then((report) => { if (active) setOutcomeReport(report); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [lastLoadedAt]);
 
   const counts = useMemo(() => {
     const products = data?.products ?? [];
@@ -863,6 +877,64 @@ export function OdooPriceSuggestionsPage() {
               </div>
             </div>
           </section>
+
+          {outcomeReport ? (
+            <details className="group rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold text-[var(--oh-text)]">Saved suggestion outcomes</span>
+                  <span className="mt-0.5 block text-xs text-[var(--oh-muted)]">
+                    {outcomeReport.total === 0
+                      ? `No outcomes recorded in the last ${outcomeReport.days} days.`
+                      : `${whole.format(outcomeReport.applied)} applied · ${whole.format(outcomeReport.mismatch)} mismatch in the last ${outcomeReport.days} days · server readback, not self-reported.`}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--oh-text-secondary)]">
+                  View
+                  <ChevronDown size={15} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+                </span>
+              </summary>
+              {outcomeReport.items.length > 0 ? (
+                <div className="border-t border-[var(--oh-border)]">
+                  <ul className="divide-y divide-[var(--oh-border)]">
+                    {outcomeReport.items.map((row) => (
+                      <li key={row.id} className="px-4 py-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <Link
+                            href={`/products/${row.productId}/view`}
+                            className="min-w-0 truncate font-semibold text-[var(--oh-text)] hover:text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                          >
+                            {friendlyProductName(row.productName)}
+                          </Link>
+                          <span className={cn(
+                            "inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[11px] font-semibold",
+                            row.outcome === "APPLIED"
+                              ? "border-green-200 bg-green-50 text-green-800"
+                              : "border-[var(--oh-tile-red-border)] bg-[var(--oh-tile-red-bg)] text-[var(--oh-tile-red-text)]",
+                          )}>
+                            {row.outcome}
+                          </span>
+                        </div>
+                        <p className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[var(--oh-text-secondary)]">
+                          {row.previousPrice != null ? <span>Previous {money.format(row.previousPrice)}</span> : null}
+                          {row.suggestedPrice != null ? <span>Suggested {money.format(row.suggestedPrice)}</span> : null}
+                          <span>Applied {money.format(row.appliedPrice)}</span>
+                          <span>Readback {row.readbackPrice != null ? money.format(row.readbackPrice) : "unavailable"}</span>
+                        </p>
+                        <p className="mt-1 break-words text-[var(--oh-muted)]">
+                          {formatStoreEpoch(Date.parse(row.createdAt), storeTimezone)} · suggestion {row.suggestionId.slice(0, 18)}…
+                          {row.engineVersion ? ` · ${row.engineVersion}` : ""}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="border-t border-[var(--oh-border)] px-4 py-3 text-xs leading-5 text-[var(--oh-muted)]">
+                    Readback is the current default shelf price. A mismatch is recorded for review and is not automatically reverted.
+                  </p>
+                </div>
+              ) : null}
+            </details>
+          ) : null}
 
           <details className="group rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden">
