@@ -37,6 +37,7 @@ public class SecurityConfig {
     private final LegacyApiWriteProtectionFilter nativePosOnlyModeFilter;
     private final ApiTokenAuthenticationFilter apiTokenAuthenticationFilter;
     private final PosApiTokenFilter posApiTokenFilter;
+    private final WorkspaceWriteGuardFilter workspaceWriteGuardFilter;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     /**
@@ -53,13 +54,15 @@ public class SecurityConfig {
                           TenantMatchFilter tenantMatchFilter,
                           LegacyApiWriteProtectionFilter nativePosOnlyModeFilter,
                           ApiTokenAuthenticationFilter apiTokenAuthenticationFilter,
-                          PosApiTokenFilter posApiTokenFilter) {
+                          PosApiTokenFilter posApiTokenFilter,
+                          WorkspaceWriteGuardFilter workspaceWriteGuardFilter) {
         this.jwtFilter = jwtFilter;
         this.tenantResolverFilter = tenantResolverFilter;
         this.tenantMatchFilter = tenantMatchFilter;
         this.nativePosOnlyModeFilter = nativePosOnlyModeFilter;
         this.apiTokenAuthenticationFilter = apiTokenAuthenticationFilter;
         this.posApiTokenFilter = posApiTokenFilter;
+        this.workspaceWriteGuardFilter = workspaceWriteGuardFilter;
     }
 
     @Bean
@@ -113,6 +116,15 @@ public class SecurityConfig {
         return reg;
     }
 
+    /** Enforced only inside the Spring Security chain, after authentication. */
+    @Bean
+    public FilterRegistrationBean<WorkspaceWriteGuardFilter> workspaceWriteGuardRegistration(
+            WorkspaceWriteGuardFilter filter) {
+        FilterRegistrationBean<WorkspaceWriteGuardFilter> reg = new FilterRegistrationBean<>(filter);
+        reg.setEnabled(false);
+        return reg;
+    }
+
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http,
                                            RequestCorrelationFilter requestCorrelationFilter) throws Exception {
@@ -138,7 +150,8 @@ public class SecurityConfig {
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class)
             .addFilterAfter(apiTokenAuthenticationFilter, JwtAuthenticationFilter.class)
             .addFilterAfter(posApiTokenFilter, ApiTokenAuthenticationFilter.class)
-            .addFilterAfter(tenantMatchFilter, PosApiTokenFilter.class);
+            .addFilterAfter(tenantMatchFilter, PosApiTokenFilter.class)
+            .addFilterAfter(workspaceWriteGuardFilter, TenantMatchFilter.class);
         return http.build();
     }
 

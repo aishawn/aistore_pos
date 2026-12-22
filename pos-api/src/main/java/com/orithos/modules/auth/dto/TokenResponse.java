@@ -44,5 +44,7 @@ public record TokenResponse(
             @Schema(description = "Resolved role code, such as ADMIN, MANAGER or CLERK.", example = "MANAGER")
             String roleCode,
             @Schema(description = "Effective permission safe names.")
-            List<String> permissions) {}
+            List<String> permissions,
+            @Schema(description = "Workspace mode for the selected outlet: AI_ONLY or POS_ENABLED.", example = "POS_ENABLED")
+            String workspaceMode) {}
 }

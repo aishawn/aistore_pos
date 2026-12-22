@@ -108,12 +108,15 @@ export function Sidebar({
   const pathname = usePathname();
   const guardNav = useGuardedNav();
   const { user, hasPermission } = useAuth();
+  const aiOnly = user?.workspaceMode === "AI_ONLY";
+  const homeHref = aiOnly ? "/ai" : "/dashboard";
   const giftCapability = useGiftCardCapability();
   const checkoutKeyboard = pathname === "/" || pathname === "/finalise";
   const navigation = getSidebarNavigation({
     isAdmin: Boolean(user?.isAdmin),
     hasPermission,
     giftCardsAvailable: giftCapability.available === true,
+    workspaceMode: user?.workspaceMode,
   });
 
   return (
@@ -133,11 +136,11 @@ export function Sidebar({
       <div className="flex min-h-0 min-w-[var(--oh-sidebar-width)] flex-1 flex-col">
       <div className="flex h-[var(--oh-header-height)] w-full flex-none items-center border-b border-[var(--oh-sidebar-border)] px-3 py-2">
         <Link
-          href="/dashboard"
-          aria-label="Open Dashboard"
-          title="Dashboard"
+          href={homeHref}
+          aria-label={aiOnly ? "Open AI Today" : "Open Dashboard"}
+          title={aiOnly ? "AI Today" : "Dashboard"}
           onClick={(event) => {
-            guardNav(event, "/dashboard");
+            guardNav(event, homeHref);
             if (!event.defaultPrevented) onNavigate?.();
           }}
           className="group flex h-full min-h-10 w-full min-w-0 flex-none items-center rounded-[var(--oh-radius)] border border-transparent bg-[var(--oh-sidebar-active-bg)] px-4 transition-colors duration-150 hover:border-[var(--oh-sidebar-border)] hover:bg-[var(--brand-tint)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"

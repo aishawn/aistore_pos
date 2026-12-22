@@ -15,6 +15,8 @@ import com.orithos.modules.user.UserService;
 import com.orithos.modules.user.entity.User;
 import com.orithos.modules.vendor.Vendor;
 import com.orithos.modules.vendor.VendorMapper;
+import com.orithos.modules.workspace.WorkspaceMode;
+import com.orithos.modules.workspace.WorkspaceService;
 import com.orithos.security.AccountTokenStore;
 import com.orithos.security.AdminAccess;
 import com.orithos.security.CurrentUser;
@@ -57,6 +59,7 @@ public class AuthController {
     private final OutletAccessService outletAccess;
     private TenantShardRegistry tenantShardRegistry;
     private CompanySettingsService companySettings;
+    private WorkspaceService workspaceService;
 
     public AuthController(UserService userService, JwtService jwtService,
                           TokenStore tokenStore, JwtProperties props,
@@ -89,6 +92,11 @@ public class AuthController {
     @Autowired(required = false)
     public void setCompanySettings(CompanySettingsService companySettings) {
         this.companySettings = companySettings;
+    }
+
+    @Autowired(required = false)
+    public void setWorkspaceService(WorkspaceService workspaceService) {
+        this.workspaceService = workspaceService;
     }
 
     @PostMapping("/login")
@@ -364,6 +372,8 @@ public class AuthController {
         body.put("email", u.getEmail());
         body.put("roleId", u.getRoleId());
         body.put("pendingPasswordReset", Boolean.TRUE.equals(u.getPendingPasswordReset()));
+        body.put("workspaceMode", workspaceModeFor(
+                CurrentUser.outletId() != null ? CurrentUser.outletId() : u.getOutletId(), u.getVendorId()));
         TenantHolder.ResolvedTenant tenant = TenantHolder.get();
         if (tenant != null && !tenant.controlPlane() && tenant.slug() != null) {
             body.put("subdomain", tenant.slug());
@@ -458,7 +468,13 @@ public class AuthController {
                 Boolean.TRUE.equals(u.getPendingPasswordReset()),
                 platformAccess.isPlatformAdmin(admin, u.getVendorId()),
                 permissionAccess.roleCode(u),
-                permissionAccess.permissionSafeNames(u));
+                permissionAccess.permissionSafeNames(u),
+                workspaceModeFor(sessionOutletId != null ? sessionOutletId : u.getOutletId(), u.getVendorId()));
+    }
+
+    private String workspaceModeFor(Long outletId, Long vendorId) {
+        if (workspaceService == null) return WorkspaceMode.POS_ENABLED.name();
+        return workspaceService.modeForOutlet(outletId, vendorId).name();
     }
 
 }

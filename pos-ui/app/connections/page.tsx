@@ -1,0 +1,55 @@
+"use client";
+
+import { ConnectorSourcesPanel } from "@/components/ConnectorSourcesPanel";
+import { useAuth } from "@/lib/auth";
+
+/**
+ * Owner-facing home for connecting an existing POS. M1 exposes the existing
+ * connector control plane inside an "advanced" section; the guided per-provider
+ * flow replaces that section above it in the next slice.
+ */
+export default function ConnectionsPage() {
+  const { ready, user, hasPermission } = useAuth();
+  if (!ready) {
+    return <p role="status" className="p-6 text-sm text-[var(--oh-muted)]">Loading connections…</p>;
+  }
+  const canManage = Boolean(user?.isAdmin) || hasPermission("settings.integrations");
+  return (
+    <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
+      <div className="mx-auto w-full max-w-5xl">
+        <header className="max-w-3xl">
+          <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Data connections</p>
+          <h1 className="oh-type-title mt-2">Bring in your existing POS data</h1>
+          <p className="mt-2 text-[15px] leading-6 text-[var(--oh-muted)]">
+            Orithos reads the POS you already use. It does not replace its register in AI-only mode. Products, stock, sales
+            and costs stay attributed to this connection so you can see where every number came from.
+          </p>
+        </header>
+
+        <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+          <h2 className="text-base font-semibold">Guided provider connection</h2>
+          <p className="mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
+            A provider is only listed once Orithos has a tested read-only adapter for it. The guided connection flow is being
+            built on top of the connector control plane below. Until your provider appears there, do not assume every POS is
+            supported.
+          </p>
+          <ul className="mt-3 space-y-1.5 text-sm text-[var(--oh-text-secondary)]">
+            <li>• Use read-only access and the smallest scope that provides products, stock and sales.</li>
+            <li>• Credentials are used by the sync worker and never shown again or sent to the AI model.</li>
+            <li>• Imported data is marked with its source and is read-only while your existing POS remains the system of record.</li>
+          </ul>
+        </section>
+
+        <details className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+          <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold">
+            Advanced connector setup
+            <span className="ml-2 text-xs font-normal text-[var(--oh-muted)]">For configuring a supported read-only source</span>
+          </summary>
+          <div className="border-t border-[var(--oh-border)] px-3 pb-4 pt-3 sm:px-5">
+            <ConnectorSourcesPanel canManage={canManage} />
+          </div>
+        </details>
+      </div>
+    </main>
+  );
+}

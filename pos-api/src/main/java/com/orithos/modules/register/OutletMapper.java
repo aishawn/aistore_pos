@@ -18,6 +18,13 @@ public interface OutletMapper {
     @Select("SELECT * FROM outlet WHERE id = #{id} AND vendor_id = #{vendorId} AND deleted_at IS NULL")
     Outlet findByIdAndVendor(@Param("id") Long id, @Param("vendorId") Long vendorId);
 
+    @Select("SELECT workspace_mode FROM outlet WHERE id = #{id} AND vendor_id = #{vendorId} AND deleted_at IS NULL")
+    String findWorkspaceMode(@Param("id") Long id, @Param("vendorId") Long vendorId);
+
+    /** Only provisioning and the explicit cutover flow may change this value. */
+    @Update("UPDATE outlet SET workspace_mode = #{mode} WHERE id = #{id} AND vendor_id = #{vendorId} AND deleted_at IS NULL")
+    int updateWorkspaceMode(@Param("id") Long id, @Param("vendorId") Long vendorId, @Param("mode") String mode);
+
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO outlet (vendor_id, name, contact_id, logo, business_number, loyalty_enabled, "
             + "loyalty_name, loyalty_earn_rate, loyalty_redeem_rate, has_kitchen_screen, ticketing_price_set_id) "

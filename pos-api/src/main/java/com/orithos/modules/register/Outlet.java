@@ -35,4 +35,6 @@ public class Outlet {
     private LocalDateTime createdAt;
     @Schema(description = "Soft-deletion timestamp; null when active.")
     private LocalDateTime deletedAt;
+    @Schema(description = "Workspace mode: AI_ONLY (read-only AI with the existing POS as source of truth) or POS_ENABLED (Orithos native ledger).")
+    private String workspaceMode;
 }

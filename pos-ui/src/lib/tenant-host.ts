@@ -123,12 +123,15 @@ function isStoreLeadership(user?: { isAdmin: boolean; roleCode?: string }): bool
 /** Safe post-login path on a store host. */
 export function storeLandingPath(
   next: string | null | undefined,
-  user?: { isAdmin: boolean; roleCode?: string },
+  user?: { isAdmin: boolean; roleCode?: string; workspaceMode?: string },
 ): string {
   const safeNext = normalizeAuthReturnPath(next);
   if (safeNext && safeNext !== "/") {
     return safeNext;
   }
+  // AI-only stores reuse the platform but their home is the AI workspace, not
+  // the POS dashboard or register. The backend still enforces this boundary.
+  if (user?.workspaceMode === "AI_ONLY") return "/ai";
   if (user && !isStoreLeadership(user)) return STORE_STAFF_LANDING_PATH;
   return STORE_WEB_LANDING_PATH;
 }

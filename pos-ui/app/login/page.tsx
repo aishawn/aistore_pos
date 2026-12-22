@@ -93,14 +93,15 @@ export default function LoginPage() {
     void recoverSession().then((recovered) => {
       if (!recovered) return;
       const returnPath = normalizeAuthReturnPath(new URLSearchParams(window.location.search).get("next"));
-      let sessionUser: { isAdmin: boolean; roleCode?: string } | undefined;
+      let sessionUser: { isAdmin: boolean; roleCode?: string; workspaceMode?: string } | undefined;
       try {
         const cached = localStorage.getItem("sf_user");
         if (cached) {
-          const parsed = JSON.parse(cached) as { isAdmin?: boolean; roleCode?: string };
+          const parsed = JSON.parse(cached) as { isAdmin?: boolean; roleCode?: string; workspaceMode?: string };
           sessionUser = {
             isAdmin: parsed.isAdmin === true,
             roleCode: parsed.roleCode,
+            workspaceMode: parsed.workspaceMode,
           };
         }
       } catch {

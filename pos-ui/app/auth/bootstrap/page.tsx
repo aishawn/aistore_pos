@@ -17,6 +17,7 @@ interface BootstrapResponse {
     vendorId?: number;
     email?: string | null;
     pendingPasswordReset?: boolean;
+    workspaceMode?: string;
   };
 }
 

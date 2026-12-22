@@ -30,6 +30,8 @@ export interface AuthUser {
   roleId?: number | null;
   pendingPasswordReset?: boolean;
   subdomain?: string | null;
+  /** Workspace mode of the active outlet; AI_ONLY lands on the AI workspace. */
+  workspaceMode?: "AI_ONLY" | "POS_ENABLED" | string;
 }
 
 interface LoginResponse {
@@ -46,6 +48,7 @@ function normalizeUser(user: CurrentUserResponse): AuthUser {
     id: String(user.id),
     roleCode: user.roleCode ?? (user.isAdmin ? "ADMIN" : "NONE"),
     permissions: Array.isArray(user.permissions) ? user.permissions : [],
+    workspaceMode: user.workspaceMode ?? "POS_ENABLED",
   };
 }
 

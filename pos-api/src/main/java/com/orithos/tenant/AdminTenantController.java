@@ -194,7 +194,8 @@ public class AdminTenantController {
                         req.phone(),
                         req.trialDays(),
                         req.outlets(),
-                        req.dummyData()));
+                        req.dummyData(),
+                        com.orithos.modules.workspace.SignupIntent.POS));
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("vendorId", result.vendorId());
         body.put("subdomain", result.subdomain());
@@ -202,6 +203,7 @@ public class AdminTenantController {
         body.put("bootstrapToken", result.bootstrapToken());
         body.put("outletId", result.outletId());
         body.put("userId", result.userId());
+        body.put("workspaceMode", result.workspaceMode());
         return ApiResult.ok(body);
     }
 

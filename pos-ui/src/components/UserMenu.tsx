@@ -29,12 +29,14 @@ export function UserMenu({
   onCloseRegister,
   onSalesHistory,
   onLogout,
+  hidePosActions = false,
 }: {
   open: boolean;
   onClose: () => void;
   onCloseRegister?: () => void;
   onSalesHistory?: () => void;
   onLogout?: () => void;
+  hidePosActions?: boolean;
 }) {
   const menuRef = useRef<HTMLElement>(null);
   const [online, setOnline] = useState(true);
@@ -179,6 +181,7 @@ export function UserMenu({
         </div>
       </div>
       <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] pt-3">
+        {!hidePosActions ? (
         <div className="grid grid-cols-2 gap-2 md:hidden" aria-label="Dashboard views">
           <Link
             href="/dashboard"
@@ -209,7 +212,8 @@ export function UserMenu({
             Workspace
           </Link>
         </div>
-        {onCloseRegister ? (
+        ) : null}
+        {onCloseRegister && !hidePosActions ? (
           <button
             type="button"
             tabIndex={open ? undefined : -1}
@@ -223,7 +227,7 @@ export function UserMenu({
             Close Register
           </button>
         ) : null}
-        {onSalesHistory ? (
+        {onSalesHistory && !hidePosActions ? (
           <button
             type="button"
             tabIndex={open ? undefined : -1}

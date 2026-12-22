@@ -27,9 +27,11 @@ interface SignupResponse {
 type OutletDraft = { name: string; registerCount: number };
 
 const STEPS = ["Business", "Store", "Outlets", "Sample data"] as const;
+const AI_STEPS = ["Business", "Store", "Your store"] as const;
 
 export default function SignupPage() {
   const [step, setStep] = useState(0);
+  const [intent, setIntent] = useState<"POS" | "AI">("POS");
   const [organisationName, setOrganisationName] = useState("");
   const [subdomain, setSubdomain] = useState("");
   const [ownerName, setOwnerName] = useState("");
@@ -47,11 +49,16 @@ export default function SignupPage() {
 
   const slug = useMemo(() => normalizeSlug(subdomain), [subdomain]);
   const preview = slug ? `${slug}.${tenantBaseDomain()}` : `{store}.${tenantBaseDomain()}`;
+  const aiIntent = intent === "AI";
+  const steps = aiIntent ? AI_STEPS : STEPS;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     if (!isControlPlaneHost(window.location.host)) {
       setBlocked(true);
+    }
+    if ((new URLSearchParams(window.location.search).get("intent") || "").toLowerCase() === "ai") {
+      setIntent("AI");
     }
   }, []);
 
@@ -96,6 +103,10 @@ export default function SignupPage() {
       return null;
     }
     if (index === 2) {
+      if (aiIntent) {
+        if (!outlets[0]?.name.trim()) return "Give your store a name.";
+        return null;
+      }
       if (!outlets.length) return "Add at least one outlet.";
       if (outlets.length > 5) return "Trial stores support up to 5 outlets.";
       for (const outlet of outlets) {
@@ -116,7 +127,7 @@ export default function SignupPage() {
       setError(message);
       return;
     }
-    setStep((value) => Math.min(STEPS.length - 1, value + 1));
+    setStep((value) => Math.min(steps.length - 1, value + 1));
   }
 
   function goBack() {
@@ -126,7 +137,7 @@ export default function SignupPage() {
 
   async function onSubmit() {
     setError(null);
-    for (let i = 0; i < STEPS.length; i++) {
+    for (let i = 0; i < steps.length; i++) {
       const message = validateStep(i);
       if (message) {
         setStep(i);
@@ -144,11 +155,19 @@ export default function SignupPage() {
         email: email.trim(),
         password,
         phone: phone.trim() || undefined,
-        outlets: outlets.map((outlet) => ({
-          name: outlet.name.trim(),
-          registerCount: outlet.registerCount,
-        })),
-        dummyData,
+        ...(aiIntent
+          ? {
+              intent: "AI",
+              outlets: [{ name: outlets[0]?.name.trim() || organisationName.trim(), registerCount: 0 }],
+              dummyData: false,
+            }
+          : {
+              outlets: outlets.map((outlet) => ({
+                name: outlet.name.trim(),
+                registerCount: outlet.registerCount,
+              })),
+              dummyData,
+            }),
       });
       const host = res.redirectHost || storeOrigin(res.subdomain);
       const url = new URL("/auth/bootstrap", host.endsWith("/") ? host : `${host}/`);
@@ -188,7 +207,7 @@ export default function SignupPage() {
       <section className="relative z-10 w-full max-w-lg rounded-xl border border-[var(--oh-border)] bg-white p-6 shadow-[var(--oh-shadow-card)] sm:p-8">
         <div className="mb-5" aria-label="Signup progress">
           <div className="flex gap-1.5">
-            {STEPS.map((label, index) => (
+            {steps.map((label, index) => (
               <div
                 key={label}
                 className={`h-1.5 flex-1 rounded-full ${index <= step ? "bg-[var(--oh-primary)]" : "bg-[var(--oh-border)]"}`}
@@ -196,16 +215,38 @@ export default function SignupPage() {
             ))}
           </div>
           <p className="mt-2 text-xs font-medium text-[var(--oh-muted)]">
-            Step {step + 1} of {STEPS.length} · {STEPS[step]}
+            Step {step + 1} of {steps.length} · {steps[step]}
           </p>
         </div>
 
-        <h1 className="text-xl font-semibold tracking-tight">Start your free trial</h1>
+        <h1 className="text-xl font-semibold tracking-tight">
+          {aiIntent ? "Start with AI. Keep your current POS." : "Start your free trial"}
+        </h1>
         <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">
-          {step === 0 && "Tell us the business name customers will recognise."}
-          {step === 1 && "Choose your store URL and owner login."}
-          {step === 2 && "Configure outlets and how many registers each one needs."}
-          {step === 3 && "Optional sample products help you explore Sell immediately."}
+          {aiIntent
+            ? step === 0
+              ? "Set up your AI workspace. Your existing POS stays your register."
+              : step === 1
+                ? "Choose your Orithos store URL and owner login."
+                : "Name the store you want AI advice for. Next you will connect your existing POS."
+            : step === 0
+              ? "Tell us the business name customers will recognise."
+              : step === 1
+                ? "Choose your store URL and owner login."
+                : step === 2
+                  ? "Configure outlets and how many registers each one needs."
+                  : "Optional sample products help you explore Sell immediately."}
+        </p>
+        <p className="mt-3 text-sm text-[var(--oh-text-secondary)]">
+          {aiIntent ? (
+            <Link href="/signup" className="font-semibold text-[var(--oh-primary)] hover:underline">
+              Starting fresh with Orithos POS? Use the full POS trial instead
+            </Link>
+          ) : (
+            <Link href="/signup?intent=ai" className="font-semibold text-[var(--oh-primary)] hover:underline">
+              Already use a POS? Start with AI and keep your current register
+            </Link>
+          )}
         </p>
 
         <div className="mt-6 flex flex-col gap-4">
@@ -328,7 +369,30 @@ export default function SignupPage() {
             </>
           )}
 
-          {step === 2 && (
+          {step === 2 && aiIntent && (
+            <div className="space-y-3 rounded-lg border border-[var(--oh-border)] p-4">
+              <label className="block text-sm">
+                <span className="mb-1.5 block font-medium text-[var(--oh-text-secondary)]">Store name *</span>
+                <input
+                  required
+                  value={outlets[0]?.name ?? ""}
+                  onChange={(e) => setOutlets((rows) => [{ ...(rows[0] ?? { registerCount: 0 }), name: e.target.value }])}
+                  maxLength={120}
+                  className="h-11 w-full rounded-md border border-[var(--oh-border-strong)] px-3 outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/20"
+                  placeholder={organisationName.trim() || "Main store"}
+                />
+              </label>
+              <div className="rounded-md bg-[var(--oh-surface)] px-3 py-2.5 text-sm text-[var(--oh-text-secondary)]">
+                <p className="font-semibold text-[var(--oh-text)]">No register, prices or demo data will be created.</p>
+                <p className="mt-1">
+                  After signup you will connect the POS you already use. Orithos only reads its data and gives AI advice.
+                  You can choose to enable Orithos checkout later from this same account and store.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {step === 2 && !aiIntent && (
             <div className="space-y-3">
               {outlets.map((outlet, index) => (
                 <div key={index} className="rounded-lg border border-[var(--oh-border)] p-3">
@@ -438,7 +502,7 @@ export default function SignupPage() {
                 Back
               </button>
             ) : null}
-            {step < STEPS.length - 1 ? (
+            {step < steps.length - 1 ? (
               <button
                 type="button"
                 onClick={goNext}
@@ -454,7 +518,7 @@ export default function SignupPage() {
                 disabled={busy}
                 className="inline-flex min-h-11 flex-[2] items-center justify-center rounded-md bg-[var(--oh-primary)] text-base font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-70"
               >
-                {busy ? "Creating store…" : "Create store and enter"}
+                {busy ? "Creating store…" : aiIntent ? "Create AI workspace" : "Create store and enter"}
               </button>
             )}
           </div>

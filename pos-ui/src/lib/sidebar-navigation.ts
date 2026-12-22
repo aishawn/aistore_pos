@@ -245,7 +245,35 @@ export interface SidebarNavOptions {
   giftCardsAvailable?: boolean;
   /** Returns true when the user may see a permission-gated item. */
   hasPermission?: (safeName: string) => boolean;
+  /** AI_ONLY shows only the AI workspace, never Sell, stock writes, purchasing or registers. */
+  workspaceMode?: string;
 }
+
+/** Deliberately small navigation for AI-only stores using their existing POS. */
+export const SIDEBAR_AI_ONLY: (SidebarItem | SidebarGroup)[] = [
+  { label: "AI Today", href: "/ai", icon: "overview" },
+  {
+    label: "Inventory advice",
+    href: "/stock/replenishment",
+    icon: "inventory",
+    permission: "stock.replenishment",
+  },
+  {
+    label: "Pricing advice",
+    href: "/stock/price-suggestions",
+    icon: "marketing",
+    permission: "stock.replenishment",
+  },
+  { label: "Ask Orithos", href: "/assistant", icon: "sommelier", permission: "ai.assistant" },
+  {
+    label: "Setup",
+    icon: "settings",
+    items: [
+      { label: "Connect a POS", href: "/connections" },
+      { label: "Account & billing", href: "/settings/account", permission: "settings.view" },
+    ],
+  },
+];
 
 function isSidebarSubGroup(item: SidebarGroupItem | SidebarSubGroup): item is SidebarSubGroup {
   return "items" in item;
@@ -269,7 +297,8 @@ function allowed(
  */
 export function getSidebarNavigation(options?: SidebarNavOptions): (SidebarItem | SidebarGroup)[] {
   const showClassic = process.env.NEXT_PUBLIC_SHOW_CLASSIC_POS === "true";
-  const main = SIDEBAR_MAIN.flatMap<SidebarItem | SidebarGroup>((entry) => {
+  const source = options?.workspaceMode === "AI_ONLY" ? SIDEBAR_AI_ONLY : SIDEBAR_MAIN;
+  const main = source.flatMap<SidebarItem | SidebarGroup>((entry) => {
     if ("items" in entry) {
       if (!allowed(options, entry.permission)) return [];
       const items: (SidebarGroupItem | SidebarSubGroup)[] = entry.items.flatMap((item): (SidebarGroupItem | SidebarSubGroup)[] => {
@@ -287,5 +316,5 @@ export function getSidebarNavigation(options?: SidebarNavOptions): (SidebarItem 
     if (!allowed(options, entry.permission)) return [];
     return [entry];
   });
-  return showClassic ? [...main, ...SIDEBAR_CLASSIC_DEBUG] : main;
+  return showClassic && options?.workspaceMode !== "AI_ONLY" ? [...main, ...SIDEBAR_CLASSIC_DEBUG] : main;
 }

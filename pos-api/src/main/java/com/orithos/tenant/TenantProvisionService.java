@@ -13,6 +13,8 @@ import com.orithos.modules.user.UserService;
 import com.orithos.modules.user.entity.User;
 import com.orithos.modules.vendor.Vendor;
 import com.orithos.modules.vendor.VendorMapper;
+import com.orithos.modules.workspace.SignupIntent;
+import com.orithos.modules.workspace.WorkspaceMode;
 import com.orithos.security.AccountTokenStore;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -70,7 +72,8 @@ public class TenantProvisionService {
             String phone,
             Integer trialDays,
             List<OutletSpec> outlets,
-            Boolean dummyData
+            Boolean dummyData,
+            SignupIntent intent
     ) {}
 
     public record OutletSpec(
@@ -85,7 +88,8 @@ public class TenantProvisionService {
             String redirectHost,
             String bootstrapToken,
             Long userId,
-            Long outletId
+            Long outletId,
+            String workspaceMode
     ) {}
 
     public boolean isSubdomainAvailable(String rawSlug) {
@@ -98,6 +102,8 @@ public class TenantProvisionService {
 
     @Transactional
     public ProvisionResult provision(ProvisionRequest req) {
+        SignupIntent intent = req.intent() == null ? SignupIntent.POS : req.intent();
+        boolean aiOnly = intent.isAiOnly();
         String org = trim(req.organisationName());
         if (org == null || org.length() < 2) {
             throw new BusinessException(40001, "Organisation name is required");
@@ -138,7 +144,8 @@ public class TenantProvisionService {
         vendor.setUrl(tenantProperties.storeUrl(slug));
         vendor.setTrialEndsAt(LocalDateTime.now().plusDays(days));
         vendor.setOutletId(1L);
-        vendor.setDummyDataRequested(Boolean.TRUE.equals(req.dummyData()));
+        // An AI-only store must never acquire native demo transactions or stock.
+        vendor.setDummyDataRequested(!aiOnly && Boolean.TRUE.equals(req.dummyData()));
         try {
             vendorMapper.insert(vendor);
         } catch (DataIntegrityViolationException e) {
@@ -146,8 +153,11 @@ public class TenantProvisionService {
         }
 
         List<OutletSpec> requestedOutlets = req.outlets() == null || req.outlets().isEmpty()
-                ? List.of(new OutletSpec(org, 1))
+                ? List.of(new OutletSpec(org, aiOnly ? 0 : 1))
                 : req.outlets();
+        if (aiOnly && requestedOutlets.size() > 1) {
+            throw new BusinessException(40001, "AI setup currently supports one outlet");
+        }
         if (requestedOutlets.size() > 5) {
             throw new BusinessException(40001, "Trial stores support up to 5 outlets");
         }
@@ -158,8 +168,9 @@ public class TenantProvisionService {
             if (outletName.length() > 120) {
                 throw new BusinessException(40001, "Outlet name is too long");
             }
-            int registerCount = spec.registerCount() == null ? 1 : spec.registerCount();
-            if (registerCount < 1 || registerCount > 10) {
+            // AI-only stores have no registers at all until an explicit POS cutover.
+            int registerCount = aiOnly ? 0 : (spec.registerCount() == null ? 1 : spec.registerCount());
+            if (!aiOnly && (registerCount < 1 || registerCount > 10)) {
                 throw new BusinessException(40001, "Register count must be between 1 and 10");
             }
             Outlet outlet = new Outlet();
@@ -168,15 +179,21 @@ public class TenantProvisionService {
             outlet.setLoyaltyEnabled(false);
             outlet.setHasKitchenScreen(false);
             outletMapper.insert(outlet);
+            if (aiOnly) {
+                outletMapper.updateWorkspaceMode(outlet.getId(), vendor.getId(), WorkspaceMode.AI_ONLY.name());
+                outlet.setWorkspaceMode(WorkspaceMode.AI_ONLY.name());
+            }
             if (firstOutlet == null) firstOutlet = outlet;
-            seedDefaults(outlet.getId());
-            for (int registerIndex = 1; registerIndex <= registerCount; registerIndex++) {
-                Register register = new Register();
-                register.setName("Register #" + registerIndex);
-                register.setOutletId(outlet.getId());
-                register.setInvoiceNumber("1000");
-                register.setClosed(true);
-                registerMapper.insert(register);
+            if (!aiOnly) {
+                seedDefaults(outlet.getId());
+                for (int registerIndex = 1; registerIndex <= registerCount; registerIndex++) {
+                    Register register = new Register();
+                    register.setName("Register #" + registerIndex);
+                    register.setOutletId(outlet.getId());
+                    register.setInvoiceNumber("1000");
+                    register.setClosed(true);
+                    registerMapper.insert(register);
+                }
             }
         }
 
@@ -205,7 +222,8 @@ public class TenantProvisionService {
                 tenantProperties.storeUrl(slug),
                 bootstrap,
                 owner.getId(),
-                firstOutlet.getId());
+                firstOutlet.getId(),
+                aiOnly ? WorkspaceMode.AI_ONLY.name() : WorkspaceMode.POS_ENABLED.name());
     }
 
     private void seedDefaults(Long outletId) {

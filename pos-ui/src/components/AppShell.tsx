@@ -50,6 +50,12 @@ const SIDEBAR_OPEN_KEY = "orithos-sidebar-open";
 const ODOO_REGISTER_PATHS = new Set(["/", "/register", "/sell"]);
 const subscribeToHost = () => () => {};
 
+/** Client-side mirror of the AI-only navigation boundary. The API remains the authority. */
+function isAiOnlyPathAllowed(pathname: string): boolean {
+  const allowed = ["/ai", "/assistant", "/connections", "/settings/account", "/stock/replenishment", "/stock/price-suggestions"];
+  return allowed.some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
 /** Orithos application shell — persistent sidebar + white header + content area. */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -137,6 +143,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace(storeLandingPath(next, user));
       return;
     }
+    if (user?.workspaceMode === "AI_ONLY" && !chromeless && !isAiOnlyPathAllowed(pathname)) {
+      router.replace("/ai");
+      return;
+    }
   }, [ready, user, chromeless, pathname, router, onControlPlaneHost, recoverSession, sessionRecovering]);
 
   if (chromeless) {
@@ -181,6 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 toggleNavigation={toggleNavigation}
                 onLogout={onLogout}
                 pathname={pathname}
+                workspaceMode={user?.workspaceMode}
               >
                 {children}
               </AppShellChrome>
@@ -206,6 +217,7 @@ function AppShellChrome({
   toggleNavigation,
   onLogout,
   pathname,
+  workspaceMode,
 }: {
   children: React.ReactNode;
   userName: string;
@@ -218,15 +230,18 @@ function AppShellChrome({
   toggleNavigation: () => void;
   onLogout: () => void | Promise<void>;
   pathname: string;
+  workspaceMode?: string;
 }) {
   const { openCloseRegister } = useCloseRegisterUi();
   const { openSalesHistory } = useSalesHistoryUi();
   const hideStoreChrome = isOverviewPath(pathname) || isAssistantPath(pathname) || isCustomerDisplayPath(pathname);
+  const aiOnly = workspaceMode === "AI_ONLY";
 
   const userMenu = (
     <UserMenu
       open={userMenuOpen}
       onClose={() => setUserMenuOpen(false)}
+      hidePosActions={aiOnly}
       onCloseRegister={() => {
         setUserMenuOpen(false);
         openCloseRegister();
@@ -309,6 +324,11 @@ function AppShellChrome({
           onSidebarToggle={toggleNavigation}
           onUserClick={() => setUserMenuOpen((v) => !v)}
         />
+        {aiOnly ? (
+          <div role="status" className="border-b border-[var(--oh-border)] bg-[var(--oh-orange-light,var(--oh-surface))] px-4 py-2 text-center text-xs font-medium text-[var(--oh-text-secondary)] print:hidden">
+            AI-only workspace · your existing POS stays the register · Orithos data is read-only
+          </div>
+        ) : null}
         {userMenu}
         {skipLink}
         {main}
