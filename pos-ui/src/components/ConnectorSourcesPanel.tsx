@@ -267,7 +267,9 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
           api.get<ConnectorSource[]>("/api/integrations/connectors/sources"),
         ]);
         setAdapters(adapterList);
-        setSources(sourceList);
+        // The Shopfront SCA bridge is owner-managed by ShopfrontAiConnectionCard;
+        // keep this generic username/password runner for other portals only.
+        setSources(sourceList.filter((source) => source.adapterKey !== "shopfront-sca"));
         setLoadError(null);
       } catch (cause) {
         if (!silent) {

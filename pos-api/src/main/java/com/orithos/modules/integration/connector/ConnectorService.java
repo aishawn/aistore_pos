@@ -46,6 +46,9 @@ import java.util.regex.Pattern;
  */
 @Service
 public class ConnectorService {
+    /** Adapter key for the Shopfront crawler's per-tenant AI-only bridge. */
+    public static final String SHOPFRONT_AI_ADAPTER = "shopfront-sca";
+
     private static final Logger log = LoggerFactory.getLogger(ConnectorService.class);
 
     public record SourceRequest(
@@ -832,6 +835,7 @@ public class ConnectorService {
         Object[] dueArgs = vendorId != null ? new Object[]{nowTs, nowTs, vendorId} : new Object[]{nowTs, nowTs};
         List<SourceRow> due = jdbc.query(SOURCE_SELECT + """
                  WHERE s.status = 'ACTIVE' AND s.test_passed_at IS NOT NULL
+                   AND s.adapter_key <> 'shopfront-sca'
                    AND s.next_run_at IS NOT NULL AND s.next_run_at <= ?
                    AND NOT EXISTS (
                        SELECT 1 FROM outlet o
@@ -881,9 +885,10 @@ public class ConnectorService {
         List<ClaimRow> claims = jdbc.query("""
                 SELECT r.id, r.source_id, r.vendor_id, r.run_trigger AS trigger, r.attempt
                   FROM connector_run r
-                  JOIN connector_credential c ON c.source_id = r.source_id
-                  JOIN connector_source s ON s.id = r.source_id
+                 JOIN connector_credential c ON c.source_id = r.source_id
+                 JOIN connector_source s ON s.id = r.source_id
                  WHERE r.status = 'QUEUED' AND r.available_at <= ? AND r.attempt < ?
+                   AND s.adapter_key <> 'shopfront-sca'
                    AND NOT EXISTS (
                        SELECT 1 FROM outlet o
                          LEFT JOIN outlet_ai_entitlement e
@@ -955,6 +960,64 @@ public class ConnectorService {
     public Map<String, Object> ingestRecords(long runId, long vendorId, String callbackToken,
                                              RecordsRequest request) {
         RunRow run = requireRunnable(runId, vendorId, callbackToken);
+        return ingestRecordsForRun(run, request);
+    }
+
+    /**
+     * Starts a service-owned run for the Shopfront AI bridge. There is no
+     * callback token because the trusted POS scheduler drives this run; the
+     * regular connector runner never claims this adapter.
+     */
+    @Transactional
+    public Map<String, Object> beginManagedRun(long sourceId, long vendorId, Long outletId,
+                                               String requestedTrigger) {
+        String trigger = requestedTrigger == null ? "SCHEDULED" : requestedTrigger.trim().toUpperCase(Locale.ROOT);
+        if (!"SCHEDULED".equals(trigger) && !"MANUAL".equals(trigger)) {
+            throw new BusinessException(40000, "Unsupported run trigger.");
+        }
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        if (!SHOPFRONT_AI_ADAPTER.equals(source.adapterKey)) {
+            throw new BusinessException(40900, "Only the Shopfront AI bridge may start a managed run.");
+        }
+        Integer active = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM connector_run
+                 WHERE source_id = ? AND status IN ('QUEUED', 'RUNNING')
+                """, Integer.class, source.id);
+        if (active != null && active > 0) {
+            throw new BusinessException(40900, "A sync is already queued or running for this source.");
+        }
+        Instant now = Instant.now();
+        Long runId = jdbc.queryForObject("""
+                INSERT INTO connector_run (source_id, vendor_id, outlet_id, run_trigger, status, attempt,
+                    available_at, started_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, 'RUNNING', 1, ?, ?, ?, ?)
+                RETURNING id
+                """, Long.class, source.id, source.vendorId, source.outletId, trigger,
+                ts(now), ts(now), ts(now), ts(now));
+        return runView(loadRunForVendor(runId, source.vendorId));
+    }
+
+    @Transactional
+    public Map<String, Object> ingestManagedRecords(long runId, long vendorId, RecordsRequest request) {
+        RunRow run = requireManagedRunning(runId, vendorId);
+        return ingestRecordsForRun(run, request);
+    }
+
+    @Transactional
+    public Map<String, Object> finishManagedRun(long runId, long vendorId, FinishRequest request) {
+        RunRow run = requireManagedRunning(runId, vendorId);
+        return finishRunForRun(run, request);
+    }
+
+    private RunRow requireManagedRunning(long runId, long vendorId) {
+        RunRow run = loadRunForVendor(runId, vendorId);
+        if (!"RUNNING".equals(run.status)) {
+            throw new BusinessException(40900, "Sync run is not running.");
+        }
+        return run;
+    }
+
+    private Map<String, Object> ingestRecordsForRun(RunRow run, RecordsRequest request) {
         if (request == null || request.dataset() == null || request.dataset().isBlank()) {
             throw new BusinessException(40000, "dataset is required.");
         }
@@ -969,7 +1032,7 @@ public class ConnectorService {
         }
         List<String> sourceDatasets = jdbc.queryForObject(
                 "SELECT datasets::text FROM connector_source WHERE id = ? AND vendor_id = ?",
-                (rs, rowNum) -> parseStringList(rs.getString(1)), run.sourceId, vendorId);
+                (rs, rowNum) -> parseStringList(rs.getString(1)), run.sourceId, run.vendorId);
         if (sourceDatasets == null || !sourceDatasets.contains(dataset)) {
             throw new BusinessException(40900, "Dataset '" + dataset + "' is not selected for this source.");
         }
@@ -1008,6 +1071,10 @@ public class ConnectorService {
     @Transactional
     public Map<String, Object> finishRun(long runId, long vendorId, String callbackToken, FinishRequest request) {
         RunRow run = requireRunnable(runId, vendorId, callbackToken);
+        return finishRunForRun(run, request);
+    }
+
+    private Map<String, Object> finishRunForRun(RunRow run, FinishRequest request) {
         if (request == null || request.status() == null) {
             throw new BusinessException(40000, "A run status is required.");
         }

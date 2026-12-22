@@ -175,7 +175,8 @@ final class ApiDocumentation {
   "PriceSuggestionController", "ReplenishmentWorkspaceController", "ReplenishmentApprovalController", "RetailShadowController", "RetailShadowMarksController",
                 "SommelierController", "WineCatalogueController", "WineKnowledgeController");
         assign(map, "Integrations & sync",
-                "ShopfrontIntegrationController", "SettingsImportController", "ConnectorController",
+                "ShopfrontIntegrationController", "ShopfrontAiConnectionController",
+                "SettingsImportController", "ConnectorController",
                 "ConnectorRunnerController", "SyncHealthController", "IntegrationController",
                 "HostConnectionController", "HostSyncController", "VendorConnectionController",
                 "WebhookController");

@@ -80,6 +80,8 @@ export function ConnectionDataPanel({ allowActions = true }: { allowActions?: bo
 
   useEffect(() => {
     void refresh();
+    const timer = window.setInterval(() => void refresh(), 15000);
+    return () => window.clearInterval(timer);
   }, [refresh]);
 
   async function act(kind: "inventory" | "sales" | "products") {

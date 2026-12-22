@@ -37,6 +37,7 @@ public final class WorkspaceWritePolicy {
             "/api/permissions",
             "/api/outlets",                      // store setup, never the ledger itself
             "/api/integrations/connectors",      // read-only POS ingestion + mapping
+            "/api/integrations/shopfront-ai",    // reused Shopfront crawler sign-in + read-only sync
             "/api/pos-activation",                // explicit, preview-first cutover to the native ledger
             "/api/ai/assistant",                 // read-only assistant turn (writes chat history)
             "/api/ai/decisions",                 // accept / dismiss feedback only
