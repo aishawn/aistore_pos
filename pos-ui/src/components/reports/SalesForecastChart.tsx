@@ -1,8 +1,19 @@
 "use client";
 
-import { useId, useMemo, useState, type MouseEvent, type PointerEvent } from "react";
-import { Sparkles } from "lucide-react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
+import { ArrowRight, ChartNoAxesCombined, ChevronDown, Sparkles } from "lucide-react";
 import type { StoreSalesForecast } from "@/lib/store-sales-forecast";
+import { joinForecastToActual, niceChartAxis } from "@/lib/sales-forecast-chart";
 import { cn } from "@/lib/utils";
 
 type Metric = "revenue" | "units";
@@ -17,11 +28,14 @@ type PlotPoint = {
   closed: boolean;
 };
 
-const WIDTH = 920;
-const HEIGHT = 340;
-const MARGIN = { top: 24, right: 22, bottom: 42, left: 64 };
+type ScaledPoint = { date: string; x: number; y: number };
+
+const WIDTH = 1040;
+const HEIGHT = 380;
+const MARGIN = { top: 38, right: 28, bottom: 48, left: 68 };
 const PLOT_W = WIDTH - MARGIN.left - MARGIN.right;
 const PLOT_H = HEIGHT - MARGIN.top - MARGIN.bottom;
+const TOOLTIP_WIDTH = 240;
 
 function dayNumber(date: string) {
   return Math.round(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
@@ -53,18 +67,13 @@ function formatMetric(value: number, metric: Metric, currency: string, compact =
   }).format(value)}${compact ? "" : " units"}`;
 }
 
-function niceMax(rawMax: number) {
-  if (!(rawMax > 0)) return 1;
-  const padded = rawMax * 1.08;
-  const magnitude = 10 ** Math.floor(Math.log10(padded / 4));
-  const candidates = [1, 2, 2.5, 5, 10];
-  const step = candidates.find((candidate) => candidate * magnitude * 4 >= padded)! * magnitude;
-  return Math.ceil(padded / step) * step;
-}
-
 function linePath(points: Array<{ x: number; y: number }>) {
   if (points.length === 0) return "";
   return points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
+}
+
+function clamped(value: number, minimum: number, maximum: number) {
+  return Math.min(maximum, Math.max(minimum, value));
 }
 
 export function SalesForecastChart({ data, onExplainRevenueDay }: {
@@ -73,7 +82,17 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
 }) {
   const [metric, setMetric] = useState<Metric>("revenue");
   const [hovered, setHovered] = useState<string | null>(null);
-  const gradientId = `${useId().replace(/:/g, "")}-actual-area`;
+  const [focused, setFocused] = useState<string | null>(null);
+  const [plotWidth, setPlotWidth] = useState(0);
+  const plotRef = useRef<HTMLDivElement>(null);
+  const baseId = useId().replace(/:/g, "");
+  const titleId = `${baseId}-title`;
+  const helpId = `${baseId}-help`;
+  const gradientId = `${baseId}-actual-area`;
+  const bandGradientId = `${baseId}-forecast-band`;
+  const areaFadeId = `${baseId}-actual-fade`;
+  const areaMaskId = `${baseId}-actual-mask`;
+
   const plot = useMemo(() => {
     const history: PlotPoint[] = data.history.map((point) => ({
       key: `h:${point.date}`, date: point.date, kind: "history",
@@ -89,41 +108,97 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
     }));
     const all = [...history, ...forecast];
     if (all.length === 0) return null;
+
     const firstDay = dayNumber(all[0].date);
     const lastDay = dayNumber(all[all.length - 1].date);
     const span = Math.max(1, lastDay - firstDay);
     const rawMax = Math.max(...all.map((point) => point.kind === "forecast" ? point.p90 : point.p50), 1);
-    const maxValue = niceMax(rawMax);
+    const axis = niceChartAxis(rawMax);
+    const maxValue = axis.max;
     const x = (date: string) => MARGIN.left + ((dayNumber(date) - firstDay) / span) * PLOT_W;
     const y = (value: number) => MARGIN.top + PLOT_H - (Math.max(0, value) / maxValue) * PLOT_H;
-    const historyPath = history.map((point) => ({ x: x(point.date), y: y(point.p50) }));
-    const forecastPath = forecast.map((point) => ({ x: x(point.date), y: y(point.p50) }));
+
+    const historyPoints: ScaledPoint[] = history.map((point) => ({ date: point.date, x: x(point.date), y: y(point.p50) }));
+    const forecastPoints: ScaledPoint[] = forecast.map((point) => ({ date: point.date, x: x(point.date), y: y(point.p50) }));
+    const forecastLinePoints = joinForecastToActual(historyPoints.at(-1), forecastPoints);
+    const forecastPath = linePath(forecastLinePoints);
+    const historyPath = linePath(historyPoints);
+    const latestActual = historyPoints.at(-1);
+    const firstForecast = forecastPoints[0];
+
     const bandUpper = forecast.map((point) => `${x(point.date).toFixed(2)},${y(point.p90).toFixed(2)}`);
     const bandLower = [...forecast].reverse().map((point) => `${x(point.date).toFixed(2)},${y(point.p50).toFixed(2)}`);
     const band = forecast.length > 0 ? `M${bandUpper.join(" L")} L${bandLower.join(" L")} Z` : "";
-    const actualArea = historyPath.length > 0
-      ? `${linePath(historyPath)} L${historyPath[historyPath.length - 1].x.toFixed(2)},${y(0).toFixed(2)} L${historyPath[0].x.toFixed(2)},${y(0).toFixed(2)} Z`
+    const actualArea = historyPoints.length > 0
+      ? `${historyPath} L${historyPoints[historyPoints.length - 1].x.toFixed(2)},${y(0).toFixed(2)} L${historyPoints[0].x.toFixed(2)},${y(0).toFixed(2)} Z`
       : "";
-    const ticks = Array.from({ length: 5 }, (_, index) => (maxValue / 4) * index);
+
+    const ticks = axis.ticks;
     const tickCount = 6;
     const xTickDates: string[] = [];
     for (let index = 0; index < tickCount; index++) {
       const day = firstDay + Math.round((span * index) / (tickCount - 1));
       xTickDates.push(new Date(day * 86_400_000).toISOString().slice(0, 10));
     }
+
     const points = [...history, ...forecast].map((point) => ({ ...point, x: x(point.date), y: y(point.p50) }));
-    return { history, forecast, all, points, x, y, maxValue, ticks, xTickDates, historyPath, forecastPath, band, actualArea, firstDay, lastDay, span };
+    const zoneStartX = firstForecast ? (latestActual ? (latestActual.x + firstForecast.x) / 2 : MARGIN.left) : null;
+    const fadeActualArea = Boolean(
+      latestActual && firstForecast
+      && latestActual.date < firstForecast.date
+      && latestActual.x > MARGIN.left + 1,
+    );
+
+    return {
+      history, forecast, all, points, forecastPoints, latestActual, firstForecast,
+      x, y, maxValue, ticks, xTickDates, historyPath, forecastPath, band, actualArea,
+      zoneStartX, fadeActualArea, firstDay, lastDay, span,
+    };
   }, [data, metric]);
 
+  useEffect(() => {
+    const node = plotRef.current;
+    if (!node) return;
+    const updateWidth = () => setPlotWidth(node.clientWidth);
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [plot]);
+
   if (!plot) return null;
-  const hoveredPoint = plot.points.find((point) => point.key === hovered) ?? null;
+
+  const activeKey = hovered ?? focused;
+  const activePoint = plot.points.find((point) => point.key === activeKey) ?? null;
+  const keyboardPoint = focused ? plot.points.find((point) => point.key === focused) ?? null : null;
   const closedDays = plot.forecast.filter((point) => point.closed);
+  const closedLabelDates = new Set(
+    closedDays
+      .filter((point, index) => index === 0 || dayNumber(point.date) - dayNumber(closedDays[index - 1].date) > 1)
+      .map((point) => point.date),
+  );
   const displayTotal = data.totals
     ? metric === "revenue" ? data.totals.netRevenue : data.totals.units
     : null;
-  const ariaSummary = data.forecast.length
-    ? `Actual and forecast ${metric === "revenue" ? `net sales in ${data.currency}` : "units"} from ${shortDate(data.history[0]?.date ?? data.forecastStartDate)} to ${shortDate(data.forecastEndDate)}. Median forecast ${formatMetric(displayTotal?.p50 ?? 0, metric, data.currency)}.`
+  const forecastActionEnabled = metric === "revenue" && Boolean(onExplainRevenueDay);
+  const hasForecast = plot.forecast.length > 0;
+  const dateRange = `${shortDate(plot.all[0].date)} – ${shortDate(plot.all[plot.all.length - 1].date)}`;
+  const phaseSummary = [
+    plot.history.length > 0 ? `actual through ${shortDate(plot.history[plot.history.length - 1].date)}` : null,
+    hasForecast ? `forecast from ${shortDate(plot.forecast[0].date)}` : null,
+  ].filter(Boolean).join(", ");
+  const subtitle = `${dateRange} · ${phaseSummary}`;
+  const ariaSummary = hasForecast
+    ? `Actual and forecast ${metric === "revenue" ? `net sales in ${data.currency}` : "units"} from ${shortDate(data.history[0]?.date ?? data.forecastStartDate)} to ${shortDate(data.forecastEndDate)}. Median forecast ${formatMetric(displayTotal?.p50 ?? 0, metric, data.currency)}. Use the left and right arrow keys to inspect daily values.`
     : "No completed sales history is available for a chart.";
+
+  const describePoint = (point: PlotPoint) => {
+    const kindLabel = point.kind === "history" ? "Actual" : point.closed ? "Forecast, closed" : "Forecast, P50 median";
+    const spread = point.kind === "forecast" && !point.closed
+      ? `, P80 ${formatMetric(point.p80, metric, data.currency)}, P90 ${formatMetric(point.p90, metric, data.currency)}`
+      : "";
+    return `${longDate(point.date)}: ${kindLabel} ${formatMetric(point.p50, metric, data.currency)}${spread}.`;
+  };
 
   const nearestPoint = (event: PointerEvent<SVGSVGElement> | MouseEvent<SVGSVGElement>) => {
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -135,26 +210,85 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
     }
     return nearest;
   };
+
   const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === "touch") return;
     const nearest = nearestPoint(event);
     if (nearest) setHovered(nearest.key);
+  };
+  const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    const nearest = nearestPoint(event);
+    if (nearest) {
+      setHovered(nearest.key);
+      setFocused(nearest.key);
+    }
   };
   const onChartClick = (event: MouseEvent<SVGSVGElement>) => {
     if (metric !== "revenue" || !onExplainRevenueDay) return;
     const nearest = nearestPoint(event);
     if (nearest?.kind === "forecast") onExplainRevenueDay(nearest.date);
   };
+  const onChartFocus = (event: FocusEvent<SVGSVGElement>) => {
+    if (focused || !event.currentTarget.matches(":focus-visible")) return;
+    const initialPoint = plot.history.at(-1) ?? plot.points[0];
+    if (initialPoint) setFocused(initialPoint.key);
+  };
+  const onChartKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    if (event.key === "Escape") {
+      setFocused(null);
+      setHovered(null);
+      return;
+    }
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      event.preventDefault();
+      const currentIndex = plot.points.findIndex((point) => point.key === activeKey);
+      let nextIndex = currentIndex;
+      if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = plot.points.length - 1;
+      else if (currentIndex < 0) nextIndex = event.key === "ArrowRight" ? 0 : plot.points.length - 1;
+      else nextIndex = clamped(currentIndex + (event.key === "ArrowRight" ? 1 : -1), 0, plot.points.length - 1);
+      setHovered(null);
+      setFocused(plot.points[nextIndex].key);
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      const point = plot.points.find((item) => item.key === focused);
+      if (point?.kind === "forecast" && metric === "revenue" && onExplainRevenueDay) {
+        event.preventDefault();
+        onExplainRevenueDay(point.date);
+      }
+    }
+  };
+
+  const tooltipPosition = (() => {
+    if (!activePoint || plotWidth <= 0) return null;
+    const tooltipHeight = activePoint.kind === "history" ? 84 : forecastActionEnabled ? 138 : 112;
+    const chartHeight = (plotWidth * HEIGHT) / WIDTH;
+    const pointX = (activePoint.x / WIDTH) * plotWidth;
+    const pointY = (activePoint.y / WIDTH) * plotWidth;
+    const left = clamped(pointX - TOOLTIP_WIDTH / 2, 12, Math.max(12, plotWidth - TOOLTIP_WIDTH - 12));
+    const above = pointY - tooltipHeight - 12;
+    const below = pointY + 14;
+    const top = clamped(above >= 8 ? above : below, 8, Math.max(8, chartHeight - tooltipHeight - 8));
+    return { left, top };
+  })();
 
   return (
-    <section className="rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[0_10px_36px_rgba(28,43,69,0.04)]">
-      <header className="flex flex-wrap items-start justify-between gap-3 px-4 pb-2 pt-4 md:px-6 md:pt-5">
-        <div>
-          <h2 className="text-base font-semibold text-[var(--oh-text)]">Demand outlook</h2>
-          <p className="mt-1 text-sm text-[var(--oh-muted)]">
-            {shortDate(data.history[0]?.date ?? data.forecastStartDate)} – {shortDate(data.forecastEndDate)} · actual then forecast
-          </p>
+    <section
+      aria-labelledby={titleId}
+      className="overflow-hidden rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[0_10px_36px_rgba(28,43,69,0.04)] [--forecast-accent:var(--oh-primary)] dark:[--forecast-accent:var(--brand-orange)]"
+    >
+      <header className="flex flex-wrap items-start justify-between gap-3 px-4 pb-3 pt-5 md:px-6 md:pb-4 md:pt-6">
+        <div className="flex min-w-0 items-start gap-3.5">
+          <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] text-[var(--oh-text)]">
+            <ChartNoAxesCombined size={19} strokeWidth={1.8} />
+          </span>
+          <div className="min-w-0">
+            <h2 id={titleId} className="text-lg font-semibold leading-6 tracking-[-0.015em] text-[var(--oh-text)]">Demand outlook</h2>
+            <p className="mt-1 text-sm leading-5 text-[var(--oh-muted)]">{subtitle}</p>
+          </div>
         </div>
-        <div role="group" aria-label="Chart metric" className="flex rounded-xl bg-[var(--oh-surface)] p-1">
+        <div role="group" aria-label="Chart metric" className="flex shrink-0 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-1">
           {(["revenue", "units"] as const).map((item) => (
             <button
               key={item}
@@ -162,9 +296,9 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
               aria-pressed={metric === item}
               onClick={() => setMetric(item)}
               className={cn(
-                "min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]",
+                "min-h-9 rounded-lg px-3.5 text-xs font-semibold transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--forecast-accent)]",
                 metric === item
-                  ? "bg-[var(--oh-surface-elevated)] text-[var(--oh-primary)] shadow-sm"
+                  ? "bg-[var(--oh-surface-elevated)] text-[var(--forecast-accent)] shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
                   : "text-[var(--oh-muted)] hover:text-[var(--oh-text)]",
               )}
             >
@@ -173,136 +307,332 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
           ))}
         </div>
       </header>
-      <div className="flex flex-wrap gap-x-5 gap-y-2 px-4 pb-2 text-xs text-[var(--oh-muted)] md:px-6">
-        <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-0.5 w-5 rounded-full bg-[var(--oh-text)]" />Actual</span>
-        <span className="inline-flex items-center gap-1.5"><span aria-hidden="true" className="h-0.5 w-5 [background:repeating-linear-gradient(to_right,var(--oh-primary)_0_4px,transparent_4px_7px)]" />Forecast P50</span>
-        <span className="inline-flex items-center gap-2"><span aria-hidden="true" className="h-2.5 w-5 rounded-[3px]" style={{ background: "color-mix(in srgb, var(--oh-primary) 18%, transparent)" }} />P50–P90 planning range</span>
+
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-3 text-xs font-medium text-[var(--oh-muted)] md:px-6">
+        <span className="inline-flex items-center gap-2">
+          <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="overflow-visible">
+            <path d="M2 6H22" fill="none" stroke="var(--oh-text)" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="22" cy="6" r="3" fill="var(--oh-text)" />
+          </svg>
+          Actual
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="overflow-visible">
+            <path d="M2 6H22" fill="none" stroke="var(--forecast-accent)" strokeWidth="2.2" strokeDasharray="5 4" strokeLinecap="round" />
+            <circle cx="22" cy="6" r="3" fill="var(--oh-surface-elevated)" stroke="var(--forecast-accent)" strokeWidth="1.8" />
+          </svg>
+          Forecast P50
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="h-3 w-5 rounded-[4px] border"
+            style={{
+              background: "color-mix(in srgb, var(--forecast-accent) 14%, transparent)",
+              borderColor: "color-mix(in srgb, var(--forecast-accent) 24%, transparent)",
+            }}
+          />
+          P50–P90 planning range
+        </span>
+        <span className="inline-flex items-center gap-1 text-[11px] font-medium md:hidden">
+          Swipe sideways for the forecast <ArrowRight size={12} aria-hidden="true" />
+        </span>
       </div>
+
       <div className="relative px-2 pb-1 md:px-4">
         <div className="overflow-x-auto overflow-y-hidden">
-          <div className="relative min-w-[720px]">
+          <div ref={plotRef} className="relative min-w-[720px]">
             <svg
               viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-              className={cn("block h-auto w-full touch-pan-y select-none", metric === "revenue" && onExplainRevenueDay && "cursor-pointer")}
+              className="block h-auto w-full touch-auto select-none rounded-xl focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-[var(--forecast-accent)]"
               role="img"
+              tabIndex={0}
               aria-label={ariaSummary}
+              aria-describedby={helpId}
               onPointerMove={onPointerMove}
+              onPointerDown={onPointerDown}
               onPointerLeave={() => setHovered(null)}
+              onFocus={onChartFocus}
+              onBlur={() => setFocused(null)}
+              onKeyDown={onChartKeyDown}
               onClick={onChartClick}
             >
               <defs>
                 <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="var(--oh-text)" stopOpacity="0.16" />
-                  <stop offset="100%" stopColor="var(--oh-text)" stopOpacity="0.015" />
+                  <stop offset="0%" stopColor="var(--oh-text)" stopOpacity="0.15" />
+                  <stop offset="100%" stopColor="var(--oh-text)" stopOpacity="0.012" />
                 </linearGradient>
+                <linearGradient id={bandGradientId} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="var(--forecast-accent)" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="var(--forecast-accent)" stopOpacity="0.06" />
+                </linearGradient>
+                {plot.fadeActualArea && (
+                  <>
+                    <linearGradient id={areaFadeId} gradientUnits="userSpaceOnUse" x1={MARGIN.left} y1="0" x2={plot.latestActual!.x} y2="0">
+                      <stop offset="0.9" stopColor="#fff" />
+                      <stop offset="1" stopColor="#fff" stopOpacity="0" />
+                    </linearGradient>
+                    <mask id={areaMaskId} maskUnits="userSpaceOnUse" x={MARGIN.left} y={MARGIN.top} width={PLOT_W} height={PLOT_H}>
+                      <rect x={MARGIN.left} y={MARGIN.top} width={PLOT_W} height={PLOT_H} fill={`url(#${areaFadeId})`} />
+                    </mask>
+                  </>
+                )}
               </defs>
+
+              {plot.zoneStartX !== null && (
+                <g aria-hidden="true">
+                  <rect
+                    x={plot.zoneStartX}
+                    y={MARGIN.top - 16}
+                    width={WIDTH - MARGIN.right + 4 - plot.zoneStartX}
+                    height={PLOT_H + 16}
+                    rx="10"
+                    fill="var(--forecast-accent)"
+                    opacity="0.045"
+                  />
+                  <text
+                    x={WIDTH - MARGIN.right + 1}
+                    y={MARGIN.top - 5}
+                    textAnchor="end"
+                    fontSize="9.5"
+                    fontWeight="700"
+                    letterSpacing="0.1em"
+                    fill="var(--forecast-accent)"
+                    opacity="0.9"
+                  >
+                    FORECAST
+                  </text>
+                </g>
+              )}
+
               {plot.ticks.map((tick) => (
                 <g key={tick}>
-                  <line x1={MARGIN.left} x2={WIDTH - MARGIN.right} y1={plot.y(tick)} y2={plot.y(tick)}
-                    stroke="var(--oh-border)" strokeWidth="1" strokeDasharray={tick === 0 ? undefined : "3 5"} />
-                  <text x={MARGIN.left - 10} y={plot.y(tick) + 4} textAnchor="end" fontSize="11" fill="var(--oh-muted)">
+                  <line
+                    x1={MARGIN.left}
+                    x2={WIDTH - MARGIN.right}
+                    y1={plot.y(tick)}
+                    y2={plot.y(tick)}
+                    stroke="var(--oh-border)"
+                    strokeWidth="1"
+                    strokeDasharray={tick === 0 ? undefined : "2 6"}
+                  />
+                  <text x={MARGIN.left - 12} y={plot.y(tick) + 4} textAnchor="end" fontSize="11.5" fontWeight="500" fill="var(--oh-muted)">
                     {formatMetric(tick, metric, data.currency, true)}
                   </text>
                 </g>
               ))}
-              {plot.xTickDates.map((date) => (
-                <text key={date} x={plot.x(date)} y={HEIGHT - 15} textAnchor="middle" fontSize="11" fill="var(--oh-muted)">
+
+              {plot.xTickDates.map((date, index) => (
+                <text
+                  key={date}
+                  x={plot.x(date)}
+                  y={HEIGHT - 15}
+                  textAnchor={index === 0 ? "start" : index === plot.xTickDates.length - 1 ? "end" : "middle"}
+                  fontSize="11.5"
+                  fontWeight="500"
+                  fill="var(--oh-muted)"
+                >
                   {shortDate(date)}
                 </text>
               ))}
+
               {closedDays.map((point) => (
                 <g key={`closed:${point.date}`}>
-                  <rect x={plot.x(point.date) - 8} y={MARGIN.top} width="16" height={PLOT_H} rx="4"
-                    fill="var(--oh-border)" opacity="0.42" />
-                  <text x={plot.x(point.date)} y={MARGIN.top + 13} textAnchor="middle" fontSize="10" fontWeight="650" fill="var(--oh-muted)">
-                    Closed
-                  </text>
+                  <rect
+                    x={plot.x(point.date) - 7.5}
+                    y={MARGIN.top}
+                    width="15"
+                    height={PLOT_H}
+                    rx="4"
+                    fill="var(--oh-border)"
+                    opacity="0.5"
+                  />
+                  {closedLabelDates.has(point.date) && (
+                    <text
+                      x={plot.x(point.date)}
+                      y={MARGIN.top + 14}
+                      textAnchor="middle"
+                      fontSize="9"
+                      fontWeight="700"
+                      letterSpacing="0.04em"
+                      fill="var(--oh-muted)"
+                    >
+                      CLOSED
+                    </text>
+                  )}
                 </g>
               ))}
-              {plot.forecast.length > 0 && (
+
+              {hasForecast && (
                 <>
-                  <path d={plot.band} fill="var(--oh-primary)" opacity="0.14" />
-                  <path d={plot.band} fill="none" stroke="var(--oh-primary)" strokeOpacity="0.18" strokeWidth="1" />
+                  <path d={plot.band} fill={`url(#${bandGradientId})`} />
+                  <path d={plot.band} fill="none" stroke="var(--forecast-accent)" strokeOpacity="0.22" strokeWidth="1" />
                 </>
               )}
-              {plot.actualArea && <path d={plot.actualArea} fill={`url(#${gradientId})`} />}
-              <path d={linePath(plot.historyPath)} fill="none" stroke="var(--oh-text)" strokeWidth="2.4"
-                strokeLinejoin="round" strokeLinecap="round" />
-              <path d={linePath(plot.forecastPath)} fill="none" stroke="var(--oh-primary)" strokeWidth="2.6"
-                strokeDasharray="6 5" strokeLinejoin="round" strokeLinecap="round" />
-              {plot.forecast.map((point) => (
-                <circle key={`marker:${point.date}`} cx={plot.x(point.date)} cy={plot.y(point.p50)} r="3.2"
-                  fill="var(--oh-surface-elevated)" stroke="var(--oh-primary)" strokeWidth="2" />
+              {plot.actualArea && (
+                <path
+                  d={plot.actualArea}
+                  fill={`url(#${gradientId})`}
+                  mask={plot.fadeActualArea ? `url(#${areaMaskId})` : undefined}
+                />
+              )}
+              <path d={plot.historyPath} fill="none" stroke="var(--oh-text)" strokeWidth="2.4" strokeLinejoin="round" strokeLinecap="round" />
+              {plot.forecastPath && (
+                <path
+                  d={plot.forecastPath}
+                  fill="none"
+                  stroke="var(--forecast-accent)"
+                  strokeWidth="2.6"
+                  strokeDasharray="7 6"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                />
+              )}
+
+              {plot.forecastPoints.map((point, index) => (
+                <circle
+                  key={`marker:${point.date}`}
+                  cx={point.x}
+                  cy={point.y}
+                  r="3.1"
+                  fill="var(--oh-surface-elevated)"
+                  stroke="var(--forecast-accent)"
+                  strokeWidth="1.9"
+                  className={cn(forecastActionEnabled && "cursor-pointer")}
+                  aria-label={`${shortDate(point.date)} forecast P50 ${formatMetric(plot.forecast[index].p50, metric, data.currency)}`}
+                />
               ))}
-              {plot.history.length > 0 && (
-                <circle cx={plot.x(plot.history[plot.history.length - 1].date)} cy={plot.y(plot.history[plot.history.length - 1].p50)}
-                  r="4" fill="var(--oh-text)" stroke="var(--oh-surface-elevated)" strokeWidth="2" />
+
+              {plot.latestActual && (
+                <g>
+                  {plot.firstForecast && (
+                    <circle cx={plot.latestActual.x} cy={plot.latestActual.y} r="9" fill="var(--forecast-accent)" opacity="0.12" />
+                  )}
+                  <circle
+                    cx={plot.latestActual.x}
+                    cy={plot.latestActual.y}
+                    r="4.4"
+                    fill="var(--oh-text)"
+                    stroke="var(--oh-surface-elevated)"
+                    strokeWidth="2.2"
+                  />
+                </g>
               )}
-              {hoveredPoint && (
-                <>
-                  <line x1={hoveredPoint.x} x2={hoveredPoint.x} y1={MARGIN.top} y2={MARGIN.top + PLOT_H}
-                    stroke="var(--oh-text)" strokeOpacity="0.3" strokeDasharray="4 4" />
-                  <circle cx={hoveredPoint.x} cy={hoveredPoint.y} r="5" fill="var(--oh-primary)"
-                    stroke="var(--oh-surface-elevated)" strokeWidth="2" />
-                </>
+
+              {activePoint && (
+                <g pointerEvents="none">
+                  <line
+                    x1={activePoint.x}
+                    x2={activePoint.x}
+                    y1={MARGIN.top}
+                    y2={MARGIN.top + PLOT_H}
+                    stroke="var(--oh-text)"
+                    strokeOpacity="0.26"
+                    strokeDasharray="3 5"
+                  />
+                  <circle
+                    cx={activePoint.x}
+                    cy={activePoint.y}
+                    r="5.4"
+                    fill={activePoint.kind === "history" ? "var(--oh-text)" : "var(--forecast-accent)"}
+                    stroke="var(--oh-surface-elevated)"
+                    strokeWidth="2.4"
+                  />
+                </g>
               )}
             </svg>
-            {hoveredPoint && (
+
+            {activePoint && tooltipPosition && (
               <div
-                className="pointer-events-none absolute z-10 w-44 -translate-y-full whitespace-nowrap rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-xs shadow-lg"
-                style={{
-                  left: `${Math.min(82, Math.max(18, (hoveredPoint.x / WIDTH) * 100))}%`,
-                  top: `${Math.max(18, (hoveredPoint.y / HEIGHT) * 100)}%`,
-                }}
+                aria-hidden="true"
+                className="pointer-events-none absolute z-10 w-60 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 shadow-[0_16px_40px_-16px_rgba(15,23,42,0.3)]"
+                style={{ left: `${tooltipPosition.left}px`, top: `${tooltipPosition.top}px` }}
               >
-                <p className="font-semibold text-[var(--oh-text)]">{longDate(hoveredPoint.date)}</p>
-                <p className="mt-0.5 text-[var(--oh-muted)]">{hoveredPoint.kind === "history" ? "Actual" : hoveredPoint.closed ? "Forecast · closed" : "Forecast"}</p>
-                <p className="mt-1 font-semibold tabular-nums text-[var(--oh-text)]">
-                  {hoveredPoint.kind === "history" ? formatMetric(hoveredPoint.p50, metric, data.currency) : `P50 ${formatMetric(hoveredPoint.p50, metric, data.currency)}`}
-                </p>
-                {hoveredPoint.kind === "forecast" && !hoveredPoint.closed && (
-                  <p className="mt-0.5 tabular-nums text-[var(--oh-muted)]">P80 {formatMetric(hoveredPoint.p80, metric, data.currency)}</p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-semibold leading-5 text-[var(--oh-text)]">{longDate(activePoint.date)}</p>
+                  <span className={cn(
+                    "inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase leading-4 tracking-[0.08em]",
+                    activePoint.kind === "history" ? "text-[var(--oh-muted)]" : "text-[var(--forecast-accent)]",
+                  )}>
+                    <span aria-hidden="true" className={cn(
+                      "size-1.5 rounded-full",
+                      activePoint.kind === "history" ? "bg-[var(--oh-text)]" : "bg-[var(--forecast-accent)]",
+                    )} />
+                    {activePoint.kind === "history" ? "Actual" : "Forecast"}
+                  </span>
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between gap-3">
+                  <span className="text-[11px] leading-4 text-[var(--oh-muted)]">
+                    {activePoint.kind === "history"
+                      ? metric === "revenue" ? "Net sales" : "Units sold"
+                      : activePoint.closed ? "Closed · P50" : "P50 median"}
+                  </span>
+                  <span className="text-base font-semibold leading-6 tabular-nums text-[var(--oh-text)]">
+                    {formatMetric(activePoint.p50, metric, data.currency)}
+                  </span>
+                </div>
+                {activePoint.kind === "forecast" && !activePoint.closed && (
+                  <p className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--oh-border)] pt-2 text-[11px] leading-4 tabular-nums text-[var(--oh-muted)]">
+                    <span>P80 <span className="font-semibold text-[var(--oh-text)]">{formatMetric(activePoint.p80, metric, data.currency)}</span></span>
+                    <span>P90 <span className="font-semibold text-[var(--oh-text)]">{formatMetric(activePoint.p90, metric, data.currency)}</span></span>
+                  </p>
                 )}
-                {hoveredPoint.kind === "forecast" && !hoveredPoint.closed && (
-                  <p className="tabular-nums text-[var(--oh-muted)]">P90 {formatMetric(hoveredPoint.p90, metric, data.currency)}</p>
-                )}
-                {hoveredPoint.kind === "forecast" && metric === "revenue" && onExplainRevenueDay && (
-                  <p className="mt-1 text-[var(--oh-primary)]">Click for AI explanation</p>
+                {activePoint.kind === "forecast" && forecastActionEnabled && (
+                  <p className="mt-2 flex items-center gap-1.5 text-[11px] font-semibold leading-4 text-[var(--forecast-accent)]">
+                    <Sparkles size={12} aria-hidden="true" /> Click for AI reasoning
+                  </p>
                 )}
               </div>
             )}
+
+            <p className="sr-only" role="status" aria-live="polite">
+              {keyboardPoint ? describePoint(keyboardPoint) : ""}
+            </p>
           </div>
         </div>
-        <p className="px-2 pb-3 pt-1 text-xs leading-5 text-[var(--oh-muted)] md:px-3">
-          {closedDays.length > 0
-            ? `Closed in this outlook: ${closedDays.map((point) => shortDate(point.date)).join(", ")}. `
-            : ""}
-          Hover a point for P50, P80 and P90. {metric === "revenue" && onExplainRevenueDay
-            ? "Click any forecast point to see the reasoning behind it. "
-            : onExplainRevenueDay ? "Switch to Net sales to open AI explanations. " : ""}
-          The shaded band is a planning range, not a guarantee.
-        </p>
-        {onExplainRevenueDay && metric === "revenue" && (
-          <details className="px-2 pb-3 md:px-3">
-            <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg text-xs font-semibold text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
-              <Sparkles size={13} aria-hidden="true" /> Choose a forecast day to explain
-            </summary>
-            <div className="mt-1.5 flex flex-wrap gap-1.5">
-              {plot.forecast.map((point) => (
-                <button
-                  key={`explain:${point.date}`}
-                  type="button"
-                  onClick={() => onExplainRevenueDay(point.date)}
-                  aria-label={`Explain the ${longDate(point.date)} net sales forecast`}
-                  className="min-h-9 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2.5 text-xs font-medium text-[var(--oh-text)] hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--oh-primary)]"
-                >
-                  {shortDate(point.date)}{point.closed ? " · closed" : ""}
-                </button>
-              ))}
-            </div>
-          </details>
-        )}
       </div>
+
+      <footer className="px-4 pb-4 md:px-6 md:pb-5">
+        <div className="rounded-xl bg-[var(--oh-surface)] px-4 py-3.5 md:px-5">
+          <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between xl:gap-6">
+            <div className="space-y-1.5 text-xs leading-5 text-[var(--oh-muted)]">
+              <p id={helpId}>
+                Hover, tap, or focus the chart to inspect daily values, then use{" "}
+                <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-1 font-sans text-[10px] font-semibold leading-none text-[var(--oh-text)]">←</kbd>{" "}
+                <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-1 font-sans text-[10px] font-semibold leading-none text-[var(--oh-text)]">→</kbd>{" "}
+                to move between days.
+              </p>
+              <p>
+                The dashed connector joins the last actual to the first forecast at P50. The shaded band is a P50–P90 planning range, not a guarantee.
+              </p>
+              {closedDays.length > 0 && (
+                <p>Closed in this outlook: {closedDays.map((point) => shortDate(point.date)).join(", ")}.</p>
+              )}
+            </div>
+            {onExplainRevenueDay && metric === "revenue" && (
+              <details className="group w-full shrink-0 xl:w-[22rem]">
+                <summary className="flex min-h-10 w-full cursor-pointer list-none items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-xs font-semibold text-[var(--oh-text)] transition-colors hover:border-[var(--forecast-accent)] hover:text-[var(--forecast-accent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--forecast-accent)] [&::-webkit-details-marker]:hidden">
+                  <Sparkles size={13} aria-hidden="true" /> Explain a forecast day
+                  <ChevronDown size={14} aria-hidden="true" className="ml-auto transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {plot.forecast.map((point) => (
+                    <button
+                      key={`explain:${point.date}`}
+                      type="button"
+                      onClick={() => onExplainRevenueDay(point.date)}
+                      aria-label={`Explain the ${longDate(point.date)} net sales forecast`}
+                      className="min-h-9 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-xs font-medium text-[var(--oh-text)] hover:border-[var(--forecast-accent)] hover:text-[var(--forecast-accent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--forecast-accent)]"
+                    >
+                      {shortDate(point.date)}{point.closed ? " · closed" : ""}
+                    </button>
+                  ))}
+                </div>
+              </details>
+            )}
+          </div>
+        </div>
+      </footer>
     </section>
   );
 }
