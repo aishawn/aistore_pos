@@ -107,7 +107,7 @@ public class ConnectorSalesImportService {
                 rs.getString("status"),
                 rs.getBigDecimal("total"),
                 rs.getBigDecimal("tax"),
-                rs.getString("currency")));
+                rs.getString("currency")), sourceId);
 
         int matched = 0;
         int applied = 0;
