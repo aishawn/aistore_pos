@@ -222,7 +222,7 @@ public class StoreSalesForecastExplanationService {
         if (cited.size() < 2) throw new IllegalArgumentException("At least two distinct evidence ids must be cited");
         Set<String> allowedNumbers = new HashSet<>();
         for (StoreSalesForecastExplanationDtos.Evidence item : evidence) {
-            for (String number : numbersIn(item.label() + " " + item.value() + " " + item.context())) {
+            for (String number : numbersIn(item.id() + " " + item.label() + " " + item.value() + " " + item.context())) {
                 allowedNumbers.add(number);
                 allowedNumbers.addAll(roundedForms(number));
             }
@@ -231,10 +231,12 @@ public class StoreSalesForecastExplanationService {
         for (StoreSalesForecastExplanationDtos.Driver driver : drivers) {
             narrative.append(' ').append(driver.title()).append(' ').append(driver.detail());
         }
+        Set<String> ungrounded = new java.util.TreeSet<>();
         for (String number : numbersIn(narrative.toString())) {
-            if (!allowedNumbers.contains(number)) {
-                throw new IllegalArgumentException("Narrative introduced a numeric value absent from verified evidence: " + number);
-            }
+            if (!allowedNumbers.contains(number)) ungrounded.add(number);
+        }
+        if (!ungrounded.isEmpty()) {
+            throw new IllegalArgumentException("Narrative introduced numeric values absent from verified evidence: " + ungrounded);
         }
         return new StoreSalesForecastExplanationDtos.Explanation(headline, summary, List.copyOf(drivers));
     }
