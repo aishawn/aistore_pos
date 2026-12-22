@@ -41,6 +41,7 @@ public record ReplenishmentWorkspaceView(
         PurchaseWorkflow purchaseWorkflow,
         @Schema(description = "Catalogue coverage summary.")
         CatalogueCoverage catalogueCoverage,
+        @Schema(description = "Same-run forecast detail when detailProductId was requested; otherwise null.")
         ForecastDetail forecastDetail
 ) {
     /** Backwards-compatible constructor for callers that only need the store plan. */
@@ -223,63 +224,110 @@ public record ReplenishmentWorkspaceView(
      * their names, never as a confidence interval.
      */
     public record ForecastDetail(
+            @Schema(description = "Native Orithos product identifier.")
             long productId,
+            @Schema(description = "Generation timestamp shared with the surrounding plan response.")
             String generatedAt,
+            @Schema(description = "Forecast model version.")
             String modelVersion,
+            @Schema(description = "Forecast status, such as AVAILABLE or UNAVAILABLE.")
             String status,
+            @Schema(description = "Observed daily sales history; null when it could not be loaded.")
             ForecastHistory history,
+            @Schema(description = "Forecast horizon and p50/p80/p90 points from the same run.")
             ForecastSeries forecast,
+            @Schema(description = "Model, confidence and recent-demand basis for the suggestion.")
             ForecastBasis basis,
+            @Schema(description = "Structured inputs behind the suggested quantity.")
             ForecastCalculation calculation,
+            @Schema(description = "Warning codes such as LEAD_TIME_MISSING or LOW_CONFIDENCE.")
             List<String> warnings) { }
 
     public record ForecastHistory(
+            @Schema(description = "First observed business date in the history window.")
             java.time.LocalDate startDate,
+            @Schema(description = "Last observed business date, including today when it is in progress.")
             java.time.LocalDate endDate,
+            @Schema(description = "Last fully completed business date in the history window.")
             java.time.LocalDate completeThrough,
+            @Schema(description = "Store business timezone used for the dates.")
             String timezone,
+            @Schema(description = "Stockout-history source or quality classification.")
             String stockoutDataQuality,
+            @Schema(description = "Daily net sales observations in date order.")
             List<ForecastHistoryPoint> points) { }
 
     public record ForecastHistoryPoint(
+            @Schema(description = "Business date of the observation.")
             java.time.LocalDate date,
+            @Schema(description = "Completed POS net sales in units for the business day.")
             double units,
+            @Schema(description = "Whether the business day is complete; today is false while in progress.")
             boolean isComplete,
+            @Schema(description = "Whether the day was flagged as a stockout (sales are censored demand).")
             boolean isStockout,
+            @Schema(description = "Whether the store was closed on this trading day.")
             boolean isClosed) { }
 
     public record ForecastSeries(
+            @Schema(description = "Number of forecast days returned by the model.")
             int horizonDays,
+            @Schema(description = "Days used in the suggested order calculation (coverage extended by lead time when larger).")
             int effectiveCoverageDays,
+            @Schema(description = "Whether a usable AI forecast was applied; rules fallback is false.")
             boolean applied,
+            @Schema(description = "Forecast points in date order; empty when rules fallback is in use.")
             List<ForecastSeriesPoint> points) { }
 
     public record ForecastSeriesPoint(
+            @Schema(description = "Forecast date.")
             java.time.LocalDate date,
+            @Schema(description = "50th percentile forecast in units.")
             double p50,
+            @Schema(description = "80th percentile forecast in units.")
             double p80,
+            @Schema(description = "90th percentile forecast in units.")
             double p90,
+            @Schema(description = "Whether the forecast day is a trading closure (p50/p80/p90 are zero).")
             boolean isClosed) { }
 
     public record ForecastBasis(
+            @Schema(description = "Raw model identifier, or rules_v1_weighted_velocity when rules were used.")
             String model,
+            @Schema(description = "Forecast confidence label, such as HIGH, MEDIUM or LOW.")
             String confidence,
+            @Schema(description = "Forecast quality classification, such as VALID or CENSORED_DEMAND.")
             String quality,
+            @Schema(description = "Observed history days loaded for this product.")
             int historyDays,
+            @Schema(description = "Units sold in the most recent 28 days.")
             double recent28Units,
+            @Schema(description = "Units sold in the 28 days before the recent period.")
             double previous28Units,
+            @Schema(description = "Stockout-flagged days in the last 28 days.")
             int stockoutDaysLast28,
+            @Schema(description = "Closed trading days in the last 28 days.")
             int closedDaysLast28,
+            @Schema(description = "Model selection status reported by the forecast plan.")
             String selectionStatus,
+            @Schema(description = "Metric used for model selection, when available.")
             String selectionMetric) { }
 
     public record ForecastCalculation(
+            @Schema(description = "Displayed daily demand rate (two decimal places).")
             double dailyDemand,
+            @Schema(description = "Effective coverage days used in the calculation.")
             int coverageDays,
+            @Schema(description = "Forecast demand over the coverage window before stock is deducted.")
             double forecastDemandUnits,
+            @Schema(description = "Units currently on hand.")
             double onHand,
+            @Schema(description = "Units currently on order.")
             double onOrder,
+            @Schema(description = "Final suggested order quantity after case/unit rounding.")
             double suggestedQuantity,
+            @Schema(description = "Supplier case pack quantity, when known.")
             Double caseQuantity,
+            @Schema(description = "Rounding mode: CASE or WHOLE_UNIT.")
             String roundedBy) { }
 }

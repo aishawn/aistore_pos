@@ -144,7 +144,7 @@ final class ApiDocumentation {
                 "AiConfigController", "AiDecisionController", "AiInvoicePreviewController",
                 "AiManagerDailyBriefController", "ForecastController", "ForecastRiskController",
                 "GroceryRecommendController", "InvoiceScanIngestController", "InvoiceScanSessionController",
-                "PriceSuggestionController", "ReplenishmentWorkspaceController", "RetailShadowController", "RetailShadowMarksController",
+  "PriceSuggestionController", "ReplenishmentWorkspaceController", "ReplenishmentApprovalController", "RetailShadowController", "RetailShadowMarksController",
                 "SommelierController", "WineCatalogueController", "WineKnowledgeController");
         assign(map, "Integrations & sync",
                 "ShopfrontIntegrationController", "SettingsImportController", "ConnectorController",
