@@ -27,6 +27,7 @@ type Activation = {
   status: string;
   preflight: ActivationPreflight;
   executedAt?: string | null;
+  scheduledFor?: string | null;
 };
 
 export default function ActivatePosPage() {
@@ -35,16 +36,24 @@ export default function ActivatePosPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [scheduleFor, setScheduleFor] = useState("");
   const [latest, setLatest] = useState<Activation | null>(null);
 
   useEffect(() => {
-    if (!ready || user?.workspaceMode !== "POS_ENABLED") return;
+    if (!ready || !user) return;
     let active = true;
     void api.get<Activation | null>("/api/pos-activation/latest")
-      .then((value) => { if (active) setLatest(value); })
+      .then((value) => {
+        if (!active) return;
+        setLatest(value);
+        if (user.workspaceMode === "AI_ONLY" && value
+            && (value.status === "SCHEDULED" || value.status === "PREVIEWED")) {
+          setActivation(value);
+        }
+      })
       .catch(() => { if (active) setLatest(null); });
     return () => { active = false; };
-  }, [ready, user?.workspaceMode]);
+  }, [ready, user]);
 
   if (!ready) {
     return <p role="status" className="p-6 text-sm text-[var(--oh-muted)]">Loading…</p>;
@@ -130,6 +139,21 @@ export default function ActivatePosPage() {
     }
   }
 
+  async function schedule() {
+    if (!activation || !scheduleFor) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const scheduledFor = new Date(scheduleFor).toISOString();
+      setActivation(await api.post<Activation>(`/api/pos-activation/${activation.id}/schedule`, { scheduledFor }));
+      setConfirmed(false);
+    } catch (err) {
+      setError(apiFailureMessage(err, "We couldn’t schedule this activation.", "Session expired"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function undo() {
     if (!latest || busy) return;
     setBusy(true);
@@ -185,7 +209,7 @@ export default function ActivatePosPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base font-semibold">Activation preview #{activation.id}</h2>
               <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${preflight.canExecute ? "border-amber-200 bg-amber-50 text-amber-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>
-                {preflight.canExecute ? "Ready for your confirmation" : "Blocked"}
+                {activation.status === "SCHEDULED" ? "Scheduled" : preflight.canExecute ? "Ready for your confirmation" : "Blocked"}
               </span>
             </div>
 
@@ -224,7 +248,22 @@ export default function ActivatePosPage() {
               <button type="button" disabled={busy} onClick={() => void cancel()} className="min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold disabled:opacity-50">Cancel preview</button>
             </div>
 
-            {preflight.canExecute ? (
+            {preflight.canExecute && activation.status === "SCHEDULED" ? (
+              <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                <p className="font-semibold">
+                  Scheduled for {activation.scheduledFor ? new Date(activation.scheduledFor).toLocaleString() : "the selected time"}.
+                </p>
+                <p>
+                  At that time Orithos re-checks the same final snapshot and authority, then performs the switch. If the
+                  snapshot or authority has changed, the scheduled attempt is marked failed and your store stays AI-only.
+                </p>
+                <button type="button" disabled={busy} onClick={() => void cancel()} className="min-h-10 rounded-md border border-amber-300 bg-white px-3 text-sm font-semibold disabled:opacity-50">
+                  Cancel scheduled activation
+                </button>
+              </div>
+            ) : null}
+
+            {preflight.canExecute && activation.status !== "SCHEDULED" ? (
               <div className="space-y-3 rounded-lg border border-[var(--oh-border)] p-4">
                 <label className="flex cursor-pointer items-start gap-3 text-sm">
                   <input type="checkbox" className="mt-1" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
@@ -242,6 +281,32 @@ export default function ActivatePosPage() {
                   <ShieldCheck size={17} aria-hidden="true" />
                   {busy ? "Switching…" : "Activate Orithos POS"}
                 </button>
+                <div className="border-t border-[var(--oh-border)] pt-3">
+                  <p className="text-sm font-semibold">Or schedule it for after the store closes</p>
+                  <div className="mt-2 flex flex-wrap items-end gap-2">
+                    <label className="text-sm">
+                      <span className="mb-1 block text-xs text-[var(--oh-text-secondary)]">Local date and time</span>
+                      <input
+                        type="datetime-local"
+                        value={scheduleFor}
+                        onChange={(e) => setScheduleFor(e.target.value)}
+                        className="min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      disabled={busy || !scheduleFor}
+                      onClick={() => void schedule()}
+                      className="min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold disabled:opacity-50"
+                    >
+                      {busy ? "Scheduling…" : "Schedule activation"}
+                    </button>
+                  </div>
+                  <p className="mt-2 text-xs text-[var(--oh-text-muted,var(--oh-muted))]">
+                    The scheduler re-validates the preview when due. If stock or authority changed, it records the failure
+                    instead of switching on stale data.
+                  </p>
+                </div>
               </div>
             ) : null}
           </section>

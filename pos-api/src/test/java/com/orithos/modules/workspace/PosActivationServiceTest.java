@@ -73,4 +73,14 @@ class PosActivationServiceTest {
         assertTrue(PosActivationService.undoBlocker(0, 1).contains("Stock has changed"));
         assertTrue(PosActivationService.undoBlocker(1, 1).contains("native sales"));
     }
+
+    @Test
+    void scheduledTimeMustBeInTheFutureWithinFourteenDays() {
+        Instant now = Instant.parse("2026-10-01T00:00:00Z");
+        assertEquals(null, PosActivationService.validateScheduleTime(now.plusSeconds(60), now));
+        assertTrue(PosActivationService.validateScheduleTime(null, now).contains("required"));
+        assertTrue(PosActivationService.validateScheduleTime(now.plusSeconds(10), now).contains("20 seconds"));
+        assertTrue(PosActivationService.validateScheduleTime(now.plus(15, java.time.temporal.ChronoUnit.DAYS), now)
+                .contains("14 days"));
+    }
 }

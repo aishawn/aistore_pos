@@ -47,6 +47,12 @@ class AiFirstFlowPostgresTest {
         String user = System.getenv().getOrDefault("ORITHOS_PG_TEST_USER", "postgres");
         String password = System.getenv().getOrDefault("ORITHOS_PG_TEST_PASSWORD", "postgres");
         JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(url, user, password));
+        // The scheduler scans all due activations in the disposable test database.
+        // Cancel leftovers from an interrupted earlier test run so due counts stay deterministic.
+        jdbc.update("""
+                UPDATE pos_activation SET status = 'CANCELLED', cancelled_at = CURRENT_TIMESTAMP
+                 WHERE status IN ('PREVIEWED', 'SCHEDULED')
+                """);
         ConnectorCatalogImportService catalog = new ConnectorCatalogImportService(jdbc);
         ConnectorReadinessService readiness = new ConnectorReadinessService(jdbc);
         AiTrialService trials = new AiTrialService(jdbc, readiness);
@@ -174,7 +180,17 @@ class AiFirstFlowPostgresTest {
         assertEquals(true, preflight.get("canExecute"), String.valueOf(preflight.get("blockers")));
         assertEquals(2, ((Number) preflight.get("openingStockProducts")).intValue());
 
-        Map<String, Object> live = activation.execute(activationId, vendorId, outletId, null);
+        Instant scheduledFor = Instant.now().plusSeconds(60);
+        Map<String, Object> scheduled = activation.schedule(activationId, vendorId, outletId, scheduledFor);
+        assertEquals("SCHEDULED", scheduled.get("status"));
+        assertNotNull(scheduled.get("scheduledFor"));
+        assertTrue(activation.dueScheduled(scheduledFor.plusSeconds(1), 20).stream()
+                .anyMatch(item -> item.id() == activationId));
+        PosActivationScheduler scheduler = new PosActivationScheduler(activation, true);
+        PosActivationScheduler.Result firstRun = scheduler.executeDue(scheduledFor.plusSeconds(1));
+        assertEquals(1, firstRun.live());
+        assertEquals(0, firstRun.failed());
+        Map<String, Object> live = activation.get(activationId, vendorId, outletId);
         assertEquals("LIVE", live.get("status"));
         assertEquals("POS_ENABLED", jdbc.queryForObject(
                 "SELECT workspace_mode FROM outlet WHERE id = ?", String.class, outletId));
@@ -195,8 +211,38 @@ class AiFirstFlowPostgresTest {
         assertEquals(sourceId, authority.activeForOutlet(vendorId, outletId).connectorSourceId());
         assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM connector_source WHERE id = ?", String.class, sourceId));
 
+        // A scheduled cutover that becomes stale before it runs must fail closed and record why.
+        Map<String, Object> stalePreview = activation.preview(vendorId, outletId, null);
+        long staleActivationId = ((Number) stalePreview.get("id")).longValue();
+        Instant staleDue = Instant.now().plusSeconds(60);
+        activation.schedule(staleActivationId, vendorId, outletId, staleDue);
+        Timestamp refreshTs = Timestamp.from(Instant.now());
+        long refreshedRunId = jdbc.queryForObject("""
+                INSERT INTO connector_run (source_id, vendor_id, outlet_id, run_trigger, status, attempt,
+                    available_at, started_at, finished_at, created_at, updated_at, summary)
+                VALUES (?, ?, ?, 'SCHEDULED', 'SUCCEEDED', 1, ?, ?, ?, ?, ?, ?::jsonb)
+                RETURNING id
+                """, Long.class, sourceId, vendorId, outletId, refreshTs, refreshTs, refreshTs, refreshTs, refreshTs,
+                "{\"inventory\":{\"records\":2,\"complete\":true}}");
+        // Observed staging holds the latest snapshot per source+product+location, so the new
+        // complete run replaces run_id on those rows rather than adding duplicate rows.
+        jdbc.update("""
+                UPDATE connector_inventory_observation
+                   SET run_id = ?, fetched_at = ?, updated_at = ?
+                 WHERE source_id = ? AND run_id = ?
+                """, refreshedRunId, refreshTs, refreshTs, sourceId, runId);
+        PosActivationScheduler.Result staleRun = scheduler.executeDue(staleDue.plusSeconds(1));
+        assertEquals(1, staleRun.failed());
+        assertEquals(0, staleRun.live());
+        Map<String, Object> failedView = activation.get(staleActivationId, vendorId, outletId);
+        assertEquals("FAILED", failedView.get("status"));
+        assertTrue(String.valueOf(failedView.get("failureMessage")).contains("Stock has been refreshed"));
+        assertEquals("AI_ONLY", jdbc.queryForObject("SELECT workspace_mode FROM outlet WHERE id = ?", String.class, outletId));
+
         Map<String, Object> secondPreview = activation.preview(vendorId, outletId, null);
         long secondActivationId = ((Number) secondPreview.get("id")).longValue();
+        Map<String, Object> previewPreflight = (Map<String, Object>) secondPreview.get("preflight");
+        assertEquals(Boolean.TRUE, previewPreflight.get("canExecute"), String.valueOf(previewPreflight.get("blockers")));
         activation.execute(secondActivationId, vendorId, outletId, null);
         jdbc.update("""
                 INSERT INTO sale (outlet_id, status, total_price, total_quantity, created_at, updated_at)

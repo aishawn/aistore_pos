@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orithos.common.BusinessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -54,7 +55,7 @@ public class PosActivationService {
         Instant now = Instant.now();
         jdbc.update("""
                 UPDATE pos_activation SET status = 'CANCELLED', cancelled_at = ?
-                 WHERE vendor_id = ? AND outlet_id = ? AND status = 'PREVIEWED'
+                 WHERE vendor_id = ? AND outlet_id = ? AND status IN ('PREVIEWED', 'SCHEDULED')
                 """, ts(now), vendorId, outletId);
         Long id = jdbc.queryForObject("""
                 INSERT INTO pos_activation (vendor_id, outlet_id, status, external_epoch_id,
@@ -75,6 +76,55 @@ public class PosActivationService {
         return view;
     }
 
+    /**
+     * Schedule an already reviewed preview for a future instant. Nothing changes
+     * now; the scheduler re-runs the same validation and cutover transaction at
+     * the due time. A stale snapshot or changed authority makes the scheduled
+     * attempt FAIL rather than silently switching on stale facts.
+     */
+    @Transactional
+    public Map<String, Object> schedule(long activationId, long vendorId, long outletId, Instant scheduledFor) {
+        if (scheduledFor == null) throw new BusinessException(40000, "scheduledFor is required.");
+        Instant now = Instant.now();
+        String timeProblem = validateScheduleTime(scheduledFor, now);
+        if (timeProblem != null) throw new BusinessException(40000, timeProblem);
+        List<Long> locked = jdbc.query("""
+                SELECT id FROM outlet WHERE id = ? AND vendor_id = ? AND deleted_at IS NULL FOR UPDATE
+                """, (rs, rowNum) -> rs.getLong("id"), outletId, vendorId);
+        if (locked.isEmpty()) throw new BusinessException(40410, "Outlet not found");
+        requireAiOnly(vendorId, outletId, "This outlet is already using the Orithos native ledger.");
+        ActivationRow activation = activationRow(activationId, vendorId, outletId);
+        if (activation == null) throw new BusinessException(40400, "Activation preview not found.");
+        if (!"PREVIEWED".equals(activation.status())) {
+            throw new BusinessException(40900, "Only an unexecuted preview can be scheduled.");
+        }
+        AuthorityEpochService.EpochView epoch = authority.activeForOutlet(vendorId, outletId);
+        if (epoch == null || !AuthorityEpochService.EXTERNAL_POS.equals(epoch.kind())
+                || activation.externalEpochId() == null || epoch.id() != activation.externalEpochId()) {
+            throw new BusinessException(40900, "The external authority changed after this preview. Create a new preview.");
+        }
+        SnapshotRun latest = epoch.connectorSourceId() == null ? null : latestCompleteInventoryRun(epoch.connectorSourceId());
+        if (activation.inventoryRunId() == null || latest == null || !activation.inventoryRunId().equals(latest.id())) {
+            throw new BusinessException(40900, "Stock has been refreshed since this preview. Create a new preview before scheduling.");
+        }
+        int updated = jdbc.update("""
+                UPDATE pos_activation SET status = 'SCHEDULED', scheduled_for = ?, failure_code = NULL, failure_message = NULL
+                 WHERE id = ? AND vendor_id = ? AND outlet_id = ? AND status = 'PREVIEWED'
+                """, ts(scheduledFor), activationId, vendorId, outletId);
+        if (updated != 1) throw new BusinessException(40900, "This activation could not be scheduled.");
+        return activationView(activationId, vendorId, outletId);
+    }
+
+    /** null when acceptable; otherwise a human-readable validation reason. */
+    static String validateScheduleTime(Instant scheduledFor, Instant now) {
+        if (scheduledFor == null) return "scheduledFor is required.";
+        if (!scheduledFor.isAfter(now.plusSeconds(20))) return "Choose a time at least 20 seconds in the future.";
+        if (scheduledFor.isAfter(now.plus(14, java.time.temporal.ChronoUnit.DAYS))) {
+            return "Scheduled activation cannot be more than 14 days ahead.";
+        }
+        return null;
+    }
+
     @Transactional
     public Map<String, Object> execute(long activationId, long vendorId, long outletId, Long userId) {
         List<Long> locked = jdbc.query("""
@@ -84,7 +134,7 @@ public class PosActivationService {
         requireAiOnly(vendorId, outletId, "This outlet is already using the Orithos native ledger.");
         ActivationRow activation = activationRow(activationId, vendorId, outletId);
         if (activation == null) throw new BusinessException(40400, "Activation preview not found.");
-        if (!"PREVIEWED".equals(activation.status())) {
+        if (!"PREVIEWED".equals(activation.status()) && !"SCHEDULED".equals(activation.status())) {
             throw new BusinessException(40900, "This activation is no longer executable (status " + activation.status() + "). Create a new preview.");
         }
         AuthorityEpochService.EpochView epoch = authority.activeForOutlet(vendorId, outletId);
@@ -136,8 +186,8 @@ public class PosActivationService {
         jdbc.update("UPDATE outlet SET workspace_mode = 'POS_ENABLED' WHERE id = ? AND vendor_id = ?",
                 outletId, vendorId);
         jdbc.update("""
-                UPDATE pos_activation SET status = 'LIVE', native_epoch_id = ?, executed_at = ?
-                 WHERE id = ? AND status = 'PREVIEWED'
+                UPDATE pos_activation SET status = 'LIVE', native_epoch_id = ?, executed_at = ?, scheduled_for = NULL
+                 WHERE id = ? AND status IN ('PREVIEWED', 'SCHEDULED')
                 """, nativeEpochId, ts(now), activationId);
         Map<String, Object> view = activationView(activationId, vendorId, outletId);
         if (view != null) view.put("openingStockCount", snapshot.opening().size());
@@ -148,12 +198,38 @@ public class PosActivationService {
     public Map<String, Object> cancel(long activationId, long vendorId, long outletId) {
         ActivationRow activation = activationRow(activationId, vendorId, outletId);
         if (activation == null) throw new BusinessException(40400, "Activation preview not found.");
-        if (!"PREVIEWED".equals(activation.status())) {
-            throw new BusinessException(40900, "Only a preview that has not been executed can be cancelled.");
+        if (!"PREVIEWED".equals(activation.status()) && !"SCHEDULED".equals(activation.status())) {
+            throw new BusinessException(40900, "Only a preview or scheduled activation that has not been executed can be cancelled.");
         }
-        jdbc.update("UPDATE pos_activation SET status = 'CANCELLED', cancelled_at = ? WHERE id = ?",
+        jdbc.update("UPDATE pos_activation SET status = 'CANCELLED', cancelled_at = ?, scheduled_for = NULL WHERE id = ?",
                 ts(Instant.now()), activationId);
         return activationView(activationId, vendorId, outletId);
+    }
+
+    /** Due scheduled activations; the scheduler calls execute for each (same transaction path as manual). */
+    public List<DueActivation> dueScheduled(Instant now, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        return jdbc.query("""
+                SELECT id, vendor_id, outlet_id, created_by FROM pos_activation
+                 WHERE status = 'SCHEDULED' AND scheduled_for IS NOT NULL AND scheduled_for <= ?
+                 ORDER BY scheduled_for, id LIMIT ?
+                """, (rs, rowNum) -> new DueActivation(
+                rs.getLong("id"), rs.getLong("vendor_id"), rs.getLong("outlet_id"),
+                nullableLong(rs, "created_by")), ts(now), safeLimit);
+    }
+
+    /**
+     * Records a failed scheduled attempt in its own transaction after the
+     * cutover transaction rolled back. Never changes a LIVE activation.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void markScheduledFailed(long activationId, String code, String message) {
+        String safeMessage = message == null ? "Scheduled activation could not run." : message;
+        if (safeMessage.length() > 500) safeMessage = safeMessage.substring(0, 500);
+        jdbc.update("""
+                UPDATE pos_activation SET status = 'FAILED', failure_code = ?, failure_message = ?
+                 WHERE id = ? AND status = 'SCHEDULED'
+                """, code, safeMessage, activationId);
     }
 
     /**
@@ -412,7 +488,7 @@ public class PosActivationService {
         List<Map<String, Object>> rows = jdbc.query("""
                 SELECT id, vendor_id, outlet_id, status, external_epoch_id, native_epoch_id,
                        inventory_run_id, inventory_fetched_at, preflight_json::text AS preflight,
-                       failure_code, failure_message, created_at, executed_at, cancelled_at, undone_at
+                       failure_code, failure_message, created_at, executed_at, cancelled_at, undone_at, scheduled_for
                   FROM pos_activation WHERE id = ? AND vendor_id = ? AND outlet_id = ?
                 """, (rs, rowNum) -> {
             Map<String, Object> view = new LinkedHashMap<>();
@@ -436,6 +512,8 @@ public class PosActivationService {
             view.put("cancelledAt", cancelledAt == null ? null : cancelledAt.toInstant());
             Timestamp undoneAt = rs.getTimestamp("undone_at");
             view.put("undoneAt", undoneAt == null ? null : undoneAt.toInstant());
+            Timestamp scheduledFor = rs.getTimestamp("scheduled_for");
+            view.put("scheduledFor", scheduledFor == null ? null : scheduledFor.toInstant());
             return view;
         }, id, vendorId, outletId);
         return rows.isEmpty() ? null : rows.getFirst();
@@ -473,6 +551,7 @@ public class PosActivationService {
     private record ActivationRow(long id, String status, Long externalEpochId, Long nativeEpochId,
                                   Long inventoryRunId, Instant executedAt) {}
     record OpeningLine(long productId, String name, BigDecimal quantity) {}
+    public record DueActivation(long id, long vendorId, long outletId, Long createdBy) {}
     record Snapshot(Long inventoryRunId, Instant inventoryFetchedAt, int mappedProducts, int snapshotRows,
                     List<OpeningLine> opening, List<String> blockers, List<String> warnings,
                     int sellableProducts, int registers, int paymentMethods) {}

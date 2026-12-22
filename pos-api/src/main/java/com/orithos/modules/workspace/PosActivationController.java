@@ -6,6 +6,8 @@ import com.orithos.security.AdminAccess;
 import com.orithos.security.CurrentUser;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Map;
 
 /**
@@ -17,6 +19,8 @@ import java.util.Map;
 @RequestMapping("/api/pos-activation")
 public class PosActivationController {
     private final PosActivationService service;
+
+    public record ScheduleRequest(String scheduledFor) {}
 
     public PosActivationController(PosActivationService service) {
         this.service = service;
@@ -44,6 +48,20 @@ public class PosActivationController {
     public ApiResult<Map<String, Object>> cancel(@PathVariable long id) {
         AdminAccess.requireAdmin();
         return ApiResult.ok(service.cancel(id, vendorId(), outletId()));
+    }
+
+    /** Schedule an already reviewed preview; ISO-8601 instant, e.g. after store close. */
+    @PostMapping("/{id}/schedule")
+    public ApiResult<Map<String, Object>> schedule(@PathVariable long id, @RequestBody ScheduleRequest request) {
+        AdminAccess.requireAdmin();
+        if (request == null || request.scheduledFor() == null || request.scheduledFor().isBlank()) {
+            throw new BusinessException(40000, "scheduledFor is required (ISO-8601 instant).");
+        }
+        try {
+            return ApiResult.ok(service.schedule(id, vendorId(), outletId(), Instant.parse(request.scheduledFor().trim())));
+        } catch (DateTimeParseException e) {
+            throw new BusinessException(40000, "scheduledFor must be an ISO-8601 instant with an offset or Z.");
+        }
     }
 
     @GetMapping("/latest")

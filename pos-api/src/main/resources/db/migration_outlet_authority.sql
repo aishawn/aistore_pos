@@ -56,11 +56,20 @@ CREATE TABLE IF NOT EXISTS pos_activation (
     executed_at TIMESTAMP NULL,
     cancelled_at TIMESTAMP NULL,
     undone_at TIMESTAMP NULL,
+    scheduled_for TIMESTAMP NULL,
     CONSTRAINT ck_pos_activation_status
-        CHECK (status IN ('PREVIEWED', 'LIVE', 'CANCELLED', 'FAILED', 'UNDONE'))
+        CHECK (status IN ('PREVIEWED', 'SCHEDULED', 'LIVE', 'CANCELLED', 'FAILED', 'UNDONE'))
 );
 CREATE INDEX IF NOT EXISTS ix_pos_activation_outlet
     ON pos_activation (outlet_id, id DESC);
+
+-- Idempotent upgrade for test/development databases that already had the
+-- original activation table before scheduling existed.
+ALTER TABLE pos_activation ADD COLUMN IF NOT EXISTS scheduled_for TIMESTAMP NULL;
+ALTER TABLE pos_activation DROP CONSTRAINT IF EXISTS ck_pos_activation_status;
+ALTER TABLE pos_activation
+    ADD CONSTRAINT ck_pos_activation_status
+    CHECK (status IN ('PREVIEWED', 'SCHEDULED', 'LIVE', 'CANCELLED', 'FAILED', 'UNDONE'));
 
 -- Immutable per-product audit of the stock baseline used by a cutover. The
 -- live product_inventory row is then continued by native movements only.
