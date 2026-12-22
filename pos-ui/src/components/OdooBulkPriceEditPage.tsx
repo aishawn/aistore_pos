@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { RefreshCw, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { recordPriceSuggestionOutcome } from "@/lib/competitor-prices";
-import { searchRetailRecords, updateRetailProduct, type RetailProductRecord } from "@/lib/retail-api";
+import { searchRetailRecords, type RetailProductRecord } from "@/lib/retail-api";
 import { friendlyProductName } from "@/lib/product-display-name";
 
 const money = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
@@ -38,11 +38,12 @@ export function OdooBulkPriceEditPage() {
       const id = Number(params.get("productId"));
       const suggested = Number(params.get("suggestedPrice"));
       const expected = Number(params.get("expectedPrice"));
+      const expectedAtCent = Math.round(expected * 100) / 100;
       const product = page.items.find((item) => item.id === id);
       if (!prefilled.current && product && params.has("suggestedPrice") && params.has("expectedPrice")) {
         prefilled.current = true;
         if (Number.isFinite(suggested) && suggested > 0 && suggested <= 1_000_000 && Number.isFinite(expected)
-          && Math.abs(product.list_price - expected) < 0.000001) setDraft({ [id]: suggested.toFixed(2) });
+          && Math.abs(product.list_price - expectedAtCent) < 0.000001) setDraft({ [id]: suggested.toFixed(2) });
         else setError("This suggestion is invalid or the original price has changed. Review the current price.");
       }
     } catch (cause) {
@@ -66,9 +67,17 @@ export function OdooBulkPriceEditPage() {
     try {
       for (const product of changed) {
         const next = Number(draft[product.id]);
+        const suggestionId = params.get("suggestionId");
+        const suggestionProductId = Number(params.get("productId"));
+        const expectedPrice = Number(params.get("expectedPrice"));
+        const suggestionBacked = Boolean(suggestionId) && product.id === suggestionProductId;
+        const hasExpectedPrice = suggestionBacked && Number.isFinite(expectedPrice) && expectedPrice > 0;
         let outcome: Outcome;
         try {
-          await updateRetailProduct(product.id, { list_price: next });
+          await api.put(`/api/products/${product.id}/price`, {
+            price: next,
+            ...(hasExpectedPrice ? { expectedPrice } : {}),
+          });
           outcome = { state: "confirmed", message: "Saved and read back from Orithos." };
         } catch (cause) {
           try {
@@ -81,8 +90,6 @@ export function OdooBulkPriceEditPage() {
             outcome = { state: "unknown", message: "Cannot confirm the result. Check Orithos before retrying." };
           }
         }
-        const suggestionId = params.get("suggestionId");
-        const suggestionProductId = Number(params.get("productId"));
         if (outcome.state === "confirmed" && suggestionId && product.id === suggestionProductId) {
           try {
             const recorded = await recordPriceSuggestionOutcome({

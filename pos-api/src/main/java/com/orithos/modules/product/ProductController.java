@@ -585,6 +585,16 @@ public class ProductController {
         PriceQuantityUtils.validatePrice(body.price());
         Long outletId = requireOutletId();
         Long priceId = mapper.findDefaultPriceIdForOutlet(id, outletId);
+        if (body.expectedPrice() != null) {
+            // Suggestion-backed edits must not overwrite a price that changed after
+            // the suggestion was generated. Nothing is written before this check.
+            if (priceId == null
+                    || mapper.updatePriceByIdForOutletIfExpected(priceId, outletId, body.price(), body.expectedPrice()) == 0) {
+                throw new BusinessException(40900,
+                        "The product price changed since this suggestion was loaded. Refresh the price before saving.");
+            }
+            return ApiResult.ok();
+        }
         if (priceId != null) {
             mapper.updatePriceByIdForOutlet(priceId, outletId, body.price());
         } else {
@@ -593,7 +603,15 @@ public class ProductController {
         return ApiResult.ok();
     }
 
-    public record SetPriceRequest(BigDecimal price) {}
+    public record SetPriceRequest(
+            @Schema(description = "New GST-inclusive default shelf price.", example = "24.99")
+            BigDecimal price,
+            @Schema(description = "Price the reviewer saw when preparing this edit. When supplied, the save succeeds only if the current default price still equals this value.", example = "24.99")
+            BigDecimal expectedPrice) {
+        public SetPriceRequest(BigDecimal price) {
+            this(price, null);
+        }
+    }
     @PostMapping("/{id}/prices")
     public ApiResult<Void> addPrice(@PathVariable Long id, @RequestBody PriceRequest body) {
         requireProductForOutlet(id);

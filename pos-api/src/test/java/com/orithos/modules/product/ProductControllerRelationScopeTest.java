@@ -16,6 +16,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -118,5 +120,39 @@ class ProductControllerRelationScopeTest {
         assertThrows(BusinessException.class, () -> controller.removeProductCompetitionPrice(88L));
 
         verify(competitionMapper, never()).deleteByIdForProduct(PRODUCT_ID, 88L);
+    }
+
+    @Test
+    void priceWriteWithExpectedPriceUsesCompareAndSetWithinTheOutlet() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
+        when(mapper.findDefaultPriceIdForOutlet(PRODUCT_ID, OUTLET_ID)).thenReturn(501L);
+        when(mapper.updatePriceByIdForOutletIfExpected(501L, OUTLET_ID,
+                new BigDecimal("12.50"), new BigDecimal("11.00"))).thenReturn(1);
+
+        controller.setDefaultPrice(PRODUCT_ID, new ProductController.SetPriceRequest(
+                new BigDecimal("12.50"), new BigDecimal("11.00")));
+
+        verify(mapper).updatePriceByIdForOutletIfExpected(501L, OUTLET_ID,
+                new BigDecimal("12.50"), new BigDecimal("11.00"));
+        verify(mapper, never()).updatePriceByIdForOutlet(anyLong(), anyLong(), any());
+        verify(mapper, never()).insertDefaultPriceForOutlet(anyLong(), anyLong(), any());
+    }
+
+    @Test
+    void staleExpectedPriceDoesNotOverwriteTheCurrentPrice() {
+        when(mapper.findByIdAndOutlet(PRODUCT_ID, VENDOR_ID, OUTLET_ID)).thenReturn(new Product());
+        when(mapper.findDefaultPriceIdForOutlet(PRODUCT_ID, OUTLET_ID)).thenReturn(501L);
+        when(mapper.updatePriceByIdForOutletIfExpected(501L, OUTLET_ID,
+                new BigDecimal("12.50"), new BigDecimal("11.00"))).thenReturn(0);
+
+        BusinessException error = assertThrows(BusinessException.class, () -> controller.setDefaultPrice(
+                PRODUCT_ID, new ProductController.SetPriceRequest(
+                        new BigDecimal("12.50"), new BigDecimal("11.00"))));
+
+        assertEquals(40900, error.getCode());
+        verify(mapper).updatePriceByIdForOutletIfExpected(501L, OUTLET_ID,
+                new BigDecimal("12.50"), new BigDecimal("11.00"));
+        verify(mapper, never()).updatePriceByIdForOutlet(anyLong(), anyLong(), any());
+        verify(mapper, never()).insertDefaultPriceForOutlet(anyLong(), anyLong(), any());
     }
 }

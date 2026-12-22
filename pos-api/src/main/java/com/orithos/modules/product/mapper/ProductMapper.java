@@ -245,6 +245,17 @@ public interface ProductMapper {
     int updatePriceByIdForOutlet(@Param("priceId") Long priceId, @Param("outletId") Long outletId,
                                  @Param("price") BigDecimal price);
 
+    /**
+     * Compare-and-set for a suggestion-backed price edit. The outlet scope is
+     * repeated in the predicate so a stale or cross-outlet edit changes no row.
+     */
+    @Update("UPDATE product_price SET price = #{price} "
+            + "WHERE id = #{priceId} AND outlet_id = #{outletId} AND price = #{expectedPrice}")
+    int updatePriceByIdForOutletIfExpected(@Param("priceId") Long priceId,
+                                           @Param("outletId") Long outletId,
+                                           @Param("price") BigDecimal price,
+                                           @Param("expectedPrice") BigDecimal expectedPrice);
+
     @Insert("INSERT INTO product_price (product_id, quantity, price, outlet_id) "
             + "VALUES (#{productId}, 1, #{price}, #{outletId})")
     int insertDefaultPriceForOutlet(@Param("productId") Long productId, @Param("outletId") Long outletId,
