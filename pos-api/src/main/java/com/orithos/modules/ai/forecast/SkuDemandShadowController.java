@@ -35,6 +35,6 @@ public class SkuDemandShadowController {
     @GetMapping("/report")
     public ApiResult<SkuDemandShadowService.Report> report(@RequestParam(defaultValue = "80") int limit) {
         AdminAccess.requireAdmin();
-        return ApiResult.ok(shadow.report(limit));
+        return ApiResult.ok(shadow.report(tenants.fromSecurity(), limit));
     }
 }

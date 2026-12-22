@@ -154,17 +154,18 @@ public class SkuDemandShadowService {
     }
 
     /** Daily monitoring view. This only reads shadow evidence and recorded sales. */
-    public Report report(int limit) {
+    public Report report(TenantContext tenant, int limit) {
         int max = Math.max(1, Math.min(limit, 200));
         List<RunRow> runs = jdbc.query("""
                 SELECT id, outlet_id, origin_date, horizon_days, generated_at, item_count,
                        candidate_applied_count, baseline_model, baseline_version
-                FROM ai_forecast_sku_shadow_run ORDER BY origin_date DESC, outlet_id, horizon_days LIMIT ?
+                FROM ai_forecast_sku_shadow_run WHERE vendor_id = ?
+                ORDER BY origin_date DESC, outlet_id, horizon_days LIMIT ?
                 """, (rs, n) -> new RunRow(rs.getObject("id", UUID.class), rs.getLong("outlet_id"),
                 rs.getDate("origin_date").toLocalDate(), rs.getInt("horizon_days"),
                 rs.getTimestamp("generated_at").toInstant(), rs.getInt("item_count"),
                 rs.getInt("candidate_applied_count"), rs.getString("baseline_model"), rs.getString("baseline_version")),
-                max);
+                tenant.vendorId(), max);
         List<RunScore> rows = new ArrayList<>();
         for (RunRow run : runs) rows.add(score(run));
         Map<String, ScoreAccumulator> summary = new LinkedHashMap<>();
