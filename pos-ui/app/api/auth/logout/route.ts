@@ -1,5 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACCESS_COOKIE, clearAuthCookies, isSameOrigin, postAuthBackend, REFRESH_COOKIE, respondWithAuthTokens } from "@/lib/server-auth";
+import {
+  ACCESS_COOKIE,
+  authProxyError,
+  bearerAuthorization,
+  clearAuthCookies,
+  isSameOrigin,
+  passThroughAuthJson,
+  postAuthBackend,
+  REFRESH_COOKIE,
+  respondWithAuthTokens,
+} from "@/lib/server-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,6 +21,18 @@ async function isUnauthorized(response: Response) {
 }
 
 export async function POST(request: NextRequest) {
+  // Bearer API clients (mobile/mini app) have no cookie session to clear.
+  // Forward their token so the backend revokes that session and return its
+  // JSON envelope; the browser cookie flow below stays unchanged.
+  const bearer = bearerAuthorization(request);
+  if (bearer) {
+    try {
+      return await passThroughAuthJson(await postAuthBackend("logout", undefined, bearer));
+    } catch {
+      return authProxyError("Authentication service is unavailable", 502);
+    }
+  }
+
   if (!isSameOrigin(request)) {
     const rejected = NextResponse.json({ code: 40300, message: "Cross-origin logout is not allowed", data: null }, { status: 403 });
     clearAuthCookies(rejected);

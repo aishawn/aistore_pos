@@ -28,6 +28,21 @@ export function isSameOrigin(request: NextRequest) {
   return origin === externalOrigin || origin === requestUrl.origin;
 }
 
+/**
+ * Returns a caller-supplied Authorization: Bearer value when present.
+ *
+ * Browser requests authenticated by the HttpOnly cookies never send this
+ * header. API clients (scripts, mobile and Telegram mini apps) authenticate
+ * with a Bearer token and do not have cookies, so the auth BFF routes must
+ * forward their credential instead of falling back to the cookie flow.
+ */
+export function bearerAuthorization(request: NextRequest): string | null {
+  const header = request.headers.get("authorization")?.trim();
+  if (!header) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(header);
+  return match ? `Bearer ${match[1]}` : null;
+}
+
 export function backendUrl() {
   return process.env.BACKEND_URL?.trim()
     || process.env.NEXT_PUBLIC_API_BASE_URL?.trim()
@@ -248,6 +263,23 @@ export async function respondWithAuthTokens(backendResponse: Response, clearOnFa
     clearAuthCookies(response);
   }
   return response;
+}
+
+/**
+ * Passes a backend JSON envelope through unchanged for Bearer API clients.
+ * Nothing is moved into cookies and no Set-Cookie header is produced.
+ */
+export async function passThroughAuthJson(backendResponse: Response) {
+  let payload: unknown;
+  try {
+    payload = await backendResponse.json();
+  } catch {
+    return NextResponse.json(
+      { code: 50200, message: "Authentication service returned an invalid response", data: null },
+      { status: 502 },
+    );
+  }
+  return NextResponse.json(payload, { status: backendResponse.status });
 }
 
 export function authProxyError(message: string, status = 502) {
