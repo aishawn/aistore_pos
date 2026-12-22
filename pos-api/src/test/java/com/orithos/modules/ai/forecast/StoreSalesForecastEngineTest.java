@@ -66,7 +66,7 @@ class StoreSalesForecastEngineTest {
     void pastAndFutureExplicitClosuresAreExcludedOrZeroed() {
         List<LocalDate> dates = dates(70);
         List<Double> revenue = new ArrayList<>();
-        for (int index = 0; index < dates.size(); index++) revenue.add(1000d + index % 7 * 100d);
+        for (int index = 0; index < dates.size(); index++) revenue.add(1000d + index % 7 * 100d + (index % 4) * 37d);
         // A huge "closed day" observation must not inflate its weekday mean.
         LocalDate closedPast = dates.get(dates.size() - 2);
         int closedIndex = dates.indexOf(closedPast);
@@ -89,7 +89,12 @@ class StoreSalesForecastEngineTest {
         assertEquals(0d, closedDay.netRevenueP80());
         assertEquals(0d, closedDay.netRevenueP90());
         assertEquals(0d, closedDay.unitsP50());
+        assertEquals(0d, closedDay.unitsP80());
         assertEquals(0d, closedDay.unitsP90());
+        StoreSalesForecastDtos.ForecastDay openDay = result.forecast().stream()
+                .filter(day -> !day.closed()).findFirst().orElseThrow();
+        assertTrue(openDay.netRevenueP90() > openDay.netRevenueP50(),
+                "a noisy series must produce a non-zero planning band so the closure assertion is meaningful");
         StoreSalesForecastDtos.ForecastDay nextSameWeekday = result.forecast().stream()
                 .filter(day -> !day.date().equals(closedFuture)
                         && day.date().getDayOfWeek().equals(closedWeekday)).findFirst().orElseThrow();

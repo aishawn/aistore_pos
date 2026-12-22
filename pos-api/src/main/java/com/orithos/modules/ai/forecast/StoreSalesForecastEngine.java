@@ -97,10 +97,17 @@ final class StoreSalesForecastEngine {
         List<Double> p80 = new ArrayList<>(horizon);
         List<Double> p90 = new ArrayList<>(horizon);
         for (int offset = 0; offset < horizon; offset++) {
-            double scale = Math.sqrt(offset + 1d);
-            double median = p50.get(offset);
-            p80.add(round(median + error80 * scale, money));
-            p90.add(round(median + error90 * scale, money));
+            LocalDate target = completeThrough.plusDays(offset + 1L);
+            if (isClosed(closures, target)) {
+                // A known closure is a deterministic zero day, not a distribution.
+                p80.add(0d);
+                p90.add(0d);
+            } else {
+                double scale = Math.sqrt(offset + 1d);
+                double median = p50.get(offset);
+                p80.add(round(median + error80 * scale, money));
+                p90.add(round(median + error90 * scale, money));
+            }
         }
 
         List<Double> totalP50 = List.of(round(sum(p50), money));
