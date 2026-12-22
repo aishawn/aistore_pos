@@ -34,6 +34,7 @@ public class ReplenishmentWorkspaceController {
             @RequestParam(defaultValue = "21") int coverageDays,
             @RequestParam(required = false) String mode,
             @RequestParam(required = false) String scope,
+            @RequestParam(required = false) Long detailProductId,
             HttpServletRequest request) {
         permissions.requirePermission("stock.replenishment");
         var tenant = tenantContextFactory.fromSecurity();
@@ -49,7 +50,18 @@ public class ReplenishmentWorkspaceController {
         if (host == null || host.isBlank()) host = request.getHeader("host");
         if (host != null && host.contains(",")) host = host.split(",")[0].trim();
         boolean draftEnabled = purchaseDraftGate.draftEnabledForHost(host);
-        ReplenishmentWorkspaceView view = service.plan(tenant, coverageDays, exceptionOnly, draftEnabled, alcoholOnly);
+        ReplenishmentWorkspaceView view;
+        if (detailProductId == null) {
+            view = service.plan(tenant, coverageDays, exceptionOnly, draftEnabled, alcoholOnly);
+        } else {
+            view = service.plan(tenant, coverageDays, exceptionOnly, draftEnabled, alcoholOnly, detailProductId);
+        }
         return ApiResult.ok(view);
+    }
+
+    /** Convenience overload retained for controller tests and internal callers. */
+    public ApiResult<ReplenishmentWorkspaceView> plan(int coverageDays, String mode, String scope,
+                                                      HttpServletRequest request) {
+        return plan(coverageDays, mode, scope, null, request);
     }
 }

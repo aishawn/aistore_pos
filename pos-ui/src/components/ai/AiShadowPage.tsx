@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, Download, FileText, RefreshCw, Search, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import {
@@ -78,13 +79,17 @@ type AiView = {
  * on-hand/on-order/lead time. There is deliberately no approve, edit, or order
  * action here — the owner reads, filters, and exports.
  */
-export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) {
-  const { ready, hasPermission } = useAuth();
+export function AiShadowPage({ embedded = false, pricingOnly = false, adminBenchmark = false }: {
+  embedded?: boolean; pricingOnly?: boolean; adminBenchmark?: boolean;
+} = {}) {
+  const router = useRouter();
+  const { ready, hasPermission, user } = useAuth();
   const allowed = ready && hasPermission("stock.replenishment");
+  const isAdmin = user?.isAdmin === true;
   const [snapshot, setSnapshot] = useState<ShadowSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [tab, setTab] = useState<Tab>("replenishment");
+  const [tab, setTab] = useState<Tab>(pricingOnly ? "pricing" : "replenishment");
   const [query, setQuery] = useState("");
   const [risk, setRisk] = useState<RiskFilter>("ALL");
   const [criticalOnly, setCriticalOnly] = useState(false);
@@ -123,6 +128,10 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
   useEffect(() => {
     if (allowed) load(false);
   }, [allowed, load]);
+
+  useEffect(() => {
+    if (ready && allowed && !pricingOnly && !isAdmin) router.replace("/stock/replenishment");
+  }, [allowed, isAdmin, pricingOnly, ready, router]);
 
   useEffect(() => {
     try {
@@ -250,6 +259,9 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
   if (!ready) {
     return <p className="ai-shadow-status">Loading…</p>;
   }
+  if (!pricingOnly && !isAdmin) {
+    return <p className="ai-shadow-status" role="status">Redirecting to Replenishment…</p>;
+  }
   if (!allowed) {
     return (
       <div className="ai-shadow-page">
@@ -274,9 +286,8 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
           )}
           <h1>
             <Sparkles size={20} aria-hidden="true" />
-            AI suggestions
-            <span className="ai-shadow-badge">{executable ? "Draft approval" : "Shadow"}</span>
-            <span className="ai-shadow-readonly">{executable ? "Human approval" : "Read-only"}</span>
+            {pricingOnly ? "Pricing suggestions" : adminBenchmark ? "AI shadow benchmark" : "AI suggestions"}
+            {pricingOnly ? <span className="ai-shadow-readonly">Read-only</span> : <><span className="ai-shadow-badge">{adminBenchmark ? "Benchmark" : executable ? "Draft approval" : "Shadow"}</span><span className="ai-shadow-readonly">{adminBenchmark ? "Read-only" : executable ? "Human approval" : "Read-only"}</span></>}
           </h1>
           <p className="ai-shadow-meta">
             {snapshot?.asOf
@@ -322,8 +333,8 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
         <p className="ai-shadow-status" role="status">No shadow run recorded for this store yet.</p>
       ) : snapshot ? (
         <>
-          <SummaryStrip snapshot={snapshot} />
-          <nav className="ai-shadow-tabs" aria-label="Suggestion type">
+          {!pricingOnly && <SummaryStrip snapshot={snapshot} />}
+          {!pricingOnly && <nav className="ai-shadow-tabs" aria-label="Suggestion type">
             <button
               type="button"
               className={tab === "replenishment" ? "is-active" : undefined}
@@ -338,7 +349,7 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
             >
               Pricing <span>{pricingLines.length}</span>
             </button>
-          </nav>
+          </nav>}
 
           <div className="ai-shadow-toolbar">
             <label className="ai-shadow-search">
@@ -424,7 +435,7 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
             <DraftResultPanel result={draftResult} />
           ) : null}
 
-          {tab === "replenishment" && executable && recommendationId && replenishmentLines.length && !draftResult ? (
+          {tab === "replenishment" && executable && recommendationId && replenishmentLines.length && !draftResult && !adminBenchmark ? (
             <section className="ai-shadow-draft-panel">
               <div>
                 <h2>Ready for human approval</h2>
@@ -524,7 +535,11 @@ export function AiShadowPage({ embedded = false }: { embedded?: boolean } = {}) 
           )}
 
           <p className="ai-shadow-note">
-            {executable
+            {pricingOnly
+              ? "Read-only pricing suggestions from the retail platform. Pricing is separate from replenishment and never creates a purchase order or changes a price automatically."
+              : adminBenchmark
+                ? "Administrator benchmark only · the retail-platform shadow run is a comparison view. The operator ordering path is Stock → Replenishment (native Draft RFQ)."
+                : executable
               ? "Human approval required · draft purchase orders stay OPEN and are never sent to a supplier. The AI never changes prices. Values are estimates from the retail platform and should be checked against the shelf before ordering."
               : "Shadow mode · the AI never creates purchase orders or changes prices. Values are estimates from the retail platform and should be checked against the shelf before ordering. “Ordered” and “Ignored” only hide a row on this page; nothing is sent to the supplier."}
           </p>

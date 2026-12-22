@@ -21,10 +21,12 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
@@ -65,6 +67,11 @@ public class ReplenishmentWorkspaceService {
     }
 
     public ReplenishmentWorkspaceView plan(TenantContext tenant, int coverageDays, boolean exceptionOnly, boolean draftEnabled, boolean alcoholOnly) {
+        return plan(tenant, coverageDays, exceptionOnly, draftEnabled, alcoholOnly, null);
+    }
+
+    public ReplenishmentWorkspaceView plan(TenantContext tenant, int coverageDays, boolean exceptionOnly,
+                                           boolean draftEnabled, boolean alcoholOnly, Long detailProductId) {
         long outletId = tenant.requireOutletId();
         int cover = coverageDays > 0 ? Math.min(coverageDays, 180) : 21;
         String company = jdbc.queryForObject(
@@ -127,10 +134,12 @@ public class ReplenishmentWorkspaceService {
         List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> products = new ArrayList<>();
         Map<String, Integer> reviewIssueCounts = new HashMap<>();
         int reviewRequired = 0;
+        ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct detailLine = null;
 
         for (Row row : rows) {
             ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line = toProduct(row, cover, forecastPlan);
             if (line == null) continue;
+            if (detailProductId != null && row.id() == detailProductId) detailLine = line;
             if ("REVIEW_DATA".equals(line.recommendationStatus())) {
                 reviewRequired++;
                 for (String issue : line.dataIssues()) {
@@ -153,6 +162,9 @@ public class ReplenishmentWorkspaceService {
                 .thenComparing(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct::name)
                 .thenComparingLong(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct::id));
 
+        String generatedAt = Instant.now().toString();
+        ReplenishmentWorkspaceView.ForecastDetail detail = detailLine == null || forecastService == null
+                ? null : forecastDetail(tenant, detailLine, forecastPlan, cover, generatedAt);
         return new ReplenishmentWorkspaceView(
                 company,
                 HISTORY_DAYS,
@@ -168,7 +180,7 @@ public class ReplenishmentWorkspaceService {
                         "SIGNED_NET_UNITS"),
                 reviewRequired,
                 reviewIssueCounts,
-                Instant.now().toString(),
+                generatedAt,
                 inventoryMeta.history(),
                 new ReplenishmentWorkspaceView.Forecast(
                         forecastPlan.available(),
@@ -180,7 +192,81 @@ public class ReplenishmentWorkspaceService {
                         draftEnabled && inventoryMeta.draftEligible() ? "DRAFT_RFQ" : "READ_ONLY_PREVIEW",
                         draftBlockReason(draftEnabled, inventoryMeta)),
                 new ReplenishmentWorkspaceView.CatalogueCoverage(
-                        "COMPLETE", rows.size(), rows.size(), forecastedProducts(rows, forecastPlan)));
+                        "COMPLETE", rows.size(), rows.size(), forecastedProducts(rows, forecastPlan)),
+                detail);
+    }
+
+    /**
+     * Builds the product-level forecast detail from the same ForecastPlan that
+     * produced the list's suggested quantity. No second forecast is requested.
+     */
+    private ReplenishmentWorkspaceView.ForecastDetail forecastDetail(
+            TenantContext tenant, ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line,
+            ForecastPlan plan, int cover, String generatedAt) {
+        int effectiveCoverage = ReplenishmentDecisionEngine.effectiveCoverage(cover, line.leadTimeDays());
+        ForecastEstimate estimate = plan.estimates().get(line.id());
+        boolean applied = plan.available() && estimate != null && estimate.usable();
+        List<ReplenishmentWorkspaceView.ForecastSeriesPoint> seriesPoints = new ArrayList<>();
+        if (applied && !estimate.points().isEmpty()) {
+            List<ForecastDtos.Point> points = estimate.points();
+            Set<LocalDate> closures = forecastService.tradingClosureDates(tenant,
+                    points.getFirst().date(), points.getLast().date());
+            for (ForecastDtos.Point point : points) {
+                seriesPoints.add(new ReplenishmentWorkspaceView.ForecastSeriesPoint(
+                        point.date(), point.p50(), point.p80(), point.p90(),
+                        closures.contains(point.date())));
+            }
+        }
+
+        ReplenishmentWorkspaceView.ForecastHistory history = null;
+        int stockoutDaysLast28 = 0;
+        int closedDaysLast28 = 0;
+        ForecastDtos.History rawHistory = null;
+        try {
+            rawHistory = forecastService.history(tenant, line.id(), HISTORY_DAYS);
+        } catch (RuntimeException error) {
+            log.warn("replenishment forecast detail history unavailable vendorId={} outletId={} productId={} causeType={}",
+                    tenant.vendorId(), tenant.requireOutletId(), line.id(), error.getClass().getSimpleName());
+        }
+        if (rawHistory != null) {
+            List<ReplenishmentWorkspaceView.ForecastHistoryPoint> historyPoints = new ArrayList<>();
+            LocalDate last28Start = rawHistory.endDate().minusDays(RECENT_PERIOD_DAYS - 1L);
+            for (ForecastDtos.HistoryPoint point : rawHistory.points()) {
+                historyPoints.add(new ReplenishmentWorkspaceView.ForecastHistoryPoint(
+                        point.date(), point.units(), point.isComplete(), point.isStockout(), point.isClosed()));
+                if (!point.date().isBefore(last28Start)) {
+                    if (point.isStockout()) stockoutDaysLast28++;
+                    if (point.isClosed()) closedDaysLast28++;
+                }
+            }
+            history = new ReplenishmentWorkspaceView.ForecastHistory(
+                    rawHistory.startDate(), rawHistory.endDate(), rawHistory.completeThrough(),
+                    rawHistory.timezone(), rawHistory.stockoutDataQuality(), historyPoints);
+        }
+
+        double dailyDemand = Math.round(line.unitsPerDay() * 100.0) / 100.0;
+        double forecastDemandUnits = Math.round(dailyDemand * effectiveCoverage * 100.0) / 100.0;
+        Double caseQuantity = line.caseQuantity();
+        String roundedBy = caseQuantity != null && caseQuantity > 1 ? "CASE" : "WHOLE_UNIT";
+        LinkedHashSet<String> warningSet = new LinkedHashSet<>();
+        if (line.leadTimeDays() == null) warningSet.add("LEAD_TIME_MISSING");
+        if (!plan.available()) warningSet.add("FORECAST_UNAVAILABLE");
+        else if (!applied) warningSet.add("RULES_FALLBACK");
+        if ("CENSORED_DEMAND".equals(line.forecastQuality())) warningSet.add("STOCKOUT_ADJUSTED");
+        if ("LOW".equals(line.confidence())) warningSet.add("LOW_CONFIDENCE");
+
+        return new ReplenishmentWorkspaceView.ForecastDetail(
+                line.id(), generatedAt, plan.modelVersion(), plan.status(), history,
+                new ReplenishmentWorkspaceView.ForecastSeries(
+                        plan.horizonDays(), effectiveCoverage, applied, seriesPoints),
+                new ReplenishmentWorkspaceView.ForecastBasis(
+                        line.method(), line.confidence(), line.forecastQuality(), HISTORY_DAYS,
+                        line.recentUnits(), line.previousUnits(), stockoutDaysLast28, closedDaysLast28,
+                        line.selectionStatus(), line.selectionMetric()),
+                new ReplenishmentWorkspaceView.ForecastCalculation(
+                        dailyDemand, effectiveCoverage, forecastDemandUnits, line.onHand(), line.onOrder(),
+                        line.suggestedQuantity(), caseQuantity, roundedBy),
+                List.copyOf(warningSet));
     }
 
     private static boolean isException(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct product) {

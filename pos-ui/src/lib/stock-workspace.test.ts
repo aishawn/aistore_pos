@@ -23,12 +23,12 @@ test("Stock exposes its current workspaces and Purchasing is visible with any on
   const admin = getSidebarNavigation({ isAdmin: true });
   const group = admin.find((entry) => entry.label === "Stock");
   assert.ok(group && "items" in group);
-  assert.deepEqual(group.items.map((item) => item.label), ["Products", "Competitor prices", "Purchasing", "AI suggestions"]);
+  assert.deepEqual(group.items.map((item) => item.label), ["Products", "Competitor prices", "Purchasing", "Replenishment", "Pricing suggestions"]);
   for (const permission of ["stock.purchases", "stock.replenishment", "stock.invoices"]) {
     const navigation = getSidebarNavigation({ hasPermission: (key) => key === permission });
     const stock = navigation.find((entry) => entry.label === "Stock");
     assert.ok(stock && "items" in stock);
-    const expected = permission === "stock.replenishment" ? ["Purchasing", "AI suggestions"] : ["Purchasing"];
+    const expected = permission === "stock.replenishment" ? ["Purchasing", "Replenishment", "Pricing suggestions"] : ["Purchasing"];
     assert.deepEqual(stock.items.map((item) => item.label), expected);
   }
   assert.equal(getSidebarNavigation({ hasPermission: () => false }).some((entry) => entry.label === "Stock"), false);

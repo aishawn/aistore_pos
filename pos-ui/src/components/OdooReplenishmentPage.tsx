@@ -24,7 +24,8 @@ import {
   X,
 } from "lucide-react";
 import { createRetailDraftRfq, getRetailSuppliers, type RetailDraftRfq, type RetailSupplierOption } from "@/lib/retail-api";
-import { appendReplenishmentAudit, readReplenishmentAudit, type ReplenishmentAuditEntry } from "@/lib/replenishment-audit";
+import { readReplenishmentAudit, type ReplenishmentAuditEntry } from "@/lib/replenishment-audit";
+import { fetchReplenishmentApprovals } from "@/lib/replenishment-approvals";
 import { formatStoreDateTime, formatStoreEpoch } from "@/lib/retail-date";
 import {
   friendlyProductName,
@@ -36,6 +37,8 @@ import type { InventoryHistoryStatus } from "@/types/inventory-history";
 import type { ForecastBusinessCost } from "@/lib/forecast-business-cost";
 import { forecastReadiness } from "@/lib/forecast-readiness";
 import { StockoutLossSummary } from "@/components/StockoutLossSummary";
+import { ForecastDetailDrawer } from "@/components/replenishment/ForecastDetailDrawer";
+import type { ForecastDetail } from "@/lib/replenishment-forecast";
 
 type ReplenishmentProduct = {
   id: number;
@@ -125,6 +128,7 @@ type ReplenishmentData = {
     status: string;
     costPolicy?: { annualHoldingRate: number; annualObsolescenceRate: number; serviceLevel: number } | null;
   };
+  forecastDetail?: ForecastDetail | null;
   businessMetrics?: {
     inventoryValue: number | null;
     suggestedOrderValue: number | null;
@@ -191,19 +195,6 @@ function isRfqReady(product: ReplenishmentProduct) {
 function riskLabel(risk: ReplenishmentProduct["risk"]) {
   const labels = { LOW: "Low risk", MEDIUM: "Review", HIGH: "High risk", UNKNOWN: "Unknown risk" };
   return risk ? labels[risk] : "Risk unavailable";
-}
-
-function ForecastSelectionExplanation({ product }: { product: ReplenishmentProduct }) {
-  const cost = product.method ? product.candidateBusinessCosts?.[product.method] : undefined;
-  if (product.selectionStatus === "ANALOG_COLD_START") return <p className="text-xs">Similar-product estimate from {product.analogCount ?? 0} comparables · low confidence. Check category, brand and price band before ordering.</p>;
-  if (!cost) return product.selectionMetric === "rolling_wape" ? <p className="text-xs">Selection uses forecast error because comparable cost inputs are unavailable.</p> : null;
-  const money = (value: number) => value.toLocaleString("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return <div className="space-y-1 text-xs">
-    <p className="font-semibold">{product.selectionValidation?.status === "COST_VALIDATED" ? "Cost selection passed three recent validation cycles." : "WAPE baseline retained: cost selection has not passed three separate recent validation cycles."}</p>
-    <p className="font-semibold">Simulated planning cost: {money(cost.totalCostPerDay)} / day · demand fulfilled {number.format(cost.fillRate * 100)}%</p>
-    <p>Lost margin {money(cost.lostMarginPerDay)} · holding {money(cost.holdingCostPerDay)} · slow-stock risk {money(cost.obsolescenceCostPerDay)} · service penalty {money(cost.servicePenaltyPerDay)} per day.</p>
-    <p>{cost.evaluatedFolds} evaluation cycles, {cost.evaluatedDays} observed days. Comparison assumes an immediate delivery and zero opening stock each cycle; check actual stock, supplier delivery times and cost assumptions before ordering.</p>
-  </div>;
 }
 
 function riskClass(risk: ReplenishmentProduct["risk"]) {
@@ -318,7 +309,14 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const [rfqError, setRfqError] = useState<string | null>(null);
   const [createdRfq, setCreatedRfq] = useState<RetailDraftRfq | null>(null);
   const [auditEntries, setAuditEntries] = useState<ReplenishmentAuditEntry[]>([]);
-  const [expandedReasonId, setExpandedReasonId] = useState<number | null>(null);
+  const requestedProductParam = Number(searchParams.get("product"));
+  const [forecastProductId, setForecastProductId] = useState<number | null>(() =>
+    Number.isSafeInteger(requestedProductParam) && requestedProductParam > 0 ? requestedProductParam : null);
+  const [forecastDetail, setForecastDetail] = useState<ForecastDetail | null>(null);
+  const [forecastLoading, setForecastLoading] = useState(false);
+  const [forecastError, setForecastError] = useState<string | null>(null);
+  const [forecastRetryNonce, setForecastRetryNonce] = useState(0);
+  const forecastRequestRevision = useRef(0);
   const [storeTimezone, setStoreTimezone] = useState("Australia/Adelaide");
   const [stockDataOpen, setStockDataOpen] = useState(false);
   const requestRevision = useRef(0);
@@ -351,8 +349,13 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   }, [browserIdentity]);
 
   useEffect(() => {
-    setAuditEntries(readReplenishmentAudit());
-  }, []);
+    if (!authReady || !user) return;
+    let active = true;
+    fetchReplenishmentApprovals()
+      .then((entries) => { if (active) setAuditEntries(entries); })
+      .catch(() => { if (active) setAuditEntries(readReplenishmentAudit()); });
+    return () => { active = false; };
+  }, [authReady, user]);
 
   // Hydrate the last successful plan immediately. Orithos can then refresh in the
   // background without ever replacing a usable screen with an error state.
@@ -430,16 +433,75 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     void load(true);
   }, [data, error, load, loading, refreshing]);
 
+  useEffect(() => {
+    if (!authReady || !user || forecastProductId == null) {
+      setForecastLoading(false);
+      if (forecastProductId == null) { setForecastDetail(null); setForecastError(null); }
+      return;
+    }
+    const revision = ++forecastRequestRevision.current;
+    const controller = new AbortController();
+    setForecastDetail(null);
+    setForecastError(null);
+    setForecastLoading(true);
+    const params = new URLSearchParams({ coverageDays: String(coverageDays), detailProductId: String(forecastProductId) });
+    if (alcoholOnly) params.set("scope", "alcohol");
+    if (exceptionOnly) params.set("mode", "exceptions");
+    fetch(`/api/replenishment/plan?${params}`, { credentials: "same-origin", cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json().catch(() => null) as { code?: number; data?: ReplenishmentData; message?: string } | null;
+        if (revision !== forecastRequestRevision.current) return;
+        if (!response.ok || body?.code !== 0 || !body?.data) {
+          throw new Error(body?.message || `Could not load the forecast detail (${response.status}).`);
+        }
+        setForecastDetail(body.data.forecastDetail ?? null);
+        if (!body.data.forecastDetail) setForecastError("Forecast detail is unavailable for this product.");
+      })
+      .catch((cause) => {
+        if (revision !== forecastRequestRevision.current) return;
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        setForecastError(cause instanceof Error ? cause.message : "Could not load the forecast detail.");
+      })
+      .finally(() => { if (revision === forecastRequestRevision.current) setForecastLoading(false); });
+    return () => controller.abort();
+  }, [alcoholOnly, authReady, coverageDays, exceptionOnly, forecastProductId, forecastRetryNonce, user]);
+
+  const forecastProduct = useMemo(
+    () => forecastProductId == null ? null : (data?.products ?? []).find((product) => product.id === forecastProductId) ?? null,
+    [data, forecastProductId],
+  );
+
+  const openForecastDetail = useCallback((productId: number) => {
+    setForecastProductId(productId);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set("product", String(productId));
+      window.history.replaceState(null, "", url.toString());
+    } catch { /* URL sync is optional. */ }
+  }, []);
+
+  const closeForecastDetail = useCallback(() => {
+    setForecastProductId(null);
+    setForecastDetail(null);
+    setForecastError(null);
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("product");
+      window.history.replaceState(null, "", url.toString());
+    } catch { /* URL sync is optional. */ }
+  }, []);
+
+  const retryForecastDetail = useCallback(() => {
+    setForecastRetryNonce((value) => value + 1);
+    setForecastDetail(null);
+    setForecastError(null);
+  }, []);
+
   const orderReadyItems = useMemo(
     () => (data?.products ?? []).filter((product) => product.suggestedQuantity > 0 && product.recommendationStatus === "READY"),
     [data],
   );
-  const suggestedItems = useMemo(
-    () => (data?.products ?? []).filter((product) => product.suggestedQuantity > 0) ?? [],
-    [data],
-  );
   const totalOrderReadyUnits = orderReadyItems.reduce((sum, product) => sum + product.suggestedQuantity, 0);
-  const totalSuggestedUnits = suggestedItems.reduce((sum, product) => sum + product.suggestedQuantity, 0);
   const negativeStockCount = data?.reviewIssueCounts?.NEGATIVE_STOCK ?? 0;
   const hasDailyInventorySamples = inventoryHistoryHasDailySamples(data?.inventoryHistory);
   const inventoryQualityGaps = inventoryHistoryHasQualityGaps(data?.inventoryHistory);
@@ -631,31 +693,11 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
         method: data?.forecast?.modelSelection ?? "rules_v1_weighted_velocity",
         lines: selectedRfqLines.map((line) => ({ productId: line.productId, quantity: line.quantity, suggestedQuantity: line.suggestedQuantity, reason: approvalReason(line) })),
       });
-      const supplier = rfqSuppliers.find((item) => item.id === supplierId);
-      let displayResult = result;
-      try {
-        const audit = appendReplenishmentAudit({
-          company: data?.company ?? "Current company",
-          coverageDays,
-          method: data?.forecast?.modelSelection ?? "rules_v1_weighted_velocity",
-          supplierId,
-          supplierName: supplier?.name ?? result.supplier,
-          rfqName: result.name,
-          rfqUrl: result.url,
-          lines: rfqLines.map((line) => ({
-            productId: line.productId,
-            name: line.name,
-            suggestedQuantity: line.suggestedQuantity,
-            orderedQuantity: line.quantity,
-            reason: approvalReason(line),
-          })),
-        });
-        setAuditEntries((current) => [audit, ...current].slice(0, 40));
-      } catch {
-        displayResult = { ...result, warning: [result.warning, "Browser history could not be saved. Check this draft in Orithos before starting another review."].filter(Boolean).join(" ") };
-      }
-      setCreatedRfq(displayResult);
+      setCreatedRfq(result);
       setRfqOpen(false);
+      fetchReplenishmentApprovals()
+        .then(setAuditEntries)
+        .catch(() => { /* The order and server audit succeeded; the recent list can refresh later. */ });
     } catch (cause) {
       setRfqError(cause instanceof Error ? cause.message : "Could not create the draft RFQ.");
     } finally {
@@ -706,7 +748,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             {alcoholOnly ? <span>Alcohol scope · recognized product, category and family keywords; unclassified products excluded</span> : null}
             <span>{planCoverageDays}-day coverage</span>
             {data?.generatedAt ? <span>· Updated {formatStoreDateTime(data.generatedAt, storeTimezone)}</span> : null}
-            {data?.forecast && <span>· {data.forecast.enabled && data.forecast.status === "AVAILABLE" ? `AI forecast · ${data.forecast.modelVersion ?? "available"}` : "Rules preview · AI forecast unavailable"}</span>}
+            {data?.forecast && <span>· {data.forecast.enabled && data.forecast.status === "AVAILABLE" ? `AI forecast v${data.forecast.modelVersion ?? "8"}` : "Rules preview · AI forecast unavailable"}</span>}
             <button
               type="button"
               onClick={() => setStockDataOpen(true)}
@@ -715,7 +757,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             >
               Stock data {data?.inventoryHistory?.status === "FRESH" ? "current" : "check"}{inventoryQualityGaps ? " · review" : ""}
             </button>
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${draftRfqEnabled ? "bg-sky-50 text-sky-800" : "bg-slate-100 text-slate-700"}`}>{draftRfqEnabled ? "Draft RFQ" : "Preview"}</span>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${draftRfqEnabled ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-900"}`}>{draftRfqEnabled ? "Draft RFQ" : "Ordering paused"}</span>
             <button
               ref={helpButtonRef}
               type="button"
@@ -793,7 +835,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
         >
           <span>
             <strong>{createdRfq.name}</strong> created as a draft RFQ for {createdRfq.supplier}. It has not been sent or confirmed.{" "}
-            {createdRfq.warning || (createdRfq.auditSaved ? "Internal approval audit saved to Orithos chatter." : "")}
+            {createdRfq.warning || (createdRfq.auditSaved ? "Approval audit saved in Orithos." : "")}
           </span>
           <div className="flex flex-wrap items-center gap-2">
             <Link
@@ -807,6 +849,50 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </a>
           </div>
         </div>
+      )}
+
+      {data && (
+        <section aria-label="Replenishment at a glance" className="grid shrink-0 gap-3 sm:grid-cols-3">
+          <button
+            type="button"
+            onClick={() => setListFilter("urgent")}
+            aria-pressed={listFilter === "urgent"}
+            className={`flex items-start gap-3 rounded-xl border bg-white px-4 py-3 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "urgent" ? "border-red-300 ring-2 ring-red-100" : "border-[var(--oh-border)]"}`}
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-700"><AlertCircle size={18} aria-hidden="true" /></span>
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Urgent stockouts</span>
+              <span className="mt-0.5 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(urgentRiskCount)}</span>
+              <span className="mt-0.5 block text-[11px] leading-4 text-[var(--oh-muted)]">High risk, or out of stock with sales</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setListFilter("suggestions")}
+            aria-pressed={listFilter === "suggestions"}
+            className={`flex items-start gap-3 rounded-xl border bg-white px-4 py-3 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "suggestions" ? "border-orange-300 ring-2 ring-orange-100" : "border-[var(--oh-border)]"}`}
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"><ShoppingCart size={18} aria-hidden="true" /></span>
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">To order</span>
+              <span className="mt-0.5 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(orderReadyItems.length)} <span className="text-xs font-medium text-[var(--oh-muted)]">SKUs · {number.format(totalOrderReadyUnits)} units</span></span>
+              <span className="mt-0.5 block text-[11px] leading-4 text-[var(--oh-muted)]">Suggested for the next {planCoverageDays} days</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setListFilter("review")}
+            aria-pressed={listFilter === "review"}
+            className={`flex items-start gap-3 rounded-xl border bg-white px-4 py-3 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "review" ? "border-amber-300 ring-2 ring-amber-100" : "border-[var(--oh-border)]"}`}
+          >
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-800"><CircleHelp size={18} aria-hidden="true" /></span>
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Needs data review</span>
+              <span className="mt-0.5 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(data.reviewRequiredCount ?? 0)}</span>
+              <span className="mt-0.5 block text-[11px] leading-4 text-[var(--oh-muted)]">Catalogue or stock flags before ordering</span>
+            </span>
+          </button>
+        </section>
       )}
 
       <section className="flex shrink-0 flex-col rounded-lg border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)] xl:min-h-0 xl:flex-1 xl:overflow-hidden">
@@ -921,7 +1007,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 : undefined}
               className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white outline-none hover:bg-[var(--oh-primary-hover)] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50 lg:ml-auto lg:w-auto"
             >
-              <ShoppingCart size={16} aria-hidden="true" /> {draftRfqEnabled ? "Create draft RFQ" : "Draft RFQ disabled"} <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-xs tabular-nums">{rfqLineCount}</span>
+              <ShoppingCart size={16} aria-hidden="true" /> {draftRfqEnabled ? "Review order draft" : "Ordering paused"} <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-xs tabular-nums">{rfqLineCount}</span>
             </button>
           </div>
           {columnsOpen && (
@@ -1052,28 +1138,12 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                     </div>
                     <button
                       type="button"
-                      aria-expanded={expandedReasonId === product.id}
-                      onClick={() => setExpandedReasonId((current) => current === product.id ? null : product.id)}
-                      className="mt-2 inline-flex min-h-9 items-center rounded-sm text-sm font-semibold text-[var(--oh-orange-dark)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                      onClick={() => openForecastDetail(product.id)}
+                      aria-haspopup="dialog"
+                      className="mt-2 inline-flex min-h-11 items-center rounded-sm text-sm font-semibold text-[var(--oh-orange-dark)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
                     >
-                      {expandedReasonId === product.id ? "Hide explanation" : "Explain suggestion"}
+                      View forecast &amp; why
                     </button>
-                    {expandedReasonId === product.id && (
-                      <div className="mt-2 space-y-2 text-sm leading-5 text-[var(--oh-text-secondary)]">
-                        {!hasExtraColumns && (
-                          <dl className="grid grid-cols-2 gap-2 rounded-md bg-[var(--oh-surface)] px-3 py-2 text-xs">
-                            <div><dt className="text-[var(--oh-muted)]">Forecast / day</dt><dd className="mt-0.5 tabular-nums">{number.format(product.unitsPerDay)}</dd></div>
-                            <div><dt className="text-[var(--oh-muted)]">Forecast stock</dt><dd className="mt-0.5 tabular-nums">{number.format(product.forecastStock)}</dd></div>
-                            <div><dt className="text-[var(--oh-muted)]">Stock cover</dt><dd className="mt-0.5 tabular-nums">{product.daysOfStock === null ? "—" : `${number.format(product.daysOfStock)} days`}</dd></div>
-                            <div><dt className="text-[var(--oh-muted)]">Trend · {data?.periodDays}d</dt><dd className="mt-0.5">{trendLabel(product, data?.periodDays ?? 28)}</dd></div>
-                          </dl>
-                        )}
-                        <ForecastSelectionExplanation product={product} />
-                        <ul className="ml-1 list-disc space-y-1 pl-4">
-                          {(product.reasonParts?.length ? product.reasonParts : [product.reason || "No detail available."]).map((part) => <li key={part}>{part}</li>)}
-                        </ul>
-                      </div>
-                    )}
                   </div>
                 </div>
               </article>
@@ -1135,11 +1205,11 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                   <Fragment key={product.id}>
                   <tr
                     className="cursor-pointer hover:bg-sky-50/40"
-                    aria-expanded={expandedReasonId === product.id}
+                    aria-expanded={forecastProductId === product.id}
                     onClick={(event) => {
                       const target = event.target as HTMLElement;
                       if (target.closest("input, button, a, select, label")) return;
-                      setExpandedReasonId((current) => (current === product.id ? null : product.id));
+                      openForecastDetail(product.id);
                     }}
                   >
                     <td className="px-3 py-2.5 align-top">
@@ -1156,12 +1226,13 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       <span className="flex items-start gap-1.5">
                         <button
                           type="button"
-                          onClick={() => setExpandedReasonId((current) => (current === product.id ? null : product.id))}
-                          aria-expanded={expandedReasonId === product.id}
-                          aria-label={`${expandedReasonId === product.id ? "Hide" : "Show"} explanation for ${label}`}
+                          onClick={() => openForecastDetail(product.id)}
+                          aria-haspopup="dialog"
+                          aria-expanded={forecastProductId === product.id}
+                          aria-label={`Open forecast detail for ${label}`}
                           className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--oh-muted)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                         >
-                          <ChevronRight size={14} className={expandedReasonId === product.id ? "rotate-90 transition-transform" : "transition-transform"} aria-hidden="true" />
+                          <ChevronRight size={14} aria-hidden="true" />
                         </button>
                         <span className="block font-semibold leading-5 text-[var(--oh-text)]" title={product.name}>{label}</span>
                       </span>
@@ -1196,30 +1267,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         : <span className="text-xs text-[var(--oh-muted)]">{product.recommendationStatus === "REVIEW_DATA" ? "Review data" : "No order"}</span>}
                     </td>
                   </tr>
-                  {expandedReasonId === product.id && (
-                    <tr className="bg-[var(--oh-surface)]/60">
-                      <td colSpan={tableColSpan} className="px-4 py-3">
-                        <div className="max-w-3xl space-y-2 text-sm text-[var(--oh-text-secondary)]">
-                          {!hasExtraColumns && (
-                            <dl className="grid grid-cols-2 gap-2 rounded-md bg-white px-3 py-2 text-xs shadow-[var(--oh-shadow-card)] sm:grid-cols-3">
-                              <div><dt className="text-[var(--oh-muted)]">Forecast / day</dt><dd className="mt-0.5 tabular-nums">{number.format(product.unitsPerDay)}</dd></div>
-                              <div><dt className="text-[var(--oh-muted)]">Forecast stock</dt><dd className="mt-0.5 tabular-nums">{number.format(product.forecastStock)}</dd></div>
-                              <div><dt className="text-[var(--oh-muted)]">Stock cover</dt><dd className="mt-0.5 tabular-nums">{product.daysOfStock === null ? "—" : `${number.format(product.daysOfStock)} days`}</dd></div>
-                              <div><dt className="text-[var(--oh-muted)]">After suggested order</dt><dd className="mt-0.5 tabular-nums">{product.daysOfStockAfterReplenishment === null || product.daysOfStockAfterReplenishment === undefined ? "—" : `${number.format(product.daysOfStockAfterReplenishment)} days`}</dd></div>
-                              <div><dt className="text-[var(--oh-muted)]">Supplier lead time</dt><dd className="mt-0.5 tabular-nums">{product.leadTimeDays === null || product.leadTimeDays === undefined ? "Unknown" : `${number.format(product.leadTimeDays)} days`}</dd></div>
-                              <div><dt className="text-[var(--oh-muted)]">Trend</dt><dd className="mt-0.5">{trendLabel(product, data?.periodDays ?? 28)}</dd></div>
-                            </dl>
-                          )}
-                          <ForecastSelectionExplanation product={product} />
-                          <ul className="list-disc space-y-1 pl-4">
-                            {(product.reasonParts?.length ? product.reasonParts : [product.reason || "No detail available."]).map((part) => (
-                              <li key={part}>{part}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      </td>
-                    </tr>
-                  )}
                   </Fragment>
                 );
               })}
@@ -1234,14 +1281,14 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
           </div>
         </nav>}
         {data?.salesHistory && !data.salesHistory.timezoneVerified && <p role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">Timezone fallback: {data.salesHistory.timezone}. Verify store settings.</p>}
-         {!draftRfqEnabled && <p role="status" className="border-t border-[var(--oh-border)] px-4 py-2 text-xs text-[var(--oh-muted)]">Preview only — create orders from <Link href="/purchases" className="font-semibold text-[var(--oh-primary)] underline-offset-2 hover:underline">Purchase Orders</Link>.</p>}
+         {!draftRfqEnabled && <p id="replenishment-gate-reason" role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">Ordering paused — {data?.purchaseWorkflow?.disabledReason ?? "draft RFQ creation is not available for this store."} <Link href="/purchases" className="font-semibold text-[var(--oh-primary)] underline-offset-2 hover:underline">Purchase Orders</Link></p>}
         {data?.truncated && <p role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">This plan has incomplete catalogue coverage. Refresh before relying on store totals.</p>}
       </section>
 
       {auditEntries.length > 0 && (
         <section className="rounded-lg border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)]">
           <h2 className="text-sm font-semibold text-[var(--oh-text)]">Recent draft RFQs</h2>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">The browser shows recent approvals from this device. Each RFQ keeps the forecast method, coverage target, suggested and ordered quantities, and reasons in an internal Orithos chatter note.</p>
+          <p className="mt-1 text-xs text-[var(--oh-muted)]">Recent approvals saved in Orithos. Each RFQ keeps the forecast method, coverage target, suggested and ordered quantities, and reasons in the approval audit.</p>
           <ul className="mt-3 divide-y divide-[var(--oh-border)]">
             {auditEntries.slice(0, 8).map((entry) => {
               const edited = entry.lines.filter((line) => Math.abs(line.orderedQuantity - line.suggestedQuantity) > 0.001).length;
@@ -1407,6 +1454,23 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
           </form>
         </section>
       </div>}
+
+      {forecastProduct && (
+        <ForecastDetailDrawer
+          open={forecastProductId === forecastProduct.id}
+          product={forecastProduct}
+          detail={forecastDetail && forecastDetail.productId === forecastProduct.id ? forecastDetail : null}
+          loading={forecastLoading}
+          error={forecastError}
+          requestedCoverage={coverageDays}
+          canOrder={draftRfqEnabled && isRfqReady(forecastProduct)}
+          disabledReason={data?.purchaseWorkflow?.disabledReason ?? (!draftRfqEnabled ? "Draft RFQ creation is disabled in this environment." : null)}
+          selected={selectedIds.has(forecastProduct.id)}
+          onToggleSelect={() => toggleSelectProduct(forecastProduct.id)}
+          onClose={closeForecastDetail}
+          onRetry={retryForecastDetail}
+        />
+      )}
     </Container>
   );
 }

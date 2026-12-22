@@ -40,8 +40,20 @@ public record ReplenishmentWorkspaceView(
         @Schema(description = "Purchase draft workflow state.")
         PurchaseWorkflow purchaseWorkflow,
         @Schema(description = "Catalogue coverage summary.")
-        CatalogueCoverage catalogueCoverage
+        CatalogueCoverage catalogueCoverage,
+        ForecastDetail forecastDetail
 ) {
+    /** Backwards-compatible constructor for callers that only need the store plan. */
+    public ReplenishmentWorkspaceView(
+            String company, int historyDays, int periodDays, int coverageDays,
+            List<ReplenishmentWorkspaceProduct> products, boolean exceptionMode, int exceptionCount,
+            boolean truncated, SalesHistory salesHistory, int reviewRequiredCount,
+            Map<String, Integer> reviewIssueCounts, String generatedAt, InventoryHistory inventoryHistory,
+            Forecast forecast, PurchaseWorkflow purchaseWorkflow, CatalogueCoverage catalogueCoverage) {
+        this(company, historyDays, periodDays, coverageDays, products, exceptionMode, exceptionCount,
+                truncated, salesHistory, reviewRequiredCount, reviewIssueCounts, generatedAt,
+                inventoryHistory, forecast, purchaseWorkflow, catalogueCoverage, null);
+    }
     public record ReplenishmentWorkspaceProduct(
             @Schema(description = "Product identifier.", example = "42")
             long id,
@@ -203,4 +215,71 @@ public record ReplenishmentWorkspaceView(
             int eligibleProducts,
             @Schema(description = "Number of forecasted products.", example = "1200")
             int forecastedProducts) { }
+
+    /**
+     * On-demand detail for one product in the current store plan. The history
+     * is observed net sales; forecast points are the same p50/p80/p90 values
+     * used to choose the suggestion in this run. Percentiles are labelled by
+     * their names, never as a confidence interval.
+     */
+    public record ForecastDetail(
+            long productId,
+            String generatedAt,
+            String modelVersion,
+            String status,
+            ForecastHistory history,
+            ForecastSeries forecast,
+            ForecastBasis basis,
+            ForecastCalculation calculation,
+            List<String> warnings) { }
+
+    public record ForecastHistory(
+            java.time.LocalDate startDate,
+            java.time.LocalDate endDate,
+            java.time.LocalDate completeThrough,
+            String timezone,
+            String stockoutDataQuality,
+            List<ForecastHistoryPoint> points) { }
+
+    public record ForecastHistoryPoint(
+            java.time.LocalDate date,
+            double units,
+            boolean isComplete,
+            boolean isStockout,
+            boolean isClosed) { }
+
+    public record ForecastSeries(
+            int horizonDays,
+            int effectiveCoverageDays,
+            boolean applied,
+            List<ForecastSeriesPoint> points) { }
+
+    public record ForecastSeriesPoint(
+            java.time.LocalDate date,
+            double p50,
+            double p80,
+            double p90,
+            boolean isClosed) { }
+
+    public record ForecastBasis(
+            String model,
+            String confidence,
+            String quality,
+            int historyDays,
+            double recent28Units,
+            double previous28Units,
+            int stockoutDaysLast28,
+            int closedDaysLast28,
+            String selectionStatus,
+            String selectionMetric) { }
+
+    public record ForecastCalculation(
+            double dailyDemand,
+            int coverageDays,
+            double forecastDemandUnits,
+            double onHand,
+            double onOrder,
+            double suggestedQuantity,
+            Double caseQuantity,
+            String roundedBy) { }
 }

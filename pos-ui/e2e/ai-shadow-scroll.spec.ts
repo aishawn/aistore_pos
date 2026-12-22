@@ -112,40 +112,10 @@ async function useShadowPreviewSession(page: Page) {
   });
 }
 
-test("AI suggestions page scrolls inside the workspace shell", async ({ page }) => {
+test("legacy AI suggestions route sends operators to the single Replenishment workspace", async ({ page }) => {
   await useShadowPreviewSession(page);
   await page.goto("/stock/replenishment/ai-shadow");
-
-  await expect(page.getByRole("heading", { name: /AI suggestions/i })).toBeVisible();
-
-  const scrollport = page.locator(".ai-shadow-page");
-  await expect(scrollport).toBeVisible();
-
-  const before = await scrollport.evaluate((element) => ({
-    overflowY: getComputedStyle(element).overflowY,
-    scrollTop: element.scrollTop,
-    scrollHeight: element.scrollHeight,
-    clientHeight: element.clientHeight,
-  }));
-
-  // The page root, not the clipping shell, must be the scroll container.
-  expect(before.overflowY).toBe("auto");
-  expect(before.scrollHeight).toBeGreaterThan(before.clientHeight);
-  expect(before.scrollTop).toBe(0);
-
-  // A wheel over the page body has to move it; before the fix the clipped
-  // shell swallowed the gesture and the page stayed at scrollTop 0 forever.
-  await page.mouse.move(420, 160);
-  await page.mouse.wheel(0, 900);
-
-  await expect
-    .poll(() => scrollport.evaluate((element) => element.scrollTop), { timeout: 5_000 })
-    .toBeGreaterThan(0);
-
-  // Keyboard scrolling reaches the same scrollport.
-  await scrollport.evaluate((element) => element.focus?.());
-  await page.keyboard.press("PageDown");
-  await expect
-    .poll(() => scrollport.evaluate((element) => element.scrollTop), { timeout: 5_000 })
-    .toBeGreaterThan(before.scrollTop);
+  await expect(page).toHaveURL(/\/stock\/replenishment$/);
+  await expect(page.getByRole("heading", { name: "Replenishment" })).toBeVisible();
+  await expect(page.locator(".ai-shadow-page")).toHaveCount(0);
 });

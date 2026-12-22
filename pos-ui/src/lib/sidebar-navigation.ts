@@ -81,10 +81,16 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
       },
       { label: "Purchasing", href: "/purchases", matchHrefs: ["/invoices"], anyPermissions: ["stock.purchases", "stock.replenishment", "stock.invoices", "stock.suppliers"] },
       {
-        label: "AI suggestions",
-        href: "/stock/replenishment/ai-shadow",
+        label: "Replenishment",
+        href: "/stock/replenishment",
         permission: "stock.replenishment",
-        hint: "Read-only AI replenishment and pricing suggestions",
+        hint: "Forecast-driven replenishment, stock risks and draft RFQs",
+      },
+      {
+        label: "Pricing suggestions",
+        href: "/stock/pricing-suggestions",
+        permission: "stock.replenishment",
+        hint: "Read-only pricing suggestions from the retail platform",
       },
     ],
   },
@@ -198,6 +204,12 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
             href: "/reports/ai/metrics",
             adminOnly: true,
             hint: "Admin-only volume, latency, and guard rates",
+          },
+          {
+            label: "AI shadow benchmark",
+            href: "/stock/replenishment/ai-shadow",
+            adminOnly: true,
+            hint: "Read-only comparison of the retail-platform shadow run",
           },
           {
             label: "Sync Health",

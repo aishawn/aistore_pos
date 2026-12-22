@@ -1475,17 +1475,32 @@ export async function createOdooDraftRfq(input: {
 }): Promise<OdooDraftRfq> {
   const lines = positivePurchaseLines(input.lines);
   if (!lines.length) throw new Error("Keep at least one product with a quantity above zero.");
-  return createNativePurchaseOrder({
-    supplierId: input.supplierId,
-    reference: `Replenishment ${input.coverageDays}d`,
-    invoiceNumber: nativePurchaseInvoiceNumber("REPL"),
-    lines: lines.map((line) => ({
-      productId: line.productId,
-      quantity: line.quantity,
-      note: line.reason || null,
-    })),
-    idempotencyKey: input.requestId,
-  });
+  // The server endpoint creates the OPEN order and the audit record in one
+  // transaction. It also enforces the native draft gate; do not fall back to a
+  // direct /api/orders call here.
+  const created = await api.post<OdooDraftRfq & { invoiceNumber?: string; auditSaved?: boolean; readbackVerified?: boolean; replayed?: boolean }>(
+    "/api/replenishment/approvals",
+    {
+      supplierId: input.supplierId,
+      coverageDays: input.coverageDays,
+      lines: lines.map((line) => ({
+        productId: line.productId,
+        quantity: line.quantity,
+        suggestedQuantity: line.suggestedQuantity,
+        reason: line.reason,
+      })),
+    },
+    { headers: { "Idempotency-Key": input.requestId } },
+  );
+  return {
+    id: Number(created.id),
+    name: created.name || created.invoiceNumber || `Draft RFQ ${created.id}`,
+    supplier: created.supplier || "Supplier",
+    url: created.url || `/orders/${created.id}/view`,
+    auditSaved: created.auditSaved !== false,
+    readbackVerified: created.readbackVerified !== false,
+    warning: created.warning,
+  };
 }
 
 export async function createOdooDraftRfqFromInvoice(input: {

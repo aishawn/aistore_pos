@@ -51,17 +51,9 @@ public class RetailShadowController {
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestBody(required = false) AiReplenishmentDraftDtos.Request request) {
         permissions.requirePermission("stock.replenishment");
-        TenantContext context = tenantFactory.fromSecurity();
-        Long outletId = context.currentOutletId();
-        if (outletId == null) {
-            throw new BusinessException(40010, "Select a store before creating a draft PO.");
-        }
-        AuthUser approver = CurrentUser.get();
-        return ApiResult.ok(draftService.create(
-                context.vendorId(),
-                outletId,
-                idempotencyKey,
-                request == null ? null : request.recommendationId(),
-                approver));
+        // The platform shadow run is an administrator benchmark only. The single
+        // operator ordering path is Stock → Replenishment (native Draft RFQ).
+        throw new BusinessException(40900,
+                "Platform shadow draft POs are read-only benchmark data. Create replenishment drafts from Stock → Replenishment.");
     }
 }

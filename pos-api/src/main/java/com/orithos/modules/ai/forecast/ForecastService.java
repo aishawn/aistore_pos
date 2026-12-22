@@ -213,6 +213,67 @@ public class ForecastService {
         return response;
     }
 
+    /**
+     * Observed daily sales for one product over the recent history window.
+     *
+     * <p>This deliberately does not call the forecast client. A product detail
+     * is opened after the store plan has already produced the forecast; this
+     * method only reuses the same sales/stockout/closure inputs so the chart's
+     * history is comparable with the plan's forecast. Today is retained as an
+     * in-progress observation and is never reported as a completed day.
+     */
+    public ForecastDtos.History history(TenantContext tenant, long productId, int historyDays) {
+        int days = Math.max(1, Math.min(historyDays, maxHistoryDays));
+        var zone = businessTimezone.zoneForVendor(tenant.vendorId());
+        LocalDate today = businessTimezone.today(tenant.vendorId());
+        LocalDate start = today.minusDays(days - 1L);
+        Map<LocalDate, Double> byDate = new HashMap<>();
+        jdbc.query("""
+                SELECT COALESCE(s.business_date, s.local_sold_at::date) AS business_date,
+                       SUM(si.quantity) AS units_sold
+                FROM sale s
+                JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                JOIN outlet o ON o.id = s.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
+                JOIN product p ON p.id = si.product_id AND p.outlet_id = s.outlet_id AND p.deleted_at IS NULL
+                WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
+                  AND s.linked_sale_id IS NULL AND COALESCE(s.total_price, 0) >= 0
+                  AND si.product_id = ?
+                  AND COALESCE(s.business_date, s.local_sold_at::date) >= ?
+                  AND COALESCE(s.business_date, s.local_sold_at::date) <= ?
+                GROUP BY 1
+                ORDER BY 1
+                """, (org.springframework.jdbc.core.RowCallbackHandler) rs ->
+                        byDate.put(rs.getDate("business_date").toLocalDate(), rs.getDouble("units_sold")),
+                tenant.vendorId(), tenant.requireOutletId(), productId, start, today);
+        List<LocalDate> dates = dailyDates(start, today);
+        List<Double> units = dailyUnits(byDate, start, today);
+        int shopfrontStockoutDays = shopfrontStockoutDays(tenant);
+        boolean useShopfrontStockouts = shopfrontStockoutDays >= STOCKOUT_MIN_COMPLETE_DAYS;
+        int completeSnapshotDays = useShopfrontStockouts ? 0 : completeSnapshotDays(tenant);
+        boolean stockoutHistoryUsable = useShopfrontStockouts
+                || completeSnapshotDays >= STOCKOUT_MIN_COMPLETE_DAYS;
+        Set<LocalDate> zeroStockDays = useShopfrontStockouts
+                ? shopfrontKnownZeroStockDays(tenant).getOrDefault(productId, Set.of())
+                : stockoutHistoryUsable ? knownZeroStockDays(tenant).getOrDefault(productId, Set.of()) : Set.of();
+        String stockoutDataQuality = useShopfrontStockouts
+                ? STOCKOUT_SOURCE_SHOPFRONT
+                : stockoutHistoryUsable ? STOCKOUT_QUALITY_PARTIAL : STOCKOUT_QUALITY_INSUFFICIENT;
+        Set<LocalDate> closedDays = tradingClosures(tenant, start, today);
+        List<ForecastDtos.HistoryPoint> points = new ArrayList<>(dates.size());
+        for (int index = 0; index < dates.size(); index++) {
+            LocalDate day = dates.get(index);
+            points.add(new ForecastDtos.HistoryPoint(day, units.get(index), !day.equals(today),
+                    stockoutHistoryUsable && zeroStockDays.contains(day), closedDays.contains(day)));
+        }
+        return new ForecastDtos.History(start, today, today.minusDays(1), zone.getId(),
+                stockoutDataQuality, points);
+    }
+
+    /** Trading-calendar closures used when a detail response labels forecast days. */
+    public Set<LocalDate> tradingClosureDates(TenantContext tenant, LocalDate from, LocalDate to) {
+        return tradingClosures(tenant, from, to);
+    }
+
     public ForecastDtos.RevenueResponse revenueForecast(TenantContext tenant, int horizonDays) {
         if (!enabled) throw new BusinessException(50332, "AI forecast is disabled.");
         int horizon = Math.max(1, Math.min(horizonDays, 90));

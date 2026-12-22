@@ -21,6 +21,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -112,6 +113,52 @@ class ReplenishmentForecastIntegrationTest {
         assertFalse(plan.forecast().enabled());
         assertEquals("UNAVAILABLE", plan.forecast().status());
         assertEquals(0, plan.catalogueCoverage().forecastedProducts());
+    }
+
+    @Test
+    void addsSameRunForecastDetailOnlyWhenRequested() throws Exception {
+        ForecastService forecast = mock(ForecastService.class);
+        List<ForecastDtos.Point> points = new ArrayList<>();
+        for (int index = 0; index < 28; index++) {
+            points.add(new ForecastDtos.Point(LocalDate.now(ZONE).plusDays(index + 1L), 3d, 4d, 5d));
+        }
+        when(forecast.forecast(any(TenantContext.class), anyInt())).thenReturn(
+                new ForecastDtos.Response("per_product_selected", "8", "orithos-ledger-test", 28,
+                        List.of(new ForecastDtos.Item(501L, points, "CENSORED_DEMAND", "LOW",
+                                "seasonal_naive_ew_v1", "ROLLBACK", "rolling_wape"))));
+        LocalDate end = LocalDate.now(ZONE);
+        List<ForecastDtos.HistoryPoint> historyPoints = new ArrayList<>();
+        for (int index = 0; index < 56; index++) {
+            historyPoints.add(new ForecastDtos.HistoryPoint(end.minusDays(55L - index), 3d,
+                    index < 55, index == 40 || index == 50, index == 0));
+        }
+        when(forecast.history(any(TenantContext.class), eq(501L), eq(56))).thenReturn(
+                new ForecastDtos.History(end.minusDays(55), end, end.minusDays(1), ZONE.getId(),
+                        "SHOPFRONT_INVENTORY_AT_DATE", historyPoints));
+        when(forecast.tradingClosureDates(any(TenantContext.class), any(LocalDate.class), any(LocalDate.class)))
+                .thenReturn(Set.of());
+        ReplenishmentWorkspaceService service = new ReplenishmentWorkspaceService(jdbc(), "true", zones(), forecast);
+
+        assertNull(service.plan(TENANT, 7, false, false, false).forecastDetail());
+        var plan = service.plan(TENANT, 7, false, false, false, 501L);
+        var detail = plan.forecastDetail();
+        assertNotNull(detail);
+        assertTrue(detail.forecast().applied());
+        assertEquals(28, detail.forecast().horizonDays());
+        assertEquals(28, detail.forecast().points().size());
+        assertEquals(7, detail.forecast().effectiveCoverageDays());
+        assertEquals(7, detail.calculation().coverageDays());
+        assertEquals(3d, detail.calculation().dailyDemand(), 0.0001d);
+        assertEquals(21d, detail.calculation().forecastDemandUnits(), 0.0001d);
+        assertEquals(24d, detail.calculation().suggestedQuantity(), 0.0001d);
+        assertEquals("CASE", detail.calculation().roundedBy());
+        assertEquals(56, detail.history().points().size());
+        assertFalse(detail.history().points().getLast().isComplete());
+        assertEquals(2, detail.basis().stockoutDaysLast28());
+        assertTrue(detail.warnings().contains("STOCKOUT_ADJUSTED"));
+        assertTrue(detail.warnings().contains("LOW_CONFIDENCE"));
+        verify(forecast, times(1)).forecast(any(TenantContext.class), anyInt());
+        verify(forecast, times(1)).history(any(TenantContext.class), eq(501L), eq(56));
     }
 
     private static JdbcTemplate jdbc() throws Exception {

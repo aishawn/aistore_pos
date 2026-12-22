@@ -138,47 +138,20 @@ async function useDashboardPreviewSession(page: Page) {
   });
 }
 
-test("AI replenishment is a Quick insights row above the composer", async ({ page }) => {
+test("Quick insights no longer surfaces the platform shadow replenishment run", async ({ page }) => {
   await useDashboardPreviewSession(page);
   await page.goto("/dashboard");
 
   await expect(page.getByRole("heading", { name: "Quick insights" })).toBeVisible();
-
-  // No separate rail card any more.
+  // Operator dashboard must not show a second (shadow) replenishment suggestion set.
+  await expect(page.getByRole("button", { name: /AI replenishment/i })).toHaveCount(0);
   await expect(page.locator(".ov-shadow-panel")).toHaveCount(0);
 
-  const row = page.getByRole("button", { name: /AI replenishment/i });
-  await expect(row).toBeVisible();
-  await expect(row).toContainText("Shadow");
-  await expect(row).toContainText("3 SKUs · 36 units · $1,620.00 ex GST · As of 04 Dec");
-
-  // The insight panel has to end above the composer, not under it.
+  // The insights panel still sits above the AI composer.
   const panel = await page.locator(".ov-insights-panel").boundingBox();
   const composer = await page.locator(".ov-ai-bar").boundingBox();
   expect(panel, "Quick insights panel must be laid out").not.toBeNull();
   expect(composer, "AI composer must be laid out").not.toBeNull();
   expect(panel!.y + panel!.height, "Quick insights must sit above the AI composer")
     .toBeLessThanOrEqual(composer!.y);
-  expect(panel!.y + panel!.height, "Quick insights must fit the viewport")
-    .toBeLessThanOrEqual(960);
-});
-
-test("the row opens a read-only dialog and returns focus on close", async ({ page }) => {
-  await useDashboardPreviewSession(page);
-  await page.goto("/dashboard");
-
-  const row = page.getByRole("button", { name: /AI replenishment/i });
-  await expect(row).toBeVisible();
-  await row.click();
-
-  const dialog = page.getByRole("dialog", { name: /AI replenishment/i });
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("SKUs to order");
-  await expect(dialog).toContainText("Shadow mode · no purchase orders or price changes.");
-  await expect(dialog.getByRole("link", { name: /View all suggestions/i }))
-    .toHaveAttribute("href", "/stock/replenishment/ai-shadow");
-
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(row).toBeFocused();
 });

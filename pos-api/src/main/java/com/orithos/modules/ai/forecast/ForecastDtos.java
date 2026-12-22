@@ -38,6 +38,25 @@ public final class ForecastDtos {
             double p80,
             @Schema(description = "90th percentile forecast value.", example = "155.0")
             double p90) { }
+    /** One observed business day used by the replenishment forecast detail. */
+    public record HistoryPoint(
+            LocalDate date,
+            double units,
+            boolean isComplete,
+            boolean isStockout,
+            boolean isClosed) { }
+
+    /**
+     * Daily observed sales history for a single product. It is built from the
+     * same sales window and the same stockout/closure inputs as forecast().
+     */
+    public record History(
+            LocalDate startDate,
+            LocalDate endDate,
+            LocalDate completeThrough,
+            String timezone,
+            String stockoutDataQuality,
+            List<HistoryPoint> points) { }
     public record Item(long productId, List<Point> forecast, String dataQuality, String confidence,
                        String model, String selectionStatus, String selectionMetric) {
         public Item(long productId, List<Point> forecast, String dataQuality, String confidence) {
