@@ -57,6 +57,26 @@ public final class WorkspaceWritePolicy {
         return false;
     }
 
+    /**
+     * In POS_ENABLED, ledger-changing HTTP writes also need an ACTIVE native
+     * authority. Non-ledger account/admin/cutover paths stay available so an
+     * operator can recover an inconsistent store.
+     */
+    private static final String[] NON_LEDGER_WRITES = {
+            "/api/auth", "/api/users", "/api/roles", "/api/permissions",
+            "/api/outlets", "/api/notifications", "/api/pos-activation"
+    };
+
+    public static boolean requiresNativeAuthority(String method, String rawPath) {
+        if (method == null || SAFE_METHODS.contains(method.trim().toUpperCase(Locale.ROOT))) return false;
+        String path = normalize(rawPath);
+        if (path == null) return true;
+        for (String root : NON_LEDGER_WRITES) {
+            if (path.equals(root) || path.startsWith(root + "/")) return false;
+        }
+        return true;
+    }
+
     /** Normalise the request path before matching so obvious spelling tricks cannot bypass it. */
     static String normalize(String rawPath) {
         if (rawPath == null) return null;

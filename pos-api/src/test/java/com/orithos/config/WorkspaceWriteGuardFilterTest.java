@@ -3,6 +3,7 @@ package com.orithos.config;
 import com.orithos.modules.workspace.WorkspaceMode;
 import com.orithos.modules.workspace.WorkspaceService;
 import com.orithos.modules.workspace.AiTrialService;
+import com.orithos.modules.workspace.AuthorityEpochService;
 import com.orithos.security.AuthUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +23,8 @@ import static org.mockito.Mockito.when;
 class WorkspaceWriteGuardFilterTest {
     private final WorkspaceService workspace = mock(WorkspaceService.class);
     private final AiTrialService aiTrial = mock(AiTrialService.class);
-    private final WorkspaceWriteGuardFilter filter = new WorkspaceWriteGuardFilter(workspace, aiTrial);
+    private final AuthorityEpochService authority = mock(AuthorityEpochService.class);
+    private final WorkspaceWriteGuardFilter filter = new WorkspaceWriteGuardFilter(workspace, aiTrial, authority);
 
     @AfterEach
     void tearDown() {
@@ -73,6 +75,8 @@ class WorkspaceWriteGuardFilterTest {
     void posEnabledStoresAreNeverBlockedByTheWorkspacePolicy() throws Exception {
         authenticate(9L, 7L);
         when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.POS_ENABLED);
+        when(authority.activeForOutlet(7L, 9L)).thenReturn(
+                new AuthorityEpochService.EpochView(5L, 7L, 9L, "ORITHOS_NATIVE", null, null, null, "ACTIVE", 2L));
         MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/sales");
         request.setRequestURI("/api/sales");
         MockHttpServletResponse response = new MockHttpServletResponse();
@@ -82,6 +86,29 @@ class WorkspaceWriteGuardFilterTest {
 
         assertNotNull(chain.getRequest());
         assertEquals(200, response.getStatus());
+    }
+
+    @Test
+    void posModeWithoutAnActiveNativeAuthorityIsBlockedFromLedgerWritesButCanStillLogout() throws Exception {
+        authenticate(9L, 7L);
+        when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.POS_ENABLED);
+        when(authority.activeForOutlet(7L, 9L)).thenReturn(null);
+
+        MockHttpServletRequest write = new MockHttpServletRequest("POST", "/api/products");
+        write.setRequestURI("/api/products");
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(write, blocked, chain);
+        assertEquals(409, blocked.getStatus());
+        assertTrue(blocked.getContentAsString().contains("40931"));
+        assertNull(chain.getRequest());
+
+        MockHttpServletRequest logout = new MockHttpServletRequest("POST", "/api/auth/logout");
+        logout.setRequestURI("/api/auth/logout");
+        MockHttpServletResponse allowed = new MockHttpServletResponse();
+        MockFilterChain allowedChain = new MockFilterChain();
+        filter.doFilter(logout, allowed, allowedChain);
+        assertNotNull(allowedChain.getRequest());
     }
 
     @Test

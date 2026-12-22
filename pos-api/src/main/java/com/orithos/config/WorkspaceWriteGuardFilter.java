@@ -7,6 +7,7 @@ import com.orithos.modules.workspace.WorkspaceService;
 import com.orithos.modules.workspace.WorkspaceWritePolicy;
 import com.orithos.modules.workspace.AiTrialAccessPolicy;
 import com.orithos.modules.workspace.AiTrialService;
+import com.orithos.modules.workspace.AuthorityEpochService;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
 import jakarta.servlet.FilterChain;
@@ -30,11 +31,14 @@ import java.io.IOException;
 public class WorkspaceWriteGuardFilter extends OncePerRequestFilter {
     private final WorkspaceService workspace;
     private final AiTrialService aiTrial;
+    private final AuthorityEpochService authority;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public WorkspaceWriteGuardFilter(WorkspaceService workspace, AiTrialService aiTrial) {
+    public WorkspaceWriteGuardFilter(WorkspaceService workspace, AiTrialService aiTrial,
+                                     AuthorityEpochService authority) {
         this.workspace = workspace;
         this.aiTrial = aiTrial;
+        this.authority = authority;
     }
 
     @Override
@@ -63,21 +67,30 @@ public class WorkspaceWriteGuardFilter extends OncePerRequestFilter {
             AiTrialService.TrialView trial = aiTrial.describe(user.outletId(), user.vendorId());
             boolean generation = AiTrialAccessPolicy.requiresActiveTrial(request.getMethod(), request.getRequestURI());
             if (generation && !trial.canUseAi()) {
-                reject(response, 40250, "NOT_STARTED".equals(trial.status())
+                reject(response, HttpServletResponse.SC_PAYMENT_REQUIRED, 40250, "NOT_STARTED".equals(trial.status())
                         ? "AI features start once your imported data is ready. Finish mapping and import, then check readiness."
                         : "Your AI trial has ended. Your imported data remains available to view and export.");
                 return;
             }
             if (!generation && "EXPIRED".equals(trial.status())) {
-                reject(response, 40251, "Your AI trial has ended, so syncing and importing are paused. Your existing data is still available.");
+                reject(response, HttpServletResponse.SC_PAYMENT_REQUIRED, 40251, "Your AI trial has ended, so syncing and importing are paused. Your existing data is still available.");
+                return;
+            }
+        }
+        if (mode == WorkspaceMode.POS_ENABLED
+                && WorkspaceWritePolicy.requiresNativeAuthority(request.getMethod(), request.getRequestURI())) {
+            AuthorityEpochService.EpochView active = authority.activeForOutlet(user.vendorId(), user.outletId());
+            if (active == null || !AuthorityEpochService.ORITHOS_NATIVE.equals(active.kind())) {
+                reject(response, HttpServletResponse.SC_CONFLICT, 40931,
+                        "This outlet has no active Orithos native ledger authority. POS writes are blocked until activation is repaired.");
                 return;
             }
         }
         chain.doFilter(request, response);
     }
 
-    private void reject(HttpServletResponse response, int code, String message) throws IOException {
-        response.setStatus(HttpServletResponse.SC_PAYMENT_REQUIRED);
+    private void reject(HttpServletResponse response, int status, int code, String message) throws IOException {
+        response.setStatus(status);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write(objectMapper.writeValueAsString(ApiResult.fail(code, message)));
