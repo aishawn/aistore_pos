@@ -108,6 +108,17 @@ function isAuthExemptPath(path: string): boolean {
     || path.startsWith("/api/public/");
 }
 
+/**
+ * Logged-out visitors must be able to finish signup, password recovery and the
+ * bootstrap handoff even though the auth provider's initial /api/auth/me probe
+ * legitimately returns 401. Without this guard the global 401 handler sends
+ * every non-/login page to /login mid-form.
+ */
+function isPublicAuthPage(pathname: string): boolean {
+  return ["/signup", "/forgot-password", "/reset-password", "/auth/bootstrap"]
+    .some((path) => pathname === path || pathname.startsWith(`${path}/`));
+}
+
 function canRetryTransientRoute(method: string, path: string): boolean {
   const normalizedMethod = method.toUpperCase();
   if (normalizedMethod === "GET" && path === "/api/auth/me") return true;
@@ -169,6 +180,7 @@ function handleAuthFailure(path: string, status: number, code: number) {
   if (isLocalPreviewSession()) return;
   if (isAuthExemptPath(path)) return;
   if (!isPosSessionExpired(status, code, path)) return;
+  if (typeof window !== "undefined" && isPublicAuthPage(window.location.pathname)) return;
   if (authLogoutInFlight) return;
 
   authLogoutInFlight = (async () => {
