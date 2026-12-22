@@ -50,7 +50,7 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
 
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        String path = request.getRequestURI();
+        String path = ApiScopeCatalog.normalizePath(request.getRequestURI());
         if (path == null || !path.startsWith("/api/")) {
             return true;
         }
@@ -117,7 +117,7 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        String path = request.getRequestURI();
+        String path = ApiScopeCatalog.normalizePath(request.getRequestURI());
         if (ApiScopeCatalog.isSessionOnlyPath(path)) {
             audit.recordDenied(token.id(), token.vendorId(), token.outletId(), token.createdBy(),
                     "scope_denied", request.getMethod(), path, 403, clientIp(request),
@@ -145,7 +145,13 @@ public class ApiTokenAuthenticationFilter extends OncePerRequestFilter {
             return;
         }
 
-        AuthUser principal = new AuthUser(token.createdBy(), token.ownerUsername(), false,
+        // The module scope is the authorization boundary for an API token. Inside
+        // an allowed module the token acts for the store with administrator
+        // authority (matching PermissionAccess.hasPermission), so store-role
+        // gates do not silently reduce a granted write scope. It can never act
+        // as a platform operator: platform/admin/token routes are session-only
+        // and are rejected before a principal is created.
+        AuthUser principal = new AuthUser(token.createdBy(), token.ownerUsername(), true,
                 token.outletId(), token.vendorId(), null, token.id(), token.scopes());
         var authorities = token.scopes().stream()
                 .map(scope -> new SimpleGrantedAuthority("SCOPE_" + scope))

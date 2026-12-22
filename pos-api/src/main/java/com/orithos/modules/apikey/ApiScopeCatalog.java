@@ -1,7 +1,11 @@
 package com.orithos.modules.apikey;
 
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -53,18 +57,35 @@ public final class ApiScopeCatalog {
             new Module("reports", "Reports", "Store sales, purchasing and profit reports."),
             new Module("ai", "AI & insights", "Assistant, forecasts, invoice scans and recommendations."),
             new Module("integrations", "Integrations", "Shopfront sync, connectors, webhooks and sync health."),
-            new Module("settings", "Settings", "Store settings, receipt templates, devices and displays."));
+            new Module("settings", "Settings", "Store settings, receipt templates, devices and displays."),
+            new Module("identity", "Users, roles & sign-in",
+                    "Staff accounts, roles, permissions, the current-user profile and account stores."));
 
     private static final Map<String, String> MODULE_BY_SEGMENT = moduleSegments();
 
     /**
-     * Store-user surfaces that are deliberately not available to API tokens.
-     * Account, staff, platform and token administration need a signed-in user
-     * and step-up protections that a long-lived key should not bypass.
+     * Surfaces that remain signed-in user session only. Platform operators
+     * (cross-tenant administration), API token administration and retired POS
+     * routes are deliberately not available to long-lived API tokens: a token
+     * must not be able to mint more tokens or reach beyond its own store.
+     *
+     * <p>Store staff surfaces moved into the {@code identity} module
+     * (2026-12-22): a store that wants its mobile client to manage staff can
+     * grant {@code identity:read}/{@code identity:write} explicitly.</p>
      */
     private static final Set<String> SESSION_ONLY_SEGMENTS = Set.of(
-            "account", "admin", "api-tokens", "auth", "permissions", "platform",
-            "pos", "public", "roles", "tenant", "users");
+            "admin", "api-tokens", "platform", "pos", "public", "tenant");
+
+    /**
+     * Sign-in lifecycle operations inside the otherwise token-callable
+     * {@code auth} segment. They verify a password or mint a fresh user session
+     * token for the token's creator, so they stay bound to a real user session.
+     */
+    private static final Set<String> SESSION_ONLY_PATHS = Set.of(
+            "/api/auth/change-password",
+            "/api/auth/logout",
+            "/api/auth/token/logout",
+            "/api/auth/work-context");
 
     private ApiScopeCatalog() {
     }
@@ -117,7 +138,7 @@ public final class ApiScopeCatalog {
 
     /** Returns the module for the path, or empty when no token scope is defined. */
     public static java.util.Optional<String> moduleForPath(String path) {
-        String segment = firstSegment(path);
+        String segment = firstSegment(normalizePath(path));
         if (segment == null) {
             return java.util.Optional.empty();
         }
@@ -126,7 +147,14 @@ public final class ApiScopeCatalog {
 
     /** True for paths that require a signed-in store user rather than an API token. */
     public static boolean isSessionOnlyPath(String path) {
-        String segment = firstSegment(path);
+        String normalized = normalizePath(path);
+        if (normalized == null) {
+            return false;
+        }
+        if (SESSION_ONLY_PATHS.contains(normalized)) {
+            return true;
+        }
+        String segment = firstSegment(normalized);
         return segment != null && SESSION_ONLY_SEGMENTS.contains(segment);
     }
 
@@ -171,6 +199,7 @@ public final class ApiScopeCatalog {
                 "mail-log", "notifications", "outlets", "push-devices", "quick-menu",
                 "receipts", "resources", "security-events", "settings", "shelf-tickets",
                 "ticket-template-pages", "ticket-templates", "transferees");
+        assign(map, "identity", "account", "auth", "permissions", "roles", "users");
         return Map.copyOf(map);
     }
 
@@ -179,6 +208,58 @@ public final class ApiScopeCatalog {
             if (map.put(segment, module) != null) {
                 throw new IllegalStateException("API segment assigned to more than one module: " + segment);
             }
+        }
+    }
+
+    /**
+     * Resolves the request URI the same way Spring maps it before a controller
+     * runs: percent-encoded characters are decoded, matrix parameters
+     * ({@code ;...}) are dropped, duplicate slashes and dot segments collapse
+     * and a trailing slash is removed. Scope checks and the OpenAPI extension
+     * must agree on this canonical form, otherwise a decorated path could reach
+     * a session-only handler while the raw URI looks allowed.
+     */
+    public static String normalizePath(String path) {
+        if (path == null) {
+            return null;
+        }
+        int query = path.indexOf('?');
+        if (query >= 0) {
+            path = path.substring(0, query);
+        }
+        if (!path.startsWith("/")) {
+            return path;
+        }
+        Deque<String> segments = new ArrayDeque<>();
+        for (String rawPart : path.split("/", -1)) {
+            String part = decodePathSegment(rawPart);
+            int matrix = part.indexOf(';');
+            if (matrix >= 0) {
+                part = part.substring(0, matrix);
+            }
+            if (part.isEmpty() || ".".equals(part)) {
+                continue;
+            }
+            if ("..".equals(part)) {
+                if (!segments.isEmpty()) {
+                    segments.removeLast();
+                }
+                continue;
+            }
+            segments.addLast(part);
+        }
+        return "/" + String.join("/", segments);
+    }
+
+    private static String decodePathSegment(String value) {
+        if (value.indexOf('%') < 0) {
+            return value;
+        }
+        try {
+            // URLDecoder treats '+' as a space; in a path it is a literal plus.
+            return URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8);
+        } catch (IllegalArgumentException e) {
+            return value;
         }
     }
 }

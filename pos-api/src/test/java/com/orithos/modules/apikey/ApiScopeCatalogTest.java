@@ -41,15 +41,51 @@ class ApiScopeCatalogTest {
     }
 
     @Test
-    void userAndPlatformSurfacesAreSessionOnly() {
-        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/auth/me"));
-        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/users/1"));
-        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/roles"));
+    void staffSurfacesUseTheIdentityModule() {
+        for (String segment : List.of("users", "roles", "permissions", "auth", "account")) {
+            assertEquals(Optional.of("identity"),
+                    ApiScopeCatalog.moduleForPath("/api/" + segment + "/example"));
+        }
+    }
+
+    @Test
+    void platformAndTokenAdministrationStaySessionOnly() {
         assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/api-tokens"));
         assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/platform/metrics"));
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/admin/tenants"));
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/tenant/sample-data/status"));
+        assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/users/1"));
+        assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/roles"));
+        assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/auth/me"));
+        assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/account/stores"));
         assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/products"));
         assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/settings/store"));
         assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/orders/1"));
+    }
+
+    @Test
+    void signInLifecyclePathsStaySessionOnly() {
+        for (String path : List.of(
+                "/api/auth/change-password", "/api/auth/logout",
+                "/api/auth/token/logout", "/api/auth/work-context")) {
+            assertTrue(ApiScopeCatalog.isSessionOnlyPath(path), path);
+        }
+        assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/auth/me"));
+        assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/auth/invite"));
+        assertFalse(ApiScopeCatalog.isSessionOnlyPath("/api/users"));
+    }
+
+    @Test
+    void normalisesDecoratedPathsBeforeClassifyingThem() {
+        assertEquals("identity", ApiScopeCatalog.moduleForPath("/api/%61uth/me").orElseThrow());
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/auth/work-context;v=1"));
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/auth/./work-context"));
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api//auth/work-context/"));
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/auth/work-context?x=1"));
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/auth/work%2Dcontext"));
+        assertTrue(ApiScopeCatalog.isSessionOnlyPath("/api/API-TOKENS".toLowerCase()));
+        assertEquals("/api/users/42", ApiScopeCatalog.normalizePath("/api/users/42/"));
+        assertEquals("/api/auth/me", ApiScopeCatalog.normalizePath("/api/auth/other/../me"));
     }
 
     @Test
@@ -64,7 +100,9 @@ class ApiScopeCatalogTest {
 
     @Test
     void scopeCatalogIsClosedAndValidated() {
-        assertEquals(22, ApiScopeCatalog.allScopeNames().size());
+        assertEquals(24, ApiScopeCatalog.allScopeNames().size());
+        assertTrue(ApiScopeCatalog.isValidScope("identity:read"));
+        assertTrue(ApiScopeCatalog.isValidScope("identity:write"));
         assertTrue(ApiScopeCatalog.isValidScope("catalog:read"));
         assertTrue(ApiScopeCatalog.isValidScope("settings:write"));
         assertFalse(ApiScopeCatalog.isValidScope("catalog:admin"));

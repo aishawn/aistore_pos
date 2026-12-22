@@ -20,31 +20,59 @@ final class ApiDocumentation {
     static final String DESCRIPTION = """
             Internal API for the Orithos POS store application.
 
-            Authentication: short-lived user session clients call POST /api/auth/token with a store
-            user's credentials and receive `accessToken` and `refreshToken` in the JSON envelope. Send
-            `Authorization: Bearer <accessToken>` on each request and refresh with
-            POST /api/auth/token/refresh. The web application's POST /api/auth/login route goes through
-            the Next.js BFF and sets HttpOnly session cookies instead of returning tokens in the body.
-            Public routes and service-token integration callbacks use their own credentials; operations
-            marked with an empty security requirement do not accept the store-user Bearer token.
+            WHICH CREDENTIAL DO I NEED?
+            The store API accepts two kinds of Bearer credential. They are not interchangeable.
 
-            Long-lived API tokens: a store administrator or a role with the integrations permission can
-            create a scoped token with POST /api/api-tokens, or in Settings → Account → Developer & API.
-            The raw `orithos_sk_...` value is shown once; send it
-            as `Authorization: Bearer orithos_sk_...`. Tokens are bound to one store and outlet, can
-            expire, and can be revoked immediately. Available scope modules are %s. Each module supports
-            `module:read` and `module:write`; a write scope includes reads. Operations that require
-            administrator access and token/account/staff/platform management need a signed-in store
-            user instead. The required scope for each operation is published as
-            `x-api-token-scope` (or `x-api-token-access: session-only`).
+            1. Store-user session token (JWT, short-lived). Sign in as an existing store user on the
+            store host:
+
+                curl -X POST https://<store>.orithos.com.au/api/auth/token \\
+                  -H "Content-Type: application/json" \\
+                  -d '{"username":"<existing-store-user>","password":"<password>"}'
+
+            The JSON envelope returns data.accessToken and data.refreshToken. Send
+            `Authorization: Bearer <accessToken>` and refresh with POST /api/auth/token/refresh.
+            After self-serve sign-up, POST /api/auth/bootstrap with the returned bootstrapToken
+            exchanges it for the same token pair on the store host. The browser route
+            POST /api/auth/login sets HttpOnly cookies on store hosts instead of returning JSON.
+            A store already has an owner (created by sign-up or provisioning) before you call
+            POST /api/users — sign in as that user to get the session token. There is no
+            "first user" bearer credential to guess, and the Developer & API token cannot mint one.
+
+            2. Scoped API token (`orithos_sk_...`, long-lived). A signed-in store user creates one in
+            Settings → Account → Developer & API, or with POST /api/api-tokens. The raw value is shown
+            once. Send `Authorization: Bearer orithos_sk_...`. Tokens are bound to one store and outlet,
+            can expire, and can be revoked immediately. Available scope modules are %s.
+            Each module supports `module:read` and `module:write` (write includes read). The required
+            scope for each operation is published as `x-api-token-scope`. Within a granted module an
+            API token acts with store-administrator authority, so grant write scopes deliberately.
+
+            Operations marked `x-api-token-access: session-only` accept ONLY the store-user session
+            token; an API token receives HTTP 403 with code 40302. These are platform and tenant
+            administration, API-token administration and sign-in lifecycle operations
+            (POST /api/auth/work-context, /api/auth/change-password and logout). Operations marked
+            `public` need no credential. Every other operation accepts either credential: a session
+            token still needs the user's store role permissions, while an API token needs its scope.
+            `x-api-token-access: unavailable` means an API token is rejected (HTTP 403, code 40303)
+            because the operation has no scope mapping.
+
+            Error guide: 40302 = the operation is session-only, use the accessToken from
+            POST /api/auth/token instead of the Developer & API token. 40301 = the API token is missing
+            the scope named in the message; create a new token with that scope (existing token scopes
+            cannot be edited). 40310 = the token belongs to a different store host.
+
+            The generated request samples use a descriptive placeholder per operation: an API token
+            operation shows the orithos_sk_ token to create in Developer & API, while a session-only
+            operation shows the accessToken to request from POST /api/auth/token.
 
             Rate limits: each API token defaults to 120 requests per minute and 10,000 requests per day.
             A store administrator can override those limits when creating the token. Exhausted limits
             return HTTP 429 with a Retry-After header and the usual JSON envelope.
 
             Scope and permissions: every request is limited to one store and outlet. User session tokens
-            keep the signed-in user's store role permissions; API tokens use their module scopes. Neither
-            credential can access another store's data.
+            keep the signed-in user's store role permissions; API tokens use their module scopes.
+            Neither credential can access another store's data. Public routes and service-token
+            integration callbacks use their own credentials.
 
             Response envelope: JSON responses use `{ code, message, data }`. A `code` of 0 means success.
             Business failures can return HTTP 200 with a non-zero `code`, so callers must check both the

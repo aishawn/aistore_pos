@@ -10,6 +10,7 @@ import com.orithos.security.AdminAccess;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
+import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -58,6 +59,15 @@ public class UserController {
         return ApiResult.ok(user);
     }
 
+    @Operation(
+            summary = "Create users",
+            description = "Creates a store user in the caller's store. Accepts either an API token with "
+                    + "identity:write or a signed-in store user session (administrator, or a role with "
+                    + "settings.users). The store already has an owner before this call: sign-up or "
+                    + "provisioning creates it. Sign in as that owner with POST /api/auth/token to get "
+                    + "data.accessToken, or have that owner create an API token with identity:write in "
+                    + "Settings → Account → Developer & API. A Developer & API token is not needed for "
+                    + "the first sign-in.")
     @PostMapping
     public ApiResult<User> create(@RequestBody CreateUserRequest req) {
         permissionAccess.requireUsersManager();

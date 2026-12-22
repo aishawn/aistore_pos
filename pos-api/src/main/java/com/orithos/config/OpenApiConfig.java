@@ -36,6 +36,7 @@ import java.util.Set;
 @Configuration
 public class OpenApiConfig {
     private static final String BEARER_SCHEME = "bearerAuth";
+    private static final String API_TOKEN_SCHEME = "apiTokenAuth";
     private static final Set<String> GENERIC_SUMMARIES = Set.of("List", "Get", "Create", "Update", "Delete");
     private static final Map<String, String> COMMON_FIELD_DESCRIPTIONS = Map.ofEntries(
             Map.entry("id", "Primary identifier."),
@@ -83,7 +84,9 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(apiInfo())
                 .servers(List.of(currentStoreServer()))
-                .components(new Components().addSecuritySchemes(BEARER_SCHEME, bearerScheme()))
+                .components(new Components()
+                        .addSecuritySchemes(BEARER_SCHEME, bearerScheme())
+                        .addSecuritySchemes(API_TOKEN_SCHEME, apiTokenScheme()))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME))
                 .tags(ApiDocumentation.swaggerTags());
     }
@@ -122,6 +125,7 @@ public class OpenApiConfig {
                 openApi.setComponents(new Components());
             }
             openApi.getComponents().addSecuritySchemes(BEARER_SCHEME, bearerScheme());
+            openApi.getComponents().addSecuritySchemes(API_TOKEN_SCHEME, apiTokenScheme());
             openApi.setTags(ApiDocumentation.swaggerTags());
             markPublicOperations(openApi);
             annotateApiTokenScopes(openApi);
@@ -186,12 +190,38 @@ public class OpenApiConfig {
     }
 
     private static SecurityScheme bearerScheme() {
-        return new SecurityScheme()
+        SecurityScheme scheme = new SecurityScheme()
                 .type(SecurityScheme.Type.HTTP)
                 .scheme("bearer")
-                .bearerFormat("JWT or orithos_sk_ API token")
-                .description("Store user access token from POST /api/auth/token, or a scoped token "
-                        + "created at POST /api/api-tokens (orithos_sk_...).");
+                .bearerFormat("JWT store-user access token")
+                .description("Short-lived store-user session token. Sign in as an existing store user with "
+                        + "POST /api/auth/token (store host) to receive data.accessToken, or exchange a "
+                        + "sign-up bootstrap token with POST /api/auth/bootstrap. Send it as "
+                        + "`Authorization: Bearer <accessToken>`. Session-only operations (platform and "
+                        + "tenant administration, API token management, and the sign-in lifecycle routes "
+                        + "POST /api/auth/work-context, /api/auth/change-password and /api/auth/logout) "
+                        + "accept only this credential. A session token keeps the signed-in user's store "
+                        + "role permissions.");
+        scheme.addExtension("x-scalar-secret-token", "<store-user accessToken from POST /api/auth/token>");
+        return scheme;
+    }
+
+    private static SecurityScheme apiTokenScheme() {
+        SecurityScheme scheme = new SecurityScheme()
+                .type(SecurityScheme.Type.HTTP)
+                .scheme("bearer")
+                .bearerFormat("orithos_sk_... scoped store API token")
+                .description("Long-lived scoped store API token. Create it while signed in at "
+                        + "Settings → Account → Developer & API or with POST /api/api-tokens; the raw "
+                        + "`orithos_sk_...` value is shown once. Send it as "
+                        + "`Authorization: Bearer orithos_sk_...`. Every operation that accepts an API "
+                        + "token publishes its required module scope as `x-api-token-scope`; write "
+                        + "includes read. Inside a granted module the token acts with store-administrator "
+                        + "authority. It cannot call session-only operations (HTTP 403, code 40302).")
+                ;
+        scheme.addExtension("x-scalar-secret-token",
+                "<orithos_sk_... from Settings → Account → Developer & API>");
+        return scheme;
     }
 
     /**
@@ -210,17 +240,39 @@ public class OpenApiConfig {
             item.readOperationsMap().forEach((method, operation) -> {
                 if (PublicApiRoutes.isPublic(probePath)) {
                     operation.addExtension("x-api-token-access", "public");
+                    operation.setSecurity(List.of());
                 } else if (ApiScopeCatalog.isSessionOnlyPath(probePath)) {
                     operation.addExtension("x-api-token-access", "session-only");
+                    operation.setSecurity(sessionOnlySecurity());
                 } else {
                     ApiScopeCatalog.moduleForPath(probePath).ifPresentOrElse(
-                            module -> operation.addExtension("x-api-token-scope",
-                                    ApiScopeCatalog.scopeName(module,
-                                            ApiScopeCatalog.isWriteMethod(method.name()))),
-                            () -> operation.addExtension("x-api-token-access", "unavailable"));
+                            module -> {
+                                operation.addExtension("x-api-token-scope",
+                                        ApiScopeCatalog.scopeName(module,
+                                                ApiScopeCatalog.isWriteMethod(method.name())));
+                                operation.setSecurity(apiTokenOrSessionSecurity());
+                            },
+                            () -> {
+                                operation.addExtension("x-api-token-access", "unavailable");
+                                operation.setSecurity(sessionOnlySecurity());
+                            });
                 }
             });
         });
+    }
+
+    /** Platform/token/sign-in lifecycle operations: a signed-in store user only. */
+    private static List<SecurityRequirement> sessionOnlySecurity() {
+        return List.of(new SecurityRequirement().addList(BEARER_SCHEME));
+    }
+
+    /**
+     * Module-scoped operations accept either credential. The API token scheme is
+     * listed first so generated code samples show the primary integration credential.
+     */
+    private static List<SecurityRequirement> apiTokenOrSessionSecurity() {
+        return List.of(new SecurityRequirement().addList(API_TOKEN_SCHEME),
+                new SecurityRequirement().addList(BEARER_SCHEME));
     }
 
     /** Documents the uniform error envelope and attaches the applicable error responses to each operation. */

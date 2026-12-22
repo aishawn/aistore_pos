@@ -46,6 +46,10 @@ class OpenApiConfigTest {
         paths.addPathItem("/api/sales/checkout", new PathItem().post(new Operation()));
         paths.addPathItem("/api/sales/{saleId}/refunds", new PathItem().post(new Operation()));
         paths.addPathItem("/api/auth/token", new PathItem().post(new Operation()));
+        paths.addPathItem("/api/auth/me", new PathItem().get(new Operation()));
+        paths.addPathItem("/api/auth/work-context", new PathItem().post(new Operation()));
+        paths.addPathItem("/api/users", new PathItem().get(new Operation()).post(new Operation()));
+        paths.addPathItem("/api/users/{id}", new PathItem().get(new Operation()).delete(new Operation()));
         paths.addPathItem("/api/public/version", new PathItem().get(new Operation()));
         paths.addPathItem("/api/auth/token/logout", new PathItem().post(new Operation()));
         paths.addPathItem("/api/integrations/shopfront/snapshot", new PathItem().get(new Operation()));
@@ -124,10 +128,29 @@ class OpenApiConfigTest {
         assertNotNull(openApi.getSecurity());
         assertTrue(openApi.getSecurity().stream()
                 .anyMatch(requirement -> requirement.containsKey("bearerAuth")));
+        assertNotNull(openApi.getComponents().getSecuritySchemes().get("apiTokenAuth"));
         assertTrue(openApi.getPaths().get("/api/auth/token").getPost().getSecurity().isEmpty());
         assertTrue(openApi.getPaths().get("/api/public/version").getGet().getSecurity().isEmpty());
-        assertNull(openApi.getPaths().get("/api/auth/token/logout").getPost().getSecurity());
-        assertNull(openApi.getPaths().get("/api/products").getGet().getSecurity());
+        assertEquals(java.util.List.of("bearerAuth"),
+                securitySchemeNames(openApi.getPaths().get("/api/auth/token/logout").getPost()));
+        assertEquals(java.util.List.of("bearerAuth"),
+                securitySchemeNames(openApi.getPaths().get("/api/auth/work-context").getPost()));
+        assertEquals(java.util.List.of("apiTokenAuth", "bearerAuth"),
+                securitySchemeNames(openApi.getPaths().get("/api/products").getGet()));
+        assertEquals("identity:write", openApi.getPaths().get("/api/users").getPost()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("identity:read", openApi.getPaths().get("/api/users").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("identity:read", openApi.getPaths().get("/api/auth/me").getGet()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("identity:write", openApi.getPaths().get("/api/users/{id}").getDelete()
+                .getExtensions().get("x-api-token-scope"));
+        assertEquals("session-only", openApi.getPaths().get("/api/auth/work-context").getPost()
+                .getExtensions().get("x-api-token-access"));
+        assertEquals(java.util.List.of("apiTokenAuth", "bearerAuth"),
+                securitySchemeNames(openApi.getPaths().get("/api/users").getPost()));
+        assertEquals(java.util.List.of("apiTokenAuth", "bearerAuth"),
+                securitySchemeNames(openApi.getPaths().get("/api/auth/me").getGet()));
         assertEquals("catalog:read", openApi.getPaths().get("/api/products").getGet()
                 .getExtensions().get("x-api-token-scope"));
         assertEquals("sales:write", openApi.getPaths().get("/api/sales/checkout").getPost()
@@ -195,6 +218,13 @@ class OpenApiConfigTest {
         assertFalse(openApi.getPaths().get("/api/public/version").getGet().getResponses()
                 .containsKey("429"));
         assertEquals(ApiDocumentation.TAGS.size(), openApi.getTags().size());
+    }
+
+    /** Flattens each alternative security requirement into the scheme name it uses. */
+    private static java.util.List<String> securitySchemeNames(Operation operation) {
+        return operation.getSecurity().stream()
+                .flatMap(requirement -> requirement.keySet().stream())
+                .toList();
     }
 
     @Test

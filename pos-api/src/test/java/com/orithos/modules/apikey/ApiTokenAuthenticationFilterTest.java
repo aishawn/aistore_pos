@@ -110,15 +110,112 @@ class ApiTokenAuthenticationFilterTest {
     }
 
     @Test
-    void userAndPlatformSurfacesRejectApiTokens() throws Exception {
+    void platformAndTokenAdministrationRejectApiTokens() throws Exception {
+        ApiToken token = token(5L, Set.of("catalog:read", "settings:write", "identity:write"));
+        when(tokenService.authenticate(RAW_TOKEN)).thenReturn(ApiTokenService.AuthResult.success(token));
+        when(rateLimiter.check(token)).thenReturn(allowed());
+        setTenant(5L);
+
+        for (String path : new String[] {"/api/api-tokens", "/api/platform/metrics", "/api/admin/tenants"}) {
+            MockFilterChain chain = new MockFilterChain();
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            SecurityContextHolder.clearContext();
+            filter.doFilter(request("GET", path), response, chain);
+
+            assertEquals(403, response.getStatus(), path);
+            assertTrue(response.getContentAsString().contains("\"code\":40302"), path);
+            assertNull(chain.getRequest(), path);
+        }
+    }
+
+    @Test
+    void identityScopeReadsStaffButReadCannotWrite() throws Exception {
+        ApiToken token = token(5L, Set.of("identity:read"));
+        when(tokenService.authenticate(RAW_TOKEN)).thenReturn(ApiTokenService.AuthResult.success(token));
+        when(rateLimiter.check(token)).thenReturn(allowed());
+        setTenant(5L);
+
+        MockFilterChain readChain = new MockFilterChain();
+        filter.doFilter(request("GET", "/api/users"), new MockHttpServletResponse(), readChain);
+        assertNotNull(readChain.getRequest());
+        assertEquals(9L, CurrentUser.get().id());
+        assertTrue(CurrentUser.get().apiToken());
+        assertTrue(CurrentUser.get().admin(),
+                "inside a granted module the API token has store-administrator authority");
+        assertEquals(5L, CurrentUser.get().vendorId());
+        assertEquals(77L, CurrentUser.get().outletId());
+
+        SecurityContextHolder.clearContext();
+        MockFilterChain writeChain = new MockFilterChain();
+        MockHttpServletResponse writeResponse = new MockHttpServletResponse();
+        filter.doFilter(request("POST", "/api/users"), writeResponse, writeChain);
+        assertEquals(403, writeResponse.getStatus());
+        assertTrue(writeResponse.getContentAsString().contains("\"code\":40301"));
+        assertTrue(writeResponse.getContentAsString().contains("identity:write"));
+        assertNull(writeChain.getRequest());
+    }
+
+    @Test
+    void developerTokenWithoutIdentityScopeIsToldWhichScopeToGrant() throws Exception {
         ApiToken token = token(5L, Set.of("catalog:read", "settings:write"));
         when(tokenService.authenticate(RAW_TOKEN)).thenReturn(ApiTokenService.AuthResult.success(token));
         when(rateLimiter.check(token)).thenReturn(allowed());
         setTenant(5L);
 
-        MockFilterChain chain = new MockFilterChain();
         MockHttpServletResponse response = new MockHttpServletResponse();
-        filter.doFilter(request("GET", "/api/users"), response, chain);
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(request("GET", "/api/auth/me"), response, chain);
+
+        assertEquals(403, response.getStatus());
+        assertTrue(response.getContentAsString().contains("\"code\":40301"));
+        assertTrue(response.getContentAsString().contains("identity:read"));
+        assertNull(chain.getRequest());
+    }
+
+    @Test
+    void identityScopeReachesCurrentUserProfile() throws Exception {
+        ApiToken token = token(5L, Set.of("identity:read"));
+        when(tokenService.authenticate(RAW_TOKEN)).thenReturn(ApiTokenService.AuthResult.success(token));
+        when(rateLimiter.check(token)).thenReturn(allowed());
+        setTenant(5L);
+
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(request("GET", "/api/auth/me"), new MockHttpServletResponse(), chain);
+
+        assertNotNull(chain.getRequest());
+        assertEquals(9L, CurrentUser.get().id());
+    }
+
+    @Test
+    void signInLifecyclePathsStaySessionOnlyEvenWithIdentityWrite() throws Exception {
+        ApiToken token = token(5L, Set.of("identity:write"));
+        when(tokenService.authenticate(RAW_TOKEN)).thenReturn(ApiTokenService.AuthResult.success(token));
+        when(rateLimiter.check(token)).thenReturn(allowed());
+        setTenant(5L);
+
+        for (String path : new String[] {"/api/auth/work-context", "/api/auth/change-password",
+                "/api/auth/logout", "/api/auth/token/logout"}) {
+            SecurityContextHolder.clearContext();
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            MockFilterChain chain = new MockFilterChain();
+            filter.doFilter(request("POST", path), response, chain);
+
+            assertEquals(403, response.getStatus(), path);
+            assertTrue(response.getContentAsString().contains("\"code\":40302"), path);
+            assertNull(chain.getRequest(), path);
+        }
+    }
+
+    @Test
+    void decoratedSessionOnlyPathCannotBypassTheSessionOnlyCheck() throws Exception {
+        ApiToken token = token(5L, Set.of("identity:write"));
+        when(tokenService.authenticate(RAW_TOKEN)).thenReturn(ApiTokenService.AuthResult.success(token));
+        when(rateLimiter.check(token)).thenReturn(allowed());
+        setTenant(5L);
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(request("POST", "/api/auth/work-context;v=1"), response, chain);
 
         assertEquals(403, response.getStatus());
         assertTrue(response.getContentAsString().contains("\"code\":40302"));

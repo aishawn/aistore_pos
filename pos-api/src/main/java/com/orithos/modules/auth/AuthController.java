@@ -136,8 +136,13 @@ public class AuthController {
      */
     @Operation(
             summary = "Issue API access tokens",
-            description = "Returns accessToken and refreshToken in the JSON envelope for scripts. "
-                    + "Call it on a store host; the browser route POST /api/auth/login sets session cookies instead.")
+            description = "Signs in an EXISTING store user and returns data.accessToken and "
+                    + "data.refreshToken in the JSON envelope. This is the store-user session token used "
+                    + "for session-only operations (for example /api/auth/me, /api/auth/work-context and "
+                    + "/api/api-tokens); it is not a Developer & API `orithos_sk_...` token. Call it on a "
+                    + "store host; the browser route POST /api/auth/login sets session cookies instead. "
+                    + "After sign-up, POST /api/auth/bootstrap exchanges the one-time bootstrapToken for "
+                    + "the same token pair.")
     @PostMapping("/token")
     public ApiResult<TokenResponse> apiToken(@Valid @RequestBody LoginRequest req) {
         ApiResult<TokenResponse> result = login(req);

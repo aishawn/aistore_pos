@@ -152,11 +152,13 @@ function DeveloperApiPanel() {
         <div className="max-w-2xl">
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Developer &amp; API</h2>
           <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
-            Call this store&apos;s internal API from a script or integration. Long-running integrations
-            should use a scoped API token; short-lived scripts can exchange a store user&apos;s credentials
-            for a session token at <code className="text-[var(--oh-text)]">POST /api/auth/token</code>.
+            Call this store&apos;s internal API from a script, integration or mobile client. Long-running
+            integrations should use a scoped API token; scripts and user-facing clients that need the
+            signed-in user&apos;s own role exchange an existing store user&apos;s credentials for a
+            short-lived session token at <code className="text-[var(--oh-text)]">POST /api/auth/token</code>.
             Store scope applies to every request; session tokens keep role permissions, while API tokens
-            use their module scopes. Replace{" "}
+            use their module scopes. Inside a module an API token is granted, it acts with
+            store-administrator authority. Replace{" "}
             <code className="text-[var(--oh-text)]">&lt;store-host&gt;</code> with the host shown in your
             browser&apos;s address bar.
           </p>
@@ -180,7 +182,8 @@ function DeveloperApiPanel() {
           <h3 className="text-sm font-semibold text-[var(--oh-text)]">Get a short-lived session token</h3>
           <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-6 text-[var(--oh-muted)]">
             <li>
-              Create a dedicated store user in{" "}
+              Every store already has an owner account from sign-up or provisioning — sign in as that user
+              first. Create a dedicated store user in{" "}
               <Link href="/settings/users" className="font-semibold text-[var(--oh-primary)] underline">
                 Settings → Users
               </Link>{" "}
@@ -225,8 +228,10 @@ function DeveloperApiPanel() {
               10,000 requests per day.
             </li>
             <li>
-              Administrator-only operations and account, staff and platform management require a
-              signed-in user; they are not available to API tokens.
+              Staff management is available to API tokens through the{" "}
+              <strong className="font-semibold">Users, roles &amp; sign-in</strong> scope. Platform and tenant
+              administration, API-token management and the sign-in lifecycle routes (work context, change
+              password, logout) require a signed-in user session token; an API token receives 40302 there.
             </li>
             <li>
               The browser sign-in route <code className="text-[var(--oh-text)]">POST /api/auth/login</code> sets

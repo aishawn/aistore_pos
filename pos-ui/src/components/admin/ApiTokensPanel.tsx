@@ -143,6 +143,14 @@ export function ApiTokensPanel() {
     });
   }
 
+  function selectAllScopes() {
+    setSelectedScopes(new Set(groups.flatMap((group) => [group.readScope, group.writeScope])));
+  }
+
+  function clearScopes() {
+    setSelectedScopes(new Set());
+  }
+
   async function createToken(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!name.trim()) {
@@ -270,7 +278,8 @@ export function ApiTokensPanel() {
           <p className="mt-1 text-sm leading-6 text-[var(--oh-muted)]">
             Long-running integrations can use a dedicated token instead of a user password. Each token is
             bound to this store and your current outlet, can be limited by scope, and can be revoked at
-            any time. The full value is shown once.
+            any time. The full value is shown once. Inside a module you grant, the token acts with
+            store-administrator authority, so give it only the scopes it needs.
           </p>
         </div>
         <span className="rounded-full bg-[var(--oh-surface-elevated)] px-2.5 py-1 text-xs font-semibold text-[var(--oh-muted)]">
@@ -344,7 +353,25 @@ export function ApiTokensPanel() {
             Scopes
           </legend>
           <p className="mt-1 text-xs leading-5 text-[var(--oh-muted)]">
-            Write includes read. Select only the modules this integration needs.
+            Write includes read. Select only the modules this integration needs, or use{" "}
+            <button
+              type="button"
+              onClick={selectAllScopes}
+              className="font-semibold text-[var(--oh-primary)] underline"
+            >
+              Select all permissions
+            </button>{" "}
+            for a development client.{" "}
+            <button
+              type="button"
+              onClick={clearScopes}
+              className="font-semibold text-[var(--oh-primary)] underline"
+            >
+              Clear
+            </button>
+            . API tokens never cover platform or tenant administration, API-token management, or the
+            sign-in lifecycle routes (work context, password change, logout) — those need a signed-in user
+            session token.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {groups.map((group) => (
