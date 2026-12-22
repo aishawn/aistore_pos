@@ -6,15 +6,12 @@ SELECT pg_advisory_xact_lock(731245, 21903);
 ALTER TABLE outlet
     ADD COLUMN IF NOT EXISTS workspace_mode VARCHAR(16) NOT NULL DEFAULT 'POS_ENABLED';
 
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint WHERE conname = 'ck_outlet_workspace_mode'
-    ) THEN
-        ALTER TABLE outlet
-            ADD CONSTRAINT ck_outlet_workspace_mode
-            CHECK (workspace_mode IN ('AI_ONLY', 'POS_ENABLED'));
-    END IF;
-END $$;
+-- Spring's script runner splits statements itself; keep this idempotent
+-- without a dollar-quoted DO block (PostgreSQL rejects the split fragment).
+ALTER TABLE outlet
+    DROP CONSTRAINT IF EXISTS ck_outlet_workspace_mode;
+ALTER TABLE outlet
+    ADD CONSTRAINT ck_outlet_workspace_mode
+    CHECK (workspace_mode IN ('AI_ONLY', 'POS_ENABLED'));
 
 COMMIT;
