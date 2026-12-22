@@ -4,6 +4,7 @@ import com.orithos.common.ApiResult;
 import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
+import com.orithos.security.AdminAccess;
 import com.orithos.security.PermissionAccess;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
@@ -16,10 +17,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Read-only dashboard entry for the retail-platform shadow run.
+ * Read-only administrator benchmark for the retail-platform shadow run.
  *
- * <p>Gated by the existing {@code stock.replenishment} permission so no new
- * permission row or migration is required. The endpoint never writes.
+ * <p>Platform pricing and replenishment comparisons are admin-only. The
+ * operations ordering path is the native replenishment workspace, while price
+ * review is the native price-suggestions queue. The endpoint never writes.
  */
 @RestController
 @RequestMapping("/api/ai/retail")
@@ -41,6 +43,7 @@ public class RetailShadowController {
     @GetMapping("/shadow")
     public ApiResult<RetailShadowDtos.Snapshot> shadow(
             @RequestParam(name = "refresh", defaultValue = "false") boolean refresh) {
+        AdminAccess.requireAdmin();
         permissions.requirePermission("stock.replenishment");
         TenantContext context = tenantFactory.fromSecurity();
         return ApiResult.ok(service.snapshot(context.vendorId(), context.currentOutletId(), refresh));
