@@ -33,14 +33,21 @@ import java.util.UUID;
 public class StoreSalesForecastService {
     private static final Logger log = LoggerFactory.getLogger(StoreSalesForecastService.class);
     private static final int MAX_HORIZON_DAYS = 90;
-    private static final int MAX_LOOKBACK_DAYS = 730;
+    private static final int MAX_LOOKBACK_DAYS = 1200;
+    private static final int LOOKBACK_WARMUP_DAYS = 90;
     private static final int RECENT_CATEGORY_DAYS = 28;
     private static final int MAX_CATEGORY_ROWS = 6;
-    private static final List<String> LIMITATIONS = List.of(
-            "No public holiday, school holiday, event or promotion calendar is applied; only explicit store closures in the Orithos trading calendar become zero forecast days.",
-            "No annual seasonality or growth trend is fitted. The median is the average of the last four non-closed observations for each weekday.",
+    private static final List<String> LIMITATIONS_LEGACY = List.of(
+            "No public holiday, school holiday, event or promotion calendar is applied; only explicit store closures in the Orithos trading calendar become zero forecast days. Annual season and holiday features start once at least 365 completed days are available.",
+            "No annual seasonality or growth trend is fitted in the fallback. The median is the average of the last four non-closed observations for each weekday.",
             "Daily and horizon planning bounds are heuristic upper ranges based on recent rolling-origin errors; they are not guarantees and are not additive across days.",
-            "Net sales are ex-GST AUD from reportable Orithos ledger sales. Units are net sold quantity, forecast independently of revenue.",
+            "Retail net sales excludes configured non-merchandise/accounting ledger lines; raw ledger values remain available for reconciliation. Units are net sold quantity, forecast independently of revenue.",
+            "Today is still in progress and is excluded from both training and the completed-day accuracy check.");
+    private static final List<String> LIMITATIONS_SEASONAL = List.of(
+            "Retail net sales excludes configured non-merchandise/accounting ledger lines; raw ledger values remain available for reconciliation. No promotion, school-holiday, weather, event, price or stockout features are applied.",
+            "Net sales uses a recency-weighted ridge model with weekday, a smooth annual harmonic and VIC public-holiday type effects. Units use the recent four-week same-weekday average. Explicit closures are zero; no long-term growth trend is extrapolated.",
+            "Daily and horizon planning bounds are heuristic upper ranges from rolling weekly-origin residuals; they are not guarantees and are not additive across days.",
+            "Retail net sales and units are ex-GST AUD from reportable Orithos ledger lines; units are forecast independently of revenue.",
             "Today is still in progress and is excluded from both training and the completed-day accuracy check.");
     private static final String MODEL_NOTE =
             "Store-level net revenue and units forecast; independent of per-SKU replenishment.";
@@ -52,11 +59,12 @@ public class StoreSalesForecastService {
 
     public StoreSalesForecastService(JdbcTemplate jdbc, BusinessTimezoneService businessTimezone,
                                      ObjectMapper mapper,
-                                     @Value("${app.ai.forecast.max-history-days:365}") int maxHistoryDays) {
+                                     @Value("${app.ai.forecast.store-sales.max-history-days:1004}") int maxHistoryDays) {
         this.jdbc = jdbc;
         this.businessTimezone = businessTimezone;
         this.mapper = mapper;
-        this.maxHistoryDays = Math.max(StoreSalesForecastEngine.MIN_HISTORY_DAYS, Math.min(maxHistoryDays, MAX_LOOKBACK_DAYS));
+        this.maxHistoryDays = Math.max(StoreSalesForecastEngine.MIN_HISTORY_DAYS,
+                Math.min(maxHistoryDays, MAX_LOOKBACK_DAYS - LOOKBACK_WARMUP_DAYS));
     }
 
     public StoreSalesForecastDtos.Response forecast(TenantContext tenant, int requestedHorizon) {
@@ -75,7 +83,10 @@ public class StoreSalesForecastService {
         ZoneId zone = businessTimezone.zoneForVendor(vendorId);
         LocalDate today = businessTimezone.today(vendorId);
         LocalDate completeThrough = today.minusDays(1);
-        int lookbackDays = Math.min(MAX_LOOKBACK_DAYS, Math.max(maxHistoryDays, 364 + horizonDays));
+        // Load a warm-up buffer before the modelled window. The service then
+        // keeps the last maxHistoryDays completed dates so 7d and 28d see the
+        // same training window (and the backtest can use identical origins).
+        int lookbackDays = Math.min(MAX_LOOKBACK_DAYS, maxHistoryDays + LOOKBACK_WARMUP_DAYS);
         LocalDate loadedFrom = today.minusDays(lookbackDays - 1L);
 
         Map<LocalDate, DailyRow> loaded = loadDailyRows(tenant, loadedFrom, today);
@@ -109,6 +120,10 @@ public class StoreSalesForecastService {
         LocalDate horizonStart = completeThrough.plusDays(1);
         LocalDate horizonEnd = horizonStart.plusDays(horizonDays - 1L);
         Set<LocalDate> closures = tradingClosures(tenant, loadedFrom, horizonEnd);
+        boolean seasonal = modelDates.size() >= StoreSalesSeasonalForecastEngine.MIN_SEASONAL_HISTORY_DAYS;
+        String modelName = seasonal ? StoreSalesSeasonalForecastEngine.MODEL : StoreSalesForecastEngine.MODEL;
+        String modelVersion = seasonal ? StoreSalesSeasonalForecastEngine.MODEL_VERSION : StoreSalesForecastEngine.MODEL_VERSION;
+        List<String> limitations = seasonal ? LIMITATIONS_SEASONAL : LIMITATIONS_LEGACY;
         String sourceVersion = loadSourceVersion(tenant);
         String timezone = zone.getId();
         Instant generatedAt = Instant.now();
@@ -121,17 +136,23 @@ public class StoreSalesForecastService {
 
         if (modelDates.size() < StoreSalesForecastEngine.MIN_HISTORY_DAYS) {
             return new StoreSalesForecastDtos.Response(
-                    "INSUFFICIENT_HISTORY", StoreSalesForecastEngine.MODEL, StoreSalesForecastEngine.MODEL_VERSION,
+                    "INSUFFICIENT_HISTORY", modelName, modelVersion,
                     sourceVersion, "AUD", timezone, generatedAt, completeThrough, horizonStart, horizonEnd,
                     horizonDays, modelDates.size(), "INSUFFICIENT_HISTORY", "LOW",
                     chartHistory, todaySales, List.of(), List.of(), List.of(), null,
                     new StoreSalesForecastDtos.Backtest(0, StoreSalesForecastEngine.MIN_BACKTEST_TRAIN_DAYS,
                             null, null, emptyMetric(), emptyMetric()),
-                    emptyComparisons(horizonStart, horizonEnd), LIMITATIONS);
+                    emptyComparisons(horizonStart, horizonEnd), limitations);
         }
 
-        StoreSalesForecastEngine.Computation computation = StoreSalesForecastEngine.compute(
-                modelDates, revenue, units, closures, horizonDays);
+        StoreSalesForecastEngine.Computation computation;
+        if (seasonal) {
+            Map<LocalDate, String> holidayTypes = publicHolidayTypes(modelDates.getFirst(), horizonEnd);
+            computation = StoreSalesSeasonalForecastEngine.compute(modelDates, revenue, units, closures, holidayTypes,
+                    horizonDays, StoreSalesSeasonalForecastEngine.configForOutlet(outletId));
+        } else {
+            computation = StoreSalesForecastEngine.compute(modelDates, revenue, units, closures, horizonDays);
+        }
         boolean incompleteTax = missingTaxDays > 0;
         String dataQuality = incompleteTax ? "INCOMPLETE" : "VALID";
         String confidence = incompleteTax ? "LOW"
@@ -143,14 +164,14 @@ public class StoreSalesForecastService {
                 allCompleted, computation.forecast(), computation.totals());
 
         StoreSalesForecastDtos.Response response = new StoreSalesForecastDtos.Response(
-                "VALID", StoreSalesForecastEngine.MODEL, StoreSalesForecastEngine.MODEL_VERSION, sourceVersion,
+                "VALID", modelName, modelVersion, sourceVersion,
                 "AUD", timezone, generatedAt, completeThrough, horizonStart, horizonEnd, horizonDays,
                 modelDates.size(), dataQuality, confidence, chartHistory, todaySales,
                 computation.forecast(), computation.weeks(), categories, computation.totals(),
-                computation.backtest(), comparisons, LIMITATIONS);
+                computation.backtest(), comparisons, limitations);
         persistSnapshot(tenant, response, modelDates.size());
-        log.info("Store sales forecast vendorId={} outletId={} horizonDays={} historyDays={} missingTaxDays={} quality={} confidence={}",
-                vendorId, outletId, horizonDays, modelDates.size(), missingTaxDays, dataQuality, confidence);
+        log.info("Store sales forecast vendorId={} outletId={} horizonDays={} historyDays={} missingTaxDays={} quality={} confidence={} model={}",
+                vendorId, outletId, horizonDays, modelDates.size(), missingTaxDays, dataQuality, confidence, modelName);
         return response;
     }
 
@@ -160,23 +181,38 @@ public class StoreSalesForecastService {
         jdbc.query("""
                 WITH sale_days AS (
                     SELECT s.id,
-                           s.total_price,
-                           s.total_tax,
-                           s.source_system,
                            COALESCE(s.business_date, DATE(s.local_sold_at),
                                     DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) AS business_date,
-                           line.line_count,
-                           line.missing_tax_count,
-                           line.tax,
-                           line.units
+                           (s.total_price - COALESCE(line.excluded_gross, 0)) AS retail_gross,
+                           COALESCE(line.units, 0) AS units,
+                           CASE
+                               WHEN COALESCE(line.total_line_count, 0) > 0
+                                    AND COALESCE(line.retail_line_count, 0) = 0 THEN 0
+                               WHEN s.source_system = 'shopfront'
+                                    AND COALESCE(line.retail_line_count, 0) > 0
+                                    AND COALESCE(line.missing_tax_count, 0) = 0
+                                   THEN COALESCE(line.tax, 0)
+                               ELSE (COALESCE(s.total_tax, 0) - COALESCE(line.excluded_tax, 0))
+                           END AS tax_used,
+                           CASE
+                               WHEN COALESCE(line.total_line_count, 0) = 0 AND s.total_tax IS NULL THEN 1
+                               WHEN COALESCE(line.retail_line_count, 0) > 0
+                                    AND COALESCE(line.missing_tax_count, 0) > 0 THEN 1
+                               ELSE 0
+                           END AS tax_missing
                     FROM sale s
                     JOIN outlet o ON o.id = s.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
                     LEFT JOIN LATERAL (
-                        SELECT COUNT(*) AS line_count,
-                               SUM(si.tax) AS tax,
-                               COUNT(*) FILTER (WHERE si.tax IS NULL) AS missing_tax_count,
-                               COALESCE(SUM(si.quantity), 0) AS units
+                        SELECT COUNT(*) AS total_line_count,
+                               COUNT(*) FILTER (WHERE ex.product_id IS NULL) AS retail_line_count,
+                               COUNT(*) FILTER (WHERE ex.product_id IS NULL AND si.tax IS NULL) AS missing_tax_count,
+                               SUM(si.tax) FILTER (WHERE ex.product_id IS NULL) AS tax,
+                               COALESCE(SUM(si.quantity) FILTER (WHERE ex.product_id IS NULL), 0) AS units,
+                               COALESCE(SUM(si.total_price) FILTER (WHERE ex.product_id IS NOT NULL), 0) AS excluded_gross,
+                               COALESCE(SUM(si.tax) FILTER (WHERE ex.product_id IS NOT NULL), 0) AS excluded_tax
                         FROM sale_item si
+                        LEFT JOIN ai_forecast_target_exclusion ex
+                               ON ex.outlet_id = si.outlet_id AND ex.product_id = si.product_id
                         WHERE si.sale_id = s.id AND si.outlet_id = s.outlet_id
                     ) line ON TRUE
                     WHERE s.outlet_id = ?
@@ -185,13 +221,10 @@ public class StoreSalesForecastService {
                                    DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) BETWEEN ? AND ?
                 )
                 SELECT business_date,
-                       COALESCE(SUM(total_price), 0)::double precision AS revenue,
-                       COALESCE(SUM(COALESCE(
-                           CASE WHEN source_system = 'shopfront' AND line_count > 0 AND missing_tax_count = 0
-                                THEN tax END, total_tax, 0)), 0)::double precision AS tax,
+                       COALESCE(SUM(retail_gross), 0)::double precision AS revenue,
+                       COALESCE(SUM(tax_used), 0)::double precision AS tax,
                        COALESCE(SUM(units), 0)::double precision AS units,
-                       COALESCE(SUM(CASE WHEN total_tax IS NULL
-                                          AND (line_count = 0 OR missing_tax_count > 0) THEN 1 ELSE 0 END), 0) AS tax_missing_sales
+                       COALESCE(SUM(tax_missing), 0) AS tax_missing_sales
                 FROM sale_days
                 GROUP BY business_date
                 ORDER BY business_date
@@ -200,6 +233,23 @@ public class StoreSalesForecastService {
                         rs.getLong("tax_missing_sales"))),
                 zone, tenant.vendorId(), tenant.requireOutletId(), zone, from, to);
         return rows;
+    }
+
+    /**
+     * VIC public holidays used as model features. An absent future row simply
+     * means no holiday dummy for that date; the annual harmonic and weekday
+     * terms still apply.
+     */
+    private Map<LocalDate, String> publicHolidayTypes(LocalDate from, LocalDate to) {
+        Map<LocalDate, String> types = new HashMap<>();
+        jdbc.query("""
+                SELECT calendar_date, holiday_type
+                FROM ai_forecast_public_holiday
+                WHERE jurisdiction = 'VIC' AND calendar_date BETWEEN ? AND ?
+                ORDER BY calendar_date
+                """, (RowCallbackHandler) rs -> types.putIfAbsent(
+                        rs.getDate("calendar_date").toLocalDate(), rs.getString("holiday_type")), from, to);
+        return types;
     }
 
     private List<StoreSalesForecastDtos.CategoryContribution> categoryContributions(
@@ -212,10 +262,13 @@ public class StoreSalesForecastService {
                 FROM sale s
                 JOIN outlet o ON o.id = s.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
                 JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                LEFT JOIN ai_forecast_target_exclusion ex
+                       ON ex.outlet_id = si.outlet_id AND ex.product_id = si.product_id
                 LEFT JOIN product p ON p.id = si.product_id AND p.outlet_id = s.outlet_id AND p.deleted_at IS NULL
                 LEFT JOIN category c ON c.id = p.category_id AND c.outlet_id = s.outlet_id
                 WHERE s.outlet_id = ?
                   AND (s.status = 'COMPLETED' OR s.status = 'INCOMPLETE')
+                  AND ex.product_id IS NULL
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
                                DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) BETWEEN ? AND ?
                 GROUP BY COALESCE(c.name, 'Uncategorised')

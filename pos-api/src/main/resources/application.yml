@@ -192,6 +192,9 @@ app:
       service-token: ${AI_FORECAST_SERVICE_TOKEN:}
       read-timeout-ms: ${AI_FORECAST_READ_TIMEOUT_MS:190000}
       max-history-days: ${AI_FORECAST_MAX_HISTORY_DAYS:365}
+      store-sales:
+        # Store-level outlook: ~2.75 years so the seasonal model sees multiple annual cycles.
+        max-history-days: ${AI_FORECAST_STORE_SALES_MAX_HISTORY_DAYS:1004}
       max-products: ${AI_FORECAST_MAX_PRODUCTS:2000}
     retail:
       # Read-only cards fed by the retail platform shadow run (via the AI gateway).

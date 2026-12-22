@@ -183,11 +183,11 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
         <section aria-labelledby="sales-forecast-title" className="relative overflow-hidden rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[0_10px_36px_rgba(28,43,69,0.04)] md:p-6">
           <span aria-hidden="true" className="absolute inset-x-0 top-0 h-1 bg-[var(--oh-primary)]" />
           <div className="flex items-center justify-between gap-3">
-            <h2 id="sales-forecast-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--oh-muted)]">Net sales forecast</h2>
+            <h2 id="sales-forecast-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--oh-muted)]">Retail net sales forecast</h2>
             <span className="rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--oh-muted)]">P50 median</span>
           </div>
           <p className="mt-4 text-3xl font-semibold tracking-[-0.04em] text-[var(--oh-text)] tabular-nums md:text-4xl">{money(totals.netRevenue.p50, data.currency)}</p>
-          <p className="mt-1.5 text-sm text-[var(--oh-muted)]">Ex GST · {range}</p>
+          <p className="mt-1.5 text-sm text-[var(--oh-muted)]">Retail trading ex GST · {range}</p>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--oh-border)] pt-3 text-xs">
             <span className="text-[var(--oh-muted)]">P90 upper planning bound</span>
             <span className="font-semibold text-[var(--oh-text)] tabular-nums">Up to {money(totals.netRevenue.p90, data.currency)}</span>
@@ -324,7 +324,7 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
           <div>
             <h2 id="forecast-method-title" className="text-base font-semibold text-[var(--oh-text)]">How this forecast is made</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
-              Net sales and units are forecast separately for this store. The median averages the last four observed values for the same weekday, skipping explicit closed days. It does not reuse per-product replenishment P50/P90 values.
+              Net sales uses a recency-weighted seasonal ridge model with weekday, a smooth annual harmonic and store-specific VIC public-holiday effects. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
             </p>
           </div>
         </div>
@@ -356,7 +356,7 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
               </div>
               <div>
                 <dt className="text-xs text-[var(--oh-muted)]">Currency & basis</dt>
-                <dd className="mt-1 text-sm font-medium text-[var(--oh-text)]">{data.currency} · net sales ex GST</dd>
+                <dd className="mt-1 text-sm font-medium text-[var(--oh-text)]">{data.currency} · retail net sales ex GST</dd>
               </div>
             </dl>
             <div className="mt-5 rounded-xl bg-[var(--oh-surface)] p-3.5">

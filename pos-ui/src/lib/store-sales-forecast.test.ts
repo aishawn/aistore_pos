@@ -4,8 +4,8 @@ import { isValidHorizon, normalizeStoreSalesForecast } from "./store-sales-forec
 
 const validPayload = {
   status: "VALID",
-  model: "weekday_mean_4w_v1",
-  modelVersion: "store-weekly-1",
+  model: "store_weekday_seasonal_ridge_v2",
+  modelVersion: "store-weekly-2",
   currency: "AUD",
   timezone: "Australia/Melbourne",
   generatedAt: "2026-12-22T06:30:00Z",

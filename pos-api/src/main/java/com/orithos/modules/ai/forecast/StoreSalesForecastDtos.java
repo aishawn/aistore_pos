@@ -9,9 +9,10 @@ import java.util.List;
 /**
  * Store-level demand outlook for Reports and the Dashboard card.
  *
- * <p>Revenue is net of GST in the store currency. Units are net sold quantity
- * from the same reportable sale lines. Both targets are forecast independently;
- * neither is derived from individual-product forecasts.</p>
+ * <p>Revenue is retail trading net sales ex GST in the store currency:
+ * configured non-merchandise/accounting ledger lines are excluded. Units are
+ * net sold quantity from the same retail lines. Both targets are forecast
+ * independently; neither is derived from individual-product forecasts.</p>
  */
 public final class StoreSalesForecastDtos {
     private StoreSalesForecastDtos() { }
@@ -19,7 +20,7 @@ public final class StoreSalesForecastDtos {
     public record Response(
             @Schema(description = "VALID when a numeric outlook is available; INSUFFICIENT_HISTORY otherwise.")
             String status,
-            @Schema(description = "Transparent store-level baseline model identifier.")
+            @Schema(description = "Transparent store-level model identifier.")
             String model,
             @Schema(description = "Model revision.")
             String modelVersion,
@@ -68,7 +69,7 @@ public final class StoreSalesForecastDtos {
     public record DailyHistory(
             @Schema(description = "Store business date.")
             LocalDate date,
-            @Schema(description = "Observed net sales excluding GST.")
+            @Schema(description = "Observed retail trading net sales excluding GST; non-merchandise ledger lines excluded.")
             double netRevenue,
             @Schema(description = "Observed net units sold.")
             double units
@@ -77,7 +78,7 @@ public final class StoreSalesForecastDtos {
     public record TodaySales(
             @Schema(description = "Current store business date.")
             LocalDate date,
-            @Schema(description = "Net sales so far today; not a completed day.")
+            @Schema(description = "Retail trading net sales so far today; not a completed day.")
             double netRevenueSoFar,
             @Schema(description = "Net units so far today; not a completed day.")
             double unitsSoFar
