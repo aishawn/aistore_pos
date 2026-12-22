@@ -14,6 +14,7 @@ import com.orithos.modules.user.entity.User;
 import com.orithos.modules.vendor.Vendor;
 import com.orithos.modules.vendor.VendorMapper;
 import com.orithos.modules.workspace.SignupIntent;
+import com.orithos.modules.workspace.AiTrialService;
 import com.orithos.modules.workspace.WorkspaceMode;
 import com.orithos.security.AccountTokenStore;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -41,6 +43,7 @@ public class TenantProvisionService {
     private final TenantSlugParser slugParser;
     private final TenantProperties tenantProperties;
     private final AccountTokenStore accountTokenStore;
+    private final AiTrialService aiTrialService;
 
     public TenantProvisionService(VendorMapper vendorMapper,
                                   OutletMapper outletMapper,
@@ -50,7 +53,8 @@ public class TenantProvisionService {
                                   RegisterMapper registerMapper,
                                   TenantSlugParser slugParser,
                                   TenantProperties tenantProperties,
-                                  AccountTokenStore accountTokenStore) {
+                                  AccountTokenStore accountTokenStore,
+                                  AiTrialService aiTrialService) {
         this.vendorMapper = vendorMapper;
         this.outletMapper = outletMapper;
         this.userService = userService;
@@ -60,6 +64,7 @@ public class TenantProvisionService {
         this.slugParser = slugParser;
         this.tenantProperties = tenantProperties;
         this.accountTokenStore = accountTokenStore;
+        this.aiTrialService = aiTrialService;
     }
 
     public record ProvisionRequest(
@@ -182,6 +187,7 @@ public class TenantProvisionService {
             if (aiOnly) {
                 outletMapper.updateWorkspaceMode(outlet.getId(), vendor.getId(), WorkspaceMode.AI_ONLY.name());
                 outlet.setWorkspaceMode(WorkspaceMode.AI_ONLY.name());
+                aiTrialService.createForAiSignup(outlet.getId(), vendor.getId(), Instant.now());
             }
             if (firstOutlet == null) firstOutlet = outlet;
             if (!aiOnly) {

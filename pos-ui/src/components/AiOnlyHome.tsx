@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
+import { api } from "@/lib/api";
 
 const ADVICE_LINKS = [
   {
@@ -25,8 +28,23 @@ const ADVICE_LINKS = [
   },
 ] as const;
 
+type TrialState = {
+  status: "NOT_STARTED" | "TRIAL" | "EXPIRED" | string;
+  trialEndsAt?: string | null;
+  daysRemaining?: number | null;
+  canUseAi?: boolean;
+};
+
 export function AiOnlyHome() {
   const { user } = useAuth();
+  const [trial, setTrial] = useState<TrialState | null>(null);
+  useEffect(() => {
+    let active = true;
+    void api.get<{ trial?: TrialState | null }>("/api/workspace/state")
+      .then((state) => { if (active) setTrial(state.trial ?? null); })
+      .catch(() => { if (active) setTrial(null); });
+    return () => { active = false; };
+  }, []);
   return (
     <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-5xl">
@@ -42,6 +60,29 @@ export function AiOnlyHome() {
             Keep your current POS for checkout. Orithos reads the products, stock and sales you authorise, then gives you
             advice for this store. Nothing here writes back to your existing POS.
           </p>
+          {trial ? (
+            <p className="mt-3 inline-flex flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
+              {trial.status === "TRIAL" ? (
+                <>
+                  <span className="font-semibold text-[var(--oh-text)]">AI trial active</span>
+                  <span>
+                    {trial.daysRemaining ?? 0} day{(trial.daysRemaining ?? 0) === 1 ? "" : "s"} remaining
+                    {trial.trialEndsAt ? ` · ends ${new Date(trial.trialEndsAt).toLocaleDateString()}` : ""}
+                  </span>
+                </>
+              ) : trial.status === "EXPIRED" ? (
+                <>
+                  <span className="font-semibold text-[var(--oh-text)]">AI trial ended</span>
+                  <span>Your data stays viewable. AI generation and connector refresh are paused; this store is still AI-only.</span>
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold text-[var(--oh-text)]">AI trial not started</span>
+                  <span>It starts automatically after your mapped products, imported stock and sales history are ready.</span>
+                </>
+              )}
+            </p>
+          ) : null}
         </header>
 
         <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
@@ -74,6 +115,12 @@ export function AiOnlyHome() {
               <p className="mt-1.5 text-sm text-[var(--oh-text-secondary)]">Each suggestion states its data date and limits. Accepting or dismissing only records your feedback.</p>
             </li>
           </ol>
+          <div className="mt-5 border-t border-[var(--oh-border)] pt-4">
+            <h3 className="text-sm font-semibold">Your imported data</h3>
+            <div className="mt-2">
+              <ConnectionDataPanel allowActions={false} />
+            </div>
+          </div>
         </section>
 
         <section aria-labelledby="ai-areas" className="mt-7">

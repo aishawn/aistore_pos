@@ -2,6 +2,7 @@ package com.orithos.config;
 
 import com.orithos.modules.workspace.WorkspaceMode;
 import com.orithos.modules.workspace.WorkspaceService;
+import com.orithos.modules.workspace.AiTrialService;
 import com.orithos.security.AuthUser;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,8 @@ import static org.mockito.Mockito.when;
 
 class WorkspaceWriteGuardFilterTest {
     private final WorkspaceService workspace = mock(WorkspaceService.class);
-    private final WorkspaceWriteGuardFilter filter = new WorkspaceWriteGuardFilter(workspace);
+    private final AiTrialService aiTrial = mock(AiTrialService.class);
+    private final WorkspaceWriteGuardFilter filter = new WorkspaceWriteGuardFilter(workspace, aiTrial);
 
     @AfterEach
     void tearDown() {
@@ -48,6 +50,8 @@ class WorkspaceWriteGuardFilterTest {
     void nonLedgerWritesAndReadsStillReachTheControllerInAiOnly() throws Exception {
         authenticate(9L, 7L);
         when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
+        when(aiTrial.describe(9L, 7L)).thenReturn(
+                new AiTrialService.TrialView("TRIAL", null, null, null, 10L, true));
 
         MockHttpServletRequest allowed = new MockHttpServletRequest("POST", "/api/integrations/connectors/sources/1/sync");
         allowed.setRequestURI("/api/integrations/connectors/sources/1/sync");
@@ -78,6 +82,53 @@ class WorkspaceWriteGuardFilterTest {
 
         assertNotNull(chain.getRequest());
         assertEquals(200, response.getStatus());
+    }
+
+    @Test
+    void aiGenerationNeedsAnActiveTrialButHistoryAndFeedbackDoNot() throws Exception {
+        authenticate(9L, 7L);
+        when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
+        when(aiTrial.describe(9L, 7L)).thenReturn(
+                new AiTrialService.TrialView("EXPIRED", null, null, null, 0L, false));
+
+        MockHttpServletRequest generation = new MockHttpServletRequest("POST", "/api/ai/assistant");
+        generation.setRequestURI("/api/ai/assistant");
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        MockFilterChain blockedChain = new MockFilterChain();
+        filter.doFilter(generation, blocked, blockedChain);
+        assertEquals(402, blocked.getStatus());
+        assertTrue(blocked.getContentAsString().contains("40250"));
+        assertNull(blockedChain.getRequest());
+
+        MockHttpServletRequest feedback = new MockHttpServletRequest("POST", "/api/ai/decisions/abc/feedback");
+        feedback.setRequestURI("/api/ai/decisions/abc/feedback");
+        MockHttpServletResponse allowed = new MockHttpServletResponse();
+        MockFilterChain allowedChain = new MockFilterChain();
+        filter.doFilter(feedback, allowed, allowedChain);
+        assertNotNull(allowedChain.getRequest());
+    }
+
+    @Test
+    void expiredTrialPausesConnectorRefreshAndImportButNotSetupEdits() throws Exception {
+        authenticate(9L, 7L);
+        when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
+        when(aiTrial.describe(9L, 7L)).thenReturn(
+                new AiTrialService.TrialView("EXPIRED", null, null, null, 0L, false));
+
+        MockHttpServletRequest sync = new MockHttpServletRequest("POST", "/api/integrations/connectors/sources/1/sync");
+        sync.setRequestURI("/api/integrations/connectors/sources/1/sync");
+        MockHttpServletResponse blocked = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+        filter.doFilter(sync, blocked, chain);
+        assertEquals(402, blocked.getStatus());
+        assertNull(chain.getRequest());
+
+        MockHttpServletRequest edit = new MockHttpServletRequest("PUT", "/api/integrations/connectors/sources/1");
+        edit.setRequestURI("/api/integrations/connectors/sources/1");
+        MockHttpServletResponse editResponse = new MockHttpServletResponse();
+        MockFilterChain editChain = new MockFilterChain();
+        filter.doFilter(edit, editResponse, editChain);
+        assertNotNull(editChain.getRequest());
     }
 
     private void authenticate(long outletId, long vendorId) {

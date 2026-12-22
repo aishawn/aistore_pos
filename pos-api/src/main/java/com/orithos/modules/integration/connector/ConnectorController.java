@@ -4,6 +4,7 @@ import com.orithos.common.ApiResult;
 import com.orithos.common.BusinessException;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
+import com.orithos.modules.workspace.AiTrialService;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -26,12 +27,19 @@ public class ConnectorController {
             Long productId) {}
 
     private final ConnectorService service;
+    private final ConnectorSalesImportService salesImport;
+    private final ConnectorReadinessService readiness;
+    private final AiTrialService aiTrial;
     private final ConnectorAdapterCatalog catalog;
     private final PermissionAccess permissions;
 
-    public ConnectorController(ConnectorService service, ConnectorAdapterCatalog catalog,
-                               PermissionAccess permissions) {
+    public ConnectorController(ConnectorService service, ConnectorSalesImportService salesImport,
+                               ConnectorReadinessService readiness, AiTrialService aiTrial,
+                               ConnectorAdapterCatalog catalog, PermissionAccess permissions) {
         this.service = service;
+        this.salesImport = salesImport;
+        this.readiness = readiness;
+        this.aiTrial = aiTrial;
         this.catalog = catalog;
         this.permissions = permissions;
     }
@@ -159,8 +167,33 @@ public class ConnectorController {
     @PostMapping("/sources/{id}/import/inventory")
     public ApiResult<Map<String, Object>> importInventory(@PathVariable long id) {
         permissions.requirePermission("settings.integrations");
-        return ApiResult.ok(service.importInventory(id, vendorId(),
-                CurrentUser.outletId(), CurrentUser.id()));
+        Map<String, Object> result = service.importInventory(id, vendorId(),
+                CurrentUser.outletId(), CurrentUser.id());
+        aiTrial.maybeStartTrial(CurrentUser.outletId(), vendorId());
+        return ApiResult.ok(result);
+    }
+
+    /**
+     * Promote already-synchronised external sales to the canonical sale facts
+     * used by AI inventory advice. Only available while the outlet is AI-only;
+     * no payments, register sessions or stock movements are created.
+     */
+    @PostMapping("/sources/{id}/import/sales")
+    public ApiResult<Map<String, Object>> importSales(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        Map<String, Object> result = salesImport.importSales(id, vendorId(),
+                CurrentUser.outletId(), CurrentUser.id());
+        aiTrial.maybeStartTrial(CurrentUser.outletId(), vendorId());
+        return ApiResult.ok(result);
+    }
+
+    /** Per-capability truth about what imported data is actually usable by AI. */
+    @GetMapping("/sources/{id}/readiness")
+    public ApiResult<Map<String, Object>> readiness(@PathVariable long id) {
+        permissions.requirePermission("settings.integrations");
+        Map<String, Object> result = readiness.readiness(id, vendorId(), CurrentUser.outletId());
+        aiTrial.maybeStartTrial(CurrentUser.outletId(), vendorId());
+        return ApiResult.ok(result);
     }
 
     @GetMapping("/sources/{id}/imports")

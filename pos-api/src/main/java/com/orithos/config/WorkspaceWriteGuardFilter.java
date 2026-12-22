@@ -5,6 +5,8 @@ import com.orithos.common.ApiResult;
 import com.orithos.modules.workspace.WorkspaceMode;
 import com.orithos.modules.workspace.WorkspaceService;
 import com.orithos.modules.workspace.WorkspaceWritePolicy;
+import com.orithos.modules.workspace.AiTrialAccessPolicy;
+import com.orithos.modules.workspace.AiTrialService;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
 import jakarta.servlet.FilterChain;
@@ -27,10 +29,12 @@ import java.io.IOException;
 @Component
 public class WorkspaceWriteGuardFilter extends OncePerRequestFilter {
     private final WorkspaceService workspace;
+    private final AiTrialService aiTrial;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public WorkspaceWriteGuardFilter(WorkspaceService workspace) {
+    public WorkspaceWriteGuardFilter(WorkspaceService workspace, AiTrialService aiTrial) {
         this.workspace = workspace;
+        this.aiTrial = aiTrial;
     }
 
     @Override
@@ -53,6 +57,29 @@ public class WorkspaceWriteGuardFilter extends OncePerRequestFilter {
             )));
             return;
         }
+        if (mode == WorkspaceMode.AI_ONLY && (
+                AiTrialAccessPolicy.requiresActiveTrial(request.getMethod(), request.getRequestURI())
+                        || AiTrialAccessPolicy.isConnectorRefreshOrImport(request.getMethod(), request.getRequestURI()))) {
+            AiTrialService.TrialView trial = aiTrial.describe(user.outletId(), user.vendorId());
+            boolean generation = AiTrialAccessPolicy.requiresActiveTrial(request.getMethod(), request.getRequestURI());
+            if (generation && !trial.canUseAi()) {
+                reject(response, 40250, "NOT_STARTED".equals(trial.status())
+                        ? "AI features start once your imported data is ready. Finish mapping and import, then check readiness."
+                        : "Your AI trial has ended. Your imported data remains available to view and export.");
+                return;
+            }
+            if (!generation && "EXPIRED".equals(trial.status())) {
+                reject(response, 40251, "Your AI trial has ended, so syncing and importing are paused. Your existing data is still available.");
+                return;
+            }
+        }
         chain.doFilter(request, response);
+    }
+
+    private void reject(HttpServletResponse response, int code, String message) throws IOException {
+        response.setStatus(HttpServletResponse.SC_PAYMENT_REQUIRED);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setCharacterEncoding("UTF-8");
+        response.getWriter().write(objectMapper.writeValueAsString(ApiResult.fail(code, message)));
     }
 }

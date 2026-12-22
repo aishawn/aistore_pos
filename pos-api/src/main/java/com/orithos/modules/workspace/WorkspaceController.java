@@ -13,15 +13,22 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/workspace")
 public class WorkspaceController {
     private final WorkspaceService workspace;
+    private final AiTrialService aiTrial;
 
-    public WorkspaceController(WorkspaceService workspace) {
+    public WorkspaceController(WorkspaceService workspace, AiTrialService aiTrial) {
         this.workspace = workspace;
+        this.aiTrial = aiTrial;
     }
 
     @GetMapping("/state")
     public ApiResult<WorkspaceState> state() {
         WorkspaceMode mode = workspace.currentMode();
         boolean aiOnly = mode == WorkspaceMode.AI_ONLY;
+        Long vendorId = com.orithos.security.CurrentUser.vendorId();
+        Long outletId = com.orithos.security.CurrentUser.outletId();
+        AiTrialService.TrialView trial = aiOnly && vendorId != null && outletId != null
+                ? aiTrial.describe(outletId, vendorId)
+                : null;
         return ApiResult.ok(new WorkspaceState(
                 mode.name(),
                 aiOnly ? "/ai" : "/dashboard",
@@ -38,11 +45,13 @@ public class WorkspaceController {
                         !aiOnly,
                         !aiOnly,
                         !aiOnly
-                )
+                ),
+                trial
         ));
     }
 
-    public record WorkspaceState(String mode, String defaultPath, Capabilities capabilities) {}
+    public record WorkspaceState(String mode, String defaultPath, Capabilities capabilities,
+                                 AiTrialService.TrialView trial) {}
 
     public record Capabilities(
             boolean aiWorkspace,

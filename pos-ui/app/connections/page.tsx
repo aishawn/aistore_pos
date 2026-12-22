@@ -1,6 +1,7 @@
 "use client";
 
 import { ConnectorSourcesPanel } from "@/components/ConnectorSourcesPanel";
+import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
 import { useAuth } from "@/lib/auth";
 
 /**
@@ -25,6 +26,15 @@ export default function ConnectionsPage() {
             and costs stay attributed to this connection so you can see where every number came from.
           </p>
         </header>
+
+        <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+          <h2 className="text-base font-semibold">What Orithos can use right now</h2>
+          <p className="mb-4 mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
+            This is based on real data that has reached the canonical AI facts, not merely on a source being marked
+            connected. Unmapped products and incomplete sales are excluded and shown as limits.
+          </p>
+          <ConnectionDataPanel allowActions />
+        </section>
 
         <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
           <h2 className="text-base font-semibold">Guided provider connection</h2>
