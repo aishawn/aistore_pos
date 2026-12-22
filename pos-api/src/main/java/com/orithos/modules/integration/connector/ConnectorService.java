@@ -829,10 +829,19 @@ public class ConnectorService {
                         """, ts(now), ts(now), lease.id);
             }
         }
-        Object[] dueArgs = vendorId != null ? new Object[]{nowTs, vendorId} : new Object[]{nowTs};
+        Object[] dueArgs = vendorId != null ? new Object[]{nowTs, nowTs, vendorId} : new Object[]{nowTs, nowTs};
         List<SourceRow> due = jdbc.query(SOURCE_SELECT + """
                  WHERE s.status = 'ACTIVE' AND s.test_passed_at IS NOT NULL
                    AND s.next_run_at IS NOT NULL AND s.next_run_at <= ?
+                   AND NOT EXISTS (
+                       SELECT 1 FROM outlet o
+                         LEFT JOIN outlet_ai_entitlement e
+                           ON e.outlet_id = o.id AND e.vendor_id = o.vendor_id
+                        WHERE o.id = s.outlet_id AND o.workspace_mode = 'AI_ONLY'
+                          AND (e.status = 'EXPIRED'
+                               OR (e.status = 'TRIAL' AND e.trial_ends_at IS NOT NULL
+                                   AND e.trial_ends_at <= ?))
+                   )
                 """ + (vendorId != null ? " AND s.vendor_id = ?" : "")
                         + " ORDER BY s.id FOR UPDATE OF s SKIP LOCKED",
                 (rs, rowNum) -> mapSource(rs), dueArgs);
@@ -867,13 +876,23 @@ public class ConnectorService {
     public Map<String, Object> claimForVendor(Long vendorId) {
         Instant now = Instant.now();
         Object[] args = vendorId != null
-                ? new Object[]{ts(now), MAX_ATTEMPTS, vendorId}
-                : new Object[]{ts(now), MAX_ATTEMPTS};
+                ? new Object[]{ts(now), MAX_ATTEMPTS, ts(now), vendorId}
+                : new Object[]{ts(now), MAX_ATTEMPTS, ts(now)};
         List<ClaimRow> claims = jdbc.query("""
                 SELECT r.id, r.source_id, r.vendor_id, r.run_trigger AS trigger, r.attempt
                   FROM connector_run r
                   JOIN connector_credential c ON c.source_id = r.source_id
+                  JOIN connector_source s ON s.id = r.source_id
                  WHERE r.status = 'QUEUED' AND r.available_at <= ? AND r.attempt < ?
+                   AND NOT EXISTS (
+                       SELECT 1 FROM outlet o
+                         LEFT JOIN outlet_ai_entitlement e
+                           ON e.outlet_id = o.id AND e.vendor_id = o.vendor_id
+                        WHERE o.id = s.outlet_id AND o.workspace_mode = 'AI_ONLY'
+                          AND (e.status = 'EXPIRED'
+                               OR (e.status = 'TRIAL' AND e.trial_ends_at IS NOT NULL
+                                   AND e.trial_ends_at <= ?))
+                   )
                 """ + (vendorId != null ? " AND r.vendor_id = ?" : "")
                         + " ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED",
                 (rs, rowNum) -> new ClaimRow(rs.getLong("id"), rs.getLong("source_id"),

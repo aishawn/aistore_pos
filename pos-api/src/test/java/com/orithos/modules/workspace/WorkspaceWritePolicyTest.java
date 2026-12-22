@@ -49,6 +49,8 @@ class WorkspaceWritePolicyTest {
                 {"POST", "/api/integrations/connectors/sources"},
                 {"POST", "/api/integrations/connectors/sources/1/sync"},
                 {"PUT", "/api/integrations/connectors/sources/1/products/ext/mapping"},
+                {"POST", "/api/pos-activation/preview"},
+                {"POST", "/api/pos-activation/12/execute"},
                 {"POST", "/api/ai/assistant"},
                 {"POST", "/api/ai/decisions/abc/feedback"},
                 {"POST", "/api/ai/manager/daily-brief/refresh"},

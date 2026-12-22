@@ -11,6 +11,7 @@ import com.orithos.modules.vendor.Vendor;
 import com.orithos.modules.vendor.VendorMapper;
 import com.orithos.modules.workspace.SignupIntent;
 import com.orithos.modules.workspace.AiTrialService;
+import com.orithos.modules.workspace.AuthorityEpochService;
 import com.orithos.security.AccountTokenStore;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -43,13 +44,14 @@ class TenantProvisionServiceAiOnlyTest {
     private final TenantProperties properties = mock(TenantProperties.class);
     private final AccountTokenStore accountTokens = mock(AccountTokenStore.class);
     private final AiTrialService aiTrials = mock(AiTrialService.class);
+    private final AuthorityEpochService authorities = mock(AuthorityEpochService.class);
     private TenantProvisionService service;
 
     @BeforeEach
     void setUp() {
         service = new TenantProvisionService(
                 vendors, outlets, users, taxRates, paymentMethods, registers,
-                slugs, properties, accountTokens, aiTrials);
+                slugs, properties, accountTokens, aiTrials, authorities);
         when(slugs.normalizeSlug(anyString())).thenAnswer(inv -> inv.getArgument(0));
         when(slugs.isReserved(anyString())).thenReturn(false);
         when(vendors.countBySubdomain(anyString())).thenReturn(0L);
@@ -89,6 +91,7 @@ class TenantProvisionServiceAiOnlyTest {
 
         verify(outlets).updateWorkspaceMode(88L, 77L, "AI_ONLY");
         verify(aiTrials).createForAiSignup(eq(88L), eq(77L), any());
+        verify(authorities, never()).registerNativeForNewOutlet(anyLong(), anyLong(), any());
         verify(registers, never()).insert(any());
         verify(paymentMethods, never()).insert(any());
         verify(taxRates, never()).insert(any());
@@ -133,6 +136,7 @@ class TenantProvisionServiceAiOnlyTest {
         assertEquals("POS_ENABLED", result.workspaceMode());
         verify(outlets, never()).updateWorkspaceMode(anyLong(), anyLong(), anyString());
         verify(aiTrials, never()).createForAiSignup(anyLong(), anyLong(), any());
+        verify(authorities).registerNativeForNewOutlet(eq(77L), eq(88L), any());
         verify(taxRates, times(1)).insert(any());
         verify(paymentMethods, times(1)).insert(any());
         verify(registers, times(2)).insert(any());

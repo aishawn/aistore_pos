@@ -1,0 +1,208 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
+import { api, apiFailureMessage } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+
+type ActivationPreflight = {
+  canExecute: boolean;
+  mappedProducts: number;
+  snapshotRows: number;
+  openingStockProducts: number;
+  inventoryRunId?: number | null;
+  inventoryFetchedAt?: string | null;
+  externalEpochId?: number | null;
+  connectorSourceId?: number | null;
+  sellableProducts: number;
+  registers: number;
+  paymentMethods: number;
+  blockers: string[];
+  warnings: string[];
+};
+
+type Activation = {
+  id: number;
+  status: string;
+  preflight: ActivationPreflight;
+  executedAt?: string | null;
+};
+
+export default function ActivatePosPage() {
+  const { user, ready, hasPermission } = useAuth();
+  const [activation, setActivation] = useState<Activation | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+
+  if (!ready) {
+    return <p role="status" className="p-6 text-sm text-[var(--oh-muted)]">Loading…</p>;
+  }
+  if (user?.workspaceMode !== "AI_ONLY") {
+    return (
+      <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] p-6">
+        <div className="mx-auto max-w-3xl rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+          <h1 className="text-xl font-semibold">You are already using Orithos POS</h1>
+          <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">This outlet already uses the Orithos native ledger.</p>
+          <Link href="/dashboard" className="mt-4 inline-flex text-sm font-semibold text-[var(--oh-primary)] underline">Go to dashboard</Link>
+        </div>
+      </main>
+    );
+  }
+  if (!user?.isAdmin && !hasPermission("settings.store")) {
+    return (
+      <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] p-6">
+        <p className="mx-auto max-w-3xl text-sm text-[var(--oh-text-secondary)]">Only the store owner can review or execute the switch to Orithos POS.</p>
+      </main>
+    );
+  }
+
+  async function createPreview() {
+    setBusy(true);
+    setError(null);
+    setActivation(null);
+    setConfirmed(false);
+    try {
+      setActivation(await api.post<Activation>("/api/pos-activation/preview"));
+    } catch (err) {
+      setError(apiFailureMessage(err, "We couldn’t prepare the activation preview.", "Session expired"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function execute() {
+    if (!activation || !confirmed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post<Activation>(`/api/pos-activation/${activation.id}/execute`);
+      window.location.assign("/dashboard");
+    } catch (err) {
+      setError(apiFailureMessage(err, "The switch did not complete. Your store is still AI-only.", "Session expired"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancel() {
+    if (!activation) return;
+    setBusy(true);
+    try {
+      await api.post(`/api/pos-activation/${activation.id}/cancel`);
+      setActivation(null);
+      setConfirmed(false);
+    } catch (err) {
+      setError(apiFailureMessage(err, "We couldn’t cancel this preview.", "Session expired"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const preflight = activation?.preflight;
+
+  return (
+    <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
+      <div className="mx-auto w-full max-w-4xl">
+        <header className="max-w-3xl">
+          <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Voluntary upgrade</p>
+          <h1 className="oh-type-title mt-2">Use Orithos for checkout</h1>
+          <p className="mt-2 text-[15px] leading-6 text-[var(--oh-muted)]">
+            Keep your current POS until you are ready. When you switch, this same store, its mapped products and its AI history
+            continue. The final complete stock snapshot becomes the opening stock for the Orithos native ledger, and the old
+            connection stops being able to write current stock.
+          </p>
+        </header>
+
+        {!activation ? (
+          <section className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+            <h2 className="text-base font-semibold">Preview first — nothing changes yet</h2>
+            <p className="mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
+              The preview checks the current authority, the latest complete stock snapshot, mapped products and what is ready
+              for native checkout. Only if there are no blockers can you confirm the switch.
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void createPreview()}
+              className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {busy ? "Checking…" : "Prepare activation preview"}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          </section>
+        ) : null}
+
+        {error ? <p role="alert" className="mt-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
+
+        {activation && preflight ? (
+          <section className="mt-6 space-y-4 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">Activation preview #{activation.id}</h2>
+              <span className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${preflight.canExecute ? "border-amber-200 bg-amber-50 text-amber-800" : "border-rose-200 bg-rose-50 text-rose-800"}`}>
+                {preflight.canExecute ? "Ready for your confirmation" : "Blocked"}
+              </span>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="rounded-lg border border-[var(--oh-border)] p-3"><dt className="text-xs text-[var(--oh-muted)]">Mapped products</dt><dd className="mt-1 text-lg font-semibold">{preflight.mappedProducts}</dd></div>
+              <div className="rounded-lg border border-[var(--oh-border)] p-3"><dt className="text-xs text-[var(--oh-muted)]">Opening stock products</dt><dd className="mt-1 text-lg font-semibold">{preflight.openingStockProducts}</dd></div>
+              <div className="rounded-lg border border-[var(--oh-border)] p-3"><dt className="text-xs text-[var(--oh-muted)]">Native sellable now</dt><dd className="mt-1 text-lg font-semibold">{preflight.sellableProducts}</dd></div>
+              <div className="rounded-lg border border-[var(--oh-border)] p-3"><dt className="text-xs text-[var(--oh-muted)]">Registers / payments</dt><dd className="mt-1 text-lg font-semibold">{preflight.registers} / {preflight.paymentMethods}</dd></div>
+            </dl>
+            <p className="text-xs text-[var(--oh-muted)]">
+              Final stock snapshot run #{preflight.inventoryRunId ?? "—"}{preflight.inventoryFetchedAt ? ` · captured ${new Date(preflight.inventoryFetchedAt).toLocaleString()}` : ""}
+            </p>
+
+            {preflight.blockers.length > 0 ? (
+              <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
+                <p className="flex items-center gap-2 font-semibold"><AlertTriangle size={16} aria-hidden="true" />Blockers — the switch cannot run yet</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {preflight.blockers.map((blocker) => <li key={blocker}>{blocker}</li>)}
+                </ul>
+              </div>
+            ) : (
+              <p className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 size={16} aria-hidden="true" />The opening stock baseline is complete and unambiguous.</p>
+            )}
+
+            {preflight.warnings.length > 0 ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                <p className="flex items-center gap-2 font-semibold"><AlertTriangle size={16} aria-hidden="true" />After switching you will still need to</p>
+                <ul className="mt-2 list-disc space-y-1 pl-5">
+                  {preflight.warnings.map((warning) => <li key={warning}>{warning}</li>)}
+                </ul>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => void createPreview()} className="min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold disabled:opacity-50">Refresh preview</button>
+              <button type="button" disabled={busy} onClick={() => void cancel()} className="min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold disabled:opacity-50">Cancel preview</button>
+            </div>
+
+            {preflight.canExecute ? (
+              <div className="space-y-3 rounded-lg border border-[var(--oh-border)] p-4">
+                <label className="flex cursor-pointer items-start gap-3 text-sm">
+                  <input type="checkbox" className="mt-1" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+                  <span>
+                    I understand this outlet immediately becomes Orithos POS. Its existing POS connection becomes history-only,
+                    current stock comes from this final snapshot, and this cannot be undone automatically after the first Orithos sale.
+                  </span>
+                </label>
+                <button
+                  type="button"
+                  disabled={busy || !confirmed}
+                  onClick={() => void execute()}
+                  className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white disabled:opacity-50"
+                >
+                  <ShieldCheck size={17} aria-hidden="true" />
+                  {busy ? "Switching…" : "Activate Orithos POS"}
+                </button>
+              </div>
+            ) : null}
+          </section>
+        ) : null}
+      </div>
+    </main>
+  );
+}

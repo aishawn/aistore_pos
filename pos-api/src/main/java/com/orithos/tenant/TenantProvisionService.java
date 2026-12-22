@@ -15,6 +15,7 @@ import com.orithos.modules.vendor.Vendor;
 import com.orithos.modules.vendor.VendorMapper;
 import com.orithos.modules.workspace.SignupIntent;
 import com.orithos.modules.workspace.AiTrialService;
+import com.orithos.modules.workspace.AuthorityEpochService;
 import com.orithos.modules.workspace.WorkspaceMode;
 import com.orithos.security.AccountTokenStore;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -44,6 +45,7 @@ public class TenantProvisionService {
     private final TenantProperties tenantProperties;
     private final AccountTokenStore accountTokenStore;
     private final AiTrialService aiTrialService;
+    private final AuthorityEpochService authorityEpochs;
 
     public TenantProvisionService(VendorMapper vendorMapper,
                                   OutletMapper outletMapper,
@@ -54,7 +56,8 @@ public class TenantProvisionService {
                                   TenantSlugParser slugParser,
                                   TenantProperties tenantProperties,
                                   AccountTokenStore accountTokenStore,
-                                  AiTrialService aiTrialService) {
+                                  AiTrialService aiTrialService,
+                                  AuthorityEpochService authorityEpochs) {
         this.vendorMapper = vendorMapper;
         this.outletMapper = outletMapper;
         this.userService = userService;
@@ -65,6 +68,7 @@ public class TenantProvisionService {
         this.tenantProperties = tenantProperties;
         this.accountTokenStore = accountTokenStore;
         this.aiTrialService = aiTrialService;
+        this.authorityEpochs = authorityEpochs;
     }
 
     public record ProvisionRequest(
@@ -188,6 +192,8 @@ public class TenantProvisionService {
                 outletMapper.updateWorkspaceMode(outlet.getId(), vendor.getId(), WorkspaceMode.AI_ONLY.name());
                 outlet.setWorkspaceMode(WorkspaceMode.AI_ONLY.name());
                 aiTrialService.createForAiSignup(outlet.getId(), vendor.getId(), Instant.now());
+            } else {
+                authorityEpochs.registerNativeForNewOutlet(vendor.getId(), outlet.getId(), Instant.now());
             }
             if (firstOutlet == null) firstOutlet = outlet;
             if (!aiOnly) {

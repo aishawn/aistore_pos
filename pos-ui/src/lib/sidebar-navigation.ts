@@ -270,6 +270,7 @@ export const SIDEBAR_AI_ONLY: (SidebarItem | SidebarGroup)[] = [
     icon: "settings",
     items: [
       { label: "Connect a POS", href: "/connections" },
+      { label: "Use Orithos POS", href: "/activate-pos", adminOnly: true },
       { label: "Account & billing", href: "/settings/account", permission: "settings.view" },
     ],
   },
