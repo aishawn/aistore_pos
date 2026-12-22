@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, ArrowLeft, Download, FileText, RefreshCw, Search, Sparkles } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Download, RefreshCw, Search, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import {
   clearReplenishmentMark,
-  createAiReplenishmentDraft,
   fetchReplenishmentMarks,
   fetchRetailShadow,
   filterPricingLines,
@@ -32,7 +31,6 @@ import {
   type ReplenishmentMark,
   type ReplenishmentMarkKind,
   type ShadowLine,
-  type ShadowDraftResult,
   type ShadowPricingLine,
   type ShadowSnapshot,
 } from "@/lib/ai-retail-shadow";
@@ -79,8 +77,8 @@ type AiView = {
  * on-hand/on-order/lead time. There is deliberately no approve, edit, or order
  * action here — the owner reads, filters, and exports.
  */
-export function AiShadowPage({ embedded = false, pricingOnly = false, adminBenchmark = false }: {
-  embedded?: boolean; pricingOnly?: boolean; adminBenchmark?: boolean;
+export function AiShadowPage({ pricingOnly = false, adminBenchmark = false }: {
+  pricingOnly?: boolean; adminBenchmark?: boolean;
 } = {}) {
   const router = useRouter();
   const { ready, hasPermission, user } = useAuth();
@@ -104,10 +102,6 @@ export function AiShadowPage({ embedded = false, pricingOnly = false, adminBench
   const [showMarked, setShowMarked] = useState(false);
   const [markBusy, setMarkBusy] = useState<string | null>(null);
   const [markError, setMarkError] = useState<string | null>(null);
-  const [draftOpen, setDraftOpen] = useState(false);
-  const [draftBusy, setDraftBusy] = useState(false);
-  const [draftError, setDraftError] = useState<string | null>(null);
-  const [draftResult, setDraftResult] = useState<ShadowDraftResult | null>(null);
 
   const load = useCallback((refresh: boolean) => {
     if (!allowed) return;
@@ -237,25 +231,6 @@ export function AiShadowPage({ embedded = false, pricingOnly = false, adminBench
     [pricingLines, query],
   );
   const skippedCount = replenishmentLines.filter((line) => !((line.suggestedUnits ?? 0) > 0)).length;
-  const replenishmentMode = snapshot?.readiness?.replenishment?.mode
-    ?? snapshot?.replenishment?.mode;
-  const executable = replenishmentMode === "EXECUTABLE";
-  const recommendationId = snapshot?.replenishment?.recommendationId ?? null;
-  const submitDraft = () => {
-    if (!recommendationId) return;
-    setDraftBusy(true);
-    setDraftError(null);
-    createAiReplenishmentDraft(recommendationId)
-      .then((result) => {
-        setDraftResult(result);
-        setDraftOpen(false);
-      })
-      .catch((error) => {
-        setDraftError(error instanceof Error ? error.message : "Could not create the draft purchase orders.");
-      })
-      .finally(() => setDraftBusy(false));
-  };
-
   if (!ready) {
     return <p className="ai-shadow-status">Loading…</p>;
   }
@@ -275,19 +250,17 @@ export function AiShadowPage({ embedded = false, pricingOnly = false, adminBench
   }
 
   return (
-    <div className={`ai-shadow-page${embedded ? " is-embedded" : ""}`}>
+    <div className="ai-shadow-page">
       <header className="ai-shadow-header">
         <div className="ai-shadow-heading">
-          {!embedded && (
-            <Link href="/stock/replenishment" className="ai-shadow-back">
-              <ArrowLeft size={16} aria-hidden="true" />
-              Replenishment
-            </Link>
-          )}
+          <Link href="/stock/replenishment" className="ai-shadow-back">
+            <ArrowLeft size={16} aria-hidden="true" />
+            Replenishment
+          </Link>
           <h1>
             <Sparkles size={20} aria-hidden="true" />
             {pricingOnly ? "Pricing suggestions" : adminBenchmark ? "AI shadow benchmark" : "AI suggestions"}
-            {pricingOnly ? <span className="ai-shadow-readonly">Read-only</span> : <><span className="ai-shadow-badge">{adminBenchmark ? "Benchmark" : executable ? "Draft approval" : "Shadow"}</span><span className="ai-shadow-readonly">{adminBenchmark ? "Read-only" : executable ? "Human approval" : "Read-only"}</span></>}
+            {pricingOnly ? <span className="ai-shadow-readonly">Read-only</span> : <><span className="ai-shadow-badge">{adminBenchmark ? "Benchmark" : "Shadow"}</span><span className="ai-shadow-readonly">Read-only</span></>}
           </h1>
           <p className="ai-shadow-meta">
             {snapshot?.asOf
@@ -296,11 +269,6 @@ export function AiShadowPage({ embedded = false, pricingOnly = false, adminBench
           </p>
         </div>
         <div className="ai-shadow-actions">
-          {embedded && (
-            <Link href="/purchases?tab=replenishment&view=rules" className="ai-shadow-button">
-              Rules preview
-            </Link>
-          )}
           <button
             type="button"
             className="ai-shadow-button"
@@ -431,35 +399,6 @@ export function AiShadowPage({ embedded = false, pricingOnly = false, adminBench
             </button>
           </div>
 
-          {tab === "replenishment" && draftResult ? (
-            <DraftResultPanel result={draftResult} />
-          ) : null}
-
-          {tab === "replenishment" && executable && recommendationId && replenishmentLines.length && !draftResult && !adminBenchmark ? (
-            <section className="ai-shadow-draft-panel">
-              <div>
-                <h2>Ready for human approval</h2>
-                <p>
-                  Approve up to the top 100 eligible lines to create OPEN draft purchase orders grouped by
-                  supplier. The first pilot is capped at the top 10 supplier purchase orders. Lines without a
-                  usable LANDED or Shopfront cost, a POS mapping, or marked Ordered/Ignored are excluded.
-                  Nothing is sent to a supplier.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="ai-shadow-button ai-shadow-draft-button"
-                onClick={() => {
-                  setDraftError(null);
-                  setDraftOpen(true);
-                }}
-              >
-                <FileText size={15} aria-hidden="true" />
-                Review draft PO
-              </button>
-            </section>
-          ) : null}
-
           {tab === "replenishment" && columnsOpen ? (
             <div className="ai-shadow-panel">
               {AI_EXTRA_COLUMNS.map((key) => (
@@ -539,103 +478,11 @@ export function AiShadowPage({ embedded = false, pricingOnly = false, adminBench
               ? "Read-only pricing suggestions from the retail platform. Pricing is separate from replenishment and never creates a purchase order or changes a price automatically."
               : adminBenchmark
                 ? "Administrator benchmark only · the retail-platform shadow run is a comparison view. The operator ordering path is Stock → Replenishment (native Draft RFQ)."
-                : executable
-              ? "Human approval required · draft purchase orders stay OPEN and are never sent to a supplier. The AI never changes prices. Values are estimates from the retail platform and should be checked against the shelf before ordering."
-              : "Shadow mode · the AI never creates purchase orders or changes prices. Values are estimates from the retail platform and should be checked against the shelf before ordering. “Ordered” and “Ignored” only hide a row on this page; nothing is sent to the supplier."}
+                : "Read-only shadow data. Values are estimates from the retail platform and should be checked against the shelf before ordering. This page never creates purchase orders or changes prices."}
           </p>
         </>
       ) : null}
-
-      {draftOpen ? (
-        <div
-          className="ai-shadow-modal-backdrop"
-          role="presentation"
-          onClick={() => {
-            if (!draftBusy) setDraftOpen(false);
-          }}
-        >
-          <div
-            className="ai-shadow-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="ai-draft-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2 id="ai-draft-title">Approve draft purchase orders</h2>
-            <p>
-              This creates OPEN draft purchase orders in Orithos for up to the top 100 eligible AI lines by
-              value, grouped by supplier. The first pilot is limited to the top 10 supplier groups; lower-value
-              groups are excluded and reported in the result. Nothing is sent to a supplier.
-            </p>
-            <ul>
-              <li>
-                Only lines with a usable LANDED or Shopfront cost and a native POS product/supplier mapping are
-                included.
-              </li>
-              <li>Lines marked Ordered or Ignored are excluded.</li>
-              <li>Lower-value supplier groups beyond the 10-PO first-pilot limit are excluded.</li>
-              <li>Recommendation {recommendationId} · as of {formatShadowDate(snapshot?.replenishment?.asOf)}.</li>
-            </ul>
-            {draftError ? (
-              <p className="ai-shadow-mark-error" role="alert">{draftError}</p>
-            ) : null}
-            <div className="ai-shadow-modal-actions">
-              <button
-                type="button"
-                className="ai-shadow-button"
-                onClick={() => setDraftOpen(false)}
-                disabled={draftBusy}
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                className="ai-shadow-button ai-shadow-draft-button"
-                onClick={submitDraft}
-                disabled={draftBusy}
-              >
-                {draftBusy ? "Creating drafts…" : "Approve & create drafts"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
-  );
-}
-
-function DraftResultPanel({ result }: { result: ShadowDraftResult }) {
-  return (
-    <section className="ai-shadow-draft-result" role="status">
-      <h2>{result.replayed ? "Draft POs already created" : "Draft POs created"}</h2>
-      <p>
-        {result.includedLines} line{result.includedLines === 1 ? "" : "s"} · {result.supplierCount} supplier
-        {result.supplierCount === 1 ? "" : "s"} · {formatShadowMoney(result.totalValueExGst)} ex GST · approved
-        by {result.approvedBy}
-      </p>
-      {result.orders.length ? (
-        <ul className="ai-shadow-draft-orders">
-          {result.orders.map((order) => (
-            <li key={order.id}>
-              <a href={`/orders/${order.id}/view`} target="_blank" rel="noreferrer">
-                {order.invoiceNumber}
-              </a>
-              <span>
-                {order.supplierName} · {order.lineCount} line{order.lineCount === 1 ? "" : "s"} ·{" "}
-                {formatShadowMoney(order.totalCost)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {result.messages.length ? (
-        <ul className="ai-shadow-draft-messages">
-          {result.messages.map((message) => (
-            <li key={message}>{message}</li>
-          ))}
-        </ul>
-      ) : null}
-    </section>
   );
 }
 

@@ -5,27 +5,19 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ReceiptExpiryReview } from "@/components/ReceiptExpiryReview";
 import { useAuth } from "@/lib/auth";
-import { AiShadowPage } from "@/components/ai/AiShadowPage";
 import { OdooPurchaseOrdersPage } from "@/components/OdooPurchaseOrdersPage";
 import { OrithosPurchaseOrdersPage } from "@/components/OrithosPurchaseOrdersPage";
-import { OdooReplenishmentPage } from "@/components/OdooReplenishmentPage";
 import { InvoiceScansListPage } from "@/components/admin/InvoiceScansListPage";
 import { SupplierDirectoryPage } from "@/components/OdooSupplierDirectoryPage";
-
-const views = [
-  { key: "orders", label: "Purchase Orders", permission: "stock.purchases" },
-  { key: "expiry-review", label: "Expiry review", permission: "stock.purchases" },
-  { key: "invoices", label: "Invoice scans", permission: "stock.invoices" },
-  { key: "suppliers", label: "Suppliers", permission: "stock.suppliers" },
-  { key: "replenishment", label: "Replenishment", permission: "stock.replenishment" },
-] as const;
+import { legacyReplenishmentDestination, PURCHASING_VIEWS as views } from "@/lib/purchasing-workspace";
 
 export function PurchasingWorkspace() {
   const { ready, hasPermission } = useAuth();
   const params = useSearchParams();
   const router = useRouter();
   const requested = params.get("tab") || "orders";
-  const replenishmentView = params.get("view") === "rules" ? "rules" : "ai";
+  const legacyReplenishment = requested === "replenishment";
+  const replenishmentHref = legacyReplenishmentDestination(params);
   const expiryParam = params.get("expiryStatus");
   const expiryStatus = expiryParam === "upcoming" || expiryParam === "expired" ? expiryParam : "all";
   const dateTypeParam = params.get("dateType");
@@ -35,9 +27,12 @@ export function PurchasingWorkspace() {
   const permitted = transfers ? hasPermission("stock.purchases") : available.some((view) => view.key === requested);
   const active = permitted ? requested : available[0]?.key;
   useEffect(() => {
-    if (ready && !permitted && active) router.replace(`/purchases?tab=${active}`);
-  }, [ready, permitted, active, router]);
-  if (!ready) return <p role="status" className="p-6">Loading purchasing…</p>;
+    if (ready && replenishmentHref) router.replace(replenishmentHref);
+  }, [ready, replenishmentHref, router]);
+  useEffect(() => {
+    if (ready && !legacyReplenishment && !permitted && active) router.replace(`/purchases?tab=${active}`);
+  }, [ready, legacyReplenishment, permitted, active, router]);
+  if (!ready || legacyReplenishment) return <p role="status" className="p-6">{legacyReplenishment && ready ? "Redirecting to Replenishment…" : "Loading purchasing…"}</p>;
   if (!active) return <p role="alert" className="p-6">You do not have access to purchasing.</p>;
   return (
     <div className="flex h-full min-h-0 flex-col bg-[var(--oh-surface)]">
@@ -46,7 +41,7 @@ export function PurchasingWorkspace() {
           <div>
             <h1 className="oh-type-title text-[var(--oh-text)]">{requested === "orders" ? "Purchase Orders" : "Purchasing"}</h1>
             <p className="mt-1 text-sm text-[var(--oh-muted)]">
-              Plan replenishment, place orders, and receive stock. Spend totals by date live under{" "}
+              Create and track purchase orders, review expiry and invoices, and manage suppliers. Spend totals by date live under{" "}
               <Link href="/reports/purchase" className="font-semibold text-[var(--oh-primary)] hover:underline">Purchase report</Link>.
             </p>
           </div>
@@ -61,21 +56,6 @@ export function PurchasingWorkspace() {
       <div className="min-h-0 flex-1 overflow-auto">
         {permitted && active === "orders" && <OrithosPurchaseOrdersPage embedded />}
         {permitted && transfers && <OdooPurchaseOrdersPage key={params.get("state") ?? "all"} embedded />}
-        {permitted && active === "replenishment" && (replenishmentView === "rules" ? (
-          <div className="flex h-full min-h-0 flex-col">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--oh-border)] bg-white px-4 py-2.5 text-sm">
-              <span className="font-semibold text-[var(--oh-text)]">Rules preview · manual review</span>
-              <Link href="/purchases?tab=replenishment" className="font-semibold text-[var(--oh-primary)] hover:underline">
-                Back to AI suggestions
-              </Link>
-            </div>
-            <div className="min-h-0 flex-1 overflow-hidden">
-              <OdooReplenishmentPage embedded />
-            </div>
-          </div>
-        ) : (
-          <AiShadowPage embedded />
-        ))}
         {permitted && active === "expiry-review" && <ReceiptExpiryReview key={`${expiryStatus}-${expiryDateType ?? "all"}`} initialStatus={expiryStatus} initialDateType={expiryDateType} />}
         {permitted && active === "invoices" && <InvoiceScansListPage embedded />}
         {permitted && active === "suppliers" && <SupplierDirectoryPage />}

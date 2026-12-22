@@ -164,7 +164,7 @@ export function OverviewPageContent({
       : []),
   ];
   const insights = [
-    ...(hasPermission("stock.replenishment") && allowed.has("/purchases") ? [{ title: "Low stock items", description: data?.lowStockCount !== undefined ? `${data.lowStockCount} products are running low.` : "Review products that need restocking.", href: "/purchases?tab=replenishment", tone: "orange" }] : []),
+    ...(hasPermission("stock.replenishment") && allowed.has("/stock/replenishment") ? [{ title: "Low stock items", description: data?.lowStockCount !== undefined ? `${data.lowStockCount} products are running low.` : "Review products that need restocking.", href: "/stock/replenishment", tone: "orange" }] : []),
     ...(parked
       ? [{
           title: `${parked} parked sale${parked === 1 ? "" : "s"}`,

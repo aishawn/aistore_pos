@@ -28,7 +28,7 @@ test("Stock exposes its current workspaces and Purchasing is visible with any on
     const navigation = getSidebarNavigation({ hasPermission: (key) => key === permission });
     const stock = navigation.find((entry) => entry.label === "Stock");
     assert.ok(stock && "items" in stock);
-    const expected = permission === "stock.replenishment" ? ["Purchasing", "Replenishment", "Pricing suggestions"] : ["Purchasing"];
+    const expected = permission === "stock.replenishment" ? ["Replenishment", "Pricing suggestions"] : ["Purchasing"];
     assert.deepEqual(stock.items.map((item) => item.label), expected);
   }
   assert.equal(getSidebarNavigation({ hasPermission: () => false }).some((entry) => entry.label === "Stock"), false);

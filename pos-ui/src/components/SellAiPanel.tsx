@@ -1209,7 +1209,7 @@ export function SellAiPanel({
             : aiFailureMessage(e, "chat"),
           retryQuestion: e instanceof ApiError && (e.code === 50301 || e.status === 503) ? null : text,
           links: operationsPreviewIntent(text) === "replenishment"
-            ? [{ href: "/purchases?tab=replenishment", label: "Open replenishment" }] : null,
+            ? [{ href: "/stock/replenishment", label: "Open replenishment" }] : null,
           diagnostics: {
             intent: "unavailable",
             // eslint-disable-next-line react-hooks/purity

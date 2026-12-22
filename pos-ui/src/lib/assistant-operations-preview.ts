@@ -414,7 +414,7 @@ async function buildLiveOperationsPreview(
       const replenishmentCard: AssistantCard = {
         type: "replenishment",
         title: chinese ? "补货机会" : "Restock opportunities",
-        ctaRoute: "/purchases?tab=replenishment",
+        ctaRoute: "/stock/replenishment",
         ctaLabel: chinese ? "查看补货" : "Review replenishment",
         status: replenishmentStatus,
         supplierGapCount: brief.replenishment.supplierGapCount,
@@ -513,7 +513,7 @@ async function buildLiveOperationsPreview(
       };
     }
   }
-  const route = intent === "replenishment" ? "/purchases?tab=replenishment" : "/reports/dashboard";
+  const route = intent === "replenishment" ? "/stock/replenishment" : "/reports/dashboard";
   const title = intent === "replenishment" ? "Replenishment suggestions" : "This week's sales";
   const card: AssistantCard = {
     type: intent === "replenishment" ? "replenishment" : "sales",

@@ -1223,19 +1223,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       />
                     </td>
                     <td className="px-4 py-3 align-top">
-                      <span className="flex items-start gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openForecastDetail(product.id)}
-                          aria-haspopup="dialog"
-                          aria-expanded={forecastProductId === product.id}
-                          aria-label={`Open forecast detail for ${label}`}
-                          className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded text-[var(--oh-muted)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-                        >
-                          <ChevronRight size={14} aria-hidden="true" />
-                        </button>
-                        <span className="block font-semibold leading-5 text-[var(--oh-text)]" title={product.name}>{label}</span>
-                      </span>
+                      <span className="block font-semibold leading-5 text-[var(--oh-text)]" title={product.name}>{label}</span>
                       <span className="mt-0.5 block text-[11px] text-[var(--oh-muted)]">{skuShort ? <span title={product.sku || undefined}>SKU {skuShort} · </span> : ""}{product.unit}</span>
                       {product.supplierName ? <span className="mt-0.5 block text-[11px] font-medium text-[var(--oh-text-secondary)]">{product.supplierName}</span> : null}
                       <div className="mt-1.5 flex flex-wrap gap-1">
@@ -1246,6 +1234,17 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         {product.confidence && <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium leading-tight text-slate-700">{product.confidence.toLowerCase()} confidence</span>}
                         {product.forecastQuality === "CENSORED_DEMAND" && <span className="inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium leading-tight text-sky-800" title="Historical stockout days are treated as censored demand.">Stockout-adjusted</span>}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => openForecastDetail(product.id)}
+                        aria-haspopup="dialog"
+                        aria-expanded={forecastProductId === product.id}
+                        aria-label={`View forecast and why for ${label}`}
+                        className="mt-1.5 inline-flex min-h-7 items-center gap-0.5 rounded-sm text-xs font-semibold text-[var(--oh-orange-dark)] outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                      >
+                        View forecast &amp; why
+                        <ChevronRight size={13} aria-hidden="true" />
+                      </button>
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)] align-top">{number.format(product.soldUnits)}</td>
                     {columns.forecast && (
