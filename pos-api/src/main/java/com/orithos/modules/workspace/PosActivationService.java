@@ -156,6 +156,97 @@ public class PosActivationService {
         return activationView(activationId, vendorId, outletId);
     }
 
+    /**
+     * Safe undo window: only before the first native sale and only while stock
+     * still equals the recorded opening baseline. After that the two ledgers
+     * have diverged and a one-click undo would silently lose data.
+     */
+    @Transactional
+    public Map<String, Object> undo(long activationId, long vendorId, long outletId, Long userId) {
+        List<Long> locked = jdbc.query("""
+                SELECT id FROM outlet WHERE id = ? AND vendor_id = ? AND deleted_at IS NULL FOR UPDATE
+                """, (rs, rowNum) -> rs.getLong("id"), outletId, vendorId);
+        if (locked.isEmpty()) throw new BusinessException(40410, "Outlet not found");
+        String mode = jdbc.queryForObject(
+                "SELECT workspace_mode FROM outlet WHERE id = ? AND vendor_id = ?",
+                String.class, outletId, vendorId);
+        if (!WorkspaceMode.POS_ENABLED.name().equals(mode)) {
+            throw new BusinessException(40900, "This outlet is not using the Orithos native ledger.");
+        }
+        ActivationRow activation = activationRow(activationId, vendorId, outletId);
+        if (activation == null) throw new BusinessException(40400, "Activation not found.");
+        if (!"LIVE".equals(activation.status()) || activation.executedAt() == null
+                || activation.nativeEpochId() == null || activation.externalEpochId() == null) {
+            throw new BusinessException(40900, "Only a live cutover can be undone.");
+        }
+        AuthorityEpochService.EpochView active = authority.activeForOutlet(vendorId, outletId);
+        if (active == null || !AuthorityEpochService.ORITHOS_NATIVE.equals(active.kind())
+                || active.id() != activation.nativeEpochId()) {
+            throw new BusinessException(40900, "The active native authority no longer matches this activation.");
+        }
+        int nativeSales = count("""
+                SELECT COUNT(*) FROM sale
+                 WHERE outlet_id = ? AND source_system IS NULL
+                   AND (created_at >= ? OR updated_at >= ?)
+                """, outletId, ts(activation.executedAt()), ts(activation.executedAt()));
+        int changedStock = count("""
+                SELECT COUNT(*) FROM pos_opening_stock os
+                  LEFT JOIN product_inventory pi
+                    ON pi.product_id = os.product_id AND pi.outlet_id = ?
+                 WHERE os.activation_id = ?
+                   AND (pi.quantity IS NULL OR ABS(pi.quantity - os.quantity) > 0.00005)
+                """, outletId, activationId);
+        String blocker = undoBlocker(nativeSales, changedStock);
+        if (blocker != null) throw new BusinessException(40900, blocker);
+
+        Instant now = Instant.now();
+        List<Long> externalSource = jdbc.query("""
+                SELECT connector_source_id FROM outlet_authority_epoch
+                 WHERE id = ? AND outlet_id = ? AND vendor_id = ?
+                """, (rs, rowNum) -> rs.getLong("connector_source_id"),
+                activation.externalEpochId(), outletId, vendorId);
+        jdbc.update("UPDATE outlet_authority_epoch SET status = 'ENDED', valid_to = ? WHERE id = ? AND status = 'ACTIVE'",
+                ts(now), activation.nativeEpochId());
+        jdbc.update("""
+                UPDATE outlet_authority_epoch SET status = 'ACTIVE', valid_to = NULL
+                 WHERE id = ? AND outlet_id = ? AND vendor_id = ? AND status = 'ENDED'
+                """, activation.externalEpochId(), outletId, vendorId);
+        if (!externalSource.isEmpty()) {
+            jdbc.update("""
+                    UPDATE connector_source SET status = 'ACTIVE', next_run_at = ?, updated_at = ?
+                     WHERE id = ? AND vendor_id = ? AND outlet_id = ?
+                    """, ts(now), ts(now), externalSource.getFirst(), vendorId, outletId);
+        }
+        jdbc.update("UPDATE outlet SET workspace_mode = 'AI_ONLY' WHERE id = ? AND vendor_id = ?",
+                outletId, vendorId);
+        jdbc.update("UPDATE pos_activation SET status = 'UNDONE', undone_at = ? WHERE id = ?",
+                ts(now), activationId);
+        Map<String, Object> view = activationView(activationId, vendorId, outletId);
+        if (view != null) view.put("nativeSalesAtUndo", nativeSales);
+        return view;
+    }
+
+    /** null means safe; otherwise the human-readable reason undo is refused. */
+    static String undoBlocker(int nativeSales, int changedStock) {
+        if (nativeSales > 0) {
+            return "Orithos POS already has native sales, so this switch can no longer be undone automatically. Reconcile both ledgers manually.";
+        }
+        if (changedStock > 0) {
+            return "Stock has changed since the opening snapshot. Reconcile inventory before considering an undo; automatic rollback would lose that work.";
+        }
+        return null;
+    }
+
+    /** Latest activation for the current outlet, used by the post-switch undo window UI. */
+    public Map<String, Object> latest(long vendorId, long outletId) {
+        List<Long> ids = jdbc.query("""
+                SELECT id FROM pos_activation
+                 WHERE vendor_id = ? AND outlet_id = ?
+                 ORDER BY id DESC LIMIT 1
+                """, (rs, rowNum) -> rs.getLong("id"), vendorId, outletId);
+        return ids.isEmpty() ? null : activationView(ids.getFirst(), vendorId, outletId);
+    }
+
     private void requireAiOnly(long vendorId, long outletId, String message) {
         String mode = jdbc.queryForObject(
                 "SELECT workspace_mode FROM outlet WHERE id = ? AND vendor_id = ? AND deleted_at IS NULL",
@@ -307,10 +398,12 @@ public class PosActivationService {
 
     private ActivationRow activationRow(long id, long vendorId, long outletId) {
         List<ActivationRow> rows = jdbc.query("""
-                SELECT id, status, external_epoch_id, inventory_run_id
+                SELECT id, status, external_epoch_id, native_epoch_id, inventory_run_id, executed_at
                   FROM pos_activation WHERE id = ? AND vendor_id = ? AND outlet_id = ?
                 """, (rs, rowNum) -> new ActivationRow(rs.getLong("id"), rs.getString("status"),
-                nullableLong(rs, "external_epoch_id"), nullableLong(rs, "inventory_run_id")),
+                nullableLong(rs, "external_epoch_id"), nullableLong(rs, "native_epoch_id"),
+                nullableLong(rs, "inventory_run_id"),
+                rs.getTimestamp("executed_at") == null ? null : rs.getTimestamp("executed_at").toInstant()),
                 id, vendorId, outletId);
         return rows.isEmpty() ? null : rows.getFirst();
     }
@@ -319,7 +412,7 @@ public class PosActivationService {
         List<Map<String, Object>> rows = jdbc.query("""
                 SELECT id, vendor_id, outlet_id, status, external_epoch_id, native_epoch_id,
                        inventory_run_id, inventory_fetched_at, preflight_json::text AS preflight,
-                       failure_code, failure_message, created_at, executed_at
+                       failure_code, failure_message, created_at, executed_at, cancelled_at, undone_at
                   FROM pos_activation WHERE id = ? AND vendor_id = ? AND outlet_id = ?
                 """, (rs, rowNum) -> {
             Map<String, Object> view = new LinkedHashMap<>();
@@ -339,6 +432,10 @@ public class PosActivationService {
             view.put("createdAt", createdAt == null ? null : createdAt.toInstant());
             Timestamp executedAt = rs.getTimestamp("executed_at");
             view.put("executedAt", executedAt == null ? null : executedAt.toInstant());
+            Timestamp cancelledAt = rs.getTimestamp("cancelled_at");
+            view.put("cancelledAt", cancelledAt == null ? null : cancelledAt.toInstant());
+            Timestamp undoneAt = rs.getTimestamp("undone_at");
+            view.put("undoneAt", undoneAt == null ? null : undoneAt.toInstant());
             return view;
         }, id, vendorId, outletId);
         return rows.isEmpty() ? null : rows.getFirst();
@@ -373,7 +470,8 @@ public class PosActivationService {
     record LinkRow(String externalProductId, long productId, String name) {}
     record ObsRow(String outletExternalId, BigDecimal quantity) {}
     record SnapshotRun(long id, Instant finishedAt) {}
-    private record ActivationRow(long id, String status, Long externalEpochId, Long inventoryRunId) {}
+    private record ActivationRow(long id, String status, Long externalEpochId, Long nativeEpochId,
+                                  Long inventoryRunId, Instant executedAt) {}
     record OpeningLine(long productId, String name, BigDecimal quantity) {}
     record Snapshot(Long inventoryRunId, Instant inventoryFetchedAt, int mappedProducts, int snapshotRows,
                     List<OpeningLine> opening, List<String> blockers, List<String> warnings,

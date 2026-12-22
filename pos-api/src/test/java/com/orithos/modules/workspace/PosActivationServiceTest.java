@@ -65,4 +65,12 @@ class PosActivationServiceTest {
         assertFalse(negative.blockers().isEmpty());
         assertEquals(1, negative.opening().size());
     }
+
+    @Test
+    void undoIsOnlySafeBeforeAnyNativeSaleOrStockChange() {
+        assertEquals(null, PosActivationService.undoBlocker(0, 0));
+        assertTrue(PosActivationService.undoBlocker(1, 0).contains("native sales"));
+        assertTrue(PosActivationService.undoBlocker(0, 1).contains("Stock has changed"));
+        assertTrue(PosActivationService.undoBlocker(1, 1).contains("native sales"));
+    }
 }

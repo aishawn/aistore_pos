@@ -55,8 +55,9 @@ CREATE TABLE IF NOT EXISTS pos_activation (
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     executed_at TIMESTAMP NULL,
     cancelled_at TIMESTAMP NULL,
+    undone_at TIMESTAMP NULL,
     CONSTRAINT ck_pos_activation_status
-        CHECK (status IN ('PREVIEWED', 'LIVE', 'CANCELLED', 'FAILED'))
+        CHECK (status IN ('PREVIEWED', 'LIVE', 'CANCELLED', 'FAILED', 'UNDONE'))
 );
 CREATE INDEX IF NOT EXISTS ix_pos_activation_outlet
     ON pos_activation (outlet_id, id DESC);

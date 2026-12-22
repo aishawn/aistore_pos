@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
 import { api, apiFailureMessage } from "@/lib/api";
@@ -35,6 +35,16 @@ export default function ActivatePosPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
+  const [latest, setLatest] = useState<Activation | null>(null);
+
+  useEffect(() => {
+    if (!ready || user?.workspaceMode !== "POS_ENABLED") return;
+    let active = true;
+    void api.get<Activation | null>("/api/pos-activation/latest")
+      .then((value) => { if (active) setLatest(value); })
+      .catch(() => { if (active) setLatest(null); });
+    return () => { active = false; };
+  }, [ready, user?.workspaceMode]);
 
   if (!ready) {
     return <p role="status" className="p-6 text-sm text-[var(--oh-muted)]">Loading…</p>;
@@ -45,6 +55,26 @@ export default function ActivatePosPage() {
         <div className="mx-auto max-w-3xl rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
           <h1 className="text-xl font-semibold">You are already using Orithos POS</h1>
           <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">This outlet already uses the Orithos native ledger.</p>
+          {latest?.status === "LIVE" ? (
+            <div className="mt-4 rounded-lg border border-[var(--oh-border)] p-4">
+              <h2 className="text-sm font-semibold">Changed your mind before your first sale?</h2>
+              <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">
+                You can undo this switch only while there are no native sales and stock still equals the opening snapshot.
+                Undo returns this outlet to AI-only and makes the existing POS the authority again.
+              </p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void undo()}
+                className="mt-3 min-h-10 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold disabled:opacity-50"
+              >
+                {busy ? "Checking and undoing…" : "Undo switch (before first native sale)"}
+              </button>
+            </div>
+          ) : latest?.status === "UNDONE" ? (
+            <p className="mt-3 text-sm text-[var(--oh-text-secondary)]">The last cutover was undone. The outlet is back on its external POS authority.</p>
+          ) : null}
+          {error ? <p role="alert" className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
           <Link href="/dashboard" className="mt-4 inline-flex text-sm font-semibold text-[var(--oh-primary)] underline">Go to dashboard</Link>
         </div>
       </main>
@@ -95,6 +125,20 @@ export default function ActivatePosPage() {
       setConfirmed(false);
     } catch (err) {
       setError(apiFailureMessage(err, "We couldn’t cancel this preview.", "Session expired"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function undo() {
+    if (!latest || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post<Activation>(`/api/pos-activation/${latest.id}/undo`);
+      window.location.assign("/ai");
+    } catch (err) {
+      setError(apiFailureMessage(err, "The switch cannot be undone automatically.", "Session expired"));
     } finally {
       setBusy(false);
     }

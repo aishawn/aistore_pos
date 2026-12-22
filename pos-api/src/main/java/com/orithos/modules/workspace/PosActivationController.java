@@ -46,6 +46,22 @@ public class PosActivationController {
         return ApiResult.ok(service.cancel(id, vendorId(), outletId()));
     }
 
+    @GetMapping("/latest")
+    public ApiResult<Map<String, Object>> latest() {
+        AdminAccess.requireAdmin();
+        return ApiResult.ok(service.latest(vendorId(), outletId()));
+    }
+
+    /**
+     * Undo only before the first native sale. The service refuses after any
+     * native sale or stock change; after that a manual reconciliation is needed.
+     */
+    @PostMapping("/{id}/undo")
+    public ApiResult<Map<String, Object>> undo(@PathVariable long id) {
+        AdminAccess.requireAdmin();
+        return ApiResult.ok(service.undo(id, vendorId(), outletId(), CurrentUser.id()));
+    }
+
     private long vendorId() {
         Long value = CurrentUser.vendorId();
         if (value == null) throw new BusinessException(40100, "Unauthorized");
