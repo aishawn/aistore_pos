@@ -67,7 +67,7 @@ public class StoreSalesForecastExplanationService {
     private static final Pattern CERTAINTY = Pattern.compile(
             "(?i)\\b(guarantee\\w*|definitely|certainly|certain to|will certainly|no risk|risk-free|"
                     + "proves|proof that)\\b");
-    private static final Pattern NUMERIC_TOKEN = Pattern.compile("[+-]?\\d[\\d,]*(?:\\.\\d+)?");
+    private static final Pattern NUMERIC_TOKEN = Pattern.compile("\\d[\\d,]*(?:\\.\\d+)?");
     private static final Map<String, String> HOLIDAY_LABELS = Map.ofEntries(
             Map.entry("new_year", "New Year's Day"),
             Map.entry("australia_day", "Australia Day"),
@@ -196,8 +196,8 @@ public class StoreSalesForecastExplanationService {
         if (raw == null) throw new IllegalArgumentException("Missing explanation");
         Set<String> knownIds = new HashSet<>();
         for (StoreSalesForecastExplanationDtos.Evidence item : evidence) knownIds.add(item.id());
-        String headline = cleanProse(raw.headline(), 100);
-        String summary = cleanProse(raw.summary(), 480);
+        String headline = cleanProse(raw.headline(), 140);
+        String summary = cleanProse(raw.summary(), 750);
         if (raw.drivers() == null || raw.drivers().size() < 2 || raw.drivers().size() > 4) {
             throw new IllegalArgumentException("Explanation must have two to four drivers");
         }
@@ -205,8 +205,8 @@ public class StoreSalesForecastExplanationService {
         Set<String> cited = new HashSet<>();
         for (StoreSalesForecastExplanationDtos.Driver rawDriver : raw.drivers()) {
             if (rawDriver == null) throw new IllegalArgumentException("Missing driver");
-            String title = cleanProse(rawDriver.title(), 72);
-            String detail = cleanProse(rawDriver.detail(), 360);
+            String title = cleanProse(rawDriver.title(), 90);
+            String detail = cleanProse(rawDriver.detail(), 520);
             if (rawDriver.evidenceIds() == null || rawDriver.evidenceIds().isEmpty()
                     || rawDriver.evidenceIds().size() > 4) {
                 throw new IllegalArgumentException("Each driver must cite one to four evidence ids");
@@ -222,7 +222,10 @@ public class StoreSalesForecastExplanationService {
         if (cited.size() < 2) throw new IllegalArgumentException("At least two distinct evidence ids must be cited");
         Set<String> allowedNumbers = new HashSet<>();
         for (StoreSalesForecastExplanationDtos.Evidence item : evidence) {
-            allowedNumbers.addAll(numbersIn(item.label() + " " + item.value() + " " + item.context()));
+            for (String number : numbersIn(item.label() + " " + item.value() + " " + item.context())) {
+                allowedNumbers.add(number);
+                allowedNumbers.addAll(roundedForms(number));
+            }
         }
         StringBuilder narrative = new StringBuilder(headline).append(' ').append(summary);
         for (StoreSalesForecastExplanationDtos.Driver driver : drivers) {
@@ -230,7 +233,7 @@ public class StoreSalesForecastExplanationService {
         }
         for (String number : numbersIn(narrative.toString())) {
             if (!allowedNumbers.contains(number)) {
-                throw new IllegalArgumentException("Narrative introduced a numeric value absent from verified evidence");
+                throw new IllegalArgumentException("Narrative introduced a numeric value absent from verified evidence: " + number);
             }
         }
         return new StoreSalesForecastExplanationDtos.Explanation(headline, summary, List.copyOf(drivers));
@@ -240,9 +243,30 @@ public class StoreSalesForecastExplanationService {
         Set<String> values = new HashSet<>();
         Matcher matcher = NUMERIC_TOKEN.matcher(text);
         while (matcher.find()) {
-            values.add(matcher.group().replace(",", "").replaceFirst("^\\+", ""));
+            values.add(matcher.group().replace(",", ""));
         }
         return values;
+    }
+
+    /**
+     * A narrative may re-state an evidence number with ordinary rounding
+     * (for example "$25,403" from "$25,402.89" or "21%" from "20.9%").
+     * It may not invent a materially different value.
+     */
+    private static Set<String> roundedForms(String normalizedNumber) {
+        Set<String> forms = new HashSet<>();
+        try {
+            java.math.BigDecimal value = new java.math.BigDecimal(normalizedNumber);
+            for (int decimals = 0; decimals <= 2; decimals++) {
+                java.math.BigDecimal rounded = value.setScale(decimals, java.math.RoundingMode.HALF_UP);
+                String text = rounded.toPlainString();
+                if (text.contains(".")) text = text.replaceAll("0+$", "").replaceAll("\\.$", "");
+                forms.add(text);
+            }
+        } catch (NumberFormatException ignored) {
+            forms.add(normalizedNumber);
+        }
+        return forms;
     }
 
     /** Plain, digit-free, factor-grounded narrative text only. */

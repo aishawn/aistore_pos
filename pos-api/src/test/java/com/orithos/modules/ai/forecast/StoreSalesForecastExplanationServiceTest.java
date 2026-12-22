@@ -102,7 +102,7 @@ class StoreSalesForecastExplanationServiceTest {
         when(forecasts.forecastForExplanation(TENANT, 7)).thenReturn(bundle(false));
         var grounded = goodExplanation();
         grounded = new StoreSalesForecastExplanationDtos.Explanation(
-                grounded.headline() + " towards $29,437.38",
+                grounded.headline() + " towards $29,437",
                 grounded.summary(), grounded.drivers());
         when(gateway.completeStructured(any(), eq(AiTask.EXPLANATION),
                 eq(StoreSalesForecastExplanationService.PROMPT), anyString(),
@@ -112,7 +112,7 @@ class StoreSalesForecastExplanationServiceTest {
         var response = service.explain(TENANT, 7, null);
 
         assertEquals("LLM_GENERATED", response.source());
-        assertTrue(response.explanation().headline().contains("$29,437.38"));
+        assertTrue(response.explanation().headline().contains("$29,437"));
     }
 
     @Test
