@@ -33,7 +33,7 @@ import java.util.UUID;
 public class StoreSalesForecastService {
     private static final Logger log = LoggerFactory.getLogger(StoreSalesForecastService.class);
     private static final int MAX_HORIZON_DAYS = 90;
-    private static final int MAX_LOOKBACK_DAYS = 1200;
+    private static final int MAX_LOOKBACK_DAYS = 1920;
     private static final int LOOKBACK_WARMUP_DAYS = 90;
     private static final int RECENT_CATEGORY_DAYS = 28;
     private static final int MAX_CATEGORY_ROWS = 6;
@@ -45,7 +45,7 @@ public class StoreSalesForecastService {
             "Today is still in progress and is excluded from both training and the completed-day accuracy check.");
     private static final List<String> LIMITATIONS_SEASONAL = List.of(
             "Retail net sales excludes configured non-merchandise/accounting ledger lines; raw ledger values remain available for reconciliation. No promotion, school-holiday, weather, event, price or stockout features are applied.",
-            "Net sales uses a recency-weighted ridge model with weekday, a smooth annual harmonic and VIC public-holiday type effects. Units use the recent four-week same-weekday average. Explicit closures are zero; no long-term growth trend is extrapolated.",
+            "Net sales uses a recency-weighted ridge model with weekday, multi-harmonic annual seasonality (higher harmonics more strongly penalised) and VIC public-holiday type effects. Some store/horizon profiles apply a small causal correction using only previously completed rolling-origin errors. Units use the recent four-week same-weekday average. Explicit closures are zero; no long-term growth trend is extrapolated.",
             "Daily and horizon planning bounds are heuristic upper ranges from rolling weekly-origin residuals; they are not guarantees and are not additive across days.",
             "Retail net sales and units are ex-GST AUD from reportable Orithos ledger lines; units are forecast independently of revenue.",
             "Today is still in progress and is excluded from both training and the completed-day accuracy check.");
@@ -59,7 +59,7 @@ public class StoreSalesForecastService {
 
     public StoreSalesForecastService(JdbcTemplate jdbc, BusinessTimezoneService businessTimezone,
                                      ObjectMapper mapper,
-                                     @Value("${app.ai.forecast.store-sales.max-history-days:1004}") int maxHistoryDays) {
+                                     @Value("${app.ai.forecast.store-sales.max-history-days:1830}") int maxHistoryDays) {
         this.jdbc = jdbc;
         this.businessTimezone = businessTimezone;
         this.mapper = mapper;
@@ -149,7 +149,7 @@ public class StoreSalesForecastService {
         if (seasonal) {
             Map<LocalDate, String> holidayTypes = publicHolidayTypes(modelDates.getFirst(), horizonEnd);
             computation = StoreSalesSeasonalForecastEngine.compute(modelDates, revenue, units, closures, holidayTypes,
-                    horizonDays, StoreSalesSeasonalForecastEngine.configForOutlet(outletId));
+                    horizonDays, StoreSalesSeasonalForecastEngine.configForOutlet(outletId, horizonDays));
         } else {
             computation = StoreSalesForecastEngine.compute(modelDates, revenue, units, closures, horizonDays);
         }

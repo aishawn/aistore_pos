@@ -36,7 +36,7 @@ class StoreSalesSeasonalForecastEngineTest {
     }
 
     @Test
-    void v2KeepsExplicitClosuresZeroAndProducesFiniteBounds() {
+    void v3KeepsExplicitClosuresZeroAndProducesFiniteBounds() {
         List<LocalDate> dates = dates(START, 730);
         List<Double> revenue = new ArrayList<>();
         List<Double> units = new ArrayList<>();
@@ -119,7 +119,12 @@ class StoreSalesSeasonalForecastEngineTest {
         }
         LocalDate cupTarget = LocalDate.of(2026, 11, 3);
         holidays.put(cupTarget, "melbourne_cup");
-        var config = StoreSalesSeasonalForecastEngine.configForOutlet(205L);
+        var production = StoreSalesSeasonalForecastEngine.configForOutlet(205L);
+        var config = new StoreSalesSeasonalForecastEngine.Config(
+                production.halfLifeDays(), production.weekdayRidge(), production.annualRidge(),
+                production.holidayRidgeMultiplier(), production.harmonics(), production.harmonicDecay(),
+                StoreSalesSeasonalForecastEngine.BiasCalibration.none(),
+                StoreSalesSeasonalForecastEngine.BiasCalibration.none());
         var withHoliday = StoreSalesSeasonalForecastEngine.compute(dates, revenue, units, Set.of(), holidays, 28, config);
         var withoutHoliday = StoreSalesSeasonalForecastEngine.compute(dates, revenue, units, Set.of(), Map.of(), 28, config);
         int index = (int) (cupTarget.toEpochDay() - dates.getLast().toEpochDay() - 1);
@@ -133,6 +138,81 @@ class StoreSalesSeasonalForecastEngineTest {
             // Only the named holiday has a dummy; other days may differ slightly via shared fit, not via an arbitrary holiday shift.
             assertFalse(Double.isNaN(withHoliday.forecast().get(other).netRevenueP50()));
         }
+    }
+
+    @Test
+    void v3UsesMoreHistoryForCalibrationButKeepsTheReported88OriginsAligned() {
+        List<LocalDate> dates = dates(LocalDate.of(2024, 1, 25), 1062);
+        List<Integer> reported = StoreSalesSeasonalForecastEngine.backtestOrigins(dates);
+        List<Integer> calibration = StoreSalesSeasonalForecastEngine.backtestOrigins(
+                dates, StoreSalesSeasonalForecastEngine.MAX_CALIBRATION_ORIGINS,
+                StoreSalesSeasonalForecastEngine.EVALUATION_HORIZON_DAYS);
+
+        assertEquals(88, reported.size());
+        assertEquals(96, calibration.size());
+        assertEquals(LocalDate.of(2026, 11, 22), dates.get(reported.getLast()));
+        assertEquals(reported.getLast(), calibration.getLast());
+        int offset = calibration.size() - reported.size();
+        for (int index = 0; index < reported.size(); index++) {
+            assertEquals(reported.get(index), calibration.get(offset + index));
+        }
+        // Even a caller asking for a horizon above 28 days reserves its own
+        // complete future target window rather than reading truncated folds.
+        List<Integer> longOrigins = StoreSalesSeasonalForecastEngine.backtestOrigins(dates, 88, 60);
+        assertFalse(longOrigins.isEmpty());
+        assertTrue(longOrigins.getLast() + 60 <= dates.size());
+    }
+
+    @Test
+    void v3BiasCorrectionOnlyUsesAlreadyCompletedOrigins() {
+        double[] predicted = new double[12];
+        double[] actual = new double[12];
+        java.util.Arrays.fill(predicted, 110d);
+        java.util.Arrays.fill(actual, 100d);
+        var calibration = new StoreSalesSeasonalForecastEngine.BiasCalibration(
+                StoreSalesSeasonalForecastEngine.CalibrationMode.MEDIAN_RATIO, 20, 0.16d);
+        double[] factors = StoreSalesSeasonalForecastEngine.calibrationFactors(predicted, actual, 7, calibration);
+
+        assertEquals(1d, factors[0], 1e-12);
+        double expected = Math.pow(100d / 110d, 0.16d);
+        for (int index = 1; index < factors.length; index++) {
+            assertEquals(expected, factors[index], 1e-12);
+            assertTrue(factors[index] < 1d, "an overpredicting model must be shrunk");
+        }
+        // A 28-day target is only complete for an origin four weekly folds
+        // earlier; t=1..3 must remain uncorrected.
+        var longCalibration = new StoreSalesSeasonalForecastEngine.BiasCalibration(
+                StoreSalesSeasonalForecastEngine.CalibrationMode.WINSOR_RATIO_SUM, 52, 0.5d);
+        double[] longFactors = StoreSalesSeasonalForecastEngine.calibrationFactors(
+                predicted, actual, 28, longCalibration);
+        for (int index = 0; index < 4; index++) assertEquals(1d, longFactors[index], 1e-12);
+        assertTrue(longFactors[4] < 1d);
+    }
+
+    @Test
+    void v3ProductionProfilesExposeMultiHarmonicAndHorizonPolicies() {
+        var skr = StoreSalesSeasonalForecastEngine.configForOutlet(87L, 28);
+        assertEquals(4, skr.harmonics());
+        assertEquals(4d, skr.harmonicDecay(), 1e-12);
+        assertEquals(2d, skr.weekdayRidge(), 1e-12);
+        assertEquals(60d, skr.annualRidge(), 1e-12);
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.MEDIAN_RATIO, skr.shortBias().mode());
+        assertEquals(20, skr.shortBias().maxCompletedOrigins());
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.MEDIAN_RATIO, skr.longBias().mode());
+        assertEquals(8, skr.longBias().maxCompletedOrigins());
+
+        var sca = StoreSalesSeasonalForecastEngine.configForOutlet(205L, 28);
+        assertEquals(3, sca.harmonics());
+        assertEquals(4d, sca.harmonicDecay(), 1e-12);
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.NONE, sca.shortBias().mode());
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.WINSOR_RATIO_SUM, sca.longBias().mode());
+        assertEquals(52, sca.longBias().maxCompletedOrigins());
+        assertEquals("store_weekday_harmonic_ridge_v3", StoreSalesSeasonalForecastEngine.MODEL);
+        assertEquals("store-weekly-3", StoreSalesSeasonalForecastEngine.MODEL_VERSION);
+
+        var fallback = StoreSalesSeasonalForecastEngine.configForOutlet(999L, 28);
+        assertEquals(1, fallback.harmonics());
+        assertEquals(StoreSalesSeasonalForecastEngine.CalibrationMode.NONE, fallback.longBias().mode());
     }
 
     private static List<LocalDate> dates(LocalDate start, int count) {

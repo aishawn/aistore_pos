@@ -324,7 +324,7 @@ function ForecastContent({ data }: { data: StoreSalesForecast }) {
           <div>
             <h2 id="forecast-method-title" className="text-base font-semibold text-[var(--oh-text)]">How this forecast is made</h2>
             <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
-              Net sales uses a recency-weighted seasonal ridge model with weekday, a smooth annual harmonic and store-specific VIC public-holiday effects. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
+              Net sales uses a recency-weighted seasonal ridge model with weekday, multi-harmonic annual seasonality and store-specific VIC public-holiday effects. Selected store and horizon profiles apply a small causal correction from previously completed forecast errors only. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
             </p>
           </div>
         </div>

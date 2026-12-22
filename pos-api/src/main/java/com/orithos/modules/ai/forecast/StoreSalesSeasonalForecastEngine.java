@@ -9,37 +9,47 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Store-weekly v2 for net revenue.
+ * Store-weekly v3 for retail net revenue.
  *
- * <p>A small, deterministic, recency-weighted ridge regression on
- * {@code log(net revenue)}. Features are an intercept, six weekday indicators,
- * one smooth annual harmonic (sin/cos of day-of-year) and Victoria public
- * holiday-type indicators. The annual harmonic and holiday terms are why this
- * model can extrapolate beyond the last four same-weekday observations. Ridge
- * shrinks noisy terms; the recency half-life lets the local level adapt.
- * Predictions are converted back to dollars with Duan's smearing factor so the
- * median is an estimate of the arithmetic mean. Units deliberately remain the
- * transparent four-week weekday baseline: this iteration targets net revenue
- * only. Explicit closures always produce zero.</p>
+ * <p>A deterministic, recency-weighted ridge regression on
+ * {@code log(net revenue)}. It keeps six weekday indicators, VIC
+ * public-holiday-type indicators, and a smooth annual Fourier season with
+ * one or more harmonics. Higher harmonics are penalised by {@code k^decay};
+ * this lets the mostly-annual shape be estimated from all available history
+ * without giving noisy short cycles equal freedom. The weekday and annual
+ * penalties are separate, so the two kinds of signal can shrink differently.
+ * Predictions use Duan's smearing factor. Units deliberately remain the
+ * transparent four-week weekday baseline.</p>
  *
- * <p>All computations are causal: a fit for origin {@code endExclusive} uses
- * only observations before that index. The backtest uses at most the most
- * recent 88 Sunday-aligned weekly origins, and both 7d and 28d horizons are
- * scored on the same origins (requiring 28 future days). The two store profiles
- * were selected offline on the same rolling-origin design; see the delivery
- * report for the ablations and gate table.</p>
+ * <p>All fits are causal. v3 trains on the full available history window:
+ * SKR 1,062 days and SCA 1,004 days at the 2026-12-22 cut (the service loads
+ * up to five years). The same recent 88 Sunday-aligned origins are reported
+ * for 7d and 28d. Calibration also sees earlier completed weekly origins
+ * (SKR has 96 eligible); it never reads an origin whose full target window
+ * was not finished before the forecast being corrected.</p>
+ *
+ * <p>Two small store-specific bias corrections were selected only on these
+ * causal rolling-origin results. For SKR, the median of previous completed
+ * actual/predicted totals is shrunk to a fraction of the adjustment. For SCA
+ * 28d, a winsorised aggregate actual/predicted ratio is used. The correction
+ * is deliberately modest and capped to a recent trailing window; it is not a
+ * guarantee against level shifts or a substitute for new leading data.</p>
  */
 final class StoreSalesSeasonalForecastEngine {
-    static final String MODEL = "store_weekday_seasonal_ridge_v2";
-    static final String MODEL_VERSION = "store-weekly-2";
+    static final String MODEL = "store_weekday_harmonic_ridge_v3";
+    static final String MODEL_VERSION = "store-weekly-3";
     static final int MIN_SEASONAL_HISTORY_DAYS = 365;
     static final int EVALUATION_HORIZON_DAYS = 28;
     static final int MAX_BACKTEST_FOLDS = 88;
+    static final int MAX_CALIBRATION_ORIGINS = 104;
     static final int MIN_ERROR_SAMPLES = 14;
+    static final int LONG_HORIZON_MIN_DAYS = 28;
     private static final double LN2 = Math.log(2d);
     private static final double YEAR_DAYS = 365.25d;
     private static final double TWO_PI = 2d * Math.PI;
     private static final double INTERCEPT_RIDGE = 1e-8d;
+    private static final double WINSOR_LOW = 0.85d;
+    private static final double WINSOR_HIGH = 1.15d;
 
     /** Holiday dummies are fixed in this order so design columns are stable. */
     static final List<String> HOLIDAY_TYPES = List.of(
@@ -47,21 +57,69 @@ final class StoreSalesSeasonalForecastEngine {
             "easter_sunday", "easter_monday", "anzac_day", "kings_birthday",
             "afl_grand_final_friday", "melbourne_cup", "christmas", "boxing_day");
 
-    private static final int HOLIDAY_START = 9;
+    enum CalibrationMode { NONE, MEDIAN_RATIO, WINSOR_RATIO_SUM }
 
-    record Config(double halfLifeDays, double weekdayAndSeasonRidge, double holidayRidgeMultiplier) {
-        Config {
-            if (!(halfLifeDays > 0d) || !(weekdayAndSeasonRidge > 0d) || !(holidayRidgeMultiplier >= 0d)) {
-                throw new IllegalArgumentException("Invalid seasonal forecast profile");
+    /** Causal correction based only on already-completed rolling-origin errors. */
+    record BiasCalibration(CalibrationMode mode, int maxCompletedOrigins, double shrink) {
+        BiasCalibration {
+            if (mode == null) throw new IllegalArgumentException("Calibration mode is required");
+            if (mode != CalibrationMode.NONE && (maxCompletedOrigins < 1 || !(shrink > 0d) || shrink > 1d)) {
+                throw new IllegalArgumentException("Invalid bias calibration");
             }
+        }
+
+        static BiasCalibration none() {
+            return new BiasCalibration(CalibrationMode.NONE, 1, 0d);
         }
     }
 
-    /** Store-specific profiles fitted offline; unknown outlets use a conservative default. */
+    /**
+     * Model profile. The three-argument constructor keeps the old unit-test
+     * shape (one harmonic, no calibration) and is not used for production
+     * outlet profiles.
+     */
+    record Config(double halfLifeDays, double weekdayRidge, double annualRidge,
+                  double holidayRidgeMultiplier, int harmonics, double harmonicDecay,
+                  BiasCalibration shortBias, BiasCalibration longBias) {
+        Config(double halfLifeDays, double weekdayAndSeasonRidge, double holidayRidgeMultiplier) {
+            this(halfLifeDays, weekdayAndSeasonRidge, weekdayAndSeasonRidge, holidayRidgeMultiplier,
+                    1, 0d, BiasCalibration.none(), BiasCalibration.none());
+        }
+
+        Config {
+            if (!(halfLifeDays > 0d) || !(weekdayRidge > 0d) || !(annualRidge > 0d)
+                    || !(holidayRidgeMultiplier >= 0d) || harmonics < 1 || harmonics > 6
+                    || !(harmonicDecay >= 0d) || shortBias == null || longBias == null) {
+                throw new IllegalArgumentException("Invalid seasonal forecast profile");
+            }
+        }
+
+        BiasCalibration biasFor(int horizonDays) {
+            return horizonDays >= LONG_HORIZON_MIN_DAYS ? longBias : shortBias;
+        }
+    }
+
+    /** Production profiles selected offline; unknown outlets use a conservative fallback. */
     static Config configForOutlet(long outletId) {
-        if (outletId == 87L) return new Config(42d, 1d, 5d);      // SKR, Cellarbrations at St Kilda Road
-        if (outletId == 205L) return new Config(180d, 20d, 0.2d); // SCA, Savvy Cellars Altona
-        return new Config(90d, 10d, 1d);
+        return configForOutlet(outletId, 7);
+    }
+
+    static Config configForOutlet(long outletId, int horizonDays) {
+        if (outletId == 87L) {
+            // SKR, Cellarbrations at St Kilda Road. Four harmonics with k^4
+            // penalty; mild median trailing-bias shrinkage at both horizons.
+            return new Config(42d, 2d, 60d, 5d, 4, 4d,
+                    new BiasCalibration(CalibrationMode.MEDIAN_RATIO, 20, 0.16d),
+                    new BiasCalibration(CalibrationMode.MEDIAN_RATIO, 8, 0.10d));
+        }
+        if (outletId == 205L) {
+            // SCA, Savvy Cellars Altona. Three harmonics; short horizon raw.
+            // The long horizon uses a winsorised trailing actual/pred ratio.
+            return new Config(150d, 20d, 20d, 0.2d, 3, 4d,
+                    BiasCalibration.none(),
+                    new BiasCalibration(CalibrationMode.WINSOR_RATIO_SUM, 52, 0.5d));
+        }
+        return new Config(90d, 10d, 10d, 1d, 1, 0d, BiasCalibration.none(), BiasCalibration.none());
     }
 
     private StoreSalesSeasonalForecastEngine() { }
@@ -92,17 +150,64 @@ final class StoreSalesSeasonalForecastEngine {
         for (int index = 0; index < historyDays; index++) closed[index] = isClosed(closures, dates.get(index));
         Map<LocalDate, String> holidays = holidayTypes == null ? Map.of() : holidayTypes;
         double[][] design = new double[historyDays][];
-        for (int index = 0; index < historyDays; index++) design[index] = features(dates.get(index), holidays);
+        for (int index = 0; index < historyDays; index++) {
+            design[index] = features(dates.get(index), holidays, config.harmonics());
+        }
 
         LocalDate completeThrough = dates.get(historyDays - 1);
-        List<Integer> origins = backtestOrigins(dates);
+        int reservedHorizon = Math.max(EVALUATION_HORIZON_DAYS, horizon);
+        List<Integer> evalOrigins = backtestOrigins(dates, MAX_BACKTEST_FOLDS, reservedHorizon);
+        List<Integer> allOrigins = backtestOrigins(dates, MAX_CALIBRATION_ORIGINS, reservedHorizon);
+        if (evalOrigins.size() > allOrigins.size()) {
+            throw new IllegalStateException("Evaluation origins must fit in calibration origins");
+        }
+        int evalOffset = allOrigins.size() - evalOrigins.size();
+        for (int index = 0; index < evalOrigins.size(); index++) {
+            if (!evalOrigins.get(index).equals(allOrigins.get(evalOffset + index))) {
+                throw new IllegalStateException("Calibration and evaluation origins must align");
+            }
+        }
+        BiasCalibration calibration = config.biasFor(horizon);
+
         Fit lastFit = fit(design, rev, closed, historyDays, config);
+        double[] rawLatest = new double[horizon];
+        for (int offset = 0; offset < horizon; offset++) {
+            LocalDate target = completeThrough.plusDays(offset + 1L);
+            rawLatest[offset] = isClosed(closures, target) ? 0d
+                    : prediction(lastFit, features(target, holidays, config.harmonics()));
+        }
+
+        // Base daily forecast for every calibration origin (all are causal).
+        int nAll = allOrigins.size();
+        double[][] baseDaily = new double[nAll][horizon];
+        double[] baseTotals = new double[nAll];
+        double[] actualTotals = new double[nAll];
+        for (int oi = 0; oi < nAll; oi++) {
+            int origin = allOrigins.get(oi);
+            Fit fit = fit(design, rev, closed, origin, config);
+            double total = 0d;
+            double actual = 0d;
+            for (int offset = 0; offset < horizon; offset++) {
+                int targetIndex = origin + offset;
+                LocalDate target = dates.get(targetIndex);
+                double rp = isClosed(closures, target) ? 0d : prediction(fit, design[targetIndex]);
+                baseDaily[oi][offset] = rp;
+                total += rp;
+                actual += rev[targetIndex];
+            }
+            baseTotals[oi] = total;
+            actualTotals[oi] = actual;
+        }
+
+        double[] factors = calibrationFactors(baseTotals, actualTotals, horizon, calibration);
+        double latestFactor = calibration.mode() == CalibrationMode.NONE ? 1d
+                : trailingCorrection(baseTotals, actualTotals, nAll - 1, horizon, calibration);
+        if (!(latestFactor > 0d) || !Double.isFinite(latestFactor)) latestFactor = 1d;
 
         List<Double> revenueP50 = new ArrayList<>(horizon);
         for (int offset = 0; offset < horizon; offset++) {
-            LocalDate target = completeThrough.plusDays(offset + 1L);
-            revenueP50.add(isClosed(closures, target) ? 0d
-                    : StoreSalesForecastEngine.round(prediction(lastFit, features(target, holidays)), true));
+            revenueP50.add(isClosed(closures, completeThrough.plusDays(offset + 1L)) ? 0d
+                    : StoreSalesForecastEngine.round(rawLatest[offset] * latestFactor, true));
         }
         List<Double> unitsP50 = new ArrayList<>(horizon);
         for (int offset = 0; offset < horizon; offset++) {
@@ -114,40 +219,35 @@ final class StoreSalesSeasonalForecastEngine {
 
         List<Double> revenueOneStep = new ArrayList<>();
         List<Double> unitOneStep = new ArrayList<>();
-        List<Double> revenueErrors = new ArrayList<>();
-        List<Double> unitErrors = new ArrayList<>();
-        List<Double> revenueResiduals = new ArrayList<>();
-        List<Double> unitResiduals = new ArrayList<>();
         double revenueActual = 0d;
         double revenuePredicted = 0d;
         double unitActual = 0d;
         double unitPredicted = 0d;
+        List<Double> revenueResiduals = new ArrayList<>();
+        List<Double> unitResiduals = new ArrayList<>();
         LocalDate firstOrigin = null;
         LocalDate lastOrigin = null;
-        for (int origin : origins) {
-            Fit fit = fit(design, rev, closed, origin, config);
+        for (int ev = 0; ev < evalOrigins.size(); ev++) {
+            int origin = evalOrigins.get(ev);
+            int allIndex = evalOffset + ev;
             double rPred = 0d;
-            double uPred = 0d;
             double rActual = 0d;
+            double uPred = 0d;
             double uActual = 0d;
             for (int offset = 0; offset < horizon; offset++) {
                 int targetIndex = origin + offset;
                 LocalDate target = dates.get(targetIndex);
                 boolean targetClosed = isClosed(closures, target);
-                double rp = targetClosed ? 0d : prediction(fit, design[targetIndex]);
+                double rp = baseDaily[allIndex][offset] * factors[allIndex];
                 double up = targetClosed ? 0d
                         : StoreSalesForecastEngine.predict(dates, unit, origin, target, closures);
-                if (offset == 0 && !targetClosed) {
-                    revenueOneStep.add(rev[targetIndex] - rp);
-                    unitOneStep.add(unit[targetIndex] - up);
-                }
+                if (offset == 0 && !targetClosed) revenueOneStep.add(rev[targetIndex] - rp);
+                if (offset == 0 && !targetClosed) unitOneStep.add(unit[targetIndex] - up);
                 rPred += rp;
                 uPred += up;
                 rActual += rev[targetIndex];
                 uActual += unit[targetIndex];
             }
-            revenueErrors.add(Math.abs(rPred - rActual));
-            unitErrors.add(Math.abs(uPred - uActual));
             revenueResiduals.add(rActual - rPred);
             unitResiduals.add(uActual - uPred);
             revenueActual += rActual;
@@ -156,6 +256,13 @@ final class StoreSalesSeasonalForecastEngine {
             unitPredicted += uPred;
             if (firstOrigin == null) firstOrigin = dates.get(origin);
             lastOrigin = dates.get(origin);
+        }
+        int folds = evalOrigins.size();
+        double revenueErrorSum = 0d;
+        double unitErrorSum = 0d;
+        for (int index = 0; index < revenueResiduals.size(); index++) {
+            revenueErrorSum += Math.abs(revenueResiduals.get(index));
+            unitErrorSum += Math.abs(unitResiduals.get(index));
         }
 
         double revError80 = revenueOneStep.size() < MIN_ERROR_SAMPLES ? 0d
@@ -186,7 +293,6 @@ final class StoreSalesSeasonalForecastEngine {
         StoreSalesForecastDtos.ForecastTotals totals = new StoreSalesForecastDtos.ForecastTotals(
                 total(revenueP50, revenueResiduals, true),
                 total(unitsP50, unitResiduals, false));
-        int folds = origins.size();
         StoreSalesForecastDtos.Backtest backtest;
         if (folds == 0) {
             backtest = new StoreSalesForecastDtos.Backtest(0, MIN_SEASONAL_HISTORY_DAYS, null, null,
@@ -195,10 +301,10 @@ final class StoreSalesSeasonalForecastEngine {
         } else {
             backtest = new StoreSalesForecastDtos.Backtest(folds, MIN_SEASONAL_HISTORY_DAYS, firstOrigin, lastOrigin,
                     new StoreSalesForecastDtos.MetricBacktest(
-                            ratio(sum(revenueErrors), revenueActual),
+                            ratio(revenueErrorSum, revenueActual),
                             ratio(revenuePredicted - revenueActual, revenueActual)),
                     new StoreSalesForecastDtos.MetricBacktest(
-                            ratio(sum(unitErrors), unitActual),
+                            ratio(unitErrorSum, unitActual),
                             ratio(unitPredicted - unitActual, unitActual)));
         }
         return new StoreSalesForecastEngine.Computation(forecast, weeks(forecast), totals, backtest);
@@ -214,24 +320,83 @@ final class StoreSalesSeasonalForecastEngine {
     }
 
     /**
-     * Sunday-aligned weekly origins, latest first. Both horizons use the same
-     * origins, so an origin is eligible only when 28 complete target days exist.
-     * Up to 88 folds keep the metric stable and comparable across requests.
+     * Sunday-aligned weekly origins. Both horizons share the same origins so
+     * each reported cell uses the same dates; an origin is eligible only when
+     * the full evaluation horizon (at least 28 days) exists after it.
      */
     static List<Integer> backtestOrigins(List<LocalDate> dates) {
+        return backtestOrigins(dates, MAX_BACKTEST_FOLDS, EVALUATION_HORIZON_DAYS);
+    }
+
+    static List<Integer> backtestOrigins(List<LocalDate> dates, int maxFolds, int horizonDays) {
         int n = dates.size();
-        int latestAllowed = n - EVALUATION_HORIZON_DAYS;
+        int reserved = Math.max(1, horizonDays);
+        int latestAllowed = n - reserved;
         if (latestAllowed < MIN_SEASONAL_HISTORY_DAYS) return List.of();
         DayOfWeek day = dates.get(latestAllowed).getDayOfWeek();
         int daysSinceSunday = day == DayOfWeek.SUNDAY ? 0 : day.getValue();
         int last = latestAllowed - daysSinceSunday;
         if (last < MIN_SEASONAL_HISTORY_DAYS) return List.of();
         int available = (last - MIN_SEASONAL_HISTORY_DAYS) / 7 + 1;
-        int folds = Math.min(MAX_BACKTEST_FOLDS, available);
+        int folds = Math.min(maxFolds, available);
         int first = last - (folds - 1) * 7;
         List<Integer> origins = new ArrayList<>(folds);
         for (int origin = first; origin <= last; origin += 7) origins.add(origin);
         return origins;
+    }
+
+    /**
+     * Correct each origin using only origins whose complete target window is
+     * already observed. Weekly spacing means ceil(horizon/7) prior folds are
+     * the newest usable ones. A correction is a power-shrunk bias factor.
+     */
+    static double[] calibrationFactors(double[] predictedTotals, double[] actualTotals,
+                                       int horizonDays, BiasCalibration calibration) {
+        int n = predictedTotals.length;
+        double[] factors = new double[n];
+        Arrays.fill(factors, 1d);
+        if (calibration.mode() == CalibrationMode.NONE) return factors;
+        int leadFolds = (horizonDays + 6) / 7;
+        for (int t = 0; t < n; t++) {
+            int eligible = t - leadFolds;
+            if (eligible < 0) continue;
+            double factor = trailingCorrection(predictedTotals, actualTotals, eligible, horizonDays, calibration);
+            if (factor > 0d && Double.isFinite(factor)) factors[t] = factor;
+        }
+        return factors;
+    }
+
+    private static double trailingCorrection(double[] predictedTotals, double[] actualTotals,
+                                             int eligibleLast, int horizonDays, BiasCalibration calibration) {
+        if (eligibleLast < 0 || calibration.mode() == CalibrationMode.NONE) return 1d;
+        int first = Math.max(0, eligibleLast - calibration.maxCompletedOrigins() + 1);
+        if (calibration.mode() == CalibrationMode.WINSOR_RATIO_SUM) {
+            double sum = 0d;
+            int count = 0;
+            for (int j = first; j <= eligibleLast; j++) {
+                if (!(predictedTotals[j] > 0d) || !(actualTotals[j] > 0d)) continue;
+                double ratio = predictedTotals[j] / actualTotals[j];
+                ratio = Math.max(WINSOR_LOW, Math.min(WINSOR_HIGH, ratio));
+                sum += ratio;
+                count++;
+            }
+            if (count == 0 || !(sum > 0d)) return 1d;
+            double meanRatio = sum / count;
+            return Math.pow(1d / meanRatio, calibration.shrink());
+        }
+        double[] ratios = new double[eligibleLast - first + 1];
+        int count = 0;
+        for (int j = first; j <= eligibleLast; j++) {
+            if (!(predictedTotals[j] > 0d) || !(actualTotals[j] >= 0d)) continue;
+            ratios[count++] = actualTotals[j] / predictedTotals[j];
+        }
+        if (count == 0) return 1d;
+        double[] used = Arrays.copyOf(ratios, count);
+        Arrays.sort(used);
+        double median = count % 2 == 1 ? used[count / 2]
+                : (used[count / 2 - 1] + used[count / 2]) / 2d;
+        if (!(median > 0d) || !Double.isFinite(median)) return 1d;
+        return Math.pow(median, calibration.shrink());
     }
 
     private static Fit fit(double[][] design, double[] values, boolean[] closed, int origin, Config config) {
@@ -261,11 +426,19 @@ final class StoreSalesSeasonalForecastEngine {
                 }
             }
         }
+        int holidayStart = 7 + 2 * config.harmonics();
         for (int a = 0; a < p; a++) {
             for (int b = 0; b < a; b++) gram[a][b] = gram[b][a];
-            gram[a][a] += a == 0 ? INTERCEPT_RIDGE
-                    : (a >= HOLIDAY_START ? config.weekdayAndSeasonRidge() * config.holidayRidgeMultiplier()
-                    : config.weekdayAndSeasonRidge());
+            if (a == 0) {
+                gram[a][a] += INTERCEPT_RIDGE;
+            } else if (a < 7) {
+                gram[a][a] += config.weekdayRidge();
+            } else if (a < holidayStart) {
+                int harmonic = (a - 7) / 2 + 1;
+                gram[a][a] += config.annualRidge() * Math.pow(harmonic, config.harmonicDecay());
+            } else {
+                gram[a][a] += config.annualRidge() * config.holidayRidgeMultiplier();
+            }
         }
         double[] beta = solve(gram, rhs);
         double numerator = 0d;
@@ -281,19 +454,21 @@ final class StoreSalesSeasonalForecastEngine {
         return new Fit(beta, smearing);
     }
 
-    private static double[] features(LocalDate date, Map<LocalDate, String> holidayTypes) {
-        int p = HOLIDAY_START + HOLIDAY_TYPES.size();
+    private static double[] features(LocalDate date, Map<LocalDate, String> holidayTypes, int harmonics) {
+        int p = 7 + 2 * harmonics + HOLIDAY_TYPES.size();
         double[] x = new double[p];
         x[0] = 1d;
         int weekday = date.getDayOfWeek().getValue();
         if (weekday >= 2) x[weekday - 1] = 1d; // Tuesday..Sunday; Monday is the reference.
         double angle = TWO_PI * date.getDayOfYear() / YEAR_DAYS;
-        x[7] = Math.sin(angle);
-        x[8] = Math.cos(angle);
+        for (int k = 1; k <= harmonics; k++) {
+            x[7 + 2 * (k - 1)] = Math.sin(k * angle);
+            x[8 + 2 * (k - 1)] = Math.cos(k * angle);
+        }
         String holiday = holidayTypes.get(date);
         if (holiday != null) {
             int holidayIndex = HOLIDAY_TYPES.indexOf(holiday);
-            if (holidayIndex >= 0) x[HOLIDAY_START + holidayIndex] = 1d;
+            if (holidayIndex >= 0) x[7 + 2 * harmonics + holidayIndex] = 1d;
         }
         return x;
     }
