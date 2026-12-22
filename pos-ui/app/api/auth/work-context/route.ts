@@ -23,7 +23,9 @@ export async function POST(request: NextRequest) {
   let body: unknown;
   try { body = await request.json(); } catch { return authProxyError("Invalid work context request", 400); }
   try {
-    const backendResponse = await postAuthBackend("work-context", body, authorization);
+    // Bearer calls have no host-derived tenant on the internal hop, so forward
+    // the public host headers; the Java API-token filter requires a store tenant.
+    const backendResponse = await postAuthBackend("work-context", body, authorization, bearer ? request : null);
     return bearer ? await passThroughAuthJson(backendResponse) : await respondWithAuthTokens(backendResponse);
   } catch {
     return authProxyError("Authentication service is unavailable", 502);

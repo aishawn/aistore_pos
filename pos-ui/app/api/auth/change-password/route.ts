@@ -25,7 +25,9 @@ export async function POST(request: NextRequest) {
   try {
     // Preserve the signed-in session when the old password is wrong. The
     // backend issues and stores a replacement refresh token only on success.
-    const backendResponse = await postAuthBackend("change-password", body, authorization);
+    // Bearer calls have no host-derived tenant on the internal hop, so forward
+    // the public host headers; the Java API-token filter requires a store tenant.
+    const backendResponse = await postAuthBackend("change-password", body, authorization, bearer ? request : null);
     return bearer ? await passThroughAuthJson(backendResponse) : await respondWithAuthTokens(backendResponse);
   } catch {
     return authProxyError("Authentication service is unavailable", 502);

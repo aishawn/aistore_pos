@@ -8,7 +8,7 @@ import { POST as postLogout } from "../../app/api/auth/logout/route.ts";
 
 const originalFetch = globalThis.fetch;
 
-type CapturedCall = { url: string; authorization: string | null; body: string | null };
+type CapturedCall = { url: string; authorization: string | null; body: string | null; tenant: string | null };
 
 function mockBackend(payload: unknown = {
   code: 0,
@@ -22,6 +22,7 @@ function mockBackend(payload: unknown = {
       url: String(input),
       authorization: headers.get("authorization"),
       body: typeof init?.body === "string" ? init.body : null,
+      tenant: headers.get("x-orithos-tenant-slug"),
     });
     return new Response(JSON.stringify(payload), {
       status: 200,
@@ -32,11 +33,12 @@ function mockBackend(payload: unknown = {
 }
 
 function bearerRequest(path: string, body: unknown, extraHeaders: Record<string, string> = {}) {
-  return new NextRequest(`https://store.example${path}`, {
+  return new NextRequest(`https://sca.orithos.com.au${path}`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: "Bearer mobile-access-token",
+      host: "sca.orithos.com.au",
       // A mini app calls from its own WebView origin, not the store origin.
       origin: "https://mini-app.example",
       ...extraHeaders,
@@ -50,13 +52,13 @@ test.afterEach(() => {
 });
 
 test("bearerAuthorization only accepts a well-formed Bearer header", () => {
-  const withBearer = new NextRequest("https://store.example/api/auth/me", {
+  const withBearer = new NextRequest("https://sca.orithos.com.au/api/auth/me", {
     headers: { authorization: "bearer abc.def" },
   });
   assert.equal(bearerAuthorization(withBearer), "Bearer abc.def");
-  const without = new NextRequest("https://store.example/api/auth/me");
+  const without = new NextRequest("https://sca.orithos.com.au/api/auth/me");
   assert.equal(bearerAuthorization(without), null);
-  const notBearer = new NextRequest("https://store.example/api/auth/me", {
+  const notBearer = new NextRequest("https://sca.orithos.com.au/api/auth/me", {
     headers: { authorization: "Basic abc" },
   });
   assert.equal(bearerAuthorization(notBearer), null);
@@ -74,6 +76,7 @@ test("work-context forwards a cross-origin Bearer token and keeps the JSON token
   assert.equal(calls.length, 1);
   assert.match(calls[0].url, /\/api\/auth\/work-context$/);
   assert.equal(calls[0].authorization, "Bearer mobile-access-token");
+  assert.equal(calls[0].tenant, "sca", "the store tenant is forwarded for the API-token filter");
   assert.deepEqual(JSON.parse(calls[0].body ?? "{}"), { outletId: 1, registerId: 2, globalMode: false });
 
   const payload = await response.json() as { data?: { accessToken?: string; refreshToken?: string } };
@@ -84,7 +87,7 @@ test("work-context forwards a cross-origin Bearer token and keeps the JSON token
 
 test("work-context still rejects cross-origin cookie-style calls without a Bearer token", async () => {
   const calls = mockBackend();
-  const request = new NextRequest("https://store.example/api/auth/work-context", {
+  const request = new NextRequest("https://sca.orithos.com.au/api/auth/work-context", {
     method: "POST",
     headers: { "content-type": "application/json", origin: "https://mini-app.example" },
     body: JSON.stringify({ outletId: 1, registerId: 2, globalMode: false }),
@@ -98,11 +101,11 @@ test("work-context still rejects cross-origin cookie-style calls without a Beare
 
 test("work-context keeps the browser cookie flow and moves tokens into HttpOnly cookies", async () => {
   const calls = mockBackend();
-  const request = new NextRequest("https://store.example/api/auth/work-context", {
+  const request = new NextRequest("https://sca.orithos.com.au/api/auth/work-context", {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      origin: "https://store.example",
+      origin: "https://sca.orithos.com.au",
       cookie: `${ACCESS_COOKIE}=cookie-access`,
     },
     body: JSON.stringify({ outletId: 1, registerId: 2, globalMode: false }),
@@ -128,6 +131,7 @@ test("change-password forwards a Bearer token and passes the backend envelope th
 
   assert.equal(response.status, 200);
   assert.equal(calls[0].authorization, "Bearer mobile-access-token");
+  assert.equal(calls[0].tenant, "sca", "the store tenant is forwarded for the API-token filter");
   assert.match(calls[0].url, /\/api\/auth\/change-password$/);
   const payload = await response.json() as { data?: { accessToken?: string } };
   assert.equal(payload.data?.accessToken, "next-access");
@@ -141,6 +145,7 @@ test("logout forwards a Bearer token so the backend can revoke that session", as
   assert.equal(response.status, 200);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].authorization, "Bearer mobile-access-token");
+  assert.equal(calls[0].tenant, "sca", "the store tenant is forwarded for the API-token filter");
   assert.match(calls[0].url, /\/api\/auth\/logout$/);
   const payload = await response.json() as { code?: number };
   assert.equal(payload.code, 0);
@@ -149,10 +154,10 @@ test("logout forwards a Bearer token so the backend can revoke that session", as
 
 test("logout keeps the browser cookie flow when no Authorization header is sent", async () => {
   const calls = mockBackend({ code: 0, message: "ok", data: null });
-  const request = new NextRequest("https://store.example/api/auth/logout", {
+  const request = new NextRequest("https://sca.orithos.com.au/api/auth/logout", {
     method: "POST",
     headers: {
-      origin: "https://store.example",
+      origin: "https://sca.orithos.com.au",
       cookie: `${ACCESS_COOKIE}=cookie-access; ${REFRESH_COOKIE}=cookie-refresh`,
     },
   });

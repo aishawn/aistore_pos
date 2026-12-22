@@ -27,7 +27,9 @@ export async function POST(request: NextRequest) {
   const bearer = bearerAuthorization(request);
   if (bearer) {
     try {
-      return await passThroughAuthJson(await postAuthBackend("logout", undefined, bearer));
+      // Forward the public host so the backend resolves the store tenant for
+      // the API-token filter (a Bearer-only client sends no tenant elsewhere).
+      return await passThroughAuthJson(await postAuthBackend("logout", undefined, bearer, request));
     } catch {
       return authProxyError("Authentication service is unavailable", 502);
     }
