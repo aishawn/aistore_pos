@@ -553,6 +553,6 @@ public class CompetitorPriceController {
             @NotNull OffsetDateTime pageGeneratedAt,
             @Schema(description = "Server-computed suggestion id shown to the user.", example = "pr-0123...")
             @Size(max = 80) String suggestionId,
-            @Schema(description = "Pricing engine version that produced the suggestion.", example = "margin-review-v2")
+            @Schema(description = "Pricing engine version that produced the suggestion.", example = "margin-review-v3")
             @Size(max = 32) String engineVersion) {}
 }

@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.pricing;
 
 import com.orithos.common.BusinessTimezoneService;
+import com.orithos.modules.product.CompetitorReferenceService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.core.io.ClassPathResource;
@@ -118,12 +119,13 @@ class PriceSuggestionPostgresTest {
 
         BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
         when(timezone.zoneForVendor(any())).thenReturn(MELBOURNE);
-        PriceSuggestionService service = new PriceSuggestionService(jdbc, timezone);
+        PriceSuggestionService service = new PriceSuggestionService(jdbc, timezone,
+                mock(CompetitorReferenceService.class));
 
         PriceSuggestionPage page = service.page(vendorId, outletId, TARGET, 0, 100, null);
         assertEquals(7, page.items().size());
         assertEquals(7, page.total());
-        assertEquals("margin-review-v2", page.engineVersion());
+        assertEquals("margin-review-v3", page.engineVersion());
         Map<Long, PriceSuggestionView> byId = page.items().stream()
                 .collect(Collectors.toMap(PriceSuggestionView::id, Function.identity()));
 

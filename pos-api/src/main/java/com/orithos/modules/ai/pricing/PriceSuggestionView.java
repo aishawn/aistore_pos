@@ -35,6 +35,14 @@ public record PriceSuggestionView(
         String type,
         String categoryName,
         String suggestionId,
-        String inputsHash
+        String inputsHash,
+        /** Margin-only candidate before the verified-market conflict guard suppressed it. */
+        Double marginCandidatePrice,
+        /** Raw state of the same-tier market reference when the guard was evaluated. */
+        String marketStatus,
+        Double marketReferenceUnitPrice,
+        /** Gap at the margin candidate: candidate / reference - 1. */
+        Double marketCandidateGapPct,
+        Integer marketSourceCount
 ) {
 }

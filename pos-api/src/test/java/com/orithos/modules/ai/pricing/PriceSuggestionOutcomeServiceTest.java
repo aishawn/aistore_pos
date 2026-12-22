@@ -40,7 +40,7 @@ class PriceSuggestionOutcomeServiceTest {
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
                 .thenReturn(List.of(new BigDecimal("12.6000")))
                 .thenReturn(List.of(new PriceSuggestionOutcomeService.Previous(
-                        new BigDecimal("10.00"), new BigDecimal("12.60"), "margin-review-v2")));
+                        new BigDecimal("10.00"), new BigDecimal("12.60"), "margin-review-v3")));
         when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(77L);
         PriceSuggestionOutcomeService service = new PriceSuggestionOutcomeService(jdbc);
 
@@ -52,7 +52,7 @@ class PriceSuggestionOutcomeServiceTest {
         assertEquals(new BigDecimal("12.6000"), outcome.readbackPrice());
         assertEquals(new BigDecimal("10.00"), outcome.previousPrice());
         assertEquals(new BigDecimal("12.60"), outcome.suggestedPrice());
-        assertEquals("margin-review-v2", outcome.engineVersion());
+        assertEquals("margin-review-v3", outcome.engineVersion());
 
         ArgumentCaptor<Object[]> insertArgs = ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).queryForObject(anyString(), eq(Long.class), insertArgs.capture());
@@ -60,7 +60,7 @@ class PriceSuggestionOutcomeServiceTest {
         assertEquals(87L, insertArgs.getValue()[1]);
         assertEquals(42L, insertArgs.getValue()[2]);
         assertEquals(5L, insertArgs.getValue()[3]);
-        assertEquals("margin-review-v2", insertArgs.getValue()[5]);
+        assertEquals("margin-review-v3", insertArgs.getValue()[5]);
         assertEquals(new BigDecimal("10.00"), insertArgs.getValue()[6]);
         assertEquals(new BigDecimal("12.60"), insertArgs.getValue()[7]);
         assertEquals(new BigDecimal("12.60"), insertArgs.getValue()[8]);
@@ -78,13 +78,13 @@ class PriceSuggestionOutcomeServiceTest {
         PriceSuggestionOutcomeService service = new PriceSuggestionOutcomeService(jdbc);
 
         var outcome = service.record(1L, 87L, 5L, 42L, "pr-" + "b".repeat(64),
-                new BigDecimal("12.60"), "margin-review-v2");
+                new BigDecimal("12.60"), "margin-review-v3");
 
         assertEquals("MISMATCH", outcome.outcome());
         assertEquals(new BigDecimal("12.55"), outcome.readbackPrice());
         assertNull(outcome.previousPrice());
         assertNull(outcome.suggestedPrice());
-        assertEquals("margin-review-v2", outcome.engineVersion());
+        assertEquals("margin-review-v3", outcome.engineVersion());
     }
 
     @Test
@@ -108,7 +108,7 @@ class PriceSuggestionOutcomeServiceTest {
                 new PriceSuggestionOutcomeService.OutcomeRow(77L, 42L, "Test product",
                         "pr-" + "a".repeat(64), "APPLIED", new BigDecimal("12.60"),
                         new BigDecimal("12.6000"), new BigDecimal("10.00"), new BigDecimal("12.60"),
-                        "margin-review-v2", "2026-12-22T15:40:00Z")));
+                        "margin-review-v3", "2026-12-22T15:40:00Z")));
         PriceSuggestionOutcomeService service = new PriceSuggestionOutcomeService(jdbc);
 
         var report = service.report(1L, 87L, 0, 500);

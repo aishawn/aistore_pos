@@ -42,7 +42,12 @@ public final class PriceSuggestionIdentity {
                 decimal(view.suggestedPrice()),
                 decimal(view.suggestedNetPrice()),
                 decimal(view.currentMargin()),
-                decimal(view.suggestedMargin()));
+                decimal(view.suggestedMargin()),
+                decimal(view.marginCandidatePrice()),
+                String.valueOf(view.marketStatus()),
+                decimal(view.marketReferenceUnitPrice()),
+                decimal(view.marketCandidateGapPct()),
+                String.valueOf(view.marketSourceCount()));
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8));

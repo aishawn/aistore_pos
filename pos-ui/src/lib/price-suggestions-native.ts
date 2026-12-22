@@ -12,6 +12,7 @@ export type SuggestionStatus =
   | "review_stock"
   | "review_cost"
   | "review_tax"
+  | "review_market"
   | "missing_cost"
   | "fixed_price"
   | "unsaleable";
@@ -62,7 +63,7 @@ export type PriceSuggestionProduct = {
 type ServerPriceSuggestion = Omit<PriceSuggestionProduct, "competitorPrices" | "market">;
 
 export function canBulkEditPriceSuggestion(product: Pick<PriceSuggestionProduct, "status">) {
-  return product.status !== "review_stock";
+  return product.status !== "review_stock" && product.status !== "review_market";
 }
 
 /**

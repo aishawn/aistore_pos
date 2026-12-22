@@ -2,6 +2,7 @@ package com.orithos.modules.ai.pricing;
 
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.report.TenantContext;
+import com.orithos.modules.product.CompetitorReferenceService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -10,7 +11,10 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * Single server-side source of truth for margin-based price suggestions.
@@ -23,7 +27,7 @@ import java.util.List;
 @Service
 public class PriceSuggestionService {
     public static final double DEFAULT_MARGIN = 0.30;
-    public static final String ENGINE_VERSION = "margin-review-v2";
+    public static final String ENGINE_VERSION = "margin-review-v3";
     public static final int MAX_LIMIT = 100;
 
     private static final String SEARCH_CLAUSE = """
@@ -100,10 +104,13 @@ public class PriceSuggestionService {
 
     private final JdbcTemplate jdbc;
     private final BusinessTimezoneService businessTimezone;
+    private final CompetitorReferenceService marketReference;
 
-    public PriceSuggestionService(JdbcTemplate jdbc, BusinessTimezoneService businessTimezone) {
+    public PriceSuggestionService(JdbcTemplate jdbc, BusinessTimezoneService businessTimezone,
+                                  CompetitorReferenceService marketReference) {
         this.jdbc = jdbc;
         this.businessTimezone = businessTimezone;
+        this.marketReference = marketReference;
     }
 
     public PriceSuggestionPage page(TenantContext tenant, double marginTarget, int offset, int limit,
@@ -147,9 +154,7 @@ public class PriceSuggestionService {
                     outletId, pattern, pattern, pattern, pattern, pattern);
             total = value == null ? 0L : value;
         }
-        List<PriceSuggestionView> items = rows.stream()
-                .map(row -> evaluate(row, margin, vendorId, outletId))
-                .toList();
+        List<PriceSuggestionView> items = evaluateRows(rows, margin, vendorId, outletId);
         return new PriceSuggestionPage(margin, items, total, safeOffset / size + 1, size,
                 Instant.now().toString(), ENGINE_VERSION);
     }
@@ -176,7 +181,8 @@ public class PriceSuggestionService {
         arguments.add(0);
         List<SuggestionRow> rows = jdbc.query(SUGGESTION_SQL + "  AND p.id = ?\n" + SUGGESTION_TAIL,
                 (rs, rowNum) -> mapRow(rs), arguments.toArray());
-        return rows.isEmpty() ? null : evaluate(rows.getFirst(), margin, vendorId, outletId);
+        List<PriceSuggestionView> items = evaluateRows(rows, margin, vendorId, outletId);
+        return items.isEmpty() ? null : items.getFirst();
     }
 
     public static double normalizeMargin(double marginTarget) {
@@ -184,26 +190,67 @@ public class PriceSuggestionService {
     }
 
     static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget) {
-        return evaluate(row, marginTarget, 0L, 0L);
+        return evaluate(row, marginTarget, 0L, 0L, null);
     }
 
     static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget, long vendorId, long outletId) {
+        return evaluate(row, marginTarget, vendorId, outletId, null);
+    }
+
+    static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget, long vendorId, long outletId,
+                                        MarketContext market) {
         PriceSuggestionPolicy.Evaluation evaluation = PriceSuggestionPolicy.evaluate(
                 new PriceSuggestionPolicy.Input(row.type(), row.categoryName(), row.currentPrice(), row.cost(),
                         row.taxPercent(), row.onHand(), row.costSource()), marginTarget);
         boolean costsProvenance = "product_cost.landed_cost".equals(row.costSource());
         String vintage = row.vintage() == null || row.vintage().isBlank() ? null : row.vintage().trim();
+        String status = evaluation.status();
+        String reason = evaluation.reason();
+        List<String> reasonCodes = evaluation.reasonCodes();
+        Double suggestedPrice = evaluation.suggestedPrice();
+        Double suggestedMargin = evaluation.suggestedMargin();
+        Double suggestedNetPrice = evaluation.suggestedNetPrice();
+        Double suggestedGst = evaluation.suggestedGst();
+        Double marginCandidatePrice = null;
+        String marketStatus = null;
+        Double marketReferencePrice = null;
+        Double marketCandidateGap = null;
+        Integer marketSourceCount = null;
+        if (PriceSuggestionPolicy.RAISE.equals(status) && market != null && "OK".equals(market.status())
+                && market.sourceCount() >= 2 && market.referenceUnitPrice() > 0 && suggestedPrice != null) {
+            double candidateGap = suggestedPrice / market.referenceUnitPrice() - 1;
+            if (market.gapPct() > 0.15 || candidateGap > 0.15) {
+                status = PriceSuggestionPolicy.REVIEW_MARKET;
+                marginCandidatePrice = suggestedPrice;
+                marketStatus = market.status();
+                marketReferencePrice = round4(market.referenceUnitPrice());
+                marketCandidateGap = round4(candidateGap);
+                marketSourceCount = market.sourceCount();
+                List<String> codes = new ArrayList<>(reasonCodes);
+                codes.add("ABOVE_VERIFIED_MARKET");
+                reasonCodes = List.copyOf(codes);
+                reason = String.format(Locale.ROOT,
+                        "%s A margin-target price of $%.2f would be %.1f%% above the verified local market reference "
+                                + "of $%.2f (%d sources). Review the market position before raising the price.",
+                        reason, suggestedPrice, candidateGap * 100, market.referenceUnitPrice(), market.sourceCount());
+                suggestedPrice = null;
+                suggestedMargin = null;
+                suggestedNetPrice = null;
+                suggestedGst = null;
+            }
+        }
         PriceSuggestionView withoutIdentity = new PriceSuggestionView(
                 row.id(), row.name(), row.sku() == null ? "" : row.sku(), row.abv(), row.volumeMl(), vintage,
                 "units", row.soldUnits(), row.onHand(), row.cost(), row.currentPrice(), evaluation.currentMargin(),
-                evaluation.suggestedPrice(), evaluation.suggestedMargin(), evaluation.status(), evaluation.reason(),
-                evaluation.reasonCodes(), evaluation.currentNetPrice(), evaluation.currentGst(),
-                evaluation.suggestedNetPrice(), evaluation.suggestedGst(), row.currentPrice(),
-                evaluation.suggestedPrice(), row.costSource(),
+                suggestedPrice, suggestedMargin, status, reason,
+                reasonCodes, evaluation.currentNetPrice(), evaluation.currentGst(),
+                suggestedNetPrice, suggestedGst, row.currentPrice(),
+                suggestedPrice, row.costSource(),
                 costsProvenance ? row.costBasis() : null,
                 costsProvenance ? row.costObservedAt() : null,
                 costsProvenance ? row.costSampleUnits() : null,
-                row.taxPercent(), row.type(), row.categoryName(), null, null);
+                row.taxPercent(), row.type(), row.categoryName(), null, null,
+                marginCandidatePrice, marketStatus, marketReferencePrice, marketCandidateGap, marketSourceCount);
         String inputsHash = PriceSuggestionIdentity.inputsHash(vendorId, outletId, marginTarget, withoutIdentity);
         return new PriceSuggestionView(
                 withoutIdentity.id(), withoutIdentity.name(), withoutIdentity.sku(), withoutIdentity.abv(),
@@ -216,7 +263,60 @@ public class PriceSuggestionService {
                 withoutIdentity.currentListPrice(), withoutIdentity.suggestedListPrice(),
                 withoutIdentity.costSource(), withoutIdentity.costBasis(), withoutIdentity.costObservedAt(),
                 withoutIdentity.costSampleUnits(), withoutIdentity.taxPercent(), withoutIdentity.type(),
-                withoutIdentity.categoryName(), PriceSuggestionIdentity.suggestionId(inputsHash), inputsHash);
+                withoutIdentity.categoryName(), PriceSuggestionIdentity.suggestionId(inputsHash), inputsHash,
+                withoutIdentity.marginCandidatePrice(), withoutIdentity.marketStatus(),
+                withoutIdentity.marketReferenceUnitPrice(), withoutIdentity.marketCandidateGapPct(),
+                withoutIdentity.marketSourceCount());
+    }
+
+    private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
+                                                   long vendorId, long outletId) {
+        if (rows.isEmpty()) return List.of();
+        Map<Long, MarketContext> markets = marketContexts(vendorId, outletId,
+                rows.stream().map(SuggestionRow::id).toList());
+        return rows.stream()
+                .map(row -> evaluate(row, marginTarget, vendorId, outletId, markets.get(row.id())))
+                .toList();
+    }
+
+    /**
+     * Reads the single-unit market reference the existing competitor policy already
+     * exposes. Market evidence is optional for this margin review: if the lookup is
+     * unavailable, the base suggestion remains available without a market guard.
+     */
+    private Map<Long, MarketContext> marketContexts(long vendorId, long outletId, List<Long> productIds) {
+        if (marketReference == null || productIds.isEmpty()) return Map.of();
+        List<Map<String, Object>> references;
+        try {
+            references = marketReference.forProducts(vendorId, outletId, productIds);
+        } catch (RuntimeException unavailable) {
+            return Map.of();
+        }
+        if (references == null) return Map.of();
+        Map<Long, MarketContext> result = new HashMap<>();
+        for (Map<String, Object> reference : references) {
+            if (reference == null || !(reference.get("productId") instanceof Number productId)
+                    || !(reference.get("tiers") instanceof List<?> tiers)) continue;
+            for (Object raw : tiers) {
+                if (!(raw instanceof Map<?, ?> tier)
+                        || !(tier.get("quantity") instanceof Number quantity)
+                        || quantity.doubleValue() != 1d) continue;
+                if (tier.get("referenceUnitPrice") instanceof Number referenceUnit
+                        && tier.get("gapPct") instanceof Number gap
+                        && tier.get("sourceCount") instanceof Number sourceCount) {
+                    Object status = tier.get("status");
+                    result.put(productId.longValue(), new MarketContext(
+                            referenceUnit.doubleValue(), gap.doubleValue(), sourceCount.intValue(),
+                            status == null ? null : String.valueOf(status)));
+                }
+                break;
+            }
+        }
+        return result;
+    }
+
+    private static double round4(double value) {
+        return Math.round(value * 10_000d) / 10_000d;
     }
 
     private static SuggestionRow mapRow(ResultSet rs) throws SQLException {
@@ -251,5 +351,8 @@ public class PriceSuggestionService {
                           Double abv, Integer volumeMl, String vintage, Double currentPrice,
                           Double cost, String costSource, String costBasis, String costObservedAt,
                           Double costSampleUnits, Double taxPercent, double onHand, double soldUnits) {
+    }
+
+    record MarketContext(double referenceUnitPrice, double gapPct, int sourceCount, String status) {
     }
 }

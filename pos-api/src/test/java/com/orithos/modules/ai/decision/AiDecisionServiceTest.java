@@ -122,18 +122,18 @@ class AiDecisionServiceTest {
         when(pricing.detailedReview(tenant)).thenReturn(new NativePriceSuggestionService.DetailedReview(
                 new PriceReviewBrief(0.30, List.of(), 0), page));
         UUID snapshotId = UUID.randomUUID();
-        when(repository.insert(eq(tenant), eq("PRICING"), eq(generatedAt), eq("margin-review-v2"),
+        when(repository.insert(eq(tenant), eq("PRICING"), eq(generatedAt), eq("margin-review-v3"),
                 eq("orithos-native"), eq("live"), any(), any())).thenReturn(snapshotId);
 
         Map<String, Object> response = service.previewPricing(tenant);
 
         verify(permissions).requirePermission("ai.price_suggestions");
         ArgumentCaptor<Object> decisionCaptor = ArgumentCaptor.forClass(Object.class);
-        verify(repository).insert(eq(tenant), eq("PRICING"), eq(generatedAt), eq("margin-review-v2"),
+        verify(repository).insert(eq(tenant), eq("PRICING"), eq(generatedAt), eq("margin-review-v3"),
                 eq("orithos-native"), eq("live"), any(), decisionCaptor.capture());
         Map<?, ?> snapshot = assertInstanceOf(Map.class, decisionCaptor.getValue());
         assertSame(page, snapshot.get("review"));
-        assertEquals("margin-review-v2", snapshot.get("engine") instanceof Map<?, ?> engine ? engine.get("version") : null);
+        assertEquals("margin-review-v3", snapshot.get("engine") instanceof Map<?, ?> engine ? engine.get("version") : null);
         assertEquals(0, snapshot.get("itemsEvaluated"));
         assertEquals(123L, snapshot.get("catalogTotal"));
         assertEquals(snapshotId, response.get("snapshotId"));

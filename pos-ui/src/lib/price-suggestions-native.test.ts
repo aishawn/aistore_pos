@@ -32,4 +32,5 @@ test("keeps the bulk price editor available for price rises but not negative sto
   assert.equal(canBulkEditPriceSuggestion({ status: "raise" }), true);
   assert.equal(canBulkEditPriceSuggestion({ status: "review_tax" }), true);
   assert.equal(canBulkEditPriceSuggestion({ status: "review_stock" }), false);
+  assert.equal(canBulkEditPriceSuggestion({ status: "review_market" }), false);
 });

@@ -42,8 +42,8 @@ const number = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
 const MARGIN_OPTIONS = [0.2, 0.25, 0.3, 0.35, 0.4];
 
-const REVIEW_STATUSES: SuggestionStatus[] = ["raise", "review_stock", "review_cost", "review_tax", "missing_cost"];
-const NEEDS_REVIEW_STATUSES: SuggestionStatus[] = ["review_stock", "review_cost", "review_tax"];
+const REVIEW_STATUSES: SuggestionStatus[] = ["raise", "review_stock", "review_cost", "review_tax", "review_market", "missing_cost"];
+const NEEDS_REVIEW_STATUSES: SuggestionStatus[] = ["review_stock", "review_cost", "review_tax", "review_market"];
 const EXCLUDED_STATUSES: SuggestionStatus[] = ["fixed_price", "unsaleable"];
 
 type FilterId = "review" | "raise" | "needs_review" | "missing_cost" | "excluded" | "all";
@@ -62,6 +62,7 @@ function statusLabel(status: SuggestionStatus) {
   if (status === "review_stock") return "Stock issue";
   if (status === "review_cost") return "Cost review";
   if (status === "review_tax") return "Tax review";
+  if (status === "review_market") return "Market review";
   if (status === "fixed_price") return "Fixed price";
   if (status === "missing_cost") return "Missing cost";
   if (status === "unsaleable") return "No shelf price";
@@ -73,6 +74,7 @@ function suggestionHint(status: SuggestionStatus) {
   if (status === "review_stock") return "Fix stock";
   if (status === "review_tax") return "Fix tax";
   if (status === "review_cost") return "Review cost";
+  if (status === "review_market") return "Review market";
   if (status === "fixed_price") return "Fixed price";
   if (status === "unsaleable") return "Set price";
   return "—";
@@ -730,7 +732,7 @@ export function OdooPriceSuggestionsPage() {
                                     Edit price
                                   </Link>
                                 ) : (
-                                  <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">Fix stock first</span>
+                                  <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">{product.status === "review_market" ? "Review market first" : "Fix stock first"}</span>
                                 )}
                                 <button
                                   type="button"
@@ -828,7 +830,7 @@ export function OdooPriceSuggestionsPage() {
                               Edit price
                             </Link>
                           ) : (
-                            <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">Fix stock first</span>
+                            <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">{product.status === "review_market" ? "Review market first" : "Fix stock first"}</span>
                           )}
                           <button
                             type="button"

@@ -1,13 +1,16 @@
 package com.orithos.modules.ai.pricing;
 
 import com.orithos.common.BusinessTimezoneService;
+import com.orithos.modules.product.CompetitorReferenceService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 import java.time.ZoneId;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -26,11 +29,16 @@ class PriceSuggestionServiceTest {
 
     @SuppressWarnings("unchecked")
     private static PriceSuggestionService mockedService(JdbcTemplate jdbc) {
+        return mockedService(jdbc, mock(CompetitorReferenceService.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static PriceSuggestionService mockedService(JdbcTemplate jdbc, CompetitorReferenceService market) {
         BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
         when(timezone.zoneForVendor(1L)).thenReturn(ZoneId.of("Australia/Melbourne"));
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
         when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(2L);
-        return new PriceSuggestionService(jdbc, timezone);
+        return new PriceSuggestionService(jdbc, timezone, market);
     }
 
     @Test
@@ -210,5 +218,90 @@ class PriceSuggestionServiceTest {
         assertTrue(sql.getValue().contains("AND p.id = ?"));
         assertTrue(sql.getValue().contains("s.status = 'COMPLETED'"));
         assertTrue(sql.getValue().contains("LIMIT ? OFFSET ?"));
+    }
+
+    @Test
+    void verifiedMarketConflictSuppressesTheMarginRaise() {
+        PriceSuggestionService.SuggestionRow row = marketTestRow();
+        PriceSuggestionView base = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
+        PriceSuggestionView guarded = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                new PriceSuggestionService.MarketContext(8.0, 0.25, 2, "OK"));
+
+        assertEquals("raise", base.status());
+        assertEquals("review_market", guarded.status());
+        assertNull(guarded.suggestedPrice());
+        assertNull(guarded.suggestedMargin());
+        assertNull(guarded.suggestedNetPrice());
+        assertNull(guarded.suggestedListPrice());
+        assertEquals(12.60, guarded.marginCandidatePrice());
+        assertEquals("OK", guarded.marketStatus());
+        assertEquals(8.0, guarded.marketReferenceUnitPrice());
+        assertEquals(2, guarded.marketSourceCount());
+        assertEquals(0.575, guarded.marketCandidateGapPct(), 0.00001);
+        assertTrue(guarded.reasonCodes().contains("MARGIN_BELOW_TARGET"));
+        assertTrue(guarded.reasonCodes().contains("ABOVE_VERIFIED_MARKET"));
+        assertTrue(guarded.reason().contains("verified local market"));
+        assertNotEquals(base.suggestionId(), guarded.suggestionId());
+    }
+
+    @Test
+    void marketCandidateGapAloneIsEnoughToBlockARaise() {
+        PriceSuggestionService.SuggestionRow row = marketTestRow();
+        PriceSuggestionView guarded = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                new PriceSuggestionService.MarketContext(9.5, 10.0 / 9.5 - 1, 2, "OK"));
+
+        assertEquals("review_market", guarded.status());
+        assertNull(guarded.suggestedPrice());
+    }
+
+    @Test
+    void freshWithinRangeOrStaleMarketLeavesTheMarginRaiseUnchanged() {
+        PriceSuggestionService.SuggestionRow row = marketTestRow();
+        PriceSuggestionView near = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                new PriceSuggestionService.MarketContext(11.0, 10.0 / 11.0 - 1, 2, "OK"));
+        assertEquals("raise", near.status());
+        assertEquals(12.60, near.suggestedPrice());
+        assertNull(near.marginCandidatePrice());
+
+        PriceSuggestionView stale = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                new PriceSuggestionService.MarketContext(8.0, 0.25, 2, "STALE"));
+        assertEquals("raise", stale.status());
+        assertEquals(12.60, stale.suggestedPrice());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pageReadsTheSingleUnitMarketTierAndFailsOpenIfItIsUnavailable() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CompetitorReferenceService market = mock(CompetitorReferenceService.class);
+        PriceSuggestionService service = mockedService(jdbc, market);
+        org.mockito.Mockito.when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of(marketTestRow()));
+        org.mockito.Mockito.when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(1L);
+        Map<String, Object> tier = new HashMap<>();
+        tier.put("quantity", 1);
+        tier.put("referenceUnitPrice", 8.0);
+        tier.put("gapPct", 0.25);
+        tier.put("sourceCount", 2);
+        tier.put("status", "OK");
+        Map<String, Object> reference = new HashMap<>();
+        reference.put("productId", 1L);
+        reference.put("tiers", List.of(tier));
+        when(market.forProducts(1L, 87L, List.of(1L))).thenReturn(List.of(reference));
+
+        PriceSuggestionPage page = service.page(1L, 87L, 0.30, 0, 80, null);
+
+        assertEquals("review_market", page.items().getFirst().status());
+        verify(market).forProducts(1L, 87L, List.of(1L));
+
+        when(market.forProducts(1L, 87L, List.of(1L))).thenThrow(new IllegalStateException("market down"));
+        assertEquals("raise", service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst().status());
+    }
+
+    private static PriceSuggestionService.SuggestionRow marketTestRow() {
+        return new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 5.0, 40.0);
     }
 }
