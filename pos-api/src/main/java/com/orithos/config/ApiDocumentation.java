@@ -146,7 +146,7 @@ final class ApiDocumentation {
         Map<String, ApiTag> map = new HashMap<>();
         assign(map, "Auth & account",
                 "AuthController", "AccountStoresController", "UserController", "RoleController",
-                "ApiTokenController");
+                "ApiTokenController", "WorkspaceController", "PosActivationController");
         assign(map, "Catalog & inventory",
                 "ProductController", "ClassificationController", "ShopfrontProductOfferController",
                 "StocktakeController", "StockListController", "ExternalStocktakeController",
