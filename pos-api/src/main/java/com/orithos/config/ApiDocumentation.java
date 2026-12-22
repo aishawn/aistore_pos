@@ -172,6 +172,7 @@ final class ApiDocumentation {
                 "AiConfigController", "AiDecisionController", "AiInvoicePreviewController",
                 "AiManagerDailyBriefController", "ForecastController", "ForecastRiskController",
                 "StoreSalesForecastExplanationController", "StoreSalesForecastFinalizationController",
+                "SkuDemandShadowController",
                 "GroceryRecommendController", "InvoiceScanIngestController", "InvoiceScanSessionController",
   "PriceSuggestionController", "ReplenishmentWorkspaceController", "ReplenishmentApprovalController", "RetailShadowController", "RetailShadowMarksController",
                 "SommelierController", "WineCatalogueController", "WineKnowledgeController");
