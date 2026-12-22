@@ -133,7 +133,7 @@ class PriceSuggestionServiceTest {
         PriceSuggestionService.SuggestionRow landed = new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, " 2022 ",
                 10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
-                25.0, 10.0, 5.0, 40.0);
+                25.0, 10.0, 5.0, 40.0, 1.0);
         PriceSuggestionView view = PriceSuggestionService.evaluate(landed, 0.30);
 
         assertEquals("raise", view.status());
@@ -152,7 +152,7 @@ class PriceSuggestionServiceTest {
         PriceSuggestionService.SuggestionRow average = new PriceSuggestionService.SuggestionRow(
                 2L, "Shiraz", "STANDARD", "Wine", "933", 12.5, 750, "2022",
                 10.0, 8.0, "product_cost.average_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
-                25.0, 10.0, 5.0, 40.0);
+                25.0, 10.0, 5.0, 40.0, 1.0);
         PriceSuggestionView fallback = PriceSuggestionService.evaluate(average, 0.30);
         assertEquals("product_cost.average_cost", fallback.costSource());
         assertNull(fallback.costBasis());
@@ -164,7 +164,7 @@ class PriceSuggestionServiceTest {
     void negativeStockAndPercentageCostCannotProduceANumericSuggestion() {
         PriceSuggestionService.SuggestionRow negativeStock = new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
-                5.0, 4.0, "product_cost.landed_cost", null, null, null, 10.0, -13.0, 40.0);
+                5.0, 4.0, "product_cost.landed_cost", null, null, null, 10.0, -13.0, 40.0, 1.0);
         PriceSuggestionView blocked = PriceSuggestionService.evaluate(negativeStock, 0.30);
         assertEquals("review_stock", blocked.status());
         assertNull(blocked.suggestedPrice());
@@ -172,7 +172,7 @@ class PriceSuggestionServiceTest {
 
         PriceSuggestionService.SuggestionRow percentageCost = new PriceSuggestionService.SuggestionRow(
                 2L, "Shiraz", "STANDARD", "Wine", "933", null, 750, null,
-                10.0, null, "cost_percentage", null, null, null, 10.0, 5.0, 40.0);
+                10.0, null, "cost_percentage", null, null, null, 10.0, 5.0, 40.0, 1.0);
         PriceSuggestionView missing = PriceSuggestionService.evaluate(percentageCost, 0.30);
         assertEquals("missing_cost", missing.status());
         assertNotNull(missing.reasonCodes());
@@ -184,7 +184,7 @@ class PriceSuggestionServiceTest {
         PriceSuggestionService.SuggestionRow row = new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
                 10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
-                25.0, 10.0, 5.0, 40.0);
+                25.0, 10.0, 5.0, 40.0, 1.0);
 
         PriceSuggestionView first = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
         PriceSuggestionView same = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
@@ -199,7 +199,7 @@ class PriceSuggestionServiceTest {
         PriceSuggestionService.SuggestionRow changedPrice = new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
                 10.5, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
-                25.0, 10.0, 5.0, 40.0);
+                25.0, 10.0, 5.0, 40.0, 1.0);
         assertNotEquals(first.suggestionId(),
                 PriceSuggestionService.evaluate(changedPrice, 0.30, 1L, 87L).suggestionId());
     }
@@ -298,10 +298,53 @@ class PriceSuggestionServiceTest {
         assertEquals("raise", service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst().status());
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void pageUsesTheMarketTierThatMatchesTheSuggestionPriceTier() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CompetitorReferenceService market = mock(CompetitorReferenceService.class);
+        PriceSuggestionService service = mockedService(jdbc, market);
+        PriceSuggestionService.SuggestionRow tenPack = new PriceSuggestionService.SuggestionRow(
+                1L, "VB CAN 10PK 375ML", "STANDARD", "Beer", "932", null, 375, null,
+                3.399, 2.5, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 5.0, 40.0, 10.0);
+        org.mockito.Mockito.when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of(tenPack));
+        org.mockito.Mockito.when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(1L);
+        Map<String, Object> reference = new HashMap<>();
+        reference.put("productId", 1L);
+        reference.put("tiers", List.of(
+                marketTier(1, 1.0, 2.399, 2, "OK"),
+                marketTier(10, 3.5, 3.399 / 3.5 - 1, 2, "OK")));
+        when(market.forProducts(1L, 87L, List.of(1L))).thenReturn(List.of(reference));
+
+        PriceSuggestionView near = service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst();
+        assertEquals("raise", near.status());
+        assertEquals(3.95, near.suggestedPrice());
+
+        reference.put("tiers", List.of(
+                marketTier(1, 1.0, 2.399, 2, "OK"),
+                marketTier(10, 3.0, 3.399 / 3.0 - 1, 2, "OK")));
+        PriceSuggestionView conflict = service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst();
+        assertEquals("review_market", conflict.status());
+        assertEquals(2, conflict.marketSourceCount());
+    }
+
+    private static Map<String, Object> marketTier(int quantity, double referenceUnitPrice,
+                                                  double gapPct, int sourceCount, String status) {
+        Map<String, Object> tier = new HashMap<>();
+        tier.put("quantity", quantity);
+        tier.put("referenceUnitPrice", referenceUnitPrice);
+        tier.put("gapPct", gapPct);
+        tier.put("sourceCount", sourceCount);
+        tier.put("status", status);
+        return tier;
+    }
+
     private static PriceSuggestionService.SuggestionRow marketTestRow() {
         return new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
                 10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
-                25.0, 10.0, 5.0, 40.0);
+                25.0, 10.0, 5.0, 40.0, 1.0);
     }
 }

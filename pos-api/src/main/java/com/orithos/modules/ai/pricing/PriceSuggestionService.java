@@ -59,6 +59,9 @@ public class PriceSuggestionService {
                    (SELECT pp.price FROM product_price pp
                     WHERE pp.product_id = p.id AND pp.outlet_id = p.outlet_id
                     ORDER BY pp.quantity, pp.id LIMIT 1) AS current_price,
+                   (SELECT pp.quantity FROM product_price pp
+                    WHERE pp.product_id = p.id AND pp.outlet_id = p.outlet_id
+                    ORDER BY pp.quantity, pp.id LIMIT 1) AS current_tier_quantity,
                    CASE WHEN COALESCE(p.cost_percentage, 0) <> 0 THEN NULL
                         WHEN pc.landed_cost > 0 THEN pc.landed_cost
                         WHEN pc.average_cost > 0 THEN pc.average_cost
@@ -272,10 +275,11 @@ public class PriceSuggestionService {
     private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
                                                    long vendorId, long outletId) {
         if (rows.isEmpty()) return List.of();
-        Map<Long, MarketContext> markets = marketContexts(vendorId, outletId,
+        Map<Long, Map<Double, MarketContext>> markets = marketContexts(vendorId, outletId,
                 rows.stream().map(SuggestionRow::id).toList());
         return rows.stream()
-                .map(row -> evaluate(row, marginTarget, vendorId, outletId, markets.get(row.id())))
+                .map(row -> evaluate(row, marginTarget, vendorId, outletId,
+                        markets.getOrDefault(row.id(), Map.of()).get(round4(row.tierQuantity()))))
                 .toList();
     }
 
@@ -284,7 +288,7 @@ public class PriceSuggestionService {
      * exposes. Market evidence is optional for this margin review: if the lookup is
      * unavailable, the base suggestion remains available without a market guard.
      */
-    private Map<Long, MarketContext> marketContexts(long vendorId, long outletId, List<Long> productIds) {
+    private Map<Long, Map<Double, MarketContext>> marketContexts(long vendorId, long outletId, List<Long> productIds) {
         if (marketReference == null || productIds.isEmpty()) return Map.of();
         List<Map<String, Object>> references;
         try {
@@ -293,23 +297,22 @@ public class PriceSuggestionService {
             return Map.of();
         }
         if (references == null) return Map.of();
-        Map<Long, MarketContext> result = new HashMap<>();
+        Map<Long, Map<Double, MarketContext>> result = new HashMap<>();
         for (Map<String, Object> reference : references) {
             if (reference == null || !(reference.get("productId") instanceof Number productId)
                     || !(reference.get("tiers") instanceof List<?> tiers)) continue;
             for (Object raw : tiers) {
                 if (!(raw instanceof Map<?, ?> tier)
-                        || !(tier.get("quantity") instanceof Number quantity)
-                        || quantity.doubleValue() != 1d) continue;
+                        || !(tier.get("quantity") instanceof Number quantity)) continue;
                 if (tier.get("referenceUnitPrice") instanceof Number referenceUnit
                         && tier.get("gapPct") instanceof Number gap
                         && tier.get("sourceCount") instanceof Number sourceCount) {
                     Object status = tier.get("status");
-                    result.put(productId.longValue(), new MarketContext(
-                            referenceUnit.doubleValue(), gap.doubleValue(), sourceCount.intValue(),
-                            status == null ? null : String.valueOf(status)));
+                    result.computeIfAbsent(productId.longValue(), key -> new HashMap<>())
+                            .put(round4(quantity.doubleValue()), new MarketContext(
+                                    referenceUnit.doubleValue(), gap.doubleValue(), sourceCount.intValue(),
+                                    status == null ? null : String.valueOf(status)));
                 }
-                break;
             }
         }
         return result;
@@ -339,7 +342,9 @@ public class PriceSuggestionService {
                 number(rs.getObject("cost_sample_units")),
                 number(rs.getObject("tax_percent")),
                 number(rs.getObject("on_hand")) == null ? 0d : number(rs.getObject("on_hand")),
-                number(rs.getObject("sold_units")) == null ? 0d : number(rs.getObject("sold_units"))
+                number(rs.getObject("sold_units")) == null ? 0d : number(rs.getObject("sold_units")),
+                number(rs.getObject("current_tier_quantity")) == null
+                        ? 1d : number(rs.getObject("current_tier_quantity"))
         );
     }
 
@@ -350,7 +355,8 @@ public class PriceSuggestionService {
     record SuggestionRow(long id, String name, String type, String categoryName, String sku,
                           Double abv, Integer volumeMl, String vintage, Double currentPrice,
                           Double cost, String costSource, String costBasis, String costObservedAt,
-                          Double costSampleUnits, Double taxPercent, double onHand, double soldUnits) {
+                          Double costSampleUnits, Double taxPercent, double onHand, double soldUnits,
+                          double tierQuantity) {
     }
 
     record MarketContext(double referenceUnitPrice, double gapPct, int sourceCount, String status) {
