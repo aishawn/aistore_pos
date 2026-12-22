@@ -151,8 +151,9 @@ public class AiDecisionShadowScheduler {
     private void generatePricing(TenantContext tenant, LocalDate businessDate, String zone,
                                  Readiness readiness) {
         List<String> blockers = blockers(readiness, false);
-        PriceReviewBrief review = pricing.review(tenant);
-        if (review == null) blockers.add("PRICING_SOURCE_UNAVAILABLE");
+        NativePriceSuggestionService.DetailedReview detailed = pricing.detailedReview(tenant);
+        PriceReviewBrief review = detailed == null ? null : detailed.brief();
+        if (detailed == null) blockers.add("PRICING_SOURCE_UNAVAILABLE");
         else {
             if (review.matchedProducts() < readiness.activeProductCount()) blockers.add("PRICING_REVIEW_TRUNCATED");
             if (review.top().stream().anyMatch(item -> "missing_cost".equals(item.status()))) blockers.add("MISSING_COST");
@@ -160,11 +161,25 @@ public class AiDecisionShadowScheduler {
         }
         Map<String, Object> quality = quality(readiness, blockers, zone);
         String status = blockers.isEmpty() ? "SHADOW" : "BLOCKED";
-        Object decision = blockers.isEmpty()
-                ? Map.of("mode", "SHADOW", "result", review, "manualApprovalRequired", true)
-                : Map.of("mode", "BLOCKED", "candidateCountSuppressed", true,
-                        "reasonCodes", blockers, "manualApprovalRequired", true);
-        Instant now = Instant.now();
+        // Persist the same evaluated page as /api/ai/decisions/pricing/preview. A blocked
+        // snapshot keeps candidateCountSuppressed and its blocker codes; the evidence page
+        // is still recorded so an operator can inspect what the gate was evaluating.
+        Map<String, Object> decision = new LinkedHashMap<>();
+        decision.put("mode", status);
+        decision.put("manualApprovalRequired", true);
+        if (blockers.isEmpty()) {
+            decision.put("result", review);
+        } else {
+            decision.put("candidateCountSuppressed", true);
+            decision.put("reasonCodes", blockers);
+        }
+        if (detailed != null) {
+            decision.put("review", detailed.page());
+            decision.put("engine", Map.of("status", "NATIVE_LEDGER", "version", detailed.page().engineVersion()));
+            decision.put("itemsEvaluated", detailed.page().items().size());
+            decision.put("catalogTotal", detailed.page().total());
+        }
+        Instant now = detailed == null ? Instant.now() : Instant.parse(detailed.page().generatedAt());
         var id = repository.insertShadow(tenant, "PRICING", now, "shadow-pricing-v1", status,
                 businessDate, quality, decision);
         if (id != null) log.info("AI shadow snapshot created outletId={} type=PRICING status={} businessDate={}",

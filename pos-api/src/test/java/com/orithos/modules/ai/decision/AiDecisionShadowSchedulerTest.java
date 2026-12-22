@@ -3,6 +3,7 @@ package com.orithos.modules.ai.decision;
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.pricing.NativePriceSuggestionService;
 import com.orithos.modules.ai.pricing.PriceReviewBrief;
+import com.orithos.modules.ai.pricing.PriceSuggestionPage;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.replenishment.ReplenishmentPlan;
@@ -54,7 +55,10 @@ class AiDecisionShadowSchedulerTest {
         when(timezones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
         when(replenishment.plan(any(TenantContext.class))).thenReturn(new ReplenishmentPlan(
                 21, 4, List.of(), "DATA_INCOMPLETE", List.of("stock incomplete"), Instant.now()));
-        when(pricing.review(any(TenantContext.class))).thenReturn(new PriceReviewBrief(0.3, List.of(), 80));
+        PriceSuggestionPage page = new PriceSuggestionPage(0.3, List.of(), 120, 1, 80,
+                "2026-12-22T15:00:00Z", "margin-review-v2");
+        when(pricing.detailedReview(any(TenantContext.class))).thenReturn(
+                new NativePriceSuggestionService.DetailedReview(new PriceReviewBrief(0.3, List.of(), 80), page));
         when(repository.insertShadow(any(TenantContext.class), anyString(), any(Instant.class), anyString(),
                 anyString(), any(), any(), any())).thenReturn(UUID.randomUUID());
 
@@ -98,5 +102,18 @@ class AiDecisionShadowSchedulerTest {
             org.junit.jupiter.api.Assertions.assertEquals("purchase_receipt rows with received_at",
                     quality.get("leadTimeCoverageDenominator"));
         }
+
+        ArgumentCaptor<Object> pricingDecision = ArgumentCaptor.forClass(Object.class);
+        verify(repository).insertShadow(any(TenantContext.class), eq("PRICING"),
+                eq(Instant.parse(page.generatedAt())), eq("shadow-pricing-v1"), eq("BLOCKED"),
+                any(LocalDate.class), any(), pricingDecision.capture());
+        Map<?, ?> decisionMap = (Map<?, ?>) pricingDecision.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals("BLOCKED", decisionMap.get("mode"));
+        org.junit.jupiter.api.Assertions.assertEquals(page, decisionMap.get("review"));
+        org.junit.jupiter.api.Assertions.assertEquals(0, decisionMap.get("itemsEvaluated"));
+        org.junit.jupiter.api.Assertions.assertEquals(120L, decisionMap.get("catalogTotal"));
+        org.junit.jupiter.api.Assertions.assertEquals(
+                Map.of("status", "NATIVE_LEDGER", "version", "margin-review-v2"), decisionMap.get("engine"));
+        verify(pricing, org.mockito.Mockito.never()).review(any(TenantContext.class));
     }
 }
