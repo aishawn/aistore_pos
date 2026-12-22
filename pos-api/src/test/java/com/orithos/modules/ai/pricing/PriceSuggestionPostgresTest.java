@@ -1,0 +1,217 @@
+package com.orithos.modules.ai.pricing;
+
+import com.orithos.common.BusinessTimezoneService;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+
+import java.math.BigDecimal;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/**
+ * Real PostgreSQL contract for the server-side margin-review core. Disabled unless
+ * ORITHOS_PG_TEST_URL points at a disposable database with db/schema.sql loaded;
+ * the test applies its own additive migrations and creates a fresh vendor/outlet.
+ */
+@EnabledIfEnvironmentVariable(named = "ORITHOS_PG_TEST_URL", matches = ".+")
+class PriceSuggestionPostgresTest {
+    private static final ZoneId MELBOURNE = ZoneId.of("Australia/Melbourne");
+    private static final double TARGET = 0.30;
+
+    @Test
+    void realPostgresPricingUsesCostPriorityNetSalesWindowAndFailClosedGuards() throws Exception {
+        String url = System.getenv("ORITHOS_PG_TEST_URL");
+        String user = System.getenv().getOrDefault("ORITHOS_PG_TEST_USER", "postgres");
+        String password = System.getenv().getOrDefault("ORITHOS_PG_TEST_PASSWORD", "postgres");
+        JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(url, user, password));
+        try (Connection connection = DataSourceUtils.getConnection(jdbc.getDataSource())) {
+            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_product_cost_landed.sql"));
+            jdbc.execute("ALTER TABLE product ADD COLUMN IF NOT EXISTS shopfront_source_updated_at VARCHAR(80) NULL");
+        }
+
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        long vendorId = insert(jdbc,
+                "INSERT INTO vendor (name, subdomain) VALUES (?, ?) RETURNING id",
+                "Pricing PG " + suffix, "pgp" + suffix);
+        long outletId = insert(jdbc,
+                "INSERT INTO outlet (vendor_id, name) VALUES (?, ?) RETURNING id",
+                vendorId, "Pricing PG outlet");
+        jdbc.update("UPDATE vendor SET outlet_id = ? WHERE id = ?", outletId, vendorId);
+        long taxId = insert(jdbc,
+                "INSERT INTO tax_rate (name, amount, outlet_id) VALUES ('GST 10%', 10, ?) RETURNING id",
+                outletId);
+        long categoryId = insert(jdbc,
+                "INSERT INTO category (name, outlet_id) VALUES ('Pricing PG category', ?) RETURNING id",
+                outletId);
+
+        long landed = product(jdbc, outletId, categoryId, taxId, "Landed " + suffix, 5, 0, null);
+        jdbc.update("""
+                INSERT INTO product_cost (product_id, outlet_id, cost, average_cost, landed_cost,
+                    cost_basis, observed_at, sample_units)
+                VALUES (?, ?, 6, 7, 8, 'EXCLUDES_GST', ?, 10)
+                """, landed, outletId, Timestamp.from(Instant.parse("2026-12-01T00:00:00Z")));
+        price(jdbc, outletId, landed, 1, "10.00");
+        price(jdbc, outletId, landed, 6, "54.00");
+        inventory(jdbc, outletId, landed, 12);
+        LocalDate today = LocalDate.now(MELBOURNE);
+        sale(jdbc, outletId, landed, today, 38, "COMPLETED", null, null);
+        sale(jdbc, outletId, landed, today.minusDays(27), 4, "COMPLETED", null, null);
+        sale(jdbc, outletId, landed, today.minusDays(28), 100, "COMPLETED", null, null);
+        sale(jdbc, outletId, landed, today, 50, "VOIDED", null, null);
+        sale(jdbc, outletId, landed, today, 20, "COMPLETED", "Duplicate sale", null);
+        sale(jdbc, outletId, landed, today, 7, "COMPLETED", null, 999999L);
+        sale(jdbc, outletId, landed, today, 5, "PARKED", null, null);
+
+        long negativeStock = product(jdbc, outletId, categoryId, taxId, "Negative stock " + suffix, 5, 0, null);
+        cost(jdbc, outletId, negativeStock, 8, null);
+        price(jdbc, outletId, negativeStock, 1, "10.00");
+        inventory(jdbc, outletId, negativeStock, -1);
+
+        long fixedPrice = product(jdbc, outletId, categoryId, taxId, "Integrated " + suffix, 5, 0, null);
+        jdbc.update("UPDATE product SET type = 'INTEGRATED' WHERE id = ?", fixedPrice);
+        cost(jdbc, outletId, fixedPrice, 8, null);
+        price(jdbc, outletId, fixedPrice, 1, "10.00");
+        inventory(jdbc, outletId, fixedPrice, 5);
+
+        long noCost = product(jdbc, outletId, categoryId, taxId, "No cost " + suffix, 5, 0,
+                "2026-12-20T00:00:00Z");
+        price(jdbc, outletId, noCost, 1, "10.00");
+        inventory(jdbc, outletId, noCost, 5);
+
+        long costPercentage = product(jdbc, outletId, categoryId, taxId, "Cost percent " + suffix, 5, 1, null);
+        cost(jdbc, outletId, costPercentage, 8, null);
+        price(jdbc, outletId, costPercentage, 1, "10.00");
+        inventory(jdbc, outletId, costPercentage, 5);
+
+        long averageFallback = product(jdbc, outletId, categoryId, taxId, "Average fallback " + suffix, 5, 0, null);
+        jdbc.update("""
+                INSERT INTO product_cost (product_id, outlet_id, cost, average_cost)
+                VALUES (?, ?, 6, 7)
+                """, averageFallback, outletId);
+        price(jdbc, outletId, averageFallback, 1, "9.00");
+        inventory(jdbc, outletId, averageFallback, 5);
+
+        long catalogueFallback = product(jdbc, outletId, categoryId, taxId, "Catalogue fallback " + suffix, 5, 0, null);
+        price(jdbc, outletId, catalogueFallback, 1, "6.00");
+        inventory(jdbc, outletId, catalogueFallback, 5);
+
+        BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
+        when(timezone.zoneForVendor(any())).thenReturn(MELBOURNE);
+        PriceSuggestionService service = new PriceSuggestionService(jdbc, timezone);
+
+        PriceSuggestionPage page = service.page(vendorId, outletId, TARGET, 0, 100, null);
+        assertEquals(7, page.items().size());
+        assertEquals(7, page.total());
+        assertEquals("margin-review-v2", page.engineVersion());
+        Map<Long, PriceSuggestionView> byId = page.items().stream()
+                .collect(Collectors.toMap(PriceSuggestionView::id, Function.identity()));
+
+        PriceSuggestionView land = byId.get(landed);
+        assertNotNull(land);
+        assertEquals("raise", land.status());
+        assertEquals(42.0, land.soldUnits());
+        assertEquals(12.0, land.onHand());
+        assertEquals(10.0, land.currentPrice());
+        assertEquals(8.0, land.cost());
+        assertEquals("product_cost.landed_cost", land.costSource());
+        assertEquals("EXCLUDES_GST", land.costBasis());
+        assertEquals(10.0, land.costSampleUnits());
+        assertEquals(12.60, land.suggestedPrice());
+        assertNotNull(land.suggestionId());
+        assertNotNull(land.inputsHash());
+        assertEquals("pr-" + land.inputsHash(), land.suggestionId());
+
+        PriceSuggestionView negative = byId.get(negativeStock);
+        assertEquals("review_stock", negative.status());
+        assertNull(negative.suggestedPrice());
+        PriceSuggestionView fixed = byId.get(fixedPrice);
+        assertEquals("fixed_price", fixed.status());
+        assertNull(fixed.suggestedPrice());
+        PriceSuggestionView missing = byId.get(noCost);
+        assertEquals("missing_cost", missing.status());
+        assertNull(missing.suggestedPrice());
+        PriceSuggestionView percentage = byId.get(costPercentage);
+        assertEquals("missing_cost", percentage.status());
+        assertEquals(List.of("COST_PERCENTAGE_UNSUPPORTED"), percentage.reasonCodes());
+        assertEquals("product_cost.average_cost", byId.get(averageFallback).costSource());
+        assertEquals("product.cost", byId.get(catalogueFallback).costSource());
+
+        PriceSuggestionPage again = service.page(vendorId, outletId, TARGET, 0, 100, null);
+        assertEquals(land.suggestionId(), again.items().stream()
+                .filter(item -> item.id() == landed).findFirst().orElseThrow().suggestionId());
+        PriceSuggestionView single = service.suggestionForProduct(vendorId, outletId, landed, TARGET);
+        assertEquals(land.suggestionId(), single.suggestionId());
+
+        PriceSuggestionPage search = service.page(vendorId, outletId, TARGET, 0, 100, "Average fallback " + suffix);
+        assertEquals(1, search.items().size());
+        assertEquals(averageFallback, search.items().getFirst().id());
+    }
+
+    private static long product(JdbcTemplate jdbc, long outletId, long categoryId, long taxId, String name,
+                                int productCost, int costPercentage, String sourceUpdatedAt) {
+        return insert(jdbc, """
+                INSERT INTO product (name, type, status, case_quantity, outlet_id, category_id, tax_rate_id,
+                    cost, cost_percentage, shopfront_source_updated_at)
+                VALUES (?, 'STANDARD', 'ACTIVE', 1, ?, ?, ?, ?, ?, ?) RETURNING id
+                """, name, outletId, categoryId, taxId, new BigDecimal(productCost), costPercentage, sourceUpdatedAt);
+    }
+
+    private static void cost(JdbcTemplate jdbc, long outletId, long productId, double landed, String average) {
+        jdbc.update("""
+                INSERT INTO product_cost (product_id, outlet_id, cost, average_cost, landed_cost)
+                VALUES (?, ?, ?, ?, ?)
+                """, productId, outletId, landed, average == null ? null : new BigDecimal(average),
+                landed);
+    }
+
+    private static void price(JdbcTemplate jdbc, long outletId, long productId, int quantity, String price) {
+        jdbc.update("""
+                INSERT INTO product_price (product_id, quantity, price, outlet_id)
+                VALUES (?, ?, ?, ?)
+                """, productId, quantity, new BigDecimal(price), outletId);
+    }
+
+    private static void inventory(JdbcTemplate jdbc, long outletId, long productId, int quantity) {
+        jdbc.update("""
+                INSERT INTO product_inventory (product_id, outlet_id, quantity) VALUES (?, ?, ?)
+                """, productId, outletId, quantity);
+    }
+
+    private static void sale(JdbcTemplate jdbc, long outletId, long productId, LocalDate businessDate,
+                             int quantity, String status, String refundReason, Long linkedSaleId) {
+        long saleId = insert(jdbc, """
+                INSERT INTO sale (status, total_price, outlet_id, business_date, refund_reason, linked_sale_id)
+                VALUES (?, 100, ?, ?, ?, ?) RETURNING id
+                """, status, outletId, Date.valueOf(businessDate), refundReason, linkedSaleId);
+        jdbc.update("""
+                INSERT INTO sale_item (sale_id, product_id, quantity, outlet_id) VALUES (?, ?, ?, ?)
+                """, saleId, productId, quantity, outletId);
+    }
+
+    private static long insert(JdbcTemplate jdbc, String sql, Object... args) {
+        Long id = jdbc.queryForObject(sql, Long.class, args);
+        if (id == null) throw new IllegalStateException("insert returned no id");
+        return id;
+    }
+}
