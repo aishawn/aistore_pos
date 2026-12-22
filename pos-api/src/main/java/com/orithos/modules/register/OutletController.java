@@ -6,9 +6,12 @@ import com.orithos.modules.auth.OutletAccessService;
 import com.orithos.modules.user.UserService;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
+import com.orithos.modules.workspace.AuthorityEpochService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.time.Instant;
 
 @RestController
 @RequestMapping("/api/outlets")
@@ -18,6 +21,7 @@ public class OutletController {
     private final PermissionAccess permissions;
     private final OutletAccessService outletAccess;
     private final UserService users;
+    private AuthorityEpochService authorityEpochs;
 
     public OutletController(OutletMapper mapper, PermissionAccess permissions,
                             OutletAccessService outletAccess, UserService users) {
@@ -25,6 +29,11 @@ public class OutletController {
         this.permissions = permissions;
         this.outletAccess = outletAccess;
         this.users = users;
+    }
+
+    @Autowired(required = false)
+    public void setAuthorityEpochs(AuthorityEpochService authorityEpochs) {
+        this.authorityEpochs = authorityEpochs;
     }
 
     @GetMapping
@@ -48,6 +57,9 @@ public class OutletController {
         if (o.getLoyaltyEnabled() == null) o.setLoyaltyEnabled(false);
         if (o.getHasKitchenScreen() == null) o.setHasKitchenScreen(false);
         mapper.insert(o);
+        if (authorityEpochs != null && o.getId() != null) {
+            authorityEpochs.registerNativeForNewOutlet(o.getVendorId(), o.getId(), Instant.now());
+        }
         return ApiResult.ok(o);
     }
 

@@ -8,11 +8,13 @@ import com.orithos.modules.sale.dto.CheckoutResponse;
 import com.orithos.modules.sale.dto.CheckoutQuoteResponse;
 import com.orithos.modules.sale.dto.RefundRequest;
 import com.orithos.modules.sale.dto.RefundResponse;
+import com.orithos.modules.workspace.AuthorityEpochService;
 import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.PermissionAccess;
 import com.orithos.security.CurrentUser;
 import com.orithos.common.BusinessException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -29,6 +31,7 @@ public class SaleController {
     private final RefundService refundService;
     private final PermissionAccess permissionAccess;
     private final PosApiWebhookService webhooks;
+    private AuthorityEpochService authorityEpochs;
 
     public SaleController(SaleMapper mapper, CheckoutService checkoutService, NativePosGate nativePosGate,
                           RefundService refundService, PermissionAccess permissionAccess,
@@ -39,6 +42,11 @@ public class SaleController {
         this.refundService = refundService;
         this.permissionAccess = permissionAccess;
         this.webhooks = webhooks;
+    }
+
+    @Autowired(required = false)
+    public void setAuthorityEpochs(AuthorityEpochService authorityEpochs) {
+        this.authorityEpochs = authorityEpochs;
     }
 
     /** Finalise a Sell-pad cart with a tender (EFTPOS / cash), returning change. */
@@ -53,6 +61,7 @@ public class SaleController {
     public ApiResult<CheckoutResponse> checkout(@RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                                 @RequestBody CheckoutRequest req) {
         nativePosGate.requireEnabled();
+        requireNativeAuthority();
         requireDiscountPermission(req);
         CheckoutResponse response = checkoutService.checkout(req, idempotencyKey);
         publishSaleCompleted(response);
@@ -64,6 +73,7 @@ public class SaleController {
                                             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
                                             @RequestBody RefundRequest request) {
         nativePosGate.requireEnabled();
+        requireNativeAuthority();
         permissionAccess.requirePermission("sell.refund");
         RefundResponse response = refundService.refund(id, idempotencyKey, request);
         publishRefundCompleted(response);
@@ -168,6 +178,16 @@ public class SaleController {
         Long vendorId = CurrentUser.vendorId();
         if (vendorId == null) throw new BusinessException(40100, "Authentication required.");
         return vendorId;
+    }
+
+    private void requireNativeAuthority() {
+        if (authorityEpochs == null) return;
+        Long vendorId = CurrentUser.vendorId();
+        Long outletId = CurrentUser.outletId();
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        authorityEpochs.requireNativeAuthority(vendorId, outletId);
     }
 
 }

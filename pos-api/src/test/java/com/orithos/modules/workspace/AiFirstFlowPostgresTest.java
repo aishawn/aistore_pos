@@ -195,6 +195,7 @@ class AiFirstFlowPostgresTest {
         assertEquals("POS_ENABLED", jdbc.queryForObject(
                 "SELECT workspace_mode FROM outlet WHERE id = ?", String.class, outletId));
         assertEquals("ORITHOS_NATIVE", authority.activeForOutlet(vendorId, outletId).kind());
+        assertEquals("ORITHOS_NATIVE", authority.requireNativeAuthority(vendorId, outletId).kind());
         assertEquals("PAUSED", jdbc.queryForObject("SELECT status FROM connector_source WHERE id = ?", String.class, sourceId));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM pos_opening_stock WHERE activation_id = ?", Integer.class, activationId));
         assertEquals(0, new BigDecimal("7.5").compareTo(jdbc.queryForObject(
@@ -209,6 +210,7 @@ class AiFirstFlowPostgresTest {
         assertEquals("AI_ONLY", jdbc.queryForObject("SELECT workspace_mode FROM outlet WHERE id = ?", String.class, outletId));
         assertEquals("EXTERNAL_POS", authority.activeForOutlet(vendorId, outletId).kind());
         assertEquals(sourceId, authority.activeForOutlet(vendorId, outletId).connectorSourceId());
+        assertThrows(BusinessException.class, () -> authority.requireNativeAuthority(vendorId, outletId));
         assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM connector_source WHERE id = ?", String.class, sourceId));
 
         // A scheduled cutover that becomes stale before it runs must fail closed and record why.

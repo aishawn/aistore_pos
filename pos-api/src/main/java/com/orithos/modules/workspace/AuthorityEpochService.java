@@ -45,6 +45,20 @@ public class AuthorityEpochService {
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
+    /**
+     * Native tenders/refunds are allowed only while the outlet's active
+     * authority is ORITHOS_NATIVE. AI-only stores are already blocked earlier
+     * by the workspace write guard; this also catches inconsistent native stores.
+     */
+    public EpochView requireNativeAuthority(long vendorId, long outletId) {
+        EpochView active = activeForOutlet(vendorId, outletId);
+        if (active == null || !ORITHOS_NATIVE.equals(active.kind())) {
+            throw new BusinessException(40900,
+                    "This outlet does not have an active Orithos native ledger authority. Native checkout is not available.");
+        }
+        return active;
+    }
+
     /** A brand-new full-POS outlet starts with the native ledger as its authority. */
     @Transactional
     public void registerNativeForNewOutlet(long vendorId, long outletId, Instant now) {
