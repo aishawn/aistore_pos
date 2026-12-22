@@ -184,12 +184,17 @@ ESLint 通过。
   跨店返回 403（`40310`）。创建用户被删除后令牌立即不可用；密码修改或角色变更不会改变令牌权限，
   因为令牌权限由自身 scope 决定，撤销由管理员显式执行。
 - **模块 scope**：支持 `catalog`、`inventory`、`pricing`、`sales`、`registers`、`customers`、
-  `purchasing`、`reports`、`ai`、`integrations`、`settings` 共 11 个模块，每个模块提供
+  `purchasing`、`reports`、`ai`、`integrations`、`settings` 和 `identity`（2026-12-22 第四十四轮新增，
+  覆盖 `users`/`roles`/`permissions`/`auth`/`account`）共 12 个模块、24 个 scope。每个模块提供
   `module:read` 与 `module:write`；write 包含 read。运行时按 `/api/<segment>` 的模块映射和 HTTP
   方法（GET/HEAD/OPTIONS 为读，其余为写）统一校验，未映射路径默认拒绝，避免新控制器绕过 scope。
-- **边界**：`/api/auth`、`/api/account`、`/api/users`、`/api/roles`、`/api/permissions`、
-  `/api/platform`、`/api/tenant` 和 `/api/api-tokens` 仅限已登录用户，API Token 返回 403；
-  `AdminAccess.requireAdmin()` 的仅管理员操作也仍需用户会话。
+- **边界（2026-12-22 第四十四轮更新）**：`/api/admin`、`/api/api-tokens`、`/api/platform`、
+  `/api/tenant`、`/api/pos`、`/api/public` 段，以及 `/api/auth/work-context`、
+  `/api/auth/change-password`、`/api/auth/logout`、`/api/auth/token/logout` 这 4 条登录生命周期路径
+  仍为 session-only，API Token 返回 40302。`/api/users`、`/api/roles`、`/api/permissions`、
+  `/api/auth/me`、`/api/account/stores` 等员工/身份接口改为 `identity:read`/`identity:write`；
+  API Token 在已授权模块内按门店管理员权限执行（包括原先只允许管理员会话的
+  `AdminAccess.requireAdmin()` 操作）。第三轮的原始边界记录保留在上文作为历史。
 - **管理接口**：`GET /api/api-tokens/scopes`、`GET /api/api-tokens`、`POST /api/api-tokens`、
   `POST /api/api-tokens/{id}/revoke`、`GET /api/api-tokens/{id}/audit`。管理需要登录用户具备
   `settings.integrations`（管理员默认具备）；创建可设置 0–3650 天过期、单令牌每分钟/每日额度。
@@ -1729,3 +1734,109 @@ description 的展示限制（被引用 schema 本身已有说明），不再作
 - API Key / OAuth2、scope、速率限制、配额、Webhook、沙箱、版本管理和废弃策略。
 - 独立的数据最小化契约和审计；默认只读，写入按域审批。
 - 先做商品/库存/销售只读试点，再评估写入；与内部 API 的发布节奏分离。
+
+## API Token 覆盖员工/身份接口与凭据文档澄清（2026-12-22 第四十四轮）
+
+用户反馈：在 `https://sca.orithos.com.au/settings/account?tab=developer` 生成的 API Token 调用部分接口直接
+返回 `40302 API tokens cannot call this endpoint. Use a signed-in store user session.`；同时 OpenAPI /
+Scalar 参考页的 `POST /api/users` 示例只写 `Authorization: Bearer YOUR_SECRET_TOKEN`，但该接口当时拒绝
+Developer 标签页 Token，而“第一个用户”尚未创建时也没有可用的会话 Token。TG 小程序是移动端用户端，
+需要从应用端（Bearer 凭据、通常跨源、没有浏览器 Cookie）直接调用接口，包括员工与当前用户信息接口。
+
+### 根因
+
+- 第三轮把 `account`/`auth`/`users`/`roles`/`permissions` 整段设为 session-only，导致 `/api/users`、
+  `/api/auth/me`、`/api/account/stores` 等移动端需要的接口对 API Token 一律 `40302`。
+- OpenAPI 只有一个同时描述两种凭据的 `bearerAuth`；Scalar 对 Bearer 统一生成 `YOUR_SECRET_TOKEN` 占位，
+  没有按接口区分“API Token”与“用户会话 accessToken”。
+- 文档没有说明：门店在注册/开通时已有 owner 用户；会话 Token 通过 `POST /api/auth/token` 取得。
+- 门店域名的 Next BFF 里，`/api/auth/work-context`、`/api/auth/change-password`、`/api/auth/logout`
+  只读取 HttpOnly Cookie，忽略 `Authorization: Bearer`。小程序即使拿到合法会话 Token 或 API Token，
+  也会在 BFF 层得到 401/200，而不是到达后端的统一鉴权语义。
+
+### 本轮变更
+
+- **新 `identity` 模块**（`ApiScopeCatalog`）：`identity:read` / `identity:write` 覆盖 `users`、`roles`、
+  `permissions`、`auth`、`account` 五个路径段，共 12 个模块 24 个 scope。`identity:write` 包含 read。
+  线上升级后的 OpenAPI：`POST /api/users` = `identity:write`，`GET /api/auth/me`、`GET /api/roles`、
+  `GET /api/account/stores` = `identity:read`。
+- **保留的 session-only 边界**：`/api/admin`、`/api/api-tokens`、`/api/platform`、`/api/tenant`、`/api/pos`、
+  `/api/public` 段，以及 `auth` 段内的会话生命周期路径 `/api/auth/work-context`、
+  `/api/auth/change-password`、`/api/auth/logout`、`/api/auth/token/logout`。这些路径会签发/吊销或验证
+  用户会话，API Token 仍返回 `40302`。平台/租户管理、Token 管理不可被 Token 用来提权或跨店。
+- **模块内管理员权限**：`ApiTokenAuthenticationFilter` 为通过 scope 校验的 API Token 构造
+  `admin=true` 的 `AuthUser`（与第三轮 `PermissionAccess.hasPermission` 对 API Token 返回 true 的语义一致）。
+  因此在已授权模块内，API Token 通过 `AdminAccess.requireAdmin()` 及 `actor.admin()` 判断，例如
+  `identity:write` 可完成员工管理、角色/权限管理（含原先只允许管理员会话的子操作）。这是有意的权限升级：
+  scope 是唯一授权边界，创建 Token 时 UI/文案明确提示“已授权模块内按门店管理员执行”。
+- **路径规范化**：`ApiScopeCatalog.normalizePath` 对 `getRequestURI()` 做 percent-decode、去除
+  matrix 参数（`;...`）、折叠 `//`、解析 `.`/`..`、去尾斜杠；`shouldNotFilter`、`isSessionOnlyPath`、
+  `moduleForPath`、审计路径和 OpenAPI 判定共用同一规范化结果。防止
+  `/api/auth/work-context;v=1`、`/api/%61uth/work-context` 等装饰路径绕过 session-only 判定。
+- **OpenAPI 两种安全方案**：`apiTokenAuth`（`orithos_sk_...`）与 `bearerAuth`（用户会话 JWT）。
+  模块操作 `security: [apiTokenAuth, bearerAuth]`；session-only 仅 `bearerAuth`；public 为 `[]`。
+  两个方案各带 `x-scalar-secret-token`：`<orithos_sk_... from Settings → Account → Developer & API>` 与
+  `<store-user accessToken from POST /api/auth/token>`，Scalar 请求示例不再统一显示 `YOUR_SECRET_TOKEN`。
+  `ApiDocumentation.DESCRIPTION` / `POST /api/users` / `POST /api/auth/token` 补充凭据选择、
+  40301/40302/40310 指引和“首个用户”说明。
+- **品牌站文档**：`orithos.com.au/api-docs` 的 Authentication 卡片与新增 “Which credential does this
+  endpoint need?” 区块、`/api-docs/reference` 的介绍改为两种 Bearer 凭据、12 个模块、错误码与首个
+  owner 的登录路径；模块列表加入 `identity`。
+- **Developer & API 面板**：新增 `Select all permissions` / `Clear` 快捷操作（勾选全部 24 个 scope）；
+  文案说明已授权模块内为门店管理员权限、仍为 session-only 的接口，以及门店已有 owner。
+- **BFF Bearer 支持**：`/api/auth/work-context`、`/api/auth/change-password`、`/api/auth/logout` 在带
+  `Authorization: Bearer` 时跳过仅适用于 Cookie 的同源校验，把 Bearer 与公开 Host 头转发给后端，
+  原样返回后端 JSON（不把 Token 挪进 Cookie）。无 Bearer 的浏览器 Cookie 流程完全保留；
+  `/api/auth/token`、`/api/auth/token/refresh`、`/api/auth/token/logout` 继续由 Next rewrite 直达后端。
+
+### 回答“创建用户的 token 从哪里来”
+
+1. 门店在注册/开通时就已经有 owner 账号（`POST /api/public/signup` 的 `ownerName`/`username`/`password`）。
+   自托管首次启动的 vendor 1 `admin` 由 `DataInitializer` 用 `INITIAL_ADMIN_PASSWORD` 播种。
+2. 用该已有用户的用户名/密码调用 `POST https://<store>/api/auth/token`，得到 `data.accessToken`（短时会话 JWT）。
+   自注册后也可用 `POST /api/auth/bootstrap` + `bootstrapToken` 换同一对 Token。
+3. 用 `Authorization: Bearer <accessToken>` 调 `POST /api/users`（管理员或具备 `settings.users` 的角色）；
+   或由该登录会话在 Developer & API 创建带 `identity:write` 的 API Token 后调用。
+4. Developer 标签页 Token 不是“首个用户”的 Token：Token 管理（`/api/api-tokens`）本身仍是 session-only，
+   必须先由已有用户登录。`identity:write` Token 可以创建/管理员工，但无法创建自己或获取平台管理权限。
+
+### 本地验证
+
+- `mvn -q "-Dtest=ApiScopeCatalogTest,ApiTokenAuthenticationFilterTest,ApiTokenCodecTest,ApiTokenRateLimiterTest,ApiTokenServiceValidationTest,WebhookControllerScopeTest,PermissionAccessTest,OpenApiConfigTest,OpenApiModelDocumentationTest" test`：全部通过
+  （scope 测试 8、过滤器测试 15、OpenAPI 配置测试 4 等；`ApiTokenAuthenticationFilterTest` 覆盖 identity
+  读取/写拒绝、平台与 Token 管理 40302、登录生命周期 40302、装饰路径不可绕过、模块内 admin 语义）。
+- `pos-ui`：`npx tsx --test src/lib/auth-bff-bearer.test.ts` 7/7 通过（Bearer 跨源 + 原样 JSON + 租户头；
+  Cookie 浏览器流程保留；跨源无 Bearer 仍拒绝）；`npx tsc --noEmit`、针对改动文件的 ESLint 通过。
+- `orithos-brand`：`npx tsc --noEmit` 通过。
+
+### 线上验证（SCA 门店，运行版本 `bb050889`，2026-12-22 14:13 +08）
+
+证据：`deliverables/2026-12-22-api-token-identity-scope/live-evidence.json`、
+`openapi-check.json`、`developer-ui-check.json`、`brand-docs-after.json` 与两张 UI 截图。
+
+- 部署：SCA `sca.orithos.com.au` 前后端 `/api/public/version` 均为 `bb05088976953cb979dbc605d4a3085c72758308`
+  （我们的 API Token 迭代 `9226b6fb` → BFF Bearer `6de4e4d7` → BFF 租户头 `87579eaa` 已包含在内）。
+- OpenAPI：2 个安全方案；485 个操作 = 398 scoped + 51 public + 36 session-only + 0 unavailable
+  （本轮前为 377 / 51 / 57）；`/api/users` POST `identity:write` security `apiTokenAuth|bearerAuth`；
+  `/api/auth/work-context`、`/api/auth/logout`、`/api/api-tokens`、`/api/platform/metrics/ai` 仅 `bearerAuth`。
+- 现场用 owner 会话（`POST /api/auth/token`）创建 3 个短期 Token（identity:read / identity:write /
+  catalog:read），全部用后撤销（id 116–118，`revoked=true`），会话已退出；证据文件不含明文 Token。
+- 27/27 检查符合预期：
+  - `identity:read`：`GET /api/users`、`/api/auth/me`、`/api/account/stores`、`/api/roles`、`/api/permissions`
+    全部 200/code 0；`POST /api/users`、`DELETE /api/users/999999999` 403/40301（提示缺 `identity:write`）；
+    `GET /api/products` 403/40301（缺 `catalog:read`）。
+  - `identity:write`：`GET /api/users` 200；`DELETE /api/users/999999999` 与
+    `PUT /api/users/999999999/dashboard` 返回 200/40400（已通过 scope 与 AdminAccess 管理员门，业务层找不到
+    假 id，未产生业务写入）；`GET /api/api-tokens`、`GET /api/platform/metrics/ai`、
+    `POST /api/auth/work-context|change-password|logout`、`POST /api/auth/token/logout` 均 403/40302。
+  - `catalog:read`：`GET /api/products` 200，`GET /api/users` 403/40301 提示 `identity:read`；
+    跨店（demo host）403/40310；撤销后 401/40100；会话 Bearer `POST /api/auth/logout` 200 且随后
+    `/api/auth/me` 401（BFF Bearer 转发生效）。
+  - 瞬态：重跑中 `/api/auth/me` 出现过一次 504，立即重跑 27/27 全通过（部署刚切换的瞬时网关超时）。
+- 线上 UI（Playwright + 真实 Chrome，1440px）：`/settings/account?tab=developer` 显示
+  `Users, roles & sign-in` 卡与 “Select all permissions”；12 模块 × 2 = 24 个复选框，0 已选时点击
+  Select all 后 24 个全部勾选；浏览器 console 无错误。截图：`developer-api-tab-selected-all.png`。
+- 品牌站：`https://orithos.com.au/api-docs` 已出现 “Which credential does this endpoint need?” 与
+  identity 模块；`/api-docs/reference` 的 JS chunk 已包含 “Two Bearer credentials” 新介绍。
+  CI：push `5a77609` 触发的既有 `Build and Push Docker Image` 运行成功，随后线上页面更新。
+- 说明：没有创建/修改真实员工、角色或其它业务数据；写入面只用不存在的 id 验证已通过权限门。
