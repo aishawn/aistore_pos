@@ -38,4 +38,24 @@ class ForecastControllerStoreSalesTest {
         verify(productService, never()).forecast(TENANT, 28);
         verifyNoInteractions(productService);
     }
+
+    @Test
+    void storeBacktestUsesReportingPermissionAndReturnsTheReadOnlySeries() {
+        ForecastService productService = mock(ForecastService.class);
+        StoreSalesForecastService storeSalesService = mock(StoreSalesForecastService.class);
+        TenantContextFactory tenantFactory = mock(TenantContextFactory.class);
+        PermissionAccess permissions = mock(PermissionAccess.class);
+        StoreSalesForecastDtos.BacktestHistory expected = mock(StoreSalesForecastDtos.BacktestHistory.class);
+        when(tenantFactory.fromSecurity()).thenReturn(TENANT);
+        when(storeSalesService.backtestHistory(TENANT, 7)).thenReturn(expected);
+        ForecastController controller = new ForecastController(
+                productService, storeSalesService, tenantFactory, permissions);
+
+        var result = controller.storeSalesBacktest(7);
+
+        assertSame(expected, result.data());
+        verify(permissions).requirePermission("reports.dashboard");
+        verify(storeSalesService).backtestHistory(TENANT, 7);
+        verifyNoInteractions(productService);
+    }
 }

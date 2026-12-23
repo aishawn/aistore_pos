@@ -50,6 +50,10 @@ public class StoreSalesForecastService {
             "Daily and horizon planning bounds are heuristic upper ranges from rolling weekly-origin residuals; they are not guarantees and are not additive across days.",
             "Retail net sales and units are ex-GST AUD from reportable Orithos ledger lines; units are forecast independently of revenue.",
             "Today is still in progress and is excluded from both training and the completed-day accuracy check.");
+    private static final List<String> BACKTEST_LIMITATIONS = List.of(
+            "Reconstructed retroactively from the current reportable ledger series using the production model profile; these are not archived forecasts that were published on each historical date.",
+            "Each forecast cycle is fitted only on completed sales before its first day. Later ledger corrections may change the reconstructed history.",
+            "Closed days are zero in both actual and backtest. Retrospective accuracy is not a guarantee of future performance.");
     private static final String MODEL_NOTE =
             "Store-level net revenue and units forecast; independent of per-SKU replenishment.";
 
@@ -85,6 +89,64 @@ public class StoreSalesForecastService {
     ForecastBundle forecastForExplanation(TenantContext tenant, int requestedHorizon) {
         int horizon = clampHorizon(requestedHorizon);
         return currentPublished(tenant, horizon).orElseGet(() -> computeBundle(tenant, horizon));
+    }
+
+    /**
+     * Reconstructed daily backtest for the current production model profile.
+     * Weekly cycles for 7d and non-overlapping four-week cycles for 28d make
+     * every completed day appear exactly once. This endpoint is read-only and
+     * never creates or mutates daily forecast publications.
+     */
+    public StoreSalesForecastDtos.BacktestHistory backtestHistory(TenantContext tenant, int requestedHorizon) {
+        int horizon = backtestHorizon(requestedHorizon);
+        long vendorId = tenant.vendorId();
+        long outletId = tenant.requireOutletId();
+        ZoneId zone = businessTimezone.zoneForVendor(vendorId);
+        LocalDate today = businessTimezone.today(vendorId);
+        LocalDate completeThrough = today.minusDays(1);
+        int lookbackDays = Math.min(MAX_LOOKBACK_DAYS, maxHistoryDays + LOOKBACK_WARMUP_DAYS);
+        LocalDate loadedFrom = today.minusDays(lookbackDays - 1L);
+        Map<LocalDate, DailyRow> loaded = loadDailyRows(tenant, loadedFrom, today);
+        LocalDate earliestActual = loaded.keySet().stream().min(LocalDate::compareTo).orElse(null);
+        List<LocalDate> allCompletedDates = new ArrayList<>();
+        if (earliestActual != null && !earliestActual.isAfter(completeThrough)) {
+            for (LocalDate day = earliestActual; !day.isAfter(completeThrough); day = day.plusDays(1)) {
+                allCompletedDates.add(day);
+            }
+        }
+        List<LocalDate> modelDates = allCompletedDates.size() > maxHistoryDays
+                ? allCompletedDates.subList(allCompletedDates.size() - maxHistoryDays, allCompletedDates.size())
+                : allCompletedDates;
+        Instant generatedAt = Instant.now();
+        String timezone = zone.getId();
+        if (modelDates.size() < StoreSalesSeasonalForecastEngine.MIN_SEASONAL_HISTORY_DAYS) {
+            return new StoreSalesForecastDtos.BacktestHistory("INSUFFICIENT_HISTORY",
+                    StoreSalesSeasonalForecastEngine.MODEL, StoreSalesSeasonalForecastEngine.MODEL_VERSION,
+                    "AUD", timezone, generatedAt, completeThrough, horizon, 0, List.of(), BACKTEST_LIMITATIONS);
+        }
+
+        List<Double> revenue = new ArrayList<>(modelDates.size());
+        List<Double> units = new ArrayList<>(modelDates.size());
+        for (LocalDate day : modelDates) {
+            DailyRow row = loaded.get(day);
+            revenue.add(netRevenue(row));
+            units.add(row == null ? 0d : row.units());
+        }
+        Set<LocalDate> closures = tradingClosures(tenant, loadedFrom, completeThrough);
+        Map<LocalDate, String> holidayTypes = publicHolidayTypes(modelDates.getFirst(), completeThrough);
+        List<StoreSalesForecastDtos.BacktestPoint> series = StoreSalesSeasonalForecastEngine.backtestHistory(
+                modelDates, revenue, units, closures, holidayTypes, horizon,
+                StoreSalesSeasonalForecastEngine.configForOutlet(outletId, horizon));
+        String status = series.isEmpty() ? "INSUFFICIENT_HISTORY" : "VALID";
+        int cycles = series.isEmpty() ? 0 : series.getLast().cycle();
+        return new StoreSalesForecastDtos.BacktestHistory(status,
+                StoreSalesSeasonalForecastEngine.MODEL, StoreSalesSeasonalForecastEngine.MODEL_VERSION,
+                "AUD", timezone, generatedAt, completeThrough, horizon, cycles, series, BACKTEST_LIMITATIONS);
+    }
+
+    private int backtestHorizon(int requestedHorizon) {
+        if (requestedHorizon == 7 || requestedHorizon == 28) return requestedHorizon;
+        throw new IllegalArgumentException("Backtest horizon must be 7 or 28 days.");
     }
 
     /** Computes a fresh, unsaved provisional forecast and its grounding inputs. */

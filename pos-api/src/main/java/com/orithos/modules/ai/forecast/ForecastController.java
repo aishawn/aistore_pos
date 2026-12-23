@@ -42,6 +42,17 @@ public class ForecastController {
         return ApiResult.ok(storeSalesService.forecast(tenantFactory.fromSecurity(), horizonDays));
     }
 
+    /**
+     * Reconstructed walk-forward history for the current best store model.
+     * Read-only: it does not create a forecast publication or change the ledger.
+     */
+    @GetMapping("/store-sales/backtest")
+    public ApiResult<StoreSalesForecastDtos.BacktestHistory> storeSalesBacktest(
+            @RequestParam(defaultValue = "7") int horizonDays) {
+        permissions.requirePermission("reports.dashboard");
+        return ApiResult.ok(storeSalesService.backtestHistory(tenantFactory.fromSecurity(), horizonDays));
+    }
+
     /** Legacy per-product provider baseline. The product UI uses /store-sales. */
     @PostMapping("/revenue")
     public ApiResult<ForecastDtos.RevenueResponse> revenue(@RequestParam(defaultValue = "14") int horizonDays) {

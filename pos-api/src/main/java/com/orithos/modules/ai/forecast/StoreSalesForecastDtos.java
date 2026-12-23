@@ -196,6 +196,61 @@ public final class StoreSalesForecastDtos {
             MetricBacktest units
     ) { }
 
+    /**
+     * One completed day in a reconstructed walk-forward backtest. Predictions
+     * are P50 medians from the production model profile at the cycle's origin;
+     * actual values are the same reportable store series used by the outlook.
+     */
+    public record BacktestPoint(
+            @Schema(description = "Completed store business date.")
+            LocalDate date,
+            @Schema(description = "Observed retail net sales excluding GST.")
+            double actualNetRevenue,
+            @Schema(description = "Observed net units sold.")
+            double actualUnits,
+            @Schema(description = "Backtest P50 net sales forecast for this date.")
+            double predictedNetRevenueP50,
+            @Schema(description = "Backtest P50 units forecast for this date.")
+            double predictedUnitsP50,
+            @Schema(description = "One-based day ahead within its forecast cycle.")
+            int leadDays,
+            @Schema(description = "One-based non-overlapping forecast cycle, oldest first.")
+            int cycle,
+            @Schema(description = "True when the explicit Orithos trading calendar marks this day closed.")
+            boolean closed
+    ) { }
+
+    /**
+     * Reconstructed daily walk-forward history. Each horizon-length block is
+     * forecast using only completed sales before that block starts. This is a
+     * retrospective evaluation of the current production profile, not a set of
+     * archived live forecast publications.
+     */
+    public record BacktestHistory(
+            @Schema(description = "VALID when at least one completed backtest cycle exists; INSUFFICIENT_HISTORY otherwise.")
+            String status,
+            @Schema(description = "Transparent store-level model identifier evaluated in the backtest.")
+            String model,
+            @Schema(description = "Model revision.")
+            String modelVersion,
+            @Schema(description = "Store currency.")
+            String currency,
+            @Schema(description = "Store IANA timezone.")
+            String timezone,
+            @Schema(description = "Server generation timestamp in UTC.")
+            Instant generatedAt,
+            @Schema(description = "Last completed store business day covered by the backtest.")
+            LocalDate completeThrough,
+            @Schema(description = "Length of each non-overlapping forecast cycle and number of days ahead evaluated.")
+            int horizonDays,
+            @Schema(description = "Number of completed non-overlapping cycles in the series.")
+            int cycles,
+            @Schema(description = "Daily actual and backtest P50 values, oldest first.")
+            List<BacktestPoint> series,
+            @Schema(description = "Known limits of this reconstructed backtest.")
+            List<String> limitations
+    ) { }
+
     public record PeriodComparison(
             @Schema(description = "Whether both comparison periods are fully observed.")
             boolean available,

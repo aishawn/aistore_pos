@@ -140,6 +140,41 @@ final class StoreSalesSeasonalForecastEngine {
 
     private record Fit(double[] beta, double smearing) { }
 
+    private record BacktestBases(double[][] baseDaily, double[] factors,
+                                 double[] baseTotals, double[] actualTotals) { }
+
+    /**
+     * Fits each causal origin and returns its uncalibrated daily P50 path and
+     * already-completed-origin calibration factor. Shared by the current
+     * outlook backtest and the reconstructed historical curve.
+     */
+    private static BacktestBases backtestBases(double[][] design, double[] rev, boolean[] closed,
+                                               List<LocalDate> dates, List<Integer> origins, int horizon,
+                                               Config config, Set<LocalDate> closures) {
+        int nOrigins = origins.size();
+        double[][] baseDaily = new double[nOrigins][horizon];
+        double[] baseTotals = new double[nOrigins];
+        double[] actualTotals = new double[nOrigins];
+        for (int oi = 0; oi < nOrigins; oi++) {
+            int origin = origins.get(oi);
+            Fit fit = fit(design, rev, closed, origin, config);
+            double total = 0d;
+            double actual = 0d;
+            for (int offset = 0; offset < horizon; offset++) {
+                int targetIndex = origin + offset;
+                LocalDate target = dates.get(targetIndex);
+                double rp = isClosed(closures, target) ? 0d : prediction(fit, design[targetIndex]);
+                baseDaily[oi][offset] = rp;
+                total += rp;
+                actual += rev[targetIndex];
+            }
+            baseTotals[oi] = total;
+            actualTotals[oi] = actual;
+        }
+        double[] factors = calibrationFactors(baseTotals, actualTotals, horizon, config.biasFor(horizon));
+        return new BacktestBases(baseDaily, factors, baseTotals, actualTotals);
+    }
+
     static StoreSalesForecastEngine.Computation compute(List<LocalDate> dates, List<Double> revenue,
                                                          List<Double> units, Set<LocalDate> closures,
                                                          Map<LocalDate, String> holidayTypes,
@@ -193,30 +228,11 @@ final class StoreSalesSeasonalForecastEngine {
         }
 
         // Base daily forecast for every calibration origin (all are causal).
-        int nAll = allOrigins.size();
-        double[][] baseDaily = new double[nAll][horizon];
-        double[] baseTotals = new double[nAll];
-        double[] actualTotals = new double[nAll];
-        for (int oi = 0; oi < nAll; oi++) {
-            int origin = allOrigins.get(oi);
-            Fit fit = fit(design, rev, closed, origin, config);
-            double total = 0d;
-            double actual = 0d;
-            for (int offset = 0; offset < horizon; offset++) {
-                int targetIndex = origin + offset;
-                LocalDate target = dates.get(targetIndex);
-                double rp = isClosed(closures, target) ? 0d : prediction(fit, design[targetIndex]);
-                baseDaily[oi][offset] = rp;
-                total += rp;
-                actual += rev[targetIndex];
-            }
-            baseTotals[oi] = total;
-            actualTotals[oi] = actual;
-        }
-
-        double[] factors = calibrationFactors(baseTotals, actualTotals, horizon, calibration);
+        BacktestBases bases = backtestBases(design, rev, closed, dates, allOrigins, horizon, config, closures);
+        double[][] baseDaily = bases.baseDaily();
+        double[] factors = bases.factors();
         double latestFactor = calibration.mode() == CalibrationMode.NONE ? 1d
-                : trailingCorrection(baseTotals, actualTotals, nAll - 1, horizon, calibration);
+                : trailingCorrection(bases.baseTotals(), bases.actualTotals(), allOrigins.size() - 1, horizon, calibration);
         if (!(latestFactor > 0d) || !Double.isFinite(latestFactor)) latestFactor = 1d;
 
         List<Double> revenueP50 = new ArrayList<>(horizon);
@@ -323,6 +339,82 @@ final class StoreSalesSeasonalForecastEngine {
                             ratio(unitPredicted - unitActual, unitActual)));
         }
         return new StoreSalesForecastEngine.Computation(forecast, weeks(forecast), totals, backtest);
+    }
+
+    /**
+     * Reconstructs a continuous, strictly causal daily backtest for display.
+     * Origins are contiguous horizon-length blocks (weekly for 7d, every four
+     * weeks for 28d), so every completed day appears exactly once and its
+     * prediction only uses sales available before its block's first day. The
+     * older weekly-origin evaluation used for headline WAPE remains unchanged.
+     */
+    static List<StoreSalesForecastDtos.BacktestPoint> backtestHistory(
+            List<LocalDate> dates, List<Double> revenue, List<Double> units, Set<LocalDate> closures,
+            Map<LocalDate, String> holidayTypes, int horizonDays, Config config) {
+        if (dates == null || revenue == null || units == null
+                || dates.size() != revenue.size() || dates.size() != units.size()) {
+            throw new IllegalArgumentException("History series must be aligned");
+        }
+        if (dates.size() < MIN_SEASONAL_HISTORY_DAYS) return List.of();
+        for (int index = 1; index < dates.size(); index++) {
+            if (!dates.get(index).equals(dates.get(index - 1).plusDays(1))) {
+                throw new IllegalArgumentException("History dates must be consecutive");
+            }
+        }
+        int horizon = Math.max(1, Math.min(horizonDays, 90));
+        if (horizon % 7 != 0) {
+            throw new IllegalArgumentException("Backtest history horizon must be a whole number of weeks");
+        }
+
+        int historyDays = dates.size();
+        double[] rev = clean(revenue);
+        double[] unit = clean(units);
+        boolean[] closed = new boolean[historyDays];
+        for (int index = 0; index < historyDays; index++) closed[index] = isClosed(closures, dates.get(index));
+        Map<LocalDate, String> holidays = holidayTypes == null ? Map.of() : holidayTypes;
+        boolean retailEvents = config.retailEventRidge() > 0d;
+        double[][] design = new double[historyDays][];
+        for (int index = 0; index < historyDays; index++) {
+            design[index] = features(dates.get(index), holidays, config.harmonics(), retailEvents);
+        }
+
+        List<Integer> allOrigins = backtestOrigins(dates, MAX_CALIBRATION_ORIGINS, horizon);
+        List<Integer> evalOrigins = backtestOrigins(dates, MAX_BACKTEST_FOLDS, horizon);
+        if (allOrigins.isEmpty() || evalOrigins.isEmpty() || allOrigins.size() < evalOrigins.size()) {
+            return List.of();
+        }
+        int evalOffset = allOrigins.size() - evalOrigins.size();
+        for (int index = 0; index < evalOrigins.size(); index++) {
+            if (!evalOrigins.get(index).equals(allOrigins.get(evalOffset + index))) {
+                throw new IllegalStateException("Calibration and evaluation origins must align");
+            }
+        }
+
+        BacktestBases bases = backtestBases(design, rev, closed, dates, allOrigins, horizon, config, closures);
+        int stride = horizon / 7;
+        int firstEval = (evalOrigins.size() - 1) % stride;
+        List<StoreSalesForecastDtos.BacktestPoint> points = new ArrayList<>();
+        int cycle = 0;
+        for (int ev = firstEval; ev < evalOrigins.size(); ev += stride) {
+            cycle++;
+            int origin = evalOrigins.get(ev);
+            int allIndex = evalOffset + ev;
+            for (int offset = 0; offset < horizon; offset++) {
+                int targetIndex = origin + offset;
+                LocalDate target = dates.get(targetIndex);
+                boolean targetClosed = isClosed(closures, target);
+                double rp = targetClosed ? 0d : bases.baseDaily()[allIndex][offset] * bases.factors()[allIndex];
+                double up = targetClosed ? 0d
+                        : StoreSalesForecastEngine.predict(dates, unit, origin, target, closures);
+                points.add(new StoreSalesForecastDtos.BacktestPoint(target,
+                        StoreSalesForecastEngine.round(rev[targetIndex], true),
+                        StoreSalesForecastEngine.round(unit[targetIndex], false),
+                        StoreSalesForecastEngine.round(rp, true),
+                        StoreSalesForecastEngine.round(up, false),
+                        offset + 1, cycle, targetClosed));
+            }
+        }
+        return List.copyOf(points);
     }
 
     private static StoreSalesForecastDtos.MetricTotal total(List<Double> p50, List<Double> residuals, boolean money) {

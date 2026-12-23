@@ -12,6 +12,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StoreSalesSeasonalForecastEngineTest {
@@ -267,6 +268,103 @@ class StoreSalesSeasonalForecastEngineTest {
         int adjacent = index - 1;
         assertTrue(Math.abs(learned.forecast().get(adjacent).netRevenueP50()
                 / without.forecast().get(adjacent).netRevenueP50() - 1d) < 0.10d);
+    }
+
+    @Test
+    void backtestHistoryIsContinuousAndCompleteForWeeklyAndFourWeeklyCycles() {
+        LocalDate end = LocalDate.of(2025, 12, 27);
+        List<LocalDate> dates = dates(START, (int) (end.toEpochDay() - START.toEpochDay() + 1));
+        List<Double> revenue = new ArrayList<>();
+        List<Double> units = new ArrayList<>();
+        for (LocalDate date : dates) {
+            double weekday = 0.8d + 0.05d * date.getDayOfWeek().getValue();
+            double annual = 1d + 0.20d * Math.cos(2d * Math.PI * (date.getDayOfYear() - 350) / 365.25d);
+            revenue.add(1000d * weekday * annual);
+            units.add(100d * weekday * annual);
+        }
+        for (int horizon : List.of(7, 28)) {
+            var series = StoreSalesSeasonalForecastEngine.backtestHistory(dates, revenue, units, Set.of(), Map.of(),
+                    horizon, StoreSalesSeasonalForecastEngine.configForOutlet(205L, horizon));
+
+            assertFalse(series.isEmpty());
+            assertEquals(dates.getLast(), series.getLast().date());
+            assertEquals(0, series.size() % horizon);
+            assertEquals(series.size() / horizon, series.getLast().cycle());
+            for (int index = 0; index < series.size(); index++) {
+                var point = series.get(index);
+                if (index > 0) assertEquals(series.get(index - 1).date().plusDays(1), point.date());
+                assertEquals(index / horizon + 1, point.cycle());
+                assertEquals(index % horizon + 1, point.leadDays());
+                assertEquals(StoreSalesForecastEngine.round(revenue.get(dates.indexOf(point.date())), true),
+                        point.actualNetRevenue(), 1e-9);
+                assertTrue(Double.isFinite(point.predictedNetRevenueP50()));
+                assertTrue(point.predictedNetRevenueP50() >= 0d);
+                assertTrue(Double.isFinite(point.predictedUnitsP50()));
+                assertTrue(point.predictedUnitsP50() >= 0d);
+            }
+        }
+    }
+
+    @Test
+    void backtestHistoryNeverUsesObservationsAfterItsForecastCycleStart() {
+        LocalDate end = LocalDate.of(2025, 12, 27);
+        List<LocalDate> dates = dates(START, (int) (end.toEpochDay() - START.toEpochDay() + 1));
+        List<Double> revenue = new ArrayList<>();
+        List<Double> units = new ArrayList<>();
+        for (LocalDate date : dates) {
+            double weekday = 0.8d + 0.05d * date.getDayOfWeek().getValue();
+            double annual = 1d + 0.20d * Math.cos(2d * Math.PI * (date.getDayOfYear() - 350) / 365.25d);
+            revenue.add(1000d * weekday * annual);
+            units.add(100d * weekday * annual);
+        }
+        var config = StoreSalesSeasonalForecastEngine.configForOutlet(205L, 7);
+        var base = StoreSalesSeasonalForecastEngine.backtestHistory(dates, revenue, units, Set.of(), Map.of(), 7, config);
+
+        List<Double> changedRevenue = new ArrayList<>(revenue);
+        List<Double> changedUnits = new ArrayList<>(units);
+        int firstChanged = dates.size() - 30;
+        for (int index = firstChanged; index < dates.size(); index++) {
+            changedRevenue.set(index, revenue.get(index) * 1.8d);
+            changedUnits.set(index, units.get(index) * 1.8d);
+        }
+        var changed = StoreSalesSeasonalForecastEngine.backtestHistory(
+                dates, changedRevenue, changedUnits, Set.of(), Map.of(), 7, config);
+
+        for (int index = 0; index < base.size(); index++) {
+            if (base.get(index).date().isAfter(dates.get(firstChanged - 1))) break;
+            assertEquals(base.get(index).predictedNetRevenueP50(), changed.get(index).predictedNetRevenueP50(), 1e-9,
+                    "later actuals must not change an earlier cycle's prediction");
+            assertEquals(base.get(index).predictedUnitsP50(), changed.get(index).predictedUnitsP50(), 1e-9);
+        }
+        assertTrue(Math.abs(base.getLast().predictedNetRevenueP50() - changed.getLast().predictedNetRevenueP50()) > 0.01d,
+                "the most recent cycle should react to the altered completed history");
+        assertThrows(IllegalArgumentException.class, () -> StoreSalesSeasonalForecastEngine.backtestHistory(
+                dates, revenue, units, Set.of(), Map.of(), 10, config));
+    }
+
+    @Test
+    void backtestHistoryKeepsExplicitClosuresAtZero() {
+        LocalDate end = LocalDate.of(2025, 12, 27);
+        List<LocalDate> dates = dates(START, (int) (end.toEpochDay() - START.toEpochDay() + 1));
+        List<Double> revenue = new ArrayList<>();
+        List<Double> units = new ArrayList<>();
+        for (LocalDate date : dates) {
+            double value = 800d + 20d * date.getDayOfWeek().getValue();
+            revenue.add(value);
+            units.add(value / 10d);
+        }
+        LocalDate closed = dates.get(dates.size() - 3);
+        revenue.set(dates.indexOf(closed), 0d);
+        units.set(dates.indexOf(closed), 0d);
+        var series = StoreSalesSeasonalForecastEngine.backtestHistory(
+                dates, revenue, units, Set.of(closed), Map.of(), 7,
+                StoreSalesSeasonalForecastEngine.configForOutlet(205L, 7));
+        var point = series.stream().filter(item -> item.date().equals(closed)).findFirst().orElseThrow();
+
+        assertTrue(point.closed());
+        assertEquals(0d, point.actualNetRevenue(), 1e-9);
+        assertEquals(0d, point.predictedNetRevenueP50(), 1e-9);
+        assertEquals(0d, point.predictedUnitsP50(), 1e-9);
     }
 
     private static List<LocalDate> dates(LocalDate start, int count) {

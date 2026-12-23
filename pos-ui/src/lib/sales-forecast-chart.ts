@@ -4,6 +4,47 @@ export type ForecastLinkPoint = {
   y: number;
 };
 
+export type ForecastChartMetric = "revenue" | "units";
+
+export function dayNumber(date: string) {
+  return Math.round(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
+}
+
+function parse(date: string) {
+  return new Date(`${date}T00:00:00Z`);
+}
+
+export function shortDate(date: string) {
+  return new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", day: "numeric", month: "short" }).format(parse(date));
+}
+
+export function longDate(date: string) {
+  return new Intl.DateTimeFormat("en-AU", {
+    timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric",
+  }).format(parse(date));
+}
+
+export function formatMetric(value: number, metric: ForecastChartMetric, currency: string, compact = false) {
+  if (metric === "revenue") {
+    return new Intl.NumberFormat("en-AU", {
+      style: "currency", currency, notation: compact ? "compact" : "standard",
+      maximumFractionDigits: compact ? 1 : 0, minimumFractionDigits: 0,
+    }).format(value);
+  }
+  return `${new Intl.NumberFormat("en-AU", {
+    notation: compact ? "compact" : "standard", maximumFractionDigits: compact ? 1 : 0,
+  }).format(value)}${compact ? "" : " units"}`;
+}
+
+export function linePath(points: Array<{ x: number; y: number }>) {
+  if (points.length === 0) return "";
+  return points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
+}
+
+export function clamped(value: number, minimum: number, maximum: number) {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
 /**
  * Joins a P50 forecast line to the last actual observation so the chart reads as
  * one continuous path. The returned anchor is shared geometry only: callers

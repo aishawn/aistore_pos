@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  normalizeStoreSalesBacktest,
+  sliceBacktestSeries,
+  summarizeBacktest,
+  type StoreSalesBacktestPoint,
+} from "./store-sales-backtest.ts";
+
+function point(date: string, actual: number, predicted: number, unitsActual: number, unitsPredicted: number, cycle: number): StoreSalesBacktestPoint {
+  return {
+    date, actualNetRevenue: actual, actualUnits: unitsActual,
+    predictedNetRevenueP50: predicted, predictedUnitsP50: unitsPredicted,
+    leadDays: 1, cycle, closed: actual === 0,
+  };
+}
+
+function closeTo(actual: number | null, expected: number) {
+  assert.ok(actual != null);
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${actual} should be close to ${expected}`);
+}
+
+test("normalizes a valid backtest series and rejects unsupported horizons", () => {
+  const result = normalizeStoreSalesBacktest({
+    status: "VALID", model: "store_weekday_harmonic_ridge_v4", modelVersion: "store-weekly-4",
+    currency: "AUD", timezone: "Australia/Melbourne", generatedAt: "2026-12-23T00:00:00Z",
+    completeThrough: "2026-12-22", horizonDays: 28, cycles: 2,
+    series: [
+      { date: "2026-12-02", actualNetRevenue: 120, actualUnits: 12, predictedNetRevenueP50: 118, predictedUnitsP50: 11, leadDays: 2, cycle: 2, closed: false },
+      { date: "2026-12-01", actualNetRevenue: 100, actualUnits: 10, predictedNetRevenueP50: 105, predictedUnitsP50: 12, leadDays: 1, cycle: 2, closed: false },
+    ],
+    limitations: ["Backtest only."],
+  });
+
+  assert.ok(result);
+  assert.equal(result.horizonDays, 28);
+  assert.equal(result.cycles, 2);
+  assert.deepEqual(result.series.map((item) => item.date), ["2026-12-01", "2026-12-02"]);
+  assert.deepEqual(result.limitations, ["Backtest only."]);
+  assert.equal(normalizeStoreSalesBacktest({ status: "VALID", horizonDays: 14, series: [] }), null);
+  assert.equal(normalizeStoreSalesBacktest({ status: "READY", horizonDays: 7, series: [] }), null);
+});
+
+test("slices 3, 6, 12 month ranges relative to the completed date and keeps all for the all option", () => {
+  const series = [
+    point("2025-12-23", 100, 100, 10, 10, 1),
+    point("2026-06-26", 100, 100, 10, 10, 2),
+    point("2026-09-24", 100, 100, 10, 10, 3),
+    point("2026-12-22", 100, 100, 10, 10, 4),
+  ];
+
+  assert.deepEqual(sliceBacktestSeries(series, "3m", "2026-12-22").map((item) => item.date), ["2026-09-24", "2026-12-22"]);
+  assert.deepEqual(sliceBacktestSeries(series, "6m", "2026-12-22").map((item) => item.date), ["2026-06-26", "2026-09-24", "2026-12-22"]);
+  assert.deepEqual(sliceBacktestSeries(series, "12m", "2026-12-22").map((item) => item.date), ["2025-12-23", "2026-06-26", "2026-09-24", "2026-12-22"]);
+  assert.deepEqual(sliceBacktestSeries(series, "all", "2026-12-22"), series);
+});
+
+test("summary computes daily WAPE, signed bias, and within-10-percent share for both metrics", () => {
+  const points = [
+    point("2026-12-18", 100, 110, 10, 12, 1),
+    point("2026-12-19", 200, 170, 20, 19, 1),
+    point("2026-12-20", 0, 0, 0, 0, 2),
+  ];
+
+  const revenue = summarizeBacktest(points, "revenue");
+  closeTo(revenue.wape, 40 / 300);
+  closeTo(revenue.bias, -20 / 300);
+  closeTo(revenue.within10Pct, 0.5);
+  assert.equal(revenue.days, 3);
+  assert.equal(revenue.tradingDays, 2);
+  assert.equal(revenue.cycles, 2);
+
+  const units = summarizeBacktest(points, "units");
+  closeTo(units.wape, 3 / 30);
+  closeTo(units.bias, 1 / 30);
+  closeTo(units.within10Pct, 0.5);
+});
+
+test("summary reports null accuracy when there is no actual sales denominator", () => {
+  assert.deepEqual(summarizeBacktest([point("2026-12-25", 0, 0, 0, 0, 1)], "revenue"), {
+    wape: null, bias: null, within10Pct: null, days: 1, tradingDays: 0, cycles: 1,
+  });
+});

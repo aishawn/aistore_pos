@@ -12,11 +12,22 @@ import {
   type PointerEvent,
 } from "react";
 import { ArrowRight, ChartNoAxesCombined, ChevronDown, Sparkles } from "lucide-react";
+import { SalesForecastBacktest } from "@/components/reports/SalesForecastBacktest";
 import type { StoreSalesForecast } from "@/lib/store-sales-forecast";
-import { joinForecastToActual, niceChartAxis } from "@/lib/sales-forecast-chart";
+import {
+  clamped,
+  dayNumber,
+  formatMetric,
+  joinForecastToActual,
+  linePath,
+  longDate,
+  niceChartAxis,
+  shortDate,
+} from "@/lib/sales-forecast-chart";
 import { cn } from "@/lib/utils";
 
 type Metric = "revenue" | "units";
+type ChartView = "outlook" | "backtest";
 
 type PlotPoint = {
   key: string;
@@ -37,49 +48,11 @@ const PLOT_W = WIDTH - MARGIN.left - MARGIN.right;
 const PLOT_H = HEIGHT - MARGIN.top - MARGIN.bottom;
 const TOOLTIP_WIDTH = 240;
 
-function dayNumber(date: string) {
-  return Math.round(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
-}
-
-function parse(date: string) {
-  return new Date(`${date}T00:00:00Z`);
-}
-
-function shortDate(date: string) {
-  return new Intl.DateTimeFormat("en-AU", { timeZone: "UTC", day: "numeric", month: "short" }).format(parse(date));
-}
-
-function longDate(date: string) {
-  return new Intl.DateTimeFormat("en-AU", {
-    timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric",
-  }).format(parse(date));
-}
-
-function formatMetric(value: number, metric: Metric, currency: string, compact = false) {
-  if (metric === "revenue") {
-    return new Intl.NumberFormat("en-AU", {
-      style: "currency", currency, notation: compact ? "compact" : "standard",
-      maximumFractionDigits: compact ? 1 : 0, minimumFractionDigits: 0,
-    }).format(value);
-  }
-  return `${new Intl.NumberFormat("en-AU", {
-    notation: compact ? "compact" : "standard", maximumFractionDigits: compact ? 1 : 0,
-  }).format(value)}${compact ? "" : " units"}`;
-}
-
-function linePath(points: Array<{ x: number; y: number }>) {
-  if (points.length === 0) return "";
-  return points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(" ");
-}
-
-function clamped(value: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, value));
-}
-
 export function SalesForecastChart({ data, onExplainRevenueDay }: {
   data: StoreSalesForecast;
   onExplainRevenueDay?: (date: string) => void;
 }) {
+  const [view, setView] = useState<ChartView>("outlook");
   const [metric, setMetric] = useState<Metric>("revenue");
   const [hovered, setHovered] = useState<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -187,7 +160,9 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
     plot.history.length > 0 ? `actual through ${shortDate(plot.history[plot.history.length - 1].date)}` : null,
     hasForecast ? `forecast from ${shortDate(plot.forecast[0].date)}` : null,
   ].filter(Boolean).join(", ");
-  const subtitle = `${dateRange} · ${phaseSummary}`;
+  const subtitle = view === "backtest"
+    ? "Historical accuracy · actual vs current best model, strictly walk-forward"
+    : `${dateRange} · ${phaseSummary}`;
   const ariaSummary = hasForecast
     ? `Actual and forecast ${metric === "revenue" ? `net sales in ${data.currency}` : "units"} from ${shortDate(data.history[0]?.date ?? data.forecastStartDate)} to ${shortDate(data.forecastEndDate)}. Median forecast ${formatMetric(displayTotal?.p50 ?? 0, metric, data.currency)}. Use the left and right arrow keys to inspect daily values.`
     : "No completed sales history is available for a chart.";
@@ -198,6 +173,12 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
       ? `, P80 ${formatMetric(point.p80, metric, data.currency)}, P90 ${formatMetric(point.p90, metric, data.currency)}`
       : "";
     return `${longDate(point.date)}: ${kindLabel} ${formatMetric(point.p50, metric, data.currency)}${spread}.`;
+  };
+  const chooseView = (next: ChartView) => {
+    if (next === view) return;
+    setHovered(null);
+    setFocused(null);
+    setView(next);
   };
 
   const nearestPoint = (event: PointerEvent<SVGSVGElement> | MouseEvent<SVGSVGElement>) => {
@@ -288,26 +269,48 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
             <p className="mt-1 text-sm leading-5 text-[var(--oh-muted)]">{subtitle}</p>
           </div>
         </div>
-        <div role="group" aria-label="Chart metric" className="flex shrink-0 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-1">
-          {(["revenue", "units"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={metric === item}
-              onClick={() => setMetric(item)}
-              className={cn(
-                "min-h-9 rounded-lg px-3.5 text-xs font-semibold transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--forecast-accent)]",
-                metric === item
-                  ? "bg-[var(--oh-surface-elevated)] text-[var(--forecast-accent)] shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
-                  : "text-[var(--oh-muted)] hover:text-[var(--oh-text)]",
-              )}
-            >
-              {item === "revenue" ? "Net sales" : "Units"}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="Chart view" className="flex shrink-0 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-1">
+            {([["outlook", "Outlook"], ["backtest", "Backtest"]] as const).map(([item, label]) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={view === item}
+                onClick={() => chooseView(item)}
+                className={cn(
+                  "min-h-9 rounded-lg px-3.5 text-xs font-semibold transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--forecast-accent)]",
+                  view === item
+                    ? "bg-[var(--oh-text)] text-[var(--oh-surface-elevated)] shadow-[0_1px_3px_rgba(15,23,42,0.14)]"
+                    : "text-[var(--oh-muted)] hover:text-[var(--oh-text)]",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div role="group" aria-label="Chart metric" className="flex shrink-0 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-1">
+            {(["revenue", "units"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={metric === item}
+                onClick={() => setMetric(item)}
+                className={cn(
+                  "min-h-9 rounded-lg px-3.5 text-xs font-semibold transition-[background-color,color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--forecast-accent)]",
+                  metric === item
+                    ? "bg-[var(--oh-surface-elevated)] text-[var(--forecast-accent)] shadow-[0_1px_3px_rgba(15,23,42,0.12)]"
+                    : "text-[var(--oh-muted)] hover:text-[var(--oh-text)]",
+                )}
+              >
+                {item === "revenue" ? "Net sales" : "Units"}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
+      {view === "outlook" && (
+        <>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 pb-3 text-xs font-medium text-[var(--oh-muted)] md:px-6">
         <span className="inline-flex items-center gap-2">
           <svg width="28" height="12" viewBox="0 0 28 12" aria-hidden="true" className="overflow-visible">
@@ -633,6 +636,10 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
           </div>
         </div>
       </footer>
+        </>
+      )}
+
+      {view === "backtest" && <SalesForecastBacktest data={data} metric={metric} />}
     </section>
   );
 }
