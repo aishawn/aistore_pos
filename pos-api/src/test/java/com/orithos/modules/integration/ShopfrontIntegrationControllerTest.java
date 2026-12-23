@@ -1172,7 +1172,7 @@ class ShopfrontIntegrationControllerTest {
         importer.setAccessible(true);
         var items = new ObjectMapper().readTree("""
                 [{"source_id":"sf-order-1","supplier_source_id":"sf-supplier-1","total_cost":"20.1234","raw_payload":{
-                  "status":"RECEIVED","orderDate":"2026-10-02","invoiceNumber":"INV-1001",
+                  "status":"RECEIVED","orderDate":"2026-10-02","invoiceNumber":"INV-1001","reference":"Company card paid",
                   "receivedAt":"2026-10-02T10:05:00+1100","totalCost":20.12345678,"expectedTotal":20.12345678,"products":[{
                     "caseQuantity":1,"orderedQuantity":0,"receivedQuantity":-3,
                     "baseCost":10.12345678,"orderedCost":20.12345678,
@@ -1195,6 +1195,8 @@ class ShopfrontIntegrationControllerTest {
         assertEquals(new BigDecimal("20.12345678"), lineArgs.getValue()[8]);
         org.mockito.ArgumentCaptor<Object[]> orderArgs = org.mockito.ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).queryForObject(contains("INSERT INTO purchase_order"), eq(Long.class), orderArgs.capture());
+        assertEquals("INV-1001", orderArgs.getValue()[5]);
+        assertEquals("Company card paid", orderArgs.getValue()[6]);
         assertEquals(new BigDecimal("20.1234"), orderArgs.getValue()[9]);
         assertEquals(new BigDecimal("20.12345678"), orderArgs.getValue()[10]);
         verify(jdbc).update(contains("received_at = COALESCE"), eq((Object) null),
@@ -1219,7 +1221,7 @@ class ShopfrontIntegrationControllerTest {
     }
 
     @Test
-    void treatsReceivedUnitsAsOrderedWhenShopfrontReportsZeroOrdered() throws Exception {
+    void preservesZeroOrderedQuantityAndBlankBusinessIdentifiersFromShopfront() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         DataSource dataSource = mock(DataSource.class);
         Connection connection = mock(Connection.class);
@@ -1246,7 +1248,7 @@ class ShopfrontIntegrationControllerTest {
         importer.setAccessible(true);
         var items = new ObjectMapper().readTree("""
                 [{"source_id":"sf-order-2","supplier_source_id":"sf-supplier-1","total_cost":"50.0000","raw_payload":{
-                  "status":"SENT","orderDate":"2026-12-15","invoiceNumber":"INV-2002",
+                  "status":"SENT","orderDate":"2026-12-15","invoiceNumber":"","reference":"",
                   "products":[{
                     "caseQuantity":6,"orderedQuantity":0,"receivedQuantity":12,
                     "baseCost":25.0000,"orderedCost":25.0000,
@@ -1262,8 +1264,12 @@ class ShopfrontIntegrationControllerTest {
         assertEquals(1, result.get("created"));
         org.mockito.ArgumentCaptor<Object[]> lineArgs = org.mockito.ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).update(contains("INSERT INTO order_product"), lineArgs.capture());
-        assertEquals(new BigDecimal("12"), lineArgs.getValue()[5]);
+        assertEquals(BigDecimal.ZERO, lineArgs.getValue()[5]);
         assertEquals(new BigDecimal("12"), lineArgs.getValue()[6]);
+        org.mockito.ArgumentCaptor<Object[]> orderArgs = org.mockito.ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).queryForObject(contains("INSERT INTO purchase_order"), eq(Long.class), orderArgs.capture());
+        assertNull(orderArgs.getValue()[5]);
+        assertNull(orderArgs.getValue()[6]);
     }
 
     @Test
@@ -1326,23 +1332,33 @@ class ShopfrontIntegrationControllerTest {
     }
 
     @Test
-    void sentShopfrontOrderWithZeroOrderedAndPositiveReceivedQuantityStaysSent() throws Exception {
+    void explicitSentStatusWinsAndFallbackCompletionHandlesZeroOrderedQuantity() throws Exception {
         Method statusMethod = ShopfrontIntegrationController.class.getDeclaredMethod(
                 "purchaseOrderStatus", com.fasterxml.jackson.databind.JsonNode.class,
-                int.class, BigDecimal.class, BigDecimal.class, boolean.class);
+                int.class, BigDecimal.class, boolean.class);
         statusMethod.setAccessible(true);
         var raw = new ObjectMapper().readTree("{}");
 
-        assertEquals("SENT", statusMethod.invoke(
-                new ShopfrontIntegrationController(mock(JdbcTemplate.class), new ObjectMapper(), "token", true),
-                raw, 17, BigDecimal.ZERO, new BigDecimal("44"), false));
-        assertEquals("SENT", statusMethod.invoke(
-                new ShopfrontIntegrationController(mock(JdbcTemplate.class), new ObjectMapper(), "token", true),
-                raw, 17, BigDecimal.ZERO, new BigDecimal("44"), true));
+        var controller = new ShopfrontIntegrationController(mock(JdbcTemplate.class), new ObjectMapper(), "token", true);
+        assertEquals("RECEIVED", statusMethod.invoke(controller, raw, 17, new BigDecimal("44"), true));
+        assertEquals("PARTIALLY_RECEIVED", statusMethod.invoke(controller, raw, 17, new BigDecimal("44"), false));
         var explicitSent = new ObjectMapper().readTree("{\"status\":\"SENT\"}");
-        assertEquals("SENT", statusMethod.invoke(
-                new ShopfrontIntegrationController(mock(JdbcTemplate.class), new ObjectMapper(), "token", true),
-                explicitSent, 17, new BigDecimal("10"), new BigDecimal("4"), false));
+        assertEquals("SENT", statusMethod.invoke(controller, explicitSent, 17, new BigDecimal("44"), true));
+        assertEquals("SENT", statusMethod.invoke(controller, explicitSent, 17, new BigDecimal("4"), false));
+    }
+
+    @Test
+    void zeroOrderedAndNegativeAdjustmentLinesCanCompleteWithoutChangingTheirQuantity() throws Exception {
+        Method lineReceived = ShopfrontIntegrationController.class.getDeclaredMethod(
+                "purchaseOrderLineReceived", BigDecimal.class, BigDecimal.class);
+        lineReceived.setAccessible(true);
+
+        assertEquals(true, lineReceived.invoke(null, BigDecimal.ZERO, BigDecimal.ZERO));
+        assertEquals(true, lineReceived.invoke(null, BigDecimal.ZERO, new BigDecimal("12")));
+        assertEquals(true, lineReceived.invoke(null, new BigDecimal("12"), new BigDecimal("12")));
+        assertEquals(false, lineReceived.invoke(null, new BigDecimal("12"), new BigDecimal("6")));
+        assertEquals(true, lineReceived.invoke(null, new BigDecimal("-1"), new BigDecimal("-1")));
+        assertEquals(false, lineReceived.invoke(null, new BigDecimal("-1"), BigDecimal.ZERO));
     }
 
     @Test

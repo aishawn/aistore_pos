@@ -52,7 +52,10 @@ import java.util.regex.Pattern;
 public class ShopfrontIntegrationController {
     private static final Logger log = LoggerFactory.getLogger(ShopfrontIntegrationController.class);
     private static final Pattern STORE_KEY = Pattern.compile("[a-z][a-z0-9_-]{0,63}");
-    private static final String PURCHASE_ORDER_IMPORT_VERSION = "po-import-v3";
+    // v4 keeps Shopfront's optional business fields and raw ordered quantities
+    // instead of substituting internal/source-derived values. Bumping the
+    // version makes the next full sync re-import every mapped order.
+    private static final String PURCHASE_ORDER_IMPORT_VERSION = "po-import-v4";
     private static final List<ShopfrontMirrorTable> MIRROR_TABLES = List.of(
             new ShopfrontMirrorTable("shopfront_product", "source_id,name,sku,barcode,category,brand,cost,price,raw_payload,synced_at"),
             new ShopfrontMirrorTable("shopfront_inventory", "source_product_id,outlet_id,quantity,snapshot_at,raw_payload,synced_at"),
@@ -3558,7 +3561,6 @@ public class ShopfrontIntegrationController {
             }
 
             List<Object[]> lineRows = new ArrayList<>();
-            BigDecimal orderedTotal = BigDecimal.ZERO;
             BigDecimal receivedTotal = BigDecimal.ZERO;
             int skippedLines = 0;
             // Keep importing mapped lines when a historical Shopfront row still
@@ -3590,14 +3592,11 @@ public class ShopfrontIntegrationController {
                 }
                 BigDecimal ordered = decimal(line, "orderedQuantity");
                 BigDecimal received = decimal(line, "receivedQuantity");
-                // Shopfront can carry a received quantity on a line whose
-                // orderedQuantity is 0 (goods booked in without an order quantity).
-                // Treat received units as what was ordered so the line's
-                // ordered/received pair stays consistent; otherwise it reads as
-                // "ordered 0, received 16" forever and never counts as complete.
-                if (ordered != null && ordered.signum() == 0 && received != null && received.signum() > 0) {
-                    ordered = received;
-                }
+                // Keep Shopfront's orderedQuantity as-is. It is commonly 0 when
+                // goods were booked in without an order quantity; copying the
+                // received units into it would fabricate a value the source
+                // does not have. Received units still drive line totals and
+                // completion (see purchaseOrderLineReceived).
                 // Closed Shopfront orders can carry negative adjustment lines
                 // (fee corrections, GST corrections, or credits). Import them
                 // exactly so the native order keeps the source line count and
@@ -3610,7 +3609,6 @@ public class ShopfrontIntegrationController {
                     continue;
                 }
                 received = received == null ? BigDecimal.ZERO : received;
-                orderedTotal = orderedTotal.add(ordered);
                 receivedTotal = receivedTotal.add(received);
                 lineRows.add(new Object[]{productId, lineSupplierId, text(line.path("item"), "mdbId"),
                         decimal(line, "caseQuantity"), ordered, received, decimal(line, "baseCost"),
@@ -3630,13 +3628,13 @@ public class ShopfrontIntegrationController {
             for (Object[] lineRow : lineRows) {
                 BigDecimal ordered = (BigDecimal) lineRow[4];
                 BigDecimal received = (BigDecimal) lineRow[5];
-                if (ordered.signum() <= 0 || received.compareTo(ordered) < 0) {
+                if (!purchaseOrderLineReceived(ordered, received)) {
                     allReceived = false;
                     break;
                 }
             }
 
-            String status = purchaseOrderStatus(raw, lineRows.size(), orderedTotal, receivedTotal, allReceived);
+            String status = purchaseOrderStatus(raw, lineRows.size(), receivedTotal, allReceived);
 
             // Include imported-line cardinality so newly mapped catalogue rows
             // can expand a previously partial PO on the next upsert. Re-digest
@@ -3682,9 +3680,16 @@ public class ShopfrontIntegrationController {
                 }
             }
 
+            // invoiceNumber and reference are optional in Shopfront. Preserve
+            // them as null when the source leaves them blank; sourceId belongs
+            // only in shopfront_purchase_order_business_mapping.
             String invoiceNumber = text(raw, "invoiceNumber");
-            if (invoiceNumber == null || invoiceNumber.isBlank()) invoiceNumber = sourceId;
-            if (invoiceNumber.length() > 64 || sourceId.length() > 128) {
+            if (invoiceNumber != null && invoiceNumber.isBlank()) invoiceNumber = null;
+            String reference = text(raw, "reference");
+            if (reference != null && reference.isBlank()) reference = null;
+            if ((invoiceNumber != null && invoiceNumber.length() > 64)
+                    || (reference != null && reference.length() > 128)
+                    || sourceId.length() > 128) {
                 throw new IllegalArgumentException("Purchase order " + sourceId + " has an identifier that exceeds Orithos limits");
             }
             java.sql.Date orderDate = sqlDate(text(raw, "orderDate"));
@@ -3700,7 +3705,7 @@ public class ShopfrontIntegrationController {
                 String sql = isPostgres()
                         ? "INSERT INTO purchase_order (type,status,from_id,to_id,order_date,due_date,entered_as,invoice_number,reference,notes,internal_notes,include_freight,total_cost,expected_total,line_count,created_by_id,outlet_id) VALUES ('ORDER',?,?,?,?,?,'SHOPFRONT',?,?,?,NULL,?,?,?,?,NULL,?) RETURNING id"
                         : "INSERT INTO purchase_order (type,status,from_id,to_id,order_date,due_date,entered_as,invoice_number,reference,notes,internal_notes,include_freight,total_cost,expected_total,line_count,created_by_id,outlet_id) VALUES ('ORDER',?,?,?,?,?,'SHOPFRONT',?,?,?,NULL,?,?,?,?,NULL,?)";
-                Object[] args = {status, supplierId, outletId, orderDate, dueDate, invoiceNumber, sourceId, notes,
+                Object[] args = {status, supplierId, outletId, orderDate, dueDate, invoiceNumber, reference, notes,
                         includeFreight, totalCost, expectedTotal, lineRows.size(), outletId};
                 if (isPostgres()) {
                     orderId = jdbc.queryForObject(sql, Long.class, args);
@@ -3712,7 +3717,7 @@ public class ShopfrontIntegrationController {
                 created++;
             } else {
                 int changed = jdbc.update("UPDATE purchase_order SET status=?,from_id=?,to_id=?,order_date=?,due_date=?,entered_as='SHOPFRONT',invoice_number=?,reference=?,notes=?,include_freight=?,total_cost=?,expected_total=?,line_count=? WHERE id=? AND outlet_id=? AND type='ORDER'",
-                        status, supplierId, outletId, orderDate, dueDate, invoiceNumber, sourceId, notes,
+                        status, supplierId, outletId, orderDate, dueDate, invoiceNumber, reference, notes,
                         includeFreight, totalCost, expectedTotal, lineRows.size(), orderId, outletId);
                 if (changed != 1) throw new IllegalArgumentException("Mapped Shopfront order does not belong to the mapped outlet");
                 jdbc.update("DELETE FROM order_product WHERE order_id=? AND outlet_id=?", orderId, outletId);
@@ -3969,7 +3974,7 @@ public class ShopfrontIntegrationController {
         }
     }
 
-    private String purchaseOrderStatus(JsonNode raw, int lineCount, BigDecimal ordered, BigDecimal received, boolean allReceived) {
+    private String purchaseOrderStatus(JsonNode raw, int lineCount, BigDecimal received, boolean allReceived) {
         String status = text(raw, "status");
         String normalized = status == null ? "" : status.toUpperCase(Locale.ROOT).replace(' ', '_');
         if (normalized.contains("CANCEL") || normalized.contains("VOID")) return "CANCELLED";
@@ -3986,12 +3991,23 @@ public class ShopfrontIntegrationController {
             return "RECEIVED";
         }
         if (text(raw, "sentAt") != null) return "SENT";
-        if (lineCount > 0 && ordered != null && ordered.signum() == 0
-                && received != null && received.signum() > 0) return "SENT";
         if (lineCount > 0 && allReceived) return "RECEIVED";
         if (received != null && received.signum() > 0) return "PARTIALLY_RECEIVED";
         if (text(raw, "sentAt") != null) return "SENT";
         return "OPEN";
+    }
+
+    /**
+     * A line is received when the source received at least the ordered units.
+     * Shopfront commonly has orderedQuantity=0 on booked-in lines (or a zero
+     * adjustment line), which is complete without inventing an ordered value.
+     * Negative lines are credit/fee adjustments and complete once the negative
+     * receipt has been recorded.
+     */
+    private static boolean purchaseOrderLineReceived(BigDecimal ordered, BigDecimal received) {
+        if (ordered == null || received == null) return false;
+        if (ordered.signum() < 0) return received.signum() <= ordered.signum();
+        return received.compareTo(ordered) >= 0;
     }
 
     private boolean hasSupplierContact(JsonNode contact) {
