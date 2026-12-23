@@ -285,8 +285,12 @@ export function SalesForecastBacktest({ data, metric }: {
   const wapeText = shareText(summary.wape);
   const biasText = signedPercentText(summary.bias);
   const withinText = summary.within10Pct == null ? "—" : `${Math.round(summary.within10Pct * 100)}%`;
+  const firstDate = series[0]?.date ?? "";
+  const lastDate = series[series.length - 1]?.date ?? "";
   const coverageText = series.length > 0
-    ? `${shortDate(series[0].date)} – ${shortDate(series[series.length - 1].date)}`
+    ? firstDate.slice(0, 4) === lastDate.slice(0, 4)
+      ? `${shortDate(firstDate)} – ${shortDate(lastDate)} ${lastDate.slice(0, 4)}`
+      : `${shortDate(firstDate)} ${firstDate.slice(0, 4)} – ${shortDate(lastDate)} ${lastDate.slice(0, 4)}`
     : "";
   const pendingDays = activeResult?.evaluatedThrough
     ? Math.max(0, dayNumber(activeResult.completeThrough) - dayNumber(activeResult.evaluatedThrough))
@@ -295,7 +299,7 @@ export function SalesForecastBacktest({ data, metric }: {
     ? `${pendingDays === 1 ? "One completed day is" : `The latest ${pendingDays} completed days are`} outside a finished cycle and not scored yet.`
     : "";
   const ariaSummary = activeResult && series.length > 0
-    ? `Actual versus AI backtest median ${metric === "revenue" ? `net sales in ${currency}` : "units"} from ${shortDate(series[0].date)} to ${shortDate(series[series.length - 1].date)}. Cycle WAPE ${wapeText}, bias ${biasText}, within plus or minus ten percent ${withinText} of complete cycles. Use the left and right arrow keys to inspect daily values.`
+    ? `Actual versus AI backtest median ${metric === "revenue" ? `net sales in ${currency}` : "units"} from ${shortDate(firstDate)} ${firstDate.slice(0, 4)} to ${shortDate(lastDate)} ${lastDate.slice(0, 4)}. Cycle WAPE ${wapeText}, bias ${biasText}, within plus or minus ten percent ${withinText} of complete cycles. Use the left and right arrow keys to inspect daily values.`
     : "Historical backtest is not available for this period.";
 
   const modelLabel = activeResult?.modelVersion || "store-weekly-4";
@@ -451,7 +455,10 @@ export function SalesForecastBacktest({ data, metric }: {
                       fontWeight="500"
                       fill="var(--oh-muted)"
                     >
-                      {shortDate(date)}
+                      {plot.xTickDates[0].slice(0, 4) !== plot.xTickDates[plot.xTickDates.length - 1].slice(0, 4)
+                        && (index === 0 || index === plot.xTickDates.length - 1)
+                        ? `${shortDate(date)} '${date.slice(2, 4)}`
+                        : shortDate(date)}
                     </text>
                   ))}
 
