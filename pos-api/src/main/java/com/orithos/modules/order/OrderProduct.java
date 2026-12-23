@@ -32,6 +32,8 @@ public class OrderProduct {
     private BigDecimal fees;
     @Schema(description = "Freight allocated to the line.", example = "0.0000")
     private BigDecimal freight;
+    @Schema(description = "Payment fees allocated to the line.", example = "0.0000")
+    private BigDecimal paymentFees;
     @Schema(description = "Rebate allocated to the line.", example = "0.0000")
     private BigDecimal rebate;
 }

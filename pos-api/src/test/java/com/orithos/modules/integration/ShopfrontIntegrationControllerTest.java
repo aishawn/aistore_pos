@@ -1176,6 +1176,7 @@ class ShopfrontIntegrationControllerTest {
                   "receivedAt":"2026-10-02T10:05:00+1100","totalCost":20.12345678,"expectedTotal":20.12345678,"products":[{
                     "caseQuantity":1,"orderedQuantity":0,"receivedQuantity":-3,
                     "baseCost":10.12345678,"orderedCost":20.12345678,
+                    "fees":1.11,"freight":2.22,"paymentFees":3.33,"rebate":0.44,
                     "supplier":{"id":"sf-supplier-1"},"item":{"id":"sf-product-1","mdbId":"SKU-1"}
                   }]
                 }}]
@@ -1193,6 +1194,11 @@ class ShopfrontIntegrationControllerTest {
         assertEquals(new BigDecimal("-3"), lineArgs.getValue()[6]);
         assertEquals(new BigDecimal("10.12345678"), lineArgs.getValue()[7]);
         assertEquals(new BigDecimal("20.12345678"), lineArgs.getValue()[8]);
+        assertEquals(new BigDecimal("1.11"), lineArgs.getValue()[9]);
+        assertEquals(new BigDecimal("2.22"), lineArgs.getValue()[10]);
+        assertEquals(new BigDecimal("3.33"), lineArgs.getValue()[11]);
+        assertEquals(new BigDecimal("0.44"), lineArgs.getValue()[12]);
+        assertEquals(87L, lineArgs.getValue()[13]);
         org.mockito.ArgumentCaptor<Object[]> orderArgs = org.mockito.ArgumentCaptor.forClass(Object[].class);
         verify(jdbc).queryForObject(contains("INSERT INTO purchase_order"), eq(Long.class), orderArgs.capture());
         assertEquals("INV-1001", orderArgs.getValue()[5]);

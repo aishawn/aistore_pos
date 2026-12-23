@@ -81,7 +81,7 @@ public interface OrderMapper {
     @Select("SELECT id, order_id AS orderId, product_id AS productId, outlet_id AS outletId, "
             + "supplier_id AS supplierId, supplier_code AS supplierCode, case_quantity AS caseQuantity, "
             + "ordered_quantity AS orderedQuantity, received_quantity AS receivedQuantity, "
-            + "base_cost AS baseCost, ordered_cost AS orderedCost, fees, freight, rebate "
+            + "base_cost AS baseCost, ordered_cost AS orderedCost, fees, freight, payment_fees AS paymentFees, rebate "
             + "FROM order_product WHERE id=#{lineId} AND order_id=#{orderId} FOR UPDATE")
     OrderProduct lockOrderProduct(@Param("lineId") Long lineId, @Param("orderId") Long orderId);
 
@@ -143,10 +143,10 @@ public interface OrderMapper {
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO order_product (order_id, product_id, supplier_id, supplier_code, outlet_id, "
             + "case_quantity, ordered_quantity, received_quantity, base_cost, ordered_cost, "
-            + "fees, freight, rebate) "
+            + "fees, freight, payment_fees, rebate) "
             + "VALUES (#{orderId}, #{productId}, #{supplierId}, #{supplierCode}, #{outletId}, "
             + "#{caseQuantity}, #{orderedQuantity}, #{receivedQuantity}, #{baseCost}, #{orderedCost}, "
-            + "#{fees}, #{freight}, #{rebate})")
+            + "#{fees}, #{freight}, #{paymentFees}, #{rebate})")
     int insertProduct(OrderProduct p);
 
     @Update("UPDATE purchase_order SET type=#{type}, from_id=#{fromId}, to_id=#{toId}, "

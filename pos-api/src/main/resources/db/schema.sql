@@ -710,6 +710,7 @@ CREATE TABLE order_product (
   ordered_cost DECIMAL(20,8) NULL,
   fees        DECIMAL(20,8) NULL,
   freight     DECIMAL(20,8) NULL,
+  payment_fees DECIMAL(20,8) NULL,
   rebate      DECIMAL(20,8) NULL,
   outlet_id BIGINT NOT NULL DEFAULT 1,
 

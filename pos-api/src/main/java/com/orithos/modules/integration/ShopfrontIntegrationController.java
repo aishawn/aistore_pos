@@ -52,10 +52,10 @@ import java.util.regex.Pattern;
 public class ShopfrontIntegrationController {
     private static final Logger log = LoggerFactory.getLogger(ShopfrontIntegrationController.class);
     private static final Pattern STORE_KEY = Pattern.compile("[a-z][a-z0-9_-]{0,63}");
-    // v4 keeps Shopfront's optional business fields and raw ordered quantities
-    // instead of substituting internal/source-derived values. Bumping the
-    // version makes the next full sync re-import every mapped order.
-    private static final String PURCHASE_ORDER_IMPORT_VERSION = "po-import-v4";
+    // v5 also imports the source line adjustments (fees/freight/payment fees/
+    // rebate), which are part of Shopfront's Total (inc). Bumping the version
+    // makes the next full sync re-import every mapped order.
+    private static final String PURCHASE_ORDER_IMPORT_VERSION = "po-import-v5";
     private static final List<ShopfrontMirrorTable> MIRROR_TABLES = List.of(
             new ShopfrontMirrorTable("shopfront_product", "source_id,name,sku,barcode,category,brand,cost,price,raw_payload,synced_at"),
             new ShopfrontMirrorTable("shopfront_inventory", "source_product_id,outlet_id,quantity,snapshot_at,raw_payload,synced_at"),
@@ -2639,7 +2639,8 @@ public class ShopfrontIntegrationController {
                 lineArgs.addAll(orderIds);
                 List<Map<String, Object>> lines = jdbc.queryForList(
                         "SELECT op.order_id, pm.source_product_id, psm.source_id AS supplier_source_id, "
-                                + "op.ordered_quantity, op.received_quantity, op.case_quantity, op.base_cost, op.ordered_cost "
+                                + "op.ordered_quantity, op.received_quantity, op.case_quantity, op.base_cost, op.ordered_cost, "
+                                + "op.fees, op.freight, op.payment_fees, op.rebate "
                                 + "FROM order_product op "
                                 + "LEFT JOIN shopfront_product_mapping pm ON pm.store_key=? "
                                 + "AND pm.pos_product_id=op.product_id AND pm.status='MAPPED' "
@@ -3612,7 +3613,11 @@ public class ShopfrontIntegrationController {
                 receivedTotal = receivedTotal.add(received);
                 lineRows.add(new Object[]{productId, lineSupplierId, text(line.path("item"), "mdbId"),
                         decimal(line, "caseQuantity"), ordered, received, decimal(line, "baseCost"),
-                        decimal(line, "orderedCost"), outletId});
+                        decimal(line, "orderedCost"),
+                        // Shopfront's Total (inc) adds these line-level
+                        // adjustments to baseCost × received / caseQuantity.
+                        decimal(line, "fees"), decimal(line, "freight"),
+                        decimal(line, "paymentFees"), decimal(line, "rebate"), outletId});
             }
             if (lineRows.isEmpty() && !emptySupplierlessOrder) {
                 skipped++;
@@ -3725,8 +3730,9 @@ public class ShopfrontIntegrationController {
             }
             savePurchaseOrderEventTimes(orderId, outletId, raw);
             for (Object[] line : lineRows) {
-                jdbc.update("INSERT INTO order_product (order_id,product_id,supplier_id,supplier_code,case_quantity,ordered_quantity,received_quantity,base_cost,ordered_cost,outlet_id) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        orderId, line[0], line[1], line[2], line[3], line[4], line[5], line[6], line[7], line[8]);
+                jdbc.update("INSERT INTO order_product (order_id,product_id,supplier_id,supplier_code,case_quantity,ordered_quantity,received_quantity,base_cost,ordered_cost,fees,freight,payment_fees,rebate,outlet_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        orderId, line[0], line[1], line[2], line[3], line[4], line[5], line[6], line[7],
+                        line[8], line[9], line[10], line[11], line[12]);
             }
             String mappingSql = isPostgres()
                     ? "INSERT INTO shopfront_purchase_order_business_mapping (store_key,source_id,outlet_id,purchase_order_id,source_hash) VALUES (?,?,?,?,?) ON CONFLICT (store_key,source_id,outlet_id) DO UPDATE SET purchase_order_id=EXCLUDED.purchase_order_id,source_hash=EXCLUDED.source_hash,updated_at=CURRENT_TIMESTAMP"
