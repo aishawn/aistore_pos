@@ -37,6 +37,13 @@ interface ProductPage {
   items?: ProductHit[];
 }
 
+type PurchaseOrderFieldErrors = {
+  supplier?: string;
+  outlet?: string;
+  date?: string;
+  number?: string;
+};
+
 function localDate() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
@@ -66,6 +73,7 @@ export function CreatePurchaseOrderModal({
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<PurchaseOrderFieldErrors>({});
   const searchTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const searchSequence = useRef<Record<string, number>>({});
 
@@ -75,6 +83,15 @@ export function CreatePurchaseOrderModal({
 
   function updateLine(key: string, update: Partial<DraftLine>) {
     setLines((current) => current.map((line) => line.key === key ? { ...line, ...update } : line));
+  }
+
+  function clearFieldError(key: keyof PurchaseOrderFieldErrors) {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
   }
 
   function searchProducts(key: string, query: string) {
@@ -99,8 +116,14 @@ export function CreatePurchaseOrderModal({
 
   async function submit() {
     if (busy) return;
-    if (!supplierId || !selectedOutlet || !date || !number.trim()) {
-      setError("Choose a supplier and outlet, then complete the order date and number.");
+    const nextFieldErrors: PurchaseOrderFieldErrors = {};
+    if (!supplierId) nextFieldErrors.supplier = "Select a supplier.";
+    if (!selectedOutlet) nextFieldErrors.outlet = "Select an outlet.";
+    if (!date) nextFieldErrors.date = "Choose an order date.";
+    if (!number.trim()) nextFieldErrors.number = "Enter an order number.";
+    setFieldErrors(nextFieldErrors);
+    if (Object.keys(nextFieldErrors).length) {
+      setError(null);
       return;
     }
     if (!lines.length || lines.some((line) => {
@@ -162,30 +185,34 @@ export function CreatePurchaseOrderModal({
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="text-sm font-medium text-[var(--oh-text-secondary)]">
-          Supplier
-          <select value={supplierId} onChange={(event) => setSupplierId(event.target.value)} className="mt-1.5 h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
+          <span>Supplier <span className="text-red-700">*</span></span>
+          <select value={supplierId} onChange={(event) => { setSupplierId(event.target.value); clearFieldError("supplier"); }} className="mt-1.5 h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
             <option value="">Select supplier</option>
             {suppliers.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
+          {fieldErrors.supplier && <span role="alert" className="mt-1 block text-xs font-normal text-rose-700">{fieldErrors.supplier}</span>}
         </label>
         <label className="text-sm font-medium text-[var(--oh-text-secondary)]">
-          Outlet
-          <select value={selectedOutlet} onChange={(event) => setOutletId(event.target.value)} className="mt-1.5 h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
+          <span>Outlet <span className="text-red-700">*</span></span>
+          <select value={selectedOutlet} onChange={(event) => { setOutletId(event.target.value); clearFieldError("outlet"); }} className="mt-1.5 h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]">
             <option value="">Select outlet</option>
             {(outlets.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
+          {fieldErrors.outlet && <span role="alert" className="mt-1 block text-xs font-normal text-rose-700">{fieldErrors.outlet}</span>}
         </label>
         <label className="text-sm font-medium text-[var(--oh-text-secondary)]">
-          Order date
-          <span className="mt-1.5 block"><FormDatePicker value={date} onChange={setDate} placeholder="DD/MM/YYYY" currentMonthOnly /></span>
+          <span>Order date <span className="text-red-700">*</span></span>
+          <span className="mt-1.5 block"><FormDatePicker value={date} onChange={(next) => { setDate(next); clearFieldError("date"); }} placeholder="DD/MM/YYYY" currentMonthOnly /></span>
+          {fieldErrors.date && <span role="alert" className="mt-1 block text-xs font-normal text-rose-700">{fieldErrors.date}</span>}
         </label>
         <label className="text-sm font-medium text-[var(--oh-text-secondary)]">
           Due date
           <span className="mt-1.5 block"><FormDatePicker value={dueDate} onChange={setDueDate} placeholder="DD/MM/YYYY" currentMonthOnly /></span>
         </label>
         <label className="text-sm font-medium text-[var(--oh-text-secondary)] sm:col-span-2">
-          Order number
-          <input value={number} onChange={(event) => setNumber(event.target.value)} className="mt-1.5 h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]" />
+          <span>Order number <span className="text-red-700">*</span></span>
+          <input value={number} onChange={(event) => { setNumber(event.target.value); clearFieldError("number"); }} className="mt-1.5 h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)]" />
+          {fieldErrors.number && <span role="alert" className="mt-1 block text-xs font-normal text-rose-700">{fieldErrors.number}</span>}
         </label>
         <label className="text-sm font-medium text-[var(--oh-text-secondary)] sm:col-span-2">
           Reference

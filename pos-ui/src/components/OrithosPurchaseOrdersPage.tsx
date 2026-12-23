@@ -138,6 +138,9 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
     ...orderFiltersToQuery(appliedFilters),
   });
   const filtered = purchaseOrderFiltersActive(appliedFilters);
+  const totalPages = Math.max(1, Math.ceil(result.total / 40));
+  const firstRow = result.total === 0 ? 0 : (page - 1) * 40 + 1;
+  const lastRow = Math.min(page * 40, result.total);
 
   function applyFilters() {
     setAppliedFilters({ ...draftFilters });
@@ -383,10 +386,10 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           </div>
         </section>
       )}
-      {result.total > 40 && (
-        <nav aria-label="Purchase orders pagination" className="flex items-center justify-between text-sm text-[var(--oh-muted)]">
+      {result.total > 0 && (
+        <nav aria-label="Purchase orders pagination" className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--oh-muted)]">
           <span>
-            Page {page} · {result.total} orders
+            Showing {firstRow}–{lastRow} of {result.total} orders · Page {page} of {totalPages} · 40 per page
           </span>
           <div className="flex gap-2">
             <button

@@ -1300,7 +1300,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
               <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Barcode
                 <input name="barcode" maxLength={64} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
               </label>
-              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Case quantity <span className="text-red-700">*</span>
+              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]"><span>Case quantity <span className="text-red-700">*</span></span>
                 <input name="case_quantity" type="number" min="1" step="1" required defaultValue="1" className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
               </label>
             </div>

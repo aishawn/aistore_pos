@@ -172,7 +172,7 @@ export function OrderFilterChips({
   if (filters.receivedById) chips.push({ key: "receivedById", label: `Received by ${resolveName(userOptions, filters.receivedById)}` });
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--oh-border)] pt-4">
+    <div className="flex flex-wrap items-center gap-2 pt-4">
       <span className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Active</span>
       {chips.map((chip) => (
         <button
