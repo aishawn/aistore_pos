@@ -23,6 +23,7 @@ export type StoreSalesBacktest = {
   timezone: string;
   generatedAt: string;
   completeThrough: string;
+  evaluatedThrough: string | null;
   horizonDays: BacktestHorizon;
   cycles: number;
   series: StoreSalesBacktestPoint[];
@@ -43,8 +44,9 @@ export type BacktestSummary = {
   bias: number | null;
   within10Pct: number | null;
   days: number;
-  tradingDays: number;
+  within10Cycles: number;
   cycles: number;
+  partialCycles: number;
 };
 
 function num(value: unknown, fallback = 0): number {
@@ -88,6 +90,7 @@ export function normalizeStoreSalesBacktest(raw: Record<string, unknown> | null 
     timezone: str(raw.timezone, "Australia/Melbourne"),
     generatedAt: str(raw.generatedAt),
     completeThrough: str(raw.completeThrough),
+    evaluatedThrough: str(raw.evaluatedThrough) || null,
     horizonDays,
     cycles: num(raw.cycles, series.length ? series[series.length - 1].cycle : 0),
     series,
@@ -128,39 +131,50 @@ export function sliceBacktestSeries(
 }
 
 /**
- * Daily absolute-error WAPE and bias over the displayed points. Closed days
- * remain in the sample (zero actual and zero prediction) and do not affect the
- * actual-sales denominator; "within 10%" is measured over trading days only.
+ * Cycle-total WAPE and bias over complete forecast cycles in the displayed
+ * points. A leading partial cycle remains visible in the chart but is not
+ * scored as a full horizon; closed days naturally contribute zero to totals.
+ * "Within 10%" is the share of scored cycles within 10% of actual sales.
  */
 export function summarizeBacktest(
   points: readonly StoreSalesBacktestPoint[],
   metric: BacktestMetric,
+  horizonDays: number,
 ): BacktestSummary {
-  let actualTotal = 0;
-  let absoluteError = 0;
-  let signedError = 0;
-  let tradingDays = 0;
-  let within10 = 0;
-  const cycles = new Set<number>();
+  const groups = new Map<number, { count: number; actual: number; predicted: number }>();
   for (const point of points) {
     const actual = metric === "revenue" ? point.actualNetRevenue : point.actualUnits;
     const predicted = metric === "revenue" ? point.predictedNetRevenueP50 : point.predictedUnitsP50;
-    const error = predicted - actual;
-    actualTotal += actual;
+    const group = groups.get(point.cycle) ?? { count: 0, actual: 0, predicted: 0 };
+    group.count++;
+    group.actual += actual;
+    group.predicted += predicted;
+    groups.set(point.cycle, group);
+  }
+  let actualTotal = 0;
+  let absoluteError = 0;
+  let signedError = 0;
+  let cycles = 0;
+  let completeGroups = 0;
+  let within10Cycles = 0;
+  for (const group of groups.values()) {
+    if (group.count < horizonDays) continue;
+    completeGroups++;
+    if (!(group.actual > 0)) continue;
+    const error = group.predicted - group.actual;
+    cycles++;
+    actualTotal += group.actual;
     absoluteError += Math.abs(error);
     signedError += error;
-    cycles.add(point.cycle);
-    if (actual > 0) {
-      tradingDays++;
-      if (Math.abs(error) <= 0.10 * actual) within10++;
-    }
+    if (Math.abs(error) <= 0.10 * group.actual) within10Cycles++;
   }
   return {
     wape: actualTotal > 0 ? absoluteError / actualTotal : null,
     bias: actualTotal > 0 ? signedError / actualTotal : null,
-    within10Pct: tradingDays > 0 ? within10 / tradingDays : null,
+    within10Pct: cycles > 0 ? within10Cycles / cycles : null,
     days: points.length,
-    tradingDays,
-    cycles: cycles.size,
+    within10Cycles,
+    cycles,
+    partialCycles: groups.size - completeGroups,
   };
 }

@@ -239,8 +239,10 @@ public final class StoreSalesForecastDtos {
             String timezone,
             @Schema(description = "Server generation timestamp in UTC.")
             Instant generatedAt,
-            @Schema(description = "Last completed store business day covered by the backtest.")
+            @Schema(description = "Last completed store business day available in the ledger.")
             LocalDate completeThrough,
+            @Schema(description = "Last day actually scored in the series; null when no complete cycle exists. Earlier than completeThrough while the current cycle is still open.")
+            LocalDate evaluatedThrough,
             @Schema(description = "Length of each non-overlapping forecast cycle and number of days ahead evaluated.")
             int horizonDays,
             @Schema(description = "Number of completed non-overlapping cycles in the series.")

@@ -127,11 +127,12 @@ export function SalesForecastBacktest({ data, metric }: {
   const activeResult = result?.horizonDays === horizon ? result : null;
   const isPending = loading || (!activeResult && !error);
   const currency = activeResult?.currency ?? data.currency;
+  const evaluatedThrough = activeResult?.evaluatedThrough ?? activeResult?.completeThrough ?? data.completeThrough;
   const series = useMemo(
-    () => activeResult ? sliceBacktestSeries(activeResult.series, range, activeResult.completeThrough) : [],
-    [activeResult, range],
+    () => activeResult ? sliceBacktestSeries(activeResult.series, range, evaluatedThrough) : [],
+    [activeResult, range, evaluatedThrough],
   );
-  const summary = useMemo(() => summarizeBacktest(series, metric), [series, metric]);
+  const summary = useMemo(() => summarizeBacktest(series, metric, horizon), [series, metric, horizon]);
 
   const plot = useMemo(() => {
     if (series.length === 0) return null;
@@ -287,8 +288,14 @@ export function SalesForecastBacktest({ data, metric }: {
   const coverageText = series.length > 0
     ? `${shortDate(series[0].date)} – ${shortDate(series[series.length - 1].date)}`
     : "";
+  const pendingDays = activeResult?.evaluatedThrough
+    ? Math.max(0, dayNumber(activeResult.completeThrough) - dayNumber(activeResult.evaluatedThrough))
+    : 0;
+  const pendingNote = pendingDays > 0
+    ? `${pendingDays === 1 ? "One completed day is" : `The latest ${pendingDays} completed days are`} outside a finished cycle and not scored yet.`
+    : "";
   const ariaSummary = activeResult && series.length > 0
-    ? `Actual versus AI backtest median ${metric === "revenue" ? `net sales in ${currency}` : "units"} from ${shortDate(series[0].date)} to ${shortDate(series[series.length - 1].date)}. Daily WAPE ${wapeText}, bias ${biasText}, within plus or minus ten percent ${withinText}. Use the left and right arrow keys to inspect daily values.`
+    ? `Actual versus AI backtest median ${metric === "revenue" ? `net sales in ${currency}` : "units"} from ${shortDate(series[0].date)} to ${shortDate(series[series.length - 1].date)}. Cycle WAPE ${wapeText}, bias ${biasText}, within plus or minus ten percent ${withinText} of complete cycles. Use the left and right arrow keys to inspect daily values.`
     : "Historical backtest is not available for this period.";
 
   const modelLabel = activeResult?.modelVersion || "store-weekly-4";
@@ -557,7 +564,7 @@ export function SalesForecastBacktest({ data, metric }: {
 
           <div className="mx-4 mb-3 mt-1 grid grid-cols-3 divide-x divide-[var(--oh-border)] overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] md:mx-6">
             <div className="px-3 py-3 md:px-4">
-              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--oh-muted)] md:text-[11px]">Daily WAPE</p>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--oh-muted)] md:text-[11px]">Cycle WAPE</p>
               <p className="mt-1 text-lg font-semibold tabular-nums text-[var(--oh-text)]">{wapeText}</p>
               <p className="mt-0.5 text-[10px] leading-4 text-[var(--oh-muted)]">Lower is better</p>
             </div>
@@ -569,7 +576,7 @@ export function SalesForecastBacktest({ data, metric }: {
             <div className="px-3 py-3 md:px-4">
               <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--oh-muted)] md:text-[11px]">Within ±10%</p>
               <p className="mt-1 text-lg font-semibold tabular-nums text-[var(--oh-text)]">{withinText}</p>
-              <p className="mt-0.5 text-[10px] leading-4 text-[var(--oh-muted)]">{summary.tradingDays} trading days</p>
+              <p className="mt-0.5 text-[10px] leading-4 text-[var(--oh-muted)]">{summary.within10Cycles} of {summary.cycles} cycles</p>
             </div>
           </div>
 
@@ -577,13 +584,14 @@ export function SalesForecastBacktest({ data, metric }: {
             <div className="rounded-xl bg-[var(--oh-surface)] px-4 py-3.5 md:px-5">
               <p className="text-xs leading-5 text-[var(--oh-muted)]">
                 <span className="font-semibold text-[var(--oh-text)]">{coverageText}</span>
-                {" · "}{summary.cycles} forecast cycles · {summary.days} completed days. Every cycle is retrained and predicted only from completed sales before its first day.
+                {" · "}{summary.days} completed days · {summary.cycles} complete {horizon}-day cycles scored. Every cycle is refitted and predicted only from completed sales before its first day.{" "}
+                {summary.partialCycles > 0 ? "A leading partial cycle is shown but not scored." : ""}{pendingNote ? ` ${pendingNote}` : ""}
               </p>
               <p id={helpId} className="mt-1 text-[11px] leading-4 text-[var(--oh-muted)]">
                 Hover, tap or focus the chart to compare actual and backtest values, then use{" "}
                 <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-1 font-sans text-[10px] font-semibold leading-none text-[var(--oh-text)]">←</kbd>{" "}
                 <kbd className="inline-flex h-4 min-w-4 items-center justify-center rounded border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-1 font-sans text-[10px] font-semibold leading-none text-[var(--oh-text)]">→</kbd>{" "}
-                to move between days. Daily WAPE = Σ|backtest − actual| ÷ Σ actual. Retrospective results are not archived forecasts or a guarantee.
+                to move between days. Cycle WAPE = Σ|cycle forecast total − cycle actual total| ÷ Σ cycle actual total over complete cycles in view. Positive Bias means over-forecast. Retrospective results are not archived forecasts or a guarantee.
               </p>
             </div>
           </footer>

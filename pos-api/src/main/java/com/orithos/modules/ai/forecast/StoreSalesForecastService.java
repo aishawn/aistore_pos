@@ -122,7 +122,7 @@ public class StoreSalesForecastService {
         if (modelDates.size() < StoreSalesSeasonalForecastEngine.MIN_SEASONAL_HISTORY_DAYS) {
             return new StoreSalesForecastDtos.BacktestHistory("INSUFFICIENT_HISTORY",
                     StoreSalesSeasonalForecastEngine.MODEL, StoreSalesSeasonalForecastEngine.MODEL_VERSION,
-                    "AUD", timezone, generatedAt, completeThrough, horizon, 0, List.of(), BACKTEST_LIMITATIONS);
+                    "AUD", timezone, generatedAt, completeThrough, null, horizon, 0, List.of(), BACKTEST_LIMITATIONS);
         }
 
         List<Double> revenue = new ArrayList<>(modelDates.size());
@@ -139,9 +139,10 @@ public class StoreSalesForecastService {
                 StoreSalesSeasonalForecastEngine.configForOutlet(outletId, horizon));
         String status = series.isEmpty() ? "INSUFFICIENT_HISTORY" : "VALID";
         int cycles = series.isEmpty() ? 0 : series.getLast().cycle();
+        LocalDate evaluatedThrough = series.isEmpty() ? null : series.getLast().date();
         return new StoreSalesForecastDtos.BacktestHistory(status,
                 StoreSalesSeasonalForecastEngine.MODEL, StoreSalesSeasonalForecastEngine.MODEL_VERSION,
-                "AUD", timezone, generatedAt, completeThrough, horizon, cycles, series, BACKTEST_LIMITATIONS);
+                "AUD", timezone, generatedAt, completeThrough, evaluatedThrough, horizon, cycles, series, BACKTEST_LIMITATIONS);
     }
 
     private int backtestHorizon(int requestedHorizon) {
