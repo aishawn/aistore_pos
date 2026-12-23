@@ -161,7 +161,7 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
     hasForecast ? `forecast from ${shortDate(plot.forecast[0].date)}` : null,
   ].filter(Boolean).join(", ");
   const subtitle = view === "backtest"
-    ? "Historical accuracy · actual vs current best model, strictly walk-forward"
+    ? `Historical accuracy · Current best ${data.modelVersion || "model"} · strictly walk-forward`
     : `${dateRange} · ${phaseSummary}`;
   const ariaSummary = hasForecast
     ? `Actual and forecast ${metric === "revenue" ? `net sales in ${data.currency}` : "units"} from ${shortDate(data.history[0]?.date ?? data.forecastStartDate)} to ${shortDate(data.forecastEndDate)}. Median forecast ${formatMetric(displayTotal?.p50 ?? 0, metric, data.currency)}. Use the left and right arrow keys to inspect daily values.`

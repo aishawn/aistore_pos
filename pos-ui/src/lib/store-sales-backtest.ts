@@ -49,6 +49,18 @@ export type BacktestSummary = {
   partialCycles: number;
 };
 
+export type BacktestCycle = {
+  cycle: number;
+  from: string;
+  to: string;
+  days: number;
+  complete: boolean;
+  actualNetRevenue: number;
+  actualUnits: number;
+  predictedNetRevenueP50: number;
+  predictedUnitsP50: number;
+};
+
 function num(value: unknown, fallback = 0): number {
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
@@ -130,6 +142,46 @@ export function sliceBacktestSeries(
   return series.filter((point) => point.date >= cutoff);
 }
 
+function round2(value: number) {
+  return Math.round(value * 100) / 100;
+}
+
+/** Sums daily backtest rows into their non-overlapping forecast cycles. */
+export function aggregateBacktestCycles(
+  series: readonly StoreSalesBacktestPoint[],
+  horizonDays: number,
+): BacktestCycle[] {
+  const cycles = new Map<number, BacktestCycle>();
+  for (const point of series) {
+    const cycle = cycles.get(point.cycle) ?? {
+      cycle: point.cycle, from: point.date, to: point.date, days: 0, complete: false,
+      actualNetRevenue: 0, actualUnits: 0, predictedNetRevenueP50: 0, predictedUnitsP50: 0,
+    };
+    cycle.to = point.date;
+    cycle.days++;
+    cycle.actualNetRevenue += point.actualNetRevenue;
+    cycle.actualUnits += point.actualUnits;
+    cycle.predictedNetRevenueP50 += point.predictedNetRevenueP50;
+    cycle.predictedUnitsP50 += point.predictedUnitsP50;
+    cycles.set(point.cycle, cycle);
+  }
+  return [...cycles.values()].map((cycle) => ({
+    ...cycle,
+    complete: cycle.days === horizonDays,
+    actualNetRevenue: round2(cycle.actualNetRevenue),
+    actualUnits: round2(cycle.actualUnits),
+    predictedNetRevenueP50: round2(cycle.predictedNetRevenueP50),
+    predictedUnitsP50: round2(cycle.predictedUnitsP50),
+  }));
+}
+
+/** A friendly symmetric percentage limit for the cycle-error lane. */
+export function niceErrorLimit(rawMax: number) {
+  const padded = Math.max(0.2, Math.abs(rawMax) * 1.1);
+  return [0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2, 3, 5, 7.5, 10]
+    .find((candidate) => candidate >= padded) ?? Math.ceil(padded);
+}
+
 /**
  * Cycle-total WAPE and bias over complete forecast cycles in the displayed
  * points. A leading partial cycle remains visible in the chart but is not
@@ -141,40 +193,35 @@ export function summarizeBacktest(
   metric: BacktestMetric,
   horizonDays: number,
 ): BacktestSummary {
-  const groups = new Map<number, { count: number; actual: number; predicted: number }>();
-  for (const point of points) {
-    const actual = metric === "revenue" ? point.actualNetRevenue : point.actualUnits;
-    const predicted = metric === "revenue" ? point.predictedNetRevenueP50 : point.predictedUnitsP50;
-    const group = groups.get(point.cycle) ?? { count: 0, actual: 0, predicted: 0 };
-    group.count++;
-    group.actual += actual;
-    group.predicted += predicted;
-    groups.set(point.cycle, group);
-  }
+  const cycles = aggregateBacktestCycles(points, horizonDays);
   let actualTotal = 0;
   let absoluteError = 0;
   let signedError = 0;
-  let cycles = 0;
-  let completeGroups = 0;
+  let scoredCycles = 0;
+  let partialCycles = 0;
   let within10Cycles = 0;
-  for (const group of groups.values()) {
-    if (group.count < horizonDays) continue;
-    completeGroups++;
-    if (!(group.actual > 0)) continue;
-    const error = group.predicted - group.actual;
-    cycles++;
-    actualTotal += group.actual;
+  for (const cycle of cycles) {
+    if (!cycle.complete) {
+      partialCycles++;
+      continue;
+    }
+    const actual = metric === "revenue" ? cycle.actualNetRevenue : cycle.actualUnits;
+    const predicted = metric === "revenue" ? cycle.predictedNetRevenueP50 : cycle.predictedUnitsP50;
+    if (!(actual > 0)) continue;
+    const error = predicted - actual;
+    scoredCycles++;
+    actualTotal += actual;
     absoluteError += Math.abs(error);
     signedError += error;
-    if (Math.abs(error) <= 0.10 * group.actual) within10Cycles++;
+    if (Math.abs(error) <= 0.10 * actual) within10Cycles++;
   }
   return {
     wape: actualTotal > 0 ? absoluteError / actualTotal : null,
     bias: actualTotal > 0 ? signedError / actualTotal : null,
-    within10Pct: cycles > 0 ? within10Cycles / cycles : null,
+    within10Pct: scoredCycles > 0 ? within10Cycles / scoredCycles : null,
     days: points.length,
     within10Cycles,
-    cycles,
-    partialCycles: groups.size - completeGroups,
+    cycles: scoredCycles,
+    partialCycles,
   };
 }

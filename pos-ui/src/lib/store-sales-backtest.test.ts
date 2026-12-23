@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  aggregateBacktestCycles,
+  niceErrorLimit,
   normalizeStoreSalesBacktest,
   sliceBacktestSeries,
   summarizeBacktest,
@@ -85,4 +87,35 @@ test("summary reports null accuracy when complete cycles have no actual sales de
   assert.deepEqual(summarizeBacktest([point("2026-12-24", 0, 0, 0, 0, 1, 1), point("2026-12-25", 0, 0, 0, 0, 1, 2)], "revenue", 2), {
     wape: null, bias: null, within10Pct: null, days: 2, within10Cycles: 0, cycles: 0, partialCycles: 0,
   });
+});
+
+test("aggregates daily rows into complete and partial cycles for the cycle-total view", () => {
+  const points = [
+    point("2026-12-17", 100, 110, 10, 12, 1, 1),
+    point("2026-12-18", 200, 170, 20, 19, 1, 2),
+    point("2026-12-19", 300, 360, 30, 36, 2, 1),
+    point("2026-12-20", 100, 100, 10, 10, 2, 2),
+    point("2026-12-21", 50, 50, 5, 5, 3, 1),
+  ];
+
+  const cycles = aggregateBacktestCycles(points, 2);
+
+  assert.equal(cycles.length, 3);
+  assert.deepEqual(cycles[0], {
+    cycle: 1, from: "2026-12-17", to: "2026-12-18", days: 2, complete: true,
+    actualNetRevenue: 300, actualUnits: 30, predictedNetRevenueP50: 280, predictedUnitsP50: 31,
+  });
+  assert.deepEqual(cycles[1], {
+    cycle: 2, from: "2026-12-19", to: "2026-12-20", days: 2, complete: true,
+    actualNetRevenue: 400, actualUnits: 40, predictedNetRevenueP50: 460, predictedUnitsP50: 46,
+  });
+  assert.equal(cycles[2].complete, false);
+  assert.equal(cycles[2].days, 1);
+});
+
+test("niceErrorLimit keeps at least a plus/minus ten percent tolerance lane and adds headroom", () => {
+  assert.equal(niceErrorLimit(0.05), 0.2);
+  assert.equal(niceErrorLimit(0.25), 0.3);
+  assert.equal(niceErrorLimit(0.6), 0.75);
+  assert.equal(niceErrorLimit(4), 5);
 });
