@@ -80,7 +80,7 @@ export function SalesForecastBacktest({ data, metric }: {
 }) {
   const defaultHorizon: BacktestHorizon = data.horizonDays === 28 ? 28 : 7;
   const [horizon, setHorizon] = useState<BacktestHorizon>(defaultHorizon);
-  const [range, setRange] = useState<BacktestRangeKey>("6m");
+  const [range, setRange] = useState<BacktestRangeKey>("12m");
   const [result, setResult] = useState<StoreSalesBacktest | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
