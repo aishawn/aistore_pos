@@ -40,7 +40,7 @@
                (SELECT COALESCE(SUM(
                    CASE
                        WHEN po.entered_as = 'SHOPFRONT' AND COALESCE(op.case_quantity, 0) > 0
-                           THEN ROUND(COALESCE(op.ordered_cost, 0) * COALESCE(op.ordered_quantity, 0) / op.case_quantity, 4)
+                           THEN ROUND(COALESCE(op.base_cost, 0) * COALESCE(op.received_quantity, 0) / op.case_quantity, 4)
                        ELSE COALESCE(op.ordered_cost, 0) * COALESCE(op.ordered_quantity, 0)
                    END
                ), 0)

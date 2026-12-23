@@ -301,7 +301,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
                 const lineCount = order.lineCount ?? 0;
                 const reference = formatOrderListReference(order.reference);
                 const mismatchTitle = mismatch
-                  ? `Order header total differs from ordered line total ($${Number(order.linesTotalCost).toFixed(2)}). Totals can include received items, tax, and freight.`
+                  ? `Order header total differs from the line items total ($${Number(order.linesTotalCost).toFixed(2)}) by $${Math.abs(Number(order.totalCost) - Number(order.linesTotalCost)).toFixed(2)}. Source totals may include freight, fees, or rounding.`
                   : undefined;
                 return (
                   <tr key={order.id} className="hover:bg-[var(--oh-surface)]">

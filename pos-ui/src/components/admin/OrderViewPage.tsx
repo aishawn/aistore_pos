@@ -20,6 +20,7 @@ interface OrderProduct {
   caseQuantity?: number;
   orderedQuantity?: number;
   receivedQuantity?: number;
+  baseCost?: number;
   orderedCost?: number;
 }
 
@@ -317,7 +318,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                               <td className="px-4 py-3.5 text-[var(--oh-text-secondary)]">{display(product.supplierCode)}</td>
                               <td className="px-4 py-3.5 text-right tabular-nums text-[var(--oh-text)]">{formatPurchaseQuantity(product.orderedQuantity, product.caseQuantity)}</td>
                               <td className="px-4 py-3.5 text-right tabular-nums text-[var(--oh-text)]">{formatPurchaseQuantity(product.receivedQuantity, product.caseQuantity)}</td>
-                              <td className="px-4 py-3.5 text-right font-medium tabular-nums text-[var(--oh-text)] sm:px-5">{money(product.orderedCost)}</td>
+                              <td className="px-4 py-3.5 text-right font-medium tabular-nums text-[var(--oh-text)] sm:px-5">{money(product.baseCost ?? product.orderedCost)}</td>
                             </tr>
                           ))}
                         </tbody>
