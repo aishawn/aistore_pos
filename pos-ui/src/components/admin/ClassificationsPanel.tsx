@@ -191,17 +191,17 @@ export function ClassificationsPanel({
                 </td>
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-3">
-                    <button type="button" onClick={() => setViewing(row)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">
+                    <button type="button" onClick={() => setViewing(row)} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-semibold text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">
                       <ViewIcon size={15} /> View
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditing({ type: row.type, item: { id: String(row.id), name: row.name, mdbId: row.mdbId ?? undefined } })}
-                      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-semibold text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"
                     >
                       <EditIcon size={15} /> Edit
                     </button>
-                    <button type="button" onClick={() => setAssigning(row)} className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">
+                    <button type="button" onClick={() => setAssigning(row)} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-semibold text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">
                       <AssignIcon size={15} /> Assign
                     </button>
                     <button
@@ -210,7 +210,7 @@ export function ClassificationsPanel({
                         setDeleteError(null);
                         setDeleting(row);
                       }}
-                      className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-red-700"
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-semibold text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-red-700"
                     >
                       <DeleteIcon size={15} /> Delete Category
                     </button>

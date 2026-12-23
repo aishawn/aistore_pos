@@ -1205,7 +1205,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
           </header>
           <form onSubmit={(event) => void saveProduct(event)} className="mt-5 grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Base sale price (AUD)
+              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]"><span>Base sale price (AUD) <span className="text-red-700">*</span></span>
                 <input ref={productEditPriceInputRef} name="list_price" type="number" min="0" max="1000000" step="0.01" required defaultValue={Number(editingProduct.list_price).toFixed(2)} className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
               </label>
               <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">SKU
@@ -1289,7 +1289,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
               <input ref={newProductNameInputRef} name="name" maxLength={120} required className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">Base sale price (AUD)
+              <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]"><span>Base sale price (AUD) <span className="text-red-700">*</span></span>
                 <input name="list_price" type="number" min="0" max="1000000" step="0.01" required defaultValue="0.00" className="h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 font-normal text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15" />
               </label>
               <label className="grid gap-1.5 text-sm font-medium text-[var(--oh-text)]">SKU

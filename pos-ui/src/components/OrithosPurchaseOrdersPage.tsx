@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ReceiptBatchEditor, receiptBatchPayload, type ReceiptBatchDraft } from "@/components/ReceiptBatchEditor";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Eye, FileText, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import { formatAuDate } from "@/lib/au";
@@ -20,6 +20,32 @@ import {
 } from "@/components/admin/OrdersFilterPanel";
 import { useAuth } from "@/lib/auth";
 import { formatPurchaseQuantity } from "@/lib/purchase-quantity";
+
+const PURCHASE_ORDER_FILTERS_KEY = "orithos.purchases.filters.v1";
+
+function readStoredPurchaseFilters(): {
+  draft: OrderFilters;
+  applied: OrderFilters;
+  page: number;
+} | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const parsed = JSON.parse(window.sessionStorage.getItem(PURCHASE_ORDER_FILTERS_KEY) ?? "null") as {
+      draft?: Partial<OrderFilters>;
+      applied?: Partial<OrderFilters>;
+      page?: number;
+    } | null;
+    if (!parsed) return null;
+    const page = Number(parsed.page);
+    return {
+      draft: { ...DEFAULT_ORDER_FILTERS, ...(parsed.draft ?? {}) },
+      applied: { ...DEFAULT_ORDER_FILTERS, ...(parsed.applied ?? {}) },
+      page: Number.isInteger(page) && page > 0 ? page : 1,
+    };
+  } catch {
+    return null;
+  }
+}
 
 type Order = {
   id: number | string;
@@ -68,6 +94,34 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
   const [draftFilters, setDraftFilters] = useState<OrderFilters>(() => ({ ...DEFAULT_ORDER_FILTERS }));
   const [appliedFilters, setAppliedFilters] = useState<OrderFilters>(() => ({ ...DEFAULT_ORDER_FILTERS }));
   const [page, setPage] = useState(1);
+  const persistFiltersRef = useRef(false);
+
+  // Returning from an order detail used to reset the list to its defaults.
+  // Keep the applied filters and page in sessionStorage for this browser tab.
+  useEffect(() => {
+    const stored = readStoredPurchaseFilters();
+    if (!stored) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only restore after mount
+    setDraftFilters(stored.draft);
+    setAppliedFilters(stored.applied);
+    setPage(stored.page);
+  }, []);
+  useEffect(() => {
+    // The first persistence pass runs before restored values have rendered.
+    if (!persistFiltersRef.current) {
+      persistFiltersRef.current = true;
+      return;
+    }
+    try {
+      window.sessionStorage.setItem(PURCHASE_ORDER_FILTERS_KEY, JSON.stringify({
+        draft: draftFilters,
+        applied: appliedFilters,
+        page,
+      }));
+    } catch {
+      // Filter persistence is a convenience; the list still works without storage.
+    }
+  }, [draftFilters, appliedFilters, page]);
   const [createOpen, setCreateOpen] = useState(false);
   const [receivingOrderId, setReceivingOrderId] = useState<string | number | null>(null);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
@@ -202,7 +256,8 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
         <section className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3">
             <p className="text-sm text-[var(--oh-muted)]">
-              <span className="font-semibold tabular-nums text-[var(--oh-text)]">{result.total}</span> purchase orders
+              <span className="font-semibold tabular-nums text-[var(--oh-text)]">{result.total}</span>{" "}
+              {result.total === 1 ? "purchase order" : "purchase orders"}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
@@ -378,6 +433,11 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
               </div>;
             })}
           </div>}
+          {receivingOrder.data && receivingLines.length === 0 && (
+            <p role="status" className="rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-4 text-sm text-[var(--oh-muted)]">
+              Nothing left to receive for this order. All ordered quantities are already recorded as received.
+            </p>
+          )}
           {receiveError && <p role="alert" className="mt-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{receiveError}</p>}
         </Modal>
       )}

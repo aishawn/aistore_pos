@@ -37,7 +37,13 @@
     <sql id="listSelect">
         SELECT po.*,
                (SELECT COUNT(*) FROM order_product op WHERE op.order_id = po.id) AS line_count,
-               (SELECT COALESCE(SUM(COALESCE(op.ordered_cost, 0) * COALESCE(op.ordered_quantity, 0)), 0)
+               (SELECT COALESCE(SUM(
+                   CASE
+                       WHEN po.entered_as = 'SHOPFRONT' AND COALESCE(op.case_quantity, 0) > 0
+                           THEN ROUND(COALESCE(op.ordered_cost, 0) * COALESCE(op.ordered_quantity, 0) / op.case_quantity, 4)
+                       ELSE COALESCE(op.ordered_cost, 0) * COALESCE(op.ordered_quantity, 0)
+                   END
+               ), 0)
                   FROM order_product op WHERE op.order_id = po.id) AS lines_total_cost,
                COALESCE(sup.name, from_outlet.name) AS from_name,
                CASE

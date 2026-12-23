@@ -107,9 +107,12 @@ export function RegisterSellCartAside({
   totalWhole,
   totalCents,
 }: RegisterSellCartAsideProps) {
+  // On short viewports (for example 1366x768 with the Exact Cash tender panel
+  // open) the grid row can be shorter than the cart's fixed sections. Allow the
+  // panel itself to scroll in that case so totals and Finalise Sale stay reachable.
   return (
     <aside className={cn(
-      "order-3 flex w-full shrink-0 flex-col overflow-hidden rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)] lg:order-none lg:col-start-1 lg:row-start-2 lg:w-auto",
+      "order-3 flex w-full shrink-0 flex-col overflow-x-hidden overflow-y-auto rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)] lg:order-none lg:col-start-1 lg:row-start-2 lg:w-auto",
       className,
       mobileOpen && "fixed inset-x-0 top-[50px] bottom-0 z-50 min-h-0 w-auto rounded-none lg:static lg:inset-auto lg:z-auto lg:rounded-[var(--oh-radius)]",
     )}>
