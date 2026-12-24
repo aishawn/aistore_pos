@@ -10,6 +10,7 @@ import { AssistantComposer } from "@/components/AssistantComposer";
 import { AiCommandPreviewCard } from "@/components/ai/AiCommandPreviewCard";
 import { AssistantDailyBriefCard } from "@/components/ai/AssistantDailyBriefCard";
 import { AssistantSettingsDialog } from "@/components/ai/AssistantSettingsDialog";
+import { ReplenishmentBriefCard, type ReplenishmentSecondaryAction } from "@/components/ai/ReplenishmentBriefCard";
 import { OrithosLogo } from "@/components/OrithosLogo";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -37,7 +38,8 @@ import { entityActionPage, isReadOnlyEntityOperation } from "@/lib/ai-entity-rou
 import { assistantCardCtaLabel, assistantCardTitle, assistantSaleActionHref, normalizeAssistantHref, resolveAssistantCardCta } from "@/lib/assistant-card-cta";
 import { assistantCardMetadataValue, messageMetadataAppliesToCards, restoredAssistantCardFields, retryQuestionForAssistantCards } from "@/lib/assistant-chat-history";
 import { assistantAbortOutcome, type AssistantAbortReason } from "@/lib/assistant-request-state";
-import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantRouteLabel, assistantStoreScopeLabel, requestedSalesDateRange } from "@/lib/assistant-provenance";
+import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, requestedSalesDateRange } from "@/lib/assistant-provenance";
+import { parseReplenishmentBrief, replenishmentTimeZoneLabel } from "@/lib/assistant-replenishment";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { AiFabIcon } from "@/components/AiFabIcon";
@@ -413,6 +415,30 @@ const QUICK_ACTIONS = [
   "Products",
   "Check stock",
 ];
+
+/** User-facing provenance only. Routing internals stay out of the conversation. */
+function messageProvenanceParts(msg: ChatMessage, chinese: boolean, storeHost?: string | null): string[] {
+  const parts: string[] = [];
+  const colon = chinese ? "：" : ": ";
+  const dataSource = assistantDisplayDataSource(msg.dataSource, chinese) ?? msg.dataSource;
+  if (dataSource) parts.push(`${chinese ? "数据来源" : "Data source"}${colon}${dataSource}`);
+  if (msg.requestedDateRange) parts.push(`${chinese ? "查询范围" : "Requested"}${colon}${msg.requestedDateRange}`);
+  if (msg.reportPeriodRange) parts.push(`${chinese ? "报表期间" : "Report period"}${colon}${msg.reportPeriodRange}`);
+  const storeScope = assistantStoreScopeLabel(msg.storeScope, chinese, storeHost);
+  if (storeScope) parts.push(`${chinese ? "门店" : "Store"}${colon}${storeScope}`);
+  if (msg.diagnostics?.intent === "report_sales" && msg.table?.rows?.length) {
+    parts.push(assistantReturnedSalesDateSummary(msg.table.rows, chinese, msg.requestedDateRange));
+  }
+  if (msg.dataAsOf) {
+    parts.push(`${chinese ? "数据时间" : "Data timestamp"}${colon}${assistantDataTimestampLabel(msg.dataAsOf, chinese, msg.reportTimeZone)}`);
+  }
+  if (msg.reportTimeZone) {
+    parts.push(`${chinese ? "时区" : "Timezone"}${colon}${replenishmentTimeZoneLabel(msg.reportTimeZone, chinese) ?? msg.reportTimeZone}`);
+  }
+  const dataStatus = assistantReportDataStatus(msg.reportDataStatus, chinese);
+  if (dataStatus) parts.push(`${chinese ? "数据状态" : "Data status"}${colon}${dataStatus}`);
+  return parts;
+}
 
 const SELL_VIEWS = new Set<LeftView>(["keys", "parked", "customers", "promotions", "products"]);
 const DISPATCHABLE_AI_INTENTS = new Set([
@@ -828,9 +854,24 @@ export function SellAiPanel({
   }
 
   useEffect(() => {
-    if (messages.length <= 1 && !busy) return;
-    if (!scrollRef.current) return;
-    scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    const scroller = scrollRef.current;
+    if (!scroller || (messages.length <= 1 && !busy)) return;
+    const last = messages[messages.length - 1];
+    // A long, structured answer should open at its decision summary, not jump past the
+    // headline to the bottom. Short replies keep the familiar scroll-to-latest behavior.
+    if (!busy && last?.role === "assistant" && last.cards?.some((card) => card.type === "replenishment")) {
+      const frame = window.requestAnimationFrame(() => {
+        const cards = scroller.querySelectorAll<HTMLElement>("[data-assistant-replenishment-brief]");
+        const card = cards[cards.length - 1];
+        if (!card) {
+          scroller.scrollTop = scroller.scrollHeight;
+          return;
+        }
+        scroller.scrollTop = Math.max(0, scroller.scrollTop + card.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16);
+      });
+      return () => window.cancelAnimationFrame(frame);
+    }
+    scroller.scrollTop = scroller.scrollHeight;
   }, [messages, busy]);
 
   useEffect(() => {
@@ -1986,6 +2027,10 @@ function DialogueView({
           const cardRoutes = new Set(cardCtas.flatMap((cta) => cta ? [cta.href] : []));
           const fallbackLinks = links.filter((link) => !cardRoutes.has(link.href));
           const hasStructuredCards = msg.role === "assistant" && cards.length > 0;
+          const chineseMessage = /[\u3400-\u9fff]/.test(msg.question ?? msg.text);
+          const messageProvenance = msg.role === "assistant" && cards.length === 0
+            ? messageProvenanceParts(msg, chineseMessage, storeHost)
+            : [];
           return (
           <div
             key={i}
@@ -2049,6 +2094,53 @@ function DialogueView({
                       ? `${chineseCard ? "数据时间" : "Data as of"}: ${assistantDataTimestampLabel(cardDataAsOf, chineseCard, cardTimeZone)}`
                       : null,
                   ].filter((part): part is string => Boolean(part));
+                  const replenishmentBrief = card.type === "replenishment"
+                    ? parseReplenishmentBrief({
+                        chinese: chineseCard,
+                        title,
+                        summary: card.summary ?? null,
+                        itemLabels: (card.items ?? []).flatMap((item) => {
+                          const label = item.label ?? item.name ?? item.title;
+                          return typeof label === "string" && label.trim() ? [label] : [];
+                        }),
+                        dataSourceLabel: assistantDisplayDataSource(cardDataSource, chineseCard) ?? cardDataSource ?? null,
+                        storeLabel: assistantStoreScopeLabel(cardStoreScope, chineseCard, storeHost) ?? cardStoreScope ?? null,
+                        dataAsOf: cardDataAsOf ?? null,
+                        reportPeriodFrom: cardPeriod ?? null,
+                        reportPeriodTo: cardPeriodTo ?? null,
+                        reportTimeZone: cardTimeZone ?? null,
+                        reportDataStatus: cardDataStatus ?? null,
+                        cardStatus: card.status ?? null,
+                        inventoryGapCount: card.inventoryGapCount ?? null,
+                        supplierGapCount: card.supplierGapCount ?? null,
+                      })
+                    : null;
+                  if (replenishmentBrief) {
+                    const secondaryActions: ReplenishmentSecondaryAction[] = [];
+                    if ((card.inventoryGapCount ?? 0) > 0) {
+                      secondaryActions.push({
+                        label: chineseCard ? "查看负库存复核" : "Open negative stock review",
+                        href: NEGATIVE_STOCK_REVIEW_HREF,
+                      });
+                    }
+                    if ((displayStatus.tone === "partial" || card.status === "partial") && (card.supplierGapCount ?? 0) > 0) {
+                      secondaryActions.push({
+                        label: chineseCard ? "完善供应商资料" : "Fix supplier data",
+                        href: "/suppliers",
+                      });
+                    }
+                    return (
+                      <ReplenishmentBriefCard
+                        key={`${card.type}-${cardIndex}`}
+                        view={replenishmentBrief}
+                        status={displayStatus}
+                        cta={cardCta}
+                        secondaryActions={secondaryActions}
+                        busy={busy}
+                        onOpenLink={onOpenLink}
+                      />
+                    );
+                  }
                   return (
                   <section
                     key={`${card.type}-${cardIndex}`}
@@ -2220,52 +2312,12 @@ function DialogueView({
                 ))}
               </div>
             ) : null}
-            {msg.role === "assistant" && (msg.dataSource || msg.source || msg.dataAsOf || msg.requestedDateRange || msg.reportPeriodRange || msg.reportTimeZone || msg.reportDataStatus || msg.storeScope) ? (
-              <p className="mt-1.5 text-[11px] text-[var(--oh-muted)]">
-                {msg.dataSource
-                  ? /[\u3400-\u9fff]/.test(msg.question ?? msg.text)
-                    ? `数据来源：${assistantDisplayDataSource(msg.dataSource, true) ?? msg.dataSource}`
-                    : `Data source: ${assistantDisplayDataSource(msg.dataSource, false) ?? msg.dataSource}`
-                  : ""}
-                {msg.source && assistantRouteLabel(msg.source)
-                  ? `${msg.dataSource ? " · " : ""}${/[\u3400-\u9fff]/.test(msg.question ?? msg.text) ? "查询路由" : "Query route"}: ${assistantRouteLabel(msg.source)}`
-                  : ""}
-                {msg.requestedDateRange
-                  ? ` · ${/[\u3400-\u9fff]/.test(msg.question ?? msg.text) ? "查询范围" : "Requested"}: ${msg.requestedDateRange}`
-                  : ""}
-                {msg.reportPeriodRange
-                  ? ` · ${/[\u3400-\u9fff]/.test(msg.question ?? msg.text) ? "报表期间" : "Report period"}: ${msg.reportPeriodRange}`
-                  : ""}
-                {msg.storeScope
-                  ? ` · ${/[\u3400-\u9fff]/.test(msg.question ?? msg.text) ? "门店" : "Store"}: ${assistantStoreScopeLabel(msg.storeScope, /[\u3400-\u9fff]/.test(msg.question ?? msg.text), storeHost)}`
-                  : ""}
-                {msg.diagnostics?.intent === "report_sales" && msg.table?.rows?.length ? (
-                  <>
-                    {(msg.dataSource || msg.source || msg.requestedDateRange || msg.reportPeriodRange) ? " · " : ""}
-                    {assistantReturnedSalesDateSummary(
-                      msg.table.rows,
-                      /[\u3400-\u9fff]/.test(msg.question ?? msg.text),
-                      msg.requestedDateRange,
-                    )}
-                  </>
-                ) : null}
-                {(msg.dataAsOf || msg.dataSource || msg.reportPeriodRange) ? (
-                  <>
-                    {(msg.dataSource || msg.source || msg.requestedDateRange || msg.reportPeriodRange) ? " · " : ""}
-                    {/[\u3400-\u9fff]/.test(msg.question ?? msg.text)
-                      ? `数据时间：${assistantDataTimestampLabel(msg.dataAsOf, true, msg.reportTimeZone)}`
-                      : `Data timestamp: ${assistantDataTimestampLabel(msg.dataAsOf, false, msg.reportTimeZone)}`}
-                  </>
-                ) : null}
-                {msg.reportTimeZone
-                  ? ` · ${/[\u3400-\u9fff]/.test(msg.question ?? msg.text) ? "时区" : "Timezone"}: ${msg.reportTimeZone}`
-                  : ""}
-                {assistantReportDataStatus(msg.reportDataStatus, /[\u3400-\u9fff]/.test(msg.question ?? msg.text))
-                  ? ` · ${/[\u3400-\u9fff]/.test(msg.question ?? msg.text) ? "数据状态" : "Data status"}: ${assistantReportDataStatus(msg.reportDataStatus, /[\u3400-\u9fff]/.test(msg.question ?? msg.text))}`
-                  : ""}
+            {messageProvenance.length > 0 ? (
+              <p className="mt-1.5 text-[11px] leading-5 text-[var(--oh-muted)]">
+                {messageProvenance.join(" · ")}
               </p>
             ) : null}
-            {msg.role === "assistant" && msg.diagnostics ? (
+            {msg.role === "assistant" && msg.diagnostics && !compact ? (
               <details className="mt-2 text-[12px] text-[var(--oh-muted)]"><summary className="min-h-8 cursor-pointer">Response details</summary>
               <span className={cn(
                 "mt-2 block text-[11px] tabular-nums",

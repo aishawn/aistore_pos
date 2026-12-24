@@ -9,7 +9,6 @@ import {
   assistantReturnedSalesDateSummary,
   assistantReportDataStatus,
   assistantReportDateRange,
-  assistantRouteLabel,
   assistantStoreScopeLabel,
   formatAssistantDataAsOf,
   latestReportDataDate,
@@ -66,12 +65,6 @@ test("accepts ISO report dates and rejects impossible calendar dates", () => {
     { date: "2026-11-01T00:00:00Z" },
     { date: "2026-02-30" },
   ]), "2026-11-01");
-});
-
-test("explains routing metadata without presenting it as the data source", () => {
-  assert.equal(assistantRouteLabel("deterministic"), "Rule-based route");
-  assert.equal(assistantRouteLabel("llm"), "AI-classified route");
-  assert.equal(assistantRouteLabel(null), null);
 });
 
 test("keeps backend data timestamp separate from returned sales dates", () => {

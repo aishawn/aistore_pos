@@ -36,12 +36,6 @@ function reportDate(value: unknown): string | null {
   return month ? validIsoDate(Number(localized[3]), Number(month), Number(localized[1])) : null;
 }
 
-export function assistantRouteLabel(source: string | null | undefined): string | null {
-  if (source === "deterministic") return "Rule-based route";
-  if (source === "llm") return "AI-classified route";
-  return source?.trim() || null;
-}
-
 export function latestReportDataDate(rows: ReportRow[] | null | undefined): string | null {
   const dates = (rows ?? [])
     .map((row) => reportDate(row.date ?? row.Date))
