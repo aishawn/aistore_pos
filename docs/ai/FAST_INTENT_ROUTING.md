@@ -27,8 +27,9 @@ The classifier prompt therefore advertised no allowed intents. The four config
 mappers now use the portable SQL boolean literal `enabled = TRUE`, and
 `AiConfigMapperSqlTest` guards the annotation SQL. A fresh `POST
 /api/ai/config/reload` (admin) should report the actual seeded counts. In
-production the fixed runtime returned `intents=18`, `slots=13`, `aiTriggers=44`,
-`prompts=3`, not zeros or the built-in fallback.
+production the first fixed runtime returned `intents=18`, `slots=13`,
+`aiTriggers=44`, `prompts=3`, not zeros or the built-in fallback. After adding
+the product-revenue ranking intent the count is 19.
 
 ## Routing order
 
@@ -47,8 +48,9 @@ intent) and zero-latency deterministic shortcuts stay first. For remaining reque
 3. Report intents enter the existing `FillReportSlotsNode` →
    `NativeReportQueryNode` → `ReportRespondNode` pipeline. Relative dates come
    from `ReportPeriodResolver` in `Australia/Melbourne`; the authenticated tenant
-   binds every query. `report_top_product` is ranked by completed-sale units,
-   with an optional category and a limit from the utterance/model hint.
+   binds every query. `report_top_product` is ranked by completed-sale units and
+   `report_top_product_revenue` by sales value, each with an optional category
+   and a limit from the utterance/model hint.
 4. `unknown` from the fast router returns a bounded clarification immediately,
    without a second long response-model call.
 
@@ -97,9 +99,19 @@ deployment, check the assistant response's `fastPathId` is
   covers wording the local parser does not understand. A singular best-seller
   synonym defaults to one row; an unspecified ranked list defaults to ten.
 - A concrete class in the utterance (`啤酒`, `零食`, ...) overrides any model
-  category guess. A vague `酒` is removed for product rankings because filtering
-  English catalogue categories with `LIKE '%酒%'` would return an inaccurate
-  empty list. Dead-stock keeps its existing broad-category behaviour.
+  category guess. Category aliases cover the real catalogue (`红酒` → red wine,
+  `零食` → chips/snacks, `苹果酒` → cider, ...), and every category/name filter
+  uses PostgreSQL `ILIKE` because categories are stored upper-case. A vague `酒`
+  is removed for product rankings because filtering by `%酒%` would return an
+  inaccurate empty list. Dead-stock keeps its existing broad-category behaviour.
+- Natural time words include `昨晚`, `大前天`, `这个月`, `上星期`, `上周末`,
+  `最近一周`, `过去三天` and `last seven days`. Explicit units in a ranking
+  (`三款`, `五款`, `前三名`, `top five`) beat a model hint. A pure refinement
+  such as `给我看前三名就行` reuses the prior report's period/category/metric.
+- Dead-stock "recently" is always the documented 30-day default unless the
+  question explicitly states a window. Product-level profit rankings, per-staff
+  rankings, cross-store comparisons and case/box conversions are not silently
+  answered with a different metric; they receive a specific clarification/refusal.
 - All changed report intents still use the audited native report templates. The
   arbitrary SQL / comparison path remains disabled unless its existing controls
   allow it.
@@ -126,3 +138,6 @@ mvn -q "-Dtest=FastIntentRouterTest,ClassifyQueryNodeFastRouterTest,ReportQuesti
 Production acceptance must still compare live assistant answers with the native
 report for the same store, date and category, confirm `fast_path_id`, and record
 actual request latency. Local tests alone do not establish deployed behaviour.
+
+See [ASSISTANT_QUESTION_DIVERSITY.md](ASSISTANT_QUESTION_DIVERSITY.md) for the
+121-case live question suite, independent SQL oracle and before/after results.
