@@ -48,6 +48,15 @@ public class FillReportSlotsNode implements NodeAction {
         int days = (int) (window.toExclusive().toLocalDate().toEpochDay()
                 - window.from().toLocalDate().toEpochDay());
         slots.put("days", String.valueOf(Math.max(1, days)));
+        if ("report_top_product".equals(intent)) {
+            slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question)));
+        }
+        if ("report_dead_stock".equals(intent) && !slots.containsKey("category")) {
+            String categoryHint = ReportQuestionSlots.deadStockCategory(question);
+            if (categoryHint != null) {
+                slots.put("category", categoryHint);
+            }
+        }
         Map<String, Object> out = new HashMap<>();
         out.put("slots", slots);
         out.put("report_from", window.from());

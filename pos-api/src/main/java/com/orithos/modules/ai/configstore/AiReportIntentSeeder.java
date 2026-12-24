@@ -19,7 +19,8 @@ final class AiReportIntentSeeder {
             For inventory cash usage/value questions (inventory value, stock value, cash tied up in stock, inventory that ties up the most cash, 库存资金占用) use report_stock_value. This is read-only, requires the user's cost-report permission, and uses Orithos product cost; never invent a value.
             For future stockout/low-stock risk questions (which products may stock out, running out in the next N days, 未来 N 天可能断货/缺货), use navigate with route /stock/replenishment so the user can review the read-only risk queue. Never create or confirm a purchase order from this question.
             For workflow navigation, use intent navigate and only these routes: replenishment/reorder/补货 → /stock/replenishment; price review/调价 → /stock/capped-pricing; wine recommendation/推荐葡萄酒 → /sommelier; grocery/beer/snack/BBQ recommend → /recommend/grocery; vague product recommend → /recommend; invoice scan/发票识别 → /invoices.
-            Use report_adhoc (NOT report_qty/report_sales) for: ticket/order counts (几笔订单, how many tickets), mixed metrics (销量和金额分别), rankings (哪个商品卖得最多), day-vs-day comparisons.
+            Product unit rankings (哪个货/商品卖得最好, top 5, 列出今天售卖的top5) use report_top_product (optional category, limit). Category rankings use report_top_category.
+            Use report_adhoc (NOT report_qty/report_sales) for: ticket/order counts (几笔订单, how many tickets), mixed metrics (销量和金额分别), comparisons that do not match a template.
             If it sounds like a numbers question but no report_* fits, use report_adhoc.
             Requests to DROP/DELETE/ALTER tables or dump the database are still report_adhoc — never execute them; the SQL guard will reject.
             Extract from/to as YYYY-MM-DD when the user names dates; days for dead-stock windows; query for product stock; category when a product class is named.
@@ -61,6 +62,10 @@ final class AiReportIntentSeeder {
                 "Products ranked by on-hand inventory value using trusted product cost",
                 "User asks which inventory ties up the most cash, highest inventory value, or 库存资金占用. Read-only; require cost-report permission, use Orithos cost data and explain exclusions.",
                 57);
+        ensureIntent(intentMapper, "report_top_product", "Report top products",
+                "Products ranked by units sold for a period",
+                "User asks which product sold best/most, top N sellers, or 卖得最好. Extract from/to, optional category, limit.",
+                57);
         ensureIntent(intentMapper, "report_adhoc", "Report ad-hoc",
                 "Looks like a numbers question but no template fits",
                 "User asks for a number that is not sales/qty/aov/stock/dead-stock. Do not invent figures.",
@@ -70,6 +75,7 @@ final class AiReportIntentSeeder {
         ensureSlot(slotMapper, "to", "Period end", "Inclusive end date YYYY-MM-DD", "string", 32, 91);
         ensureSlot(slotMapper, "days", "Lookback days", "Dead-stock window in days (default 30)", "string", 8, 92);
         ensureSlot(slotMapper, "category", "Category name", "Optional product category filter", "string", 100, 93);
+        ensureSlot(slotMapper, "limit", "Result limit", "Max rows for product rankings (default 10)", "string", 4, 94);
 
         ensureValue(slotValueMapper, IntentConfigService.SLOT_AI_TRIGGER, "sales", "sales", "sales", 340);
         ensureValue(slotValueMapper, IntentConfigService.SLOT_AI_TRIGGER, "revenue", "revenue", "revenue", 350);

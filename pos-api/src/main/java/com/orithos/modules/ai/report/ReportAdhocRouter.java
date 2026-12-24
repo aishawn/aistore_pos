@@ -13,7 +13,7 @@ public final class ReportAdhocRouter {
 
     private static final Set<String> OVERRIDE_FROM = Set.of(
             "report_sales", "report_qty", "report_aov", "report_stock", "report_dead_stock",
-            "report_stock_summary", "report_top_category",
+            "report_stock_summary", "report_top_category", "report_top_product",
             "product_count", "qa", "unknown", "navigate", "report_adhoc"
     );
 
@@ -54,6 +54,26 @@ public final class ReportAdhocRouter {
     private static final Pattern TOP_CATEGORY_SALES = Pattern.compile(
             "(?is).*(?:哪类|哪一类|哪个品类|哪些品类|which\s+(?:product\s+)?categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)|top[- ]selling\s+categor(?:y|ies)|best[- ]selling\s+categor(?:y|ies)|categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)).*"
     );
+    private static final Pattern TOP_PRODUCT_SALES = Pattern.compile(
+            "(?is)(?!.*滞销).*(?:"
+                    + "哪个(?:货|商品|产品).*(?:卖得最好|卖得最多|销量最高|卖最多|卖最好)|"
+                    + "哪款(?:货|商品|产品|酒).*(?:卖得最好|卖得最多|销量最高|卖最多|卖最好)|"
+                    + "哪一(?:款)?(?:货|商品|产品).*(?:卖得最好|卖得最多|销量最高|卖最多|卖最好)|"
+                    + "什么(?:货|商品|产品)(?:卖得最好|卖得最多|销量最高)|"
+                    + "(?:卖得最好|卖得最多|销量最高|卖最多|卖最好|sell(?:s|ing)? most|sold most|best[- ]?sell(?:er|ing)?)|"
+                    + "top\\s*\\d+.*(?:卖|售|sales|sold)|(?:卖|售|sales|sold).*top\\s*\\d+|"
+                    + "列出.*(?:top|前)\\s*\\d+|(?:商品|产品|单品).*(?:排行|排名)|"
+                    + "which product sold (?:best|most)|what (?:product|item) sold (?:best|most)|"
+                    + "what did we sell most|top[- ]selling products?"
+                    + ").*"
+    );
+    static final Pattern DEAD_STOCK_COLLOQUIAL = Pattern.compile(
+            "(?is).*(?:"
+                    + "最近(?:一段时间|这段时间)?(?:哪款|哪一款|哪些|什么).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销|"
+                    + "(?:哪款|哪一款).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销|"
+                    + "(?:啤酒|葡萄酒|红酒|白酒|威士忌|零食|饮料|可乐)(?:类)?(?:的)?滞销"
+                    + ").*"
+    );
     private static final Pattern RAW_SQL_STATEMENT = Pattern.compile(
             "(?is)\\b(?:select\\s+.+?\\s+from\\s+|insert\\s+into\\s+|update\\s+[\\w.]+\\s+set\\s+|"
                     + "delete\\s+from\\s+|drop\\s+(?:table|schema|database)\\s+|"
@@ -66,8 +86,7 @@ public final class ReportAdhocRouter {
 
     private static final Pattern ADHOC = Pattern.compile(
             "分别|混[合问]|"
-                    + "哪个商品|卖得最多|卖得最好|销量最高|排行|top product|best seller|best-performing|"
-                    + "sell(?:s|ing)? most|sold most|what (?:did we|was|were).*(?:sell|sold) most|"
+                    + "best-performing|"
                     + "sales\\s+and\\s+(?:units|quantit(?:y|ies))|(?:units|quantit(?:y|ies))\\s+and\\s+sales|"
                     + "对比|比较|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b|"
                     + "how many .*invoices|invoice.*(?:received|total|count)|"
@@ -100,6 +119,14 @@ public final class ReportAdhocRouter {
         String q = question.toLowerCase(Locale.ROOT);
         if (TOP_CATEGORY_SALES.matcher(q).matches() && !isRawSqlStatement(question)
                 && !containsSqlMutation(question)) {
+            return false;
+        }
+        if (DEAD_STOCK_COLLOQUIAL.matcher(q).matches() && !isRawSqlStatement(question)
+                && !containsSqlMutation(question)) {
+            return false;
+        }
+        if (TOP_PRODUCT_SALES.matcher(q).matches() && !TOP_CATEGORY_SALES.matcher(q).matches()
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
             return false;
         }
         if (TICKET_COUNT.matcher(q).find()) {
@@ -144,6 +171,14 @@ public final class ReportAdhocRouter {
                 && !containsSqlMutation(question) && canOverride(intent)) {
             return "report_top_category";
         }
+        if (DEAD_STOCK_COLLOQUIAL.matcher(q).matches() && !isRawSqlStatement(question)
+                && !containsSqlMutation(question) && canOverride(intent)) {
+            return "report_dead_stock";
+        }
+        if (TOP_PRODUCT_SALES.matcher(q).matches() && !TOP_CATEGORY_SALES.matcher(q).matches()
+                && !isRawSqlStatement(question) && !containsSqlMutation(question) && canOverride(intent)) {
+            return "report_top_product";
+        }
         if (STOCK_SUMMARY.matcher(q).matches() && canOverride(intent)) {
             return "report_stock_summary";
         }
@@ -173,5 +208,21 @@ public final class ReportAdhocRouter {
 
     public static boolean asksForTicketCount(String question) {
         return question != null && TICKET_COUNT.matcher(question).find();
+    }
+
+    /** Include completed-sale transaction counts when the user asks for sales/profit and 笔数 in one answer. */
+    public static boolean includeSalesTransactionCount(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        if (asksForTicketCount(question)) {
+            return true;
+        }
+        String q = question.toLowerCase(Locale.ROOT);
+        boolean salesContext = SALES_METRIC.matcher(q).find();
+        boolean ticketContext = Pattern.compile(
+                "笔数|交易笔数|订单数|多少笔|多少单|几笔",
+                Pattern.CASE_INSENSITIVE).matcher(q).find();
+        return salesContext && ticketContext;
     }
 }

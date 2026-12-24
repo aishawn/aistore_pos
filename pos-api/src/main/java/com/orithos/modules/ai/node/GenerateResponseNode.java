@@ -9,6 +9,7 @@ import com.orithos.modules.ai.gateway.AiGateway;
 import com.orithos.modules.ai.gateway.AiTask;
 import com.orithos.modules.ai.gateway.AiTenantContext;
 import com.orithos.modules.ai.gateway.PromptVersion;
+import com.orithos.modules.ai.report.ReportAdhocRouter;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.slf4j.Logger;
@@ -215,6 +216,19 @@ public class GenerateResponseNode implements NodeAction {
             return chinese
                     ? "AI 只会生成建议或草稿。采购、改价和发票收货仍需要你在对应页面核对并确认。"
                     : "AI only prepares suggestions or drafts. Purchasing, price changes, and invoice receiving still require review and confirmation on their pages.";
+        }
+        if ("unknown".equals(intent)) {
+            String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
+            if ("report_top_product".equals(reportIntent)) {
+                return chinese
+                        ? "请再说一次你想查的时间段，例如：今天销量前 5 的商品，或今天哪个货卖得最好。"
+                        : "Say the period again, for example: top 5 products today, or which product sold best today.";
+            }
+            if ("report_dead_stock".equals(reportIntent)) {
+                return chinese
+                        ? "我可以按时间段查滞销商品，例如：最近哪款酒滞销了，或连续 30 天没有销售的商品有哪些。"
+                        : "I can query dead stock for a period, for example: which wines have been slow-selling recently.";
+            }
         }
         if ("unknown".equals(intent) || normalized.matches("(?:asdfghjkl|qwerty|test|测试)")) {
             return chinese

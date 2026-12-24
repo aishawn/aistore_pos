@@ -374,7 +374,7 @@ class ReportRespondNodeTest {
     void emptyStockAndDeadStockUseDomainSpecificGuidance() {
         OverAllState stock = state("", List.of());
         when(stock.value("intent", String.class)).thenReturn(Optional.of("report_stock"));
-        assertEquals("No matching stock found. Check the product name or catalogue spelling.", node.apply(stock).get("answer"));
+        assertEquals("No matching stock found. Check the name in Products, try a barcode, or open Stock list.", node.apply(stock).get("answer"));
 
         OverAllState deadStock = state("", List.of());
         when(deadStock.value("intent", String.class)).thenReturn(Optional.of("report_dead_stock"));
@@ -405,7 +405,7 @@ class ReportRespondNodeTest {
 
         String answer = (String) node.apply(state).get("answer");
 
-        assertEquals("最近30天内，发现 1 个滞销商品（当前库存大于0，期间销量为0）。"
+        assertEquals("最近30天内，发现 1 个滞销商品（当前库存大于0，期间销量为0）。包括：Wine。"
                         + "数据来源：Orithos 当前库存及 POS 销售记录；销售统计区间：2026-10-01 至 2026-10-30。"
                         + "销售数据更新时间及完整性无法确认，以上结果需核实。",
                 answer);
@@ -590,7 +590,7 @@ class ReportRespondNodeTest {
         OverAllState deadStock = state("", List.of(Map.of("name", "Wine", "on_hand", 3, "sold_qty", 0)));
         when(deadStock.value("intent", String.class)).thenReturn(Optional.of("report_dead_stock"));
         when(deadStock.value("question", String.class)).thenReturn(Optional.of("连续30天没有销售的商品有哪些？"));
-        assertEquals("最近30天内，发现 1 个滞销商品（当前库存大于0，期间销量为0）。"
+        assertEquals("最近30天内，发现 1 个滞销商品（当前库存大于0，期间销量为0）。包括：Wine。"
                         + "数据来源：Orithos 当前库存及 POS 销售记录；销售统计区间：2026-10-20。",
                 node.apply(deadStock).get("answer"));
 

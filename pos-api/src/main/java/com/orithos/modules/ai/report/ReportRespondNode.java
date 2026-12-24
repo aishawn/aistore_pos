@@ -69,7 +69,9 @@ public class ReportRespondNode implements NodeAction {
                           Map<String, String> slots, boolean chinese, String question) {
         if (rows == null || rows.isEmpty()) {
             return switch (intent == null ? "" : intent) {
-                case "report_stock" -> chinese ? "没有找到匹配库存，请检查商品名称或目录拼写。" : "No matching stock found. Check the product name or catalogue spelling.";
+                case "report_stock" -> chinese
+                        ? "没有找到匹配库存。请在商品目录核对名称、尝试扫描条码，或打开库存列表浏览。"
+                        : "No matching stock found. Check the name in Products, try a barcode, or open Stock list.";
                 case "report_aov" -> chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to) + ". Source: Orithos POS report.";
@@ -94,6 +96,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_top_category" -> chinese
                         ? "所选期间没有已完成销售记录，暂时无法比较品类销量。"
                         : "No completed sales were recorded for that period, so category sales cannot be ranked.";
+                case "report_top_product" -> chinese
+                        ? "所选期间没有已完成销售记录，暂时无法比较单品销量。"
+                        : "No completed sales were recorded for that period, so product sales cannot be ranked.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -111,11 +116,13 @@ public class ReportRespondNode implements NodeAction {
             case "report_aov" -> formatAov(rows.get(0), from, to, chinese);
             case "report_stock" -> formatStock(rows, slots.get("query"), chinese);
             case "report_stock_summary" -> formatStockSummary(rows.get(0), chinese);
-            case "report_dead_stock" -> formatDead(rows, slots.getOrDefault("days", "30"), from, to, chinese);
+            case "report_dead_stock" -> formatDead(rows, slots.getOrDefault("days", "30"), from, to, chinese,
+                    slots.get("category"));
             case "report_stock_value" -> formatStockValue(rows, chinese);
             case "report_qty" -> formatQuantitySeries(
                     rows, from, to, slots.getOrDefault("product_name", ""), chinese);
             case "report_top_category" -> formatTopCategories(rows, from, to, chinese);
+            case "report_top_product" -> formatTopProducts(rows, from, to, slots, chinese, question);
             case "report_adhoc" -> formatAdhoc(rows, from, to);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -163,7 +170,7 @@ public class ReportRespondNode implements NodeAction {
         Object profit = row.get("grossProfit");
         String range = rangeText(from, to, chinese);
         String refundDisclosure = refundDisclosure(row, chinese);
-        String transactionCount = ReportAdhocRouter.asksForTicketCount(question)
+        String transactionCount = ReportAdhocRouter.includeSalesTransactionCount(question)
                 ? transactionCountDisclosure(row, chinese) : "";
         String normalizedQuestion = question == null ? "" : question.toLowerCase(Locale.ROOT);
         String compactQuestion = normalizedQuestion.replaceAll("\\s+", "");
@@ -400,6 +407,46 @@ public class ReportRespondNode implements NodeAction {
         return answer.toString();
     }
 
+    private String formatTopProducts(List<Map<String, Object>> rows, String from, String to,
+                                     Map<String, String> slots, boolean chinese, String question) {
+        String category = slots == null ? null : slots.get("category");
+        String scope = category == null || category.isBlank()
+                ? (chinese ? "单品" : "products")
+                : (chinese ? "「" + category + "」类商品" : "products in \"" + category + "\"");
+        StringBuilder answer = new StringBuilder(chinese
+                ? rangeText(from, to, true) + scope + "销量排名（按售出件数，前 " + rows.size() + " 名）："
+                : "Top " + rows.size() + " " + scope + " by units sold for " + rangeText(from, to) + ":");
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            String name = String.valueOf(row.getOrDefault("name", ""));
+            String units = ReportQueryService.toDecimal(row.get("units_sold"))
+                    .stripTrailingZeros().toPlainString();
+            String sales = money(ReportQueryService.toDecimal(row.get("sales_amount")));
+            answer.append("\n").append(i + 1).append(". ").append(name)
+                    .append(chinese ? "：售出 " : ": ").append(units)
+                    .append(chinese ? " 件，销售额 AUD " : " units sold, sales AUD ").append(sales);
+        }
+        if (rows.size() >= 2) {
+            BigDecimal firstUnits = ReportQueryService.toDecimal(rows.get(0).get("units_sold"));
+            BigDecimal secondUnits = ReportQueryService.toDecimal(rows.get(1).get("units_sold"));
+            if (firstUnits.signum() > 0 && secondUnits.signum() >= 0) {
+                BigDecimal gap = firstUnits.subtract(secondUnits);
+                answer.append(chinese
+                        ? "\n第 1 名比第 2 名多售出 " + gap.stripTrailingZeros().toPlainString() + " 件。"
+                        : "\n#1 sold " + gap.stripTrailingZeros().toPlainString() + " more units than #2.");
+            }
+        }
+        answer.append(chinese
+                ? "\n数据来源：Orithos POS 已完成销售记录；按销量排序，销售额含 GST。"
+                : "\nSource: completed Orithos POS sales; ranked by units. Sales values include GST.");
+        if (ReportQuestionSlots.asksWhy(question)) {
+            answer.append(chinese
+                    ? " 我只能根据账本销量说明排名和差距，无法推断陈列、促销或顾客偏好等原因。"
+                    : " Ranking and unit gaps come from the ledger only; I cannot infer display, promotion, or customer-preference causes.");
+        }
+        return answer.toString();
+    }
+
     private String formatStock(List<Map<String, Object>> rows, String query, boolean chinese) {
         String label = query == null || query.isBlank() ? (chinese ? "当前库存" : "Stock") : query;
         if (rows.size() == 1) {
@@ -460,19 +507,30 @@ public class ReportRespondNode implements NodeAction {
                 : null;
     }
 
-    private String formatDead(List<Map<String, Object>> rows, String days, String from, String to, boolean chinese) {
+    private String formatDead(List<Map<String, Object>> rows, String days, String from, String to, boolean chinese,
+                              String category) {
         String prefix = rows.size() == 50 ? "Top 50 " : rows.size() + " ";
+        String categoryLabel = category == null || category.isBlank() ? ""
+                : (chinese ? "（筛选：" + category + "）" : " (filter: " + category + ")");
         if (chinese) {
             String summary = rows.size() == 50
-                    ? "最近" + days + "天内符合条件的滞销商品，最多展示前50个"
-                    : "最近" + days + "天内，发现 " + rows.size() + " 个滞销商品";
+                    ? "最近" + days + "天内符合条件的滞销商品" + categoryLabel + "，最多展示前50个"
+                    : "最近" + days + "天内，发现 " + rows.size() + " 个滞销商品" + categoryLabel;
             String dateRange = chineseDateRange(from, to);
-            return summary + "（当前库存大于0，期间销量为0）。"
-                    + "数据来源：Orithos 当前库存及 POS 销售记录"
-                    + (dateRange.isBlank() ? "。" : "；销售统计区间：" + dateRange + "。");
+            StringBuilder body = new StringBuilder(summary + "（当前库存大于0，期间销量为0）。");
+            if (!rows.isEmpty() && rows.size() <= 8) {
+                body.append("包括：");
+                body.append(rows.stream()
+                        .map(row -> String.valueOf(row.getOrDefault("name", "")))
+                        .collect(Collectors.joining("、")));
+                body.append("。");
+            }
+            body.append("数据来源：Orithos 当前库存及 POS 销售记录");
+            body.append(dateRange.isBlank() ? "。" : "；销售统计区间：" + dateRange + "。");
+            return body.toString();
         }
         return prefix + "dead-stock item(s) in the last " + days
-                + " days (on hand > 0, qty sold = 0)."
+                + " days (on hand > 0, qty sold = 0)" + categoryLabel + "."
                 + " Source: Orithos on-hand stock and POS sales; sales period: " + rangeText(from, to) + ".";
     }
 

@@ -343,13 +343,18 @@ public class ClassifyQueryNode implements NodeAction {
 
         String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
         if ("report_sales".equals(reportIntent) || "report_aov".equals(reportIntent)
-                || "report_top_category".equals(reportIntent)) {
+                || "report_top_category".equals(reportIntent)
+                || "report_top_product".equals(reportIntent)
+                || "report_dead_stock".equals(reportIntent)) {
             log.info("Report fast-path intent={} (skipped classify LLM)", reportIntent);
-            String summary = "report_sales".equals(reportIntent)
-                    ? isChinese(question) ? "正在查询销售报表。" : "Opening the sales report."
-                    : "report_aov".equals(reportIntent)
-                    ? isChinese(question) ? "正在查询客单价报表。" : "Opening the average-ticket report."
-                    : isChinese(question) ? "正在查询品类销量报表。" : "Opening the category sales report.";
+            String summary = switch (reportIntent) {
+                case "report_sales" -> isChinese(question) ? "正在查询销售报表。" : "Opening the sales report.";
+                case "report_aov" -> isChinese(question) ? "正在查询客单价报表。" : "Opening the average-ticket report.";
+                case "report_top_category" -> isChinese(question) ? "正在查询品类销量报表。" : "Opening the category sales report.";
+                case "report_top_product" -> isChinese(question) ? "正在查询单品销量排名。" : "Opening the product sales ranking.";
+                case "report_dead_stock" -> isChinese(question) ? "正在查询滞销商品。" : "Opening the dead-stock report.";
+                default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
+            };
             return shortcutResult(reportIntent, summary, Map.of(), "", "", "", "");
         }
 
@@ -372,7 +377,9 @@ public class ClassifyQueryNode implements NodeAction {
                 log.warn("Classify failed for store-growth utterance; using deterministic shortcut");
                 return storeGrowthShortcut(question);
             }
-            throw failure;
+            log.warn("Classify provider unavailable; using deterministic degradation failureType={}",
+                    failure.getClass().getSimpleName());
+            return providerDegradedClassify(question);
         }
         SanitizedIntent result = sanitizeService.sanitize(raw);
         if (isWriteEntityResult(result) || isUnknownEntityOperation(result)) {
@@ -913,6 +920,90 @@ public class ClassifyQueryNode implements NodeAction {
         return EXPLICIT_STORE_QUALIFIER.matcher(question == null ? "" : question).find();
     }
 
+    /**
+     * When the classify provider is down, reuse the same deterministic routers that
+     * normally run before the LLM so report and workflow navigation stay usable.
+     */
+    private Map<String, Object> providerDegradedClassify(String question) {
+        WorkflowRouteRouter.Override workflow = WorkflowRouteRouter.maybeOverride(question);
+        if (workflow != null) {
+            log.info("Provider-degraded workflow route={}", workflow.route());
+            Map<String, Object> out = new HashMap<>();
+            out.put("intent", workflow.intent());
+            WorkflowChatResult chat = workflowChatResult(workflow.route(), question);
+            out.put("intent_summary", chat.answer());
+            if (chat.card() != null) {
+                out.put("assistant_card", chat.card());
+            }
+            out.put("slots", Map.of());
+            out.put("ui_panel", "");
+            out.put("ui_view", "");
+            out.put("ui_route", workflow.route());
+            out.put("ui_action", "");
+            out.put("fast_path_id", "provider_degraded_workflow");
+            out.put("route_source", "deterministic");
+            out.put("llm_fallback", false);
+            return out;
+        }
+
+        String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
+        if (reportIntent != null && !"report_adhoc".equals(reportIntent)) {
+            log.info("Provider-degraded report intent={}", reportIntent);
+            String summary = switch (reportIntent) {
+                case "report_sales" -> isChinese(question)
+                        ? "正在查询销售报表（分类服务暂不可用，已使用确定性路由）。"
+                        : "Opening the sales report (classification unavailable; deterministic route).";
+                case "report_aov" -> isChinese(question)
+                        ? "正在查询客单价报表（分类服务暂不可用，已使用确定性路由）。"
+                        : "Opening the average-ticket report (classification unavailable; deterministic route).";
+                case "report_top_category" -> isChinese(question)
+                        ? "正在查询品类销量报表（分类服务暂不可用，已使用确定性路由）。"
+                        : "Opening the category sales report (classification unavailable; deterministic route).";
+                case "report_top_product" -> isChinese(question)
+                        ? "正在查询单品销量排名（分类服务暂不可用，已使用确定性路由）。"
+                        : "Opening the product sales ranking (classification unavailable; deterministic route).";
+                case "report_dead_stock" -> isChinese(question)
+                        ? "正在查询滞销商品（分类服务暂不可用，已使用确定性路由）。"
+                        : "Opening the dead-stock report (classification unavailable; deterministic route).";
+                case "report_stock_summary" -> isChinese(question)
+                        ? "正在查询库存汇总（分类服务暂不可用，已使用确定性路由）。"
+                        : "Opening the inventory summary (classification unavailable; deterministic route).";
+                default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
+            };
+            Map<String, Object> out = shortcutResult(reportIntent, summary, Map.of(), "", "", "", "");
+            out.put("fast_path_id", "provider_degraded_report");
+            return out;
+        }
+
+        AssistantFastPathRouter.Match fast = AssistantFastPathRouter.maybeMatch(question);
+        if (fast != null) {
+            log.info("Provider-degraded fast-path intent={}", fast.intent());
+            if ("search_product".equals(fast.intent())
+                    && fast.slots().get("query") != null && !fast.slots().get("query").isBlank()) {
+                return productSearchShortcut(fast, question);
+            }
+            Map<String, Object> out = shortcutResult(
+                    fast.intent(), fast.summary(), fast.slots(), fast.panel(), fast.view(), fast.route(), fast.action());
+            out.put("fast_path_id", "provider_degraded_" + fast.intent());
+            return out;
+        }
+
+        boolean chinese = isChinese(question);
+        Map<String, Object> out = shortcutResult(
+                "qa",
+                chinese
+                        ? "AI 分类服务暂时不可用。请用助手快捷按钮查询销售或库存，或稍后重试。"
+                        : "AI classification is temporarily unavailable. Use assistant quick actions for sales or stock, or try again shortly.",
+                Map.of(),
+                "",
+                "",
+                "",
+                "");
+        out.put("fast_path_id", "classify_provider_degraded");
+        out.put("llm_fallback", true);
+        return out;
+    }
+
     private static boolean isStoreGrowthUtterance(String question) {
         if (question == null || question.isBlank()) {
             return false;
@@ -1132,7 +1223,11 @@ public class ClassifyQueryNode implements NodeAction {
                 Creating a user/customer (创建一个用户/客户) → intent guided_action, entity=customer, op=create (query optional; page collects required fields and user confirms Save).
                 Creating a product (创建商品/产品) → intent guided_action, entity=product, op=create (query optional; page collects required fields and user confirms Save).
                 For sales/revenue/profit/quantity/stock/dead-stock/average-ticket questions use report_* intents (not qa). Sales and gross-profit answers use the audited Orithos report; gross profit is ex-GST revenue minus cost, and may be unavailable when tax or cost coverage is incomplete. Dates as YYYY-MM-DD when known.
-                Ticket counts (几笔订单 / how many tickets) → report_aov (tickets field). Rankings / mixed metrics / day-vs-day → report_adhoc.
+                Ticket counts (几笔订单 / how many tickets) → report_aov (tickets field).
+                Product sales rankings (哪个货/商品卖得最好, top 5 sellers, 列出今天售卖的top5) → report_top_product (optional category, limit).
+                Category sales rankings (哪类商品卖得最好) → report_top_category.
+                Colloquial dead-stock questions (最近哪款酒滞销了) → report_dead_stock with days default 30 and optional category.
+                Mixed metrics and comparisons without explicit template → report_adhoc.
                 Prefer the nearest report_* template over report_adhoc when one fits.
                 For route prefer path like /orders or key like orders from allowed list.
                 """.formatted(question);

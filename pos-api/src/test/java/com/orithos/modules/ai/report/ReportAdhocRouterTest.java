@@ -20,6 +20,12 @@ class ReportAdhocRouterTest {
     }
 
     @Test
+    void compoundChineseSalesQuestionsRequestTransactionCountInTheSalesAnswer() {
+        assertTrue(ReportAdhocRouter.includeSalesTransactionCount("昨天销售额、毛利和交易笔数是多少？"));
+        assertFalse(ReportAdhocRouter.includeSalesTransactionCount("昨天毛利多少？"));
+    }
+
+    @Test
     void salesAndTicketCountQuestionsUseTheSalesReportWhileAverageTicketStaysSpecific() {
         for (String question : new String[]{
                 "What were yesterday's sales, gross profit and transaction count?",
@@ -35,7 +41,7 @@ class ReportAdhocRouterTest {
     @Test
     void mixedAndProductRankForceAdhocButCategoryRankUsesNativeTemplate() {
         assertTrue(ReportAdhocRouter.shouldUseNl2Sql("上周五啤酒的销量和金额分别是多少"));
-        assertTrue(ReportAdhocRouter.shouldUseNl2Sql("上周哪个商品卖得最多"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("上周哪个商品卖得最多"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("本周哪类商品卖得最好"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("Which category sold best this week?"));
         assertEquals("report_top_category",
@@ -44,12 +50,18 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("Which category sold best this week?", "report_qty"));
         assertEquals("report_top_category",
                 ReportAdhocRouter.maybeOverride("Top-selling categories this week", "report_qty"));
-        assertEquals("report_adhoc",
+        assertEquals("report_top_product",
                 ReportAdhocRouter.maybeOverride("Which product sold most this week?", "report_qty"));
         assertEquals("report_adhoc",
                 ReportAdhocRouter.maybeOverride("Which category sold best? DROP TABLE sale", "report_qty"));
-        assertEquals("report_adhoc",
+        assertEquals("report_top_product",
                 ReportAdhocRouter.maybeOverride("What did we sell most this week?", "report_qty"));
+        assertEquals("report_top_product",
+                ReportAdhocRouter.maybeOverride("今天哪个货卖得最好", "report_adhoc"));
+        assertEquals("report_top_product",
+                ReportAdhocRouter.maybeOverride("列出今天售卖的top5", "unknown"));
+        assertEquals("report_dead_stock",
+                ReportAdhocRouter.maybeOverride("最近哪款酒滞销了", "unknown"));
         assertEquals("report_sales", ReportAdhocRouter.maybeOverride(
                 "Compare sales on 14 Oct with 15 Oct", "report_adhoc"));
         assertEquals("report_sales", ReportAdhocRouter.maybeOverride(

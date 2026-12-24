@@ -80,6 +80,25 @@ class ReportTemplateRegistryTest {
     }
 
     @Test
+    void topProductReportHonoursLimitAndCategoryFilters() {
+        TenantContext tenant = new TenantContext(
+                55L, 12L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
+        LocalDate day = LocalDate.of(2026, 11, 23);
+        ReportPeriodResolver.Window window = new ReportPeriodResolver.Window(
+                day.atStartOfDay(), day.plusDays(1).atStartOfDay(), 1);
+
+        ReportTemplateRegistry.BoundSql bound = registry.bind(
+                "report_top_product", tenant, Map.of("limit", "5", "category", "啤酒"), window);
+
+        assertNull(bound.error());
+        assertTrue(bound.sql().contains("GROUP BY p.id, p.name"));
+        assertTrue(bound.sql().contains("ORDER BY SUM(si.qty) DESC"));
+        assertTrue(bound.sql().contains("LIMIT ?"));
+        assertEquals(5, bound.params().get(bound.params().size() - 1));
+        assertTrue(bound.params().stream().anyMatch(value -> "%啤酒%".equals(value)));
+    }
+
+    @Test
     void averageTicketCannotUseTheLegacyCustomerSaleAggregation() {
         TenantContext tenant = new TenantContext(
                 55L, 12L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));

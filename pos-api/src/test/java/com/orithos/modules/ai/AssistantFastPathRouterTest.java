@@ -36,6 +36,8 @@ class AssistantFastPathRouterTest {
         assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("昨日营业额含 GST")
                 .intent());
         assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("How did we trade over the weekend?").intent());
+        assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("How did we trade yesterday?").intent());
+        assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("昨天生意怎么样").intent());
         assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("Weekend sales").intent());
         assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("上周末营业额多少？").intent());
         assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("上周营业额是多少？").intent());
@@ -162,6 +164,10 @@ class AssistantFastPathRouterTest {
         AssistantFastPathRouter.Match chineseExplicit = AssistantFastPathRouter.maybeMatch("最近30天有哪些滞销商品？");
         assertEquals("report_dead_stock", chineseExplicit.intent());
         assertEquals("30", chineseExplicit.slots().get("days"));
+
+        AssistantFastPathRouter.Match colloquialWine = AssistantFastPathRouter.maybeMatch("最近哪款酒滞销了");
+        assertEquals("report_dead_stock", colloquialWine.intent());
+        assertEquals("30", colloquialWine.slots().get("days"));
 
         for (String question : new String[]{
                 "Show dead stock for the last 30 days",

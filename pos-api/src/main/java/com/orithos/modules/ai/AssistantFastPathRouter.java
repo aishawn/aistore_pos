@@ -18,6 +18,11 @@ public final class AssistantFastPathRouter {
                     + "what(?:'s| is) today'?s? (?:sales|revenue|takings|turnover)|"
                     + "今日销售额?|今天销售额?|今天卖了多少(?:钱|金额)?|今天营业额?(?:是)?(?:多少)?|今天流水|今天收入多少|今日收入多少|今天赚了多少)[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern YESTERDAY_TRADE = Pattern.compile(
+            "^(?:how did we trade yesterday|how was trade yesterday|what was trade like yesterday|"
+                    + "how did yesterday(?:'s)? trade go|yesterday(?:'s)? trade|"
+                    + "昨天生意怎么样|昨日生意如何|昨天生意如何|昨天(?:的)?业绩怎么样)[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern YESTERDAY_SALES = Pattern.compile(
             "^(?:yesterday'?s?\\s+sales|sales\\s+yesterday|show(?:\\s+me)?\\s+yesterday'?s?\\s+sales|"
                     + "what (?:were|was) yesterday'?s?\\s+(?:sales|revenue|takings|turnover)|yesterday'?s?\\s+takings|"
@@ -126,7 +131,10 @@ public final class AssistantFastPathRouter {
     private static final Pattern DEAD_STOCK_DEFAULT = Pattern.compile(
             "^(?:dead\\s+stock|dead\\s+inventory|slow\\s+moving\\s+stock|"
                     + "which\\s+products?\\s+have\\s+had\\s+no\\s+sales|"
-                    + "哪些商品连续没有销售|哪些商品没有销售|有哪些(?:滞销商品|滞销品)|滞销商品|死库存|哪些是滞销品)[?.!。！？]*$",
+                    + "哪些商品连续没有销售|哪些商品没有销售|有哪些(?:滞销商品|滞销品)|滞销商品|死库存|哪些是滞销品|"
+                    + "最近(?:一段时间|这段时间)?(?:哪款|哪一款|哪些|什么).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销(?:了)?|"
+                    + "(?:哪款|哪一款).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销(?:了)?|"
+                    + "(?:啤酒|葡萄酒|红酒|白酒|威士忌|零食|饮料|可乐)(?:类)?(?:的)?滞销(?:了)?)[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern STOCK_VALUE = Pattern.compile(
             "^(?:(?:which\\s+)?(?:inventory|stock)(?:\\s+items?)?\\s+(?:tie|ties)\\s+up\\s+(?:the\\s+)?most\\s+(?:cash|money|capital)|"
@@ -437,6 +445,16 @@ public final class AssistantFastPathRouter {
             return new Match(
                     "report_sales",
                     "Today's sales",
+                    Map.of(),
+                    "",
+                    "",
+                    "",
+                    "");
+        }
+        if (YESTERDAY_TRADE.matcher(normalized).matches()) {
+            return new Match(
+                    "report_sales",
+                    "Yesterday's sales",
                     Map.of(),
                     "",
                     "",

@@ -1018,7 +1018,7 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
-    void unsupportedAdhocReportSkipsClassifierWhenProviderIsUnavailable() {
+    void topProductRankingSkipsClassifierWhenProviderIsUnavailable() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);
         IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
@@ -1030,8 +1030,8 @@ class ClassifyQueryNodeTest {
 
         Map<String, Object> result = node.apply(state);
 
-        assertEquals("report_adhoc", result.get("intent"));
-        assertEquals("This custom report is not available yet.", result.get("intent_summary"));
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("Opening the product sales ranking.", result.get("intent_summary"));
         assertEquals("", result.get("ui_route"));
         verifyNoInteractions(chatClient, config, sanitizer, properties);
     }
@@ -1293,6 +1293,37 @@ class ClassifyQueryNodeTest {
         assertEquals("deterministic", invoiceResult.get("route_source"));
 
         verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
+    void classifyProviderFailureFallsBackToQaGuidanceWhenNoDeterministicRoute() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        IntentConfigService.Snapshot snapshot = new IntentConfigService.Snapshot(
+                true, List.of(), Map.of(), List.of(), Map.of(), Map.of(), Map.of(), List.of());
+        when(config.getSnapshot()).thenReturn(snapshot);
+        when(gateway.<String>complete(any(), eq(AiTask.CLASSIFICATION), any(), anyString(), eq(String.class)))
+                .thenThrow(new RuntimeException("gateway unavailable"));
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, config, sanitizer, properties, null, null, null, null, null, gateway);
+
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("What is the weather today?"));
+        when(state.value("vendor_id", Number.class)).thenReturn(Optional.of(9L));
+        when(state.value("user_id", Number.class)).thenReturn(Optional.of(8L));
+        when(state.value("outlet_id", Number.class)).thenReturn(Optional.of(7L));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("classify_provider_degraded", result.get("fast_path_id"));
+        assertEquals(true, result.get("llm_fallback"));
+        assertTrue(String.valueOf(result.get("intent_summary")).toLowerCase().contains("unavailable"));
+        verify(gateway).complete(any(), eq(AiTask.CLASSIFICATION), any(), anyString(), eq(String.class));
+        verifyNoInteractions(sanitizer);
     }
 
     private static void assertDeterministicResult(

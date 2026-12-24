@@ -14,7 +14,7 @@ public class ReportTemplateRegistry {
 
     public static final Set<String> TEMPLATE_INTENTS = Set.of(
             "report_sales", "report_qty", "report_aov", "report_stock", "report_stock_summary",
-            "report_dead_stock", "report_stock_value", "report_top_category"
+            "report_dead_stock", "report_stock_value", "report_top_category", "report_top_product"
     );
 
     /** Classifier often stuffs the metric word into category ("销量"), which matches no product. */
@@ -67,6 +67,7 @@ public class ReportTemplateRegistry {
                     ORDER BY SUM(si.qty) DESC, SUM(si.amount) DESC, category
                     LIMIT 10
                     """, List.of(outletId, outletId, fromDay, toDay));
+            case "report_top_product" -> topProducts(outletId, fromDay, toDay, category, parseLimit(slots));
             case "report_aov" -> BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_stock" -> {
                 if (query == null) {
@@ -90,23 +91,7 @@ public class ReportTemplateRegistry {
                         LIMIT 50
                         """, List.of(outletId, outletId, "%" + query + "%"));
             }
-            case "report_dead_stock" -> BoundSql.ok("""
-                    SELECT p.id, p.name, i.quantity AS on_hand, COALESCE(s.qty, 0) AS sold_qty
-                    FROM ai_rpt_inventory i
-                    JOIN ai_rpt_product p ON p.id = i.product_id
-                    LEFT JOIN (
-                      SELECT product_id, SUM(qty) AS qty
-                      FROM ai_rpt_sale_item
-                      WHERE outlet_id = ? AND business_date >= ? AND business_date < ?
-                      GROUP BY product_id
-                    ) s ON s.product_id = i.product_id
-                    WHERE i.outlet_id = ?
-                      AND p.outlet_id = ?
-                      AND i.quantity > 0
-                      AND COALESCE(s.qty, 0) < 1
-                    ORDER BY i.quantity DESC
-                    LIMIT 50
-                    """, List.of(outletId, fromDay, toDay, outletId, outletId));
+            case "report_dead_stock" -> deadStock(outletId, fromDay, toDay, category);
             case "report_stock_value" -> BoundSql.ok("""
                     WITH store_summary AS (
                       SELECT COALESCE(SUM(CASE WHEN c.case_cost IS NOT NULL AND c.case_quantity > 0
@@ -153,6 +138,92 @@ public class ReportTemplateRegistry {
                     """, List.of(outletId, outletId));
             default -> BoundSql.fail("UNKNOWN_TEMPLATE");
         };
+    }
+
+    private BoundSql topProducts(long outletId, Date from, Date to, String category, int limit) {
+        List<String> terms = CategoryLexicon.searchTerms(category);
+        List<Object> params = new ArrayList<>();
+        params.add(outletId);
+        params.add(outletId);
+        params.add(from);
+        params.add(to);
+        String categoryFilter = "";
+        if (!terms.isEmpty()) {
+            categoryFilter = " AND " + categoryPredicate("p", terms, params) + " ";
+        }
+        params.add(limit);
+        return BoundSql.ok("""
+                SELECT p.id, p.name,
+                       SUM(si.qty) AS units_sold,
+                       SUM(si.amount) AS sales_amount,
+                       to_char(MAX(si.sold_at) AT TIME ZONE current_setting('TimeZone') AT TIME ZONE 'UTC',
+                               'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "dataAsOf"
+                FROM ai_rpt_sale_item si
+                JOIN ai_rpt_product p ON p.id = si.product_id AND p.outlet_id = si.outlet_id
+                WHERE si.outlet_id = ?
+                  AND p.outlet_id = ?
+                  AND si.business_date >= ?
+                  AND si.business_date < ?
+                %s
+                GROUP BY p.id, p.name
+                ORDER BY SUM(si.qty) DESC, SUM(si.amount) DESC, p.name
+                LIMIT ?
+                """.formatted(categoryFilter), params);
+    }
+
+    private BoundSql deadStock(long outletId, Date from, Date to, String category) {
+        List<String> terms = CategoryLexicon.searchTerms(category);
+        List<Object> params = new ArrayList<>();
+        params.add(outletId);
+        params.add(from);
+        params.add(to);
+        params.add(outletId);
+        params.add(outletId);
+        String categoryFilter = "";
+        if (!terms.isEmpty()) {
+            categoryFilter = " AND " + categoryPredicate("p", terms, params) + " ";
+        }
+        return BoundSql.ok("""
+                SELECT p.id, p.name, i.quantity AS on_hand, COALESCE(s.qty, 0) AS sold_qty
+                FROM ai_rpt_inventory i
+                JOIN ai_rpt_product p ON p.id = i.product_id
+                LEFT JOIN (
+                  SELECT product_id, SUM(qty) AS qty
+                  FROM ai_rpt_sale_item
+                  WHERE outlet_id = ? AND business_date >= ? AND business_date < ?
+                  GROUP BY product_id
+                ) s ON s.product_id = i.product_id
+                WHERE i.outlet_id = ?
+                  AND p.outlet_id = ?
+                  AND i.quantity > 0
+                  AND COALESCE(s.qty, 0) < 1
+                %s
+                ORDER BY i.quantity DESC
+                LIMIT 50
+                """.formatted(categoryFilter), params);
+    }
+
+    private static String categoryPredicate(String alias, List<String> terms, List<Object> params) {
+        List<String> parts = new ArrayList<>();
+        for (String term : terms) {
+            parts.add(alias + ".category_name LIKE ? OR " + alias + ".name LIKE ?");
+            String like = "%" + term + "%";
+            params.add(like);
+            params.add(like);
+        }
+        return "(" + String.join(" OR ", parts) + ")";
+    }
+
+    private static int parseLimit(Map<String, String> slots) {
+        if (slots == null || slots.get("limit") == null) {
+            return 10;
+        }
+        try {
+            int parsed = Integer.parseInt(slots.get("limit").trim());
+            return Math.max(1, Math.min(50, parsed));
+        } catch (NumberFormatException e) {
+            return 10;
+        }
     }
 
     private BoundSql sales(long outletId, Date from, Date to, String category, String metric) {
