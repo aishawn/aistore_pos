@@ -152,6 +152,9 @@ public final class ReportAdhocRouter {
             return false;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        if (PRODUCT_PROFIT_RANKING.matcher(q).matches()) {
+            return true;
+        }
         if (TOP_CATEGORY_SALES.matcher(q).matches() && !isRawSqlStatement(question)
                 && !containsSqlMutation(question)) {
             return false;

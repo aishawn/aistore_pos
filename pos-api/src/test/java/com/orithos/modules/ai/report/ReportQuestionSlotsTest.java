@@ -3,6 +3,7 @@ package com.orithos.modules.ai.report;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -30,6 +31,9 @@ class ReportQuestionSlotsTest {
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天店里最畅销的酒是什么？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天哪款啤酒最受欢迎？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天销量冠军是哪个？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("What was the top-selling beer yesterday?"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天哪款红酒销售额最高？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天营业收入最高的是哪款商品？"));
     }
 
     @Test
@@ -54,11 +58,21 @@ class ReportQuestionSlotsTest {
         assertEquals("零食", ReportQuestionSlots.salesCategoryHint("昨天最畅销的零食是什么？"));
         assertEquals("红酒", ReportQuestionSlots.salesCategoryHint("昨天哪款红酒最畅销？"));
         assertEquals("苹果酒", ReportQuestionSlots.salesCategoryHint("昨天最畅销的苹果酒是什么？"));
+        assertEquals("红酒", ReportQuestionSlots.salesCategoryHint("昨天红酒销售额最高的是哪款？"));
         assertEquals("葡萄酒", ReportQuestionSlots.salesCategoryHint("昨天葡萄酒销量最高的品牌"));
         assertEquals("wines", ReportQuestionSlots.salesCategoryHint("Which five wines sold the best yesterday?"));
         assertEquals("beer", ReportQuestionSlots.salesCategoryHint("What was the top-selling beer yesterday?"));
         assertEquals("cider", ReportQuestionSlots.salesCategoryHint("Top cider yesterday"));
         assertNull(ReportQuestionSlots.salesCategoryHint("昨天最畅销的酒是什么？"));
+    }
+
+    @Test
+    void detectsWhetherDeadStockWindowWasExplicitlyRequested() {
+        assertTrue(ReportQuestionSlots.hasExplicitLookback("最近60天哪些商品滞销？"));
+        assertTrue(ReportQuestionSlots.hasExplicitLookback("连续三十天没有销售的商品"));
+        assertTrue(ReportQuestionSlots.hasExplicitLookback("slow-moving wines in the last seven days"));
+        assertFalse(ReportQuestionSlots.hasExplicitLookback("Which wines have been slow-moving recently?"));
+        assertFalse(ReportQuestionSlots.hasExplicitLookback("最近哪款酒滞销了？"));
     }
 
     @Test

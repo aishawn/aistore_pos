@@ -212,6 +212,7 @@ class ReportAdhocRouterTest {
             assertEquals("report_top_product_revenue", ReportAdhocRouter.maybeOverride(question, "unknown"), question);
         }
         assertEquals("report_adhoc", ReportAdhocRouter.maybeOverride("昨天利润最高的商品是哪款？", "unknown"));
+        assertTrue(ReportAdhocRouter.shouldUseNl2Sql("昨天利润最高的商品是哪款？"));
         assertEquals("report_adhoc", ReportAdhocRouter.maybeOverride("Which products are most profitable?", "unknown"));
         assertEquals("report_sales", ReportAdhocRouter.maybeOverride("昨天毛利多少？", "unknown"));
     }

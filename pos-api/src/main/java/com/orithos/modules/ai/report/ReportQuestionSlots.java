@@ -35,7 +35,8 @@ public final class ReportQuestionSlots {
     );
     private static final Pattern BEST_SINGLE = Pattern.compile(
             "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠|最抢手|最走俏"
-                    + "|best[- ]?sell(?:er|ing)?\\b|sold (?:the )?most|sold most|hottest|most popular|number one seller",
+                    + "|best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|sold (?:the )?most|sold most|hottest|most popular|number one seller"
+                    + "|销售额最高|营业收入最高|营收最高",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern DEAD_WINE = Pattern.compile(
             "(?i)(?:哪款|哪一款|哪些|什么).{0,12}(?:葡萄酒|红酒|白酒|啤酒|威士忌|酒)",
@@ -45,7 +46,8 @@ public final class ReportQuestionSlots {
             Pattern.CASE_INSENSITIVE);
     private static final String CATEGORY_HINT = "红葡萄酒|白葡萄酒|葡萄酒|苹果酒|软饮料|威士忌|啤酒|红酒|白酒|可乐|零食|饮料|软饮|烈酒|洋酒";
     private static final String RANKING_CUE = "最畅销|最热卖|最受欢迎|最好卖|最抢手|最走俏|销量冠军|销售冠军|销冠"
-            + "|卖得最好|卖得最多|卖得好|销量|排行|排名|top\\s*\\d+|前\\s*[\\d一二两三四五六七八九十]+";
+            + "|卖得最好|卖得最多|卖得好|销量|排行|排名|销售额最高|营业收入最高|营收最高|销售额排行|销售额排名"
+            + "|top\\s*\\d+|前\\s*[\\d一二两三四五六七八九十]+";
     private static final Pattern SALES_CATEGORY = Pattern.compile(
             "(?i)(" + CATEGORY_HINT + ")(?:类)?"
                     + "(?=.{0,24}(?:" + RANKING_CUE + "))"
@@ -55,6 +57,12 @@ public final class ReportQuestionSlots {
     );
     private static final Pattern SALES_CATEGORY_EN = Pattern.compile(
             "(?i)\\b(red wines?|white wines?|wines?|beers?|ales?|lagers?|whisk(?:y|ies|ey|eys)|ciders?|snacks?|chips|soft\\s*drinks?|drinks?|beverages?|colas?|cokes?|spirits?|liquor)\\b"
+    );
+    private static final Pattern EXPLICIT_LOOKBACK = Pattern.compile(
+            "(?i)(?:\\d+|[〇零一二两三四五六七八九十百]+)\\s*(?:天|日|周|星期|礼拜|个月)"
+                    + "|\\b(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+                    + "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)"
+                    + "[ -]?(?:days?|weeks?|months?)\\b"
     );
 
     private ReportQuestionSlots() {}
@@ -232,6 +240,11 @@ public final class ReportQuestionSlots {
 
     public static boolean asksWhy(String question) {
         return question != null && question.matches("(?is).*为什么.*");
+    }
+
+    /** True only when the cashier explicitly supplied a lookback length. */
+    public static boolean hasExplicitLookback(String question) {
+        return question != null && EXPLICIT_LOOKBACK.matcher(question).find();
     }
 
     /**

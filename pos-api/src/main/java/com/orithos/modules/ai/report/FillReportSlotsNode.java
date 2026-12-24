@@ -40,6 +40,12 @@ public class FillReportSlotsNode implements NodeAction {
         } else {
             slots.put("category", category);
         }
+        // "Recently" means the default dead-stock window (30 days). A model
+        // sometimes invents 90 days for that word; only an explicit phrase such
+        // as "last 60 days" may change the window.
+        if ("report_dead_stock".equals(intent) && !ReportQuestionSlots.hasExplicitLookback(question)) {
+            slots.remove("days");
+        }
         int defaultDays = "report_dead_stock".equals(intent) ? 30 : 1;
         TenantContext tenant = ReportGraphState.tenant(state);
         ReportPeriodResolver.Window window = periodResolver.resolve(slots, question, defaultDays, AustraliaTime.ZONE);

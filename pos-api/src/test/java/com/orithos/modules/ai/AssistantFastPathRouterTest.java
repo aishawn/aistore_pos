@@ -1039,4 +1039,12 @@ class AssistantFastPathRouterTest {
         assertFalse(AssistantFastPathRouter.isRestrictedRequest("我们门店昨天营业额多少？"));
         assertFalse(AssistantFastPathRouter.isRestrictedRequest("昨天哪款啤酒卖得最多？"));
     }
+
+    @Test
+    void productProfitRankingDoesNotTakeTheYesterdayStoreProfitShortcut() {
+        assertNull(AssistantFastPathRouter.maybeMatch("昨天利润最高的商品是哪款？"));
+        assertNotNull(AssistantFastPathRouter.maybeMatch("昨天毛利多少？"));
+        assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("昨天毛利多少？").intent());
+        assertNull(AssistantFastPathRouter.maybeMatch("Which product had the highest profit yesterday?"));
+    }
 }

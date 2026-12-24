@@ -44,7 +44,8 @@ public final class AssistantFastPathRouter {
                     + "(?:昨天|昨日)(?:的)?(?:销售额|营业额|流水|收入)(?:含|包含)\\s*(?:商品及服务税|gst))[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern YESTERDAY_PROFIT = Pattern.compile(
-            "^(?:(?:what was|what is|what's|show(?: me)?|tell me) (?:our )?(?:gross )?(?:profit|margin) (?:for )?yesterday|"
+            "^(?!.*(?:商品|产品|哪款|哪个|哪些|哪类|品类|最高|排名|排行|员工|门店|products?|items?|most profitable|highest|ranking))"
+                    + "(?:(?:what was|what is|what's|show(?: me)?|tell me) (?:our )?(?:gross )?(?:profit|margin) (?:for )?yesterday|"
                     + "yesterday'?s? (?:gross )?(?:profit|margin)|"
                     + "(?:what were|show(?: me)?) (?:our )?sales and (?:gross )?profit yesterday|"
                     + "昨天.*(?:利润|毛利).*|(?:利润|毛利).*昨天.*)[?.!。！？]*$",

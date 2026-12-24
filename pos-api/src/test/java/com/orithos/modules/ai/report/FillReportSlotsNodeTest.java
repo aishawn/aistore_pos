@@ -69,6 +69,26 @@ class FillReportSlotsNodeTest {
     }
 
     @Test
+    void deadStockRecentlyDefaultsToThirtyDaysEvenWhenModelInventedAWindow() {
+        AiReportQuotaService quotaService = mock(AiReportQuotaService.class);
+        FillReportSlotsNode node = new FillReportSlotsNode(new ReportPeriodResolver(), quotaService);
+        for (String[] sample : new String[][]{
+                {"Which wines have been slow-moving recently?", "90", "30"},
+                {"Which wines were slow-moving in the last 60 days?", "90", "60"}
+        }) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value(anyString())).thenReturn(Optional.empty());
+            when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of("days", sample[1])));
+            when(state.value("question", String.class)).thenReturn(Optional.of(sample[0]));
+            when(state.value("intent", String.class)).thenReturn(Optional.of("report_dead_stock"));
+            Map<String, Object> result = node.apply(state);
+            @SuppressWarnings("unchecked")
+            Map<String, String> slots = (Map<String, String>) result.get("slots");
+            assertEquals(sample[2], slots.get("days"), sample[0]);
+        }
+    }
+
+    @Test
     void yesterdayFollowUpClearsPriorRangeLengthAndKeepsProductFilters() {
         ReportPeriodResolver resolver = new ReportPeriodResolver();
         AiReportQuotaService quotaService = mock(AiReportQuotaService.class);
