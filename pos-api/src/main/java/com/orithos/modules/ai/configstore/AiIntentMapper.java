@@ -10,7 +10,7 @@ public interface AiIntentMapper {
     @Select("SELECT * FROM ai_intent ORDER BY sort_order ASC, id ASC")
     List<AiIntent> findAll();
 
-    @Select("SELECT * FROM ai_intent WHERE enabled = 1 ORDER BY sort_order ASC, id ASC")
+    @Select("SELECT * FROM ai_intent WHERE enabled = TRUE ORDER BY sort_order ASC, id ASC")
     List<AiIntent> findEnabled();
 
     @Select("SELECT * FROM ai_intent WHERE id = #{id}")

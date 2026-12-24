@@ -18,6 +18,17 @@ The assistant therefore uses two distinct responsibilities:
 The model never writes SQL, calls a tool, or supplies report figures. A wrong or
 malformed classification cannot invent a number.
 
+There was also a deployment-level data-load defect behind the bad classifier:
+the live PostgreSQL `ai_intent`, `ai_slot` and `ai_slot_value` tables store
+`enabled` as `BOOLEAN`, while their MyBatis lookups used `enabled = 1`.
+PostgreSQL rejected the comparison, `IntentConfigService.safeList` swallowed the
+exception, and the cached snapshot reported `intents=0, slots=0, slotsValues=0`.
+The classifier prompt therefore advertised no allowed intents. The four config
+mappers now use the portable SQL boolean literal `enabled = TRUE`, and
+`AiConfigMapperSqlTest` guards the annotation SQL. A fresh `POST
+/api/ai/config/reload` (admin) should report the actual seeded counts
+(`intents=18`, `slots=13`, `aiTriggers>33`), not zeros or the built-in fallback.
+
 ## Routing order
 
 `POST /api/ai/assistant` → `PosAssistantGraphService` → `ClassifyQueryNode`.

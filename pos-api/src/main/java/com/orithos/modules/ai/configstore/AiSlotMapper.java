@@ -10,7 +10,7 @@ public interface AiSlotMapper {
     @Select("SELECT * FROM ai_slot ORDER BY sort_order ASC, id ASC")
     List<AiSlot> findAll();
 
-    @Select("SELECT * FROM ai_slot WHERE enabled = 1 ORDER BY sort_order ASC, id ASC")
+    @Select("SELECT * FROM ai_slot WHERE enabled = TRUE ORDER BY sort_order ASC, id ASC")
     List<AiSlot> findEnabled();
 
     @Select("SELECT * FROM ai_slot WHERE id = #{id}")

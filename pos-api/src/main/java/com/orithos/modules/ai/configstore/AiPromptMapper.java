@@ -10,7 +10,7 @@ public interface AiPromptMapper {
     @Select("SELECT * FROM ai_prompt ORDER BY id ASC")
     List<AiPrompt> findAll();
 
-    @Select("SELECT * FROM ai_prompt WHERE code = #{code} AND enabled = 1 LIMIT 1")
+    @Select("SELECT * FROM ai_prompt WHERE code = #{code} AND enabled = TRUE LIMIT 1")
     AiPrompt findEnabledByCode(String code);
 
     @Select("SELECT * FROM ai_prompt WHERE id = #{id}")

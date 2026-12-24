@@ -10,10 +10,10 @@ public interface AiSlotValueMapper {
     @Select("SELECT * FROM ai_slot_value ORDER BY slot_code ASC, sort_order ASC, id ASC")
     List<AiSlotValue> findAll();
 
-    @Select("SELECT * FROM ai_slot_value WHERE enabled = 1 ORDER BY slot_code ASC, sort_order ASC, id ASC")
+    @Select("SELECT * FROM ai_slot_value WHERE enabled = TRUE ORDER BY slot_code ASC, sort_order ASC, id ASC")
     List<AiSlotValue> findEnabled();
 
-    @Select("SELECT * FROM ai_slot_value WHERE slot_code = #{slotCode} AND enabled = 1 "
+    @Select("SELECT * FROM ai_slot_value WHERE slot_code = #{slotCode} AND enabled = TRUE "
             + "ORDER BY sort_order ASC, id ASC")
     List<AiSlotValue> findEnabledBySlot(String slotCode);
 
