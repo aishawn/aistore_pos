@@ -107,7 +107,10 @@ class SampleDataSeederDatabaseSmokeTest {
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sale_item i WHERE i.outlet_id=? AND i.product_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM product p WHERE p.id=i.product_id AND p.outlet_id=i.outlet_id)", Integer.class, outletId));
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sale_payment p WHERE p.outlet_id=? AND NOT EXISTS (SELECT 1 FROM sale s WHERE s.id=p.sale_id AND s.outlet_id=p.outlet_id)", Integer.class, outletId));
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM product_price p WHERE p.outlet_id=? AND p.price IS NULL", Integer.class, outletId));
-                assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM customer WHERE outlet_id=? AND (name NOT LIKE 'Sample customer %' OR code NOT LIKE 'SAMPLE-C-%' OR email IS NOT NULL OR phone IS NOT NULL)", Integer.class, outletId));
+                String customerCodePrefix = "SAMPLE-" + vendorId + "-C-";
+                assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM customer WHERE outlet_id=? AND (name NOT LIKE 'Sample customer %' OR code NOT LIKE ? OR email IS NOT NULL OR phone IS NOT NULL)", Integer.class, outletId, customerCodePrefix + "%"));
+                // This unique code is global, so two tenants must never receive the same sample code.
+                assertEquals(((Number) counts.get("customers")).intValue(), jdbc.queryForObject("SELECT COUNT(DISTINCT code) FROM customer WHERE code LIKE 'SAMPLE-%-C-%'", Integer.class));
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM supplier WHERE outlet_id=? AND (name NOT LIKE 'Sample supplier %' OR business_number IS NOT NULL OR account_number IS NOT NULL OR contact_id IS NOT NULL)", Integer.class, outletId));
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sale WHERE outlet_id=? AND (source_system IS DISTINCT FROM 'sample_seed' OR external_id IS NOT NULL OR source_store_key IS NOT NULL OR invoice_id IS NOT NULL OR note IS NOT NULL OR client_id IS NOT NULL)", Integer.class, outletId));
                 assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sale_payment WHERE outlet_id=? AND (external_payment_id IS NOT NULL OR receipt IS NOT NULL OR meta_data IS NOT NULL)", Integer.class, outletId));

@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
 
@@ -200,7 +201,9 @@ public class SampleDataSeeder {
             long newId = customerIds.get(i);
             customerMap.put(node.get("id").asLong(), newId);
             customerRows.add(new Object[]{
-                    newId, text(node, "name"), text(node, "code"),
+                    // customer.active_code is a GLOBAL unique generated column (not outlet scoped).
+                    // Never reuse the snapshot's code across tenants: namespace it by vendor id.
+                    newId, text(node, "name"), String.format(Locale.ROOT, "SAMPLE-%d-C-%03d", vendorId, i + 1),
                     mapped(customerGroupMap, longNode(node, "customer_group_id")),
                     integer(node, "loyalty_enabled"), decimal(node, "loyalty_rate"),
                     decimal(node, "loyalty_points"), integer(node, "disable_promotions"),
