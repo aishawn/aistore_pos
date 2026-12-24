@@ -14,7 +14,10 @@ export type { OperationsPreview } from "./assistant-operations-constants.ts";
 /** Complete catalogue/history reads have a different latency budget from a model reply. */
 export function assistantRequestTimeoutMs(question: string): number {
   const intent = operationsPreviewIntent(question);
-  return intent === "replenishment" || intent === "opportunities" ? 120_000 : 45_000;
+  if (intent === "replenishment" || intent === "opportunities") return 120_000;
+  if (intent === "sales_week") return 60_000;
+  // Model + report paths can outlast 45s when prefetch and user questions share the backend.
+  return 90_000;
 }
 
 export function assistantTimeoutMessage(question: string): string {
@@ -674,6 +677,11 @@ export async function readOperationsPreview(
     return withThreadId(warm, threadId);
   }
   await awaitOperationsPreviewInflight(intent);
+  const warmedAfterPrefetch = warmOperationsPreviewSnapshot(intent);
+  if (warmedAfterPrefetch && !signal?.aborted) {
+    backgroundRefreshOperationsPreview(OPERATIONS_PREVIEW_CANONICAL[intent], threadId, fetcher);
+    return withThreadId(warmedAfterPrefetch, threadId);
+  }
   const live = await buildLiveOperationsPreview(question, threadId, signal, fetcher);
   if (live.cards?.[0]?.status !== "unavailable") {
     storeOperationsPreviewSnapshot(intent, live);

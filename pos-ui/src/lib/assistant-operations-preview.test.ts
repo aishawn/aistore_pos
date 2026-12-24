@@ -9,6 +9,7 @@ import {
   assistantRequestTimeoutMs,
   assistantTimeoutMessage,
   operationsPreviewIntent,
+  prefetchOperationsPreviewSnapshots,
   readOperationsPreview,
   replenishmentExpectedArrivalDate,
 } from "./assistant-operations-preview.ts";
@@ -22,8 +23,8 @@ test.beforeEach(async () => {
 test("complete replenishment reads have a bounded independent budget and actionable timeout", () => {
   assert.equal(assistantRequestTimeoutMs(question), 120_000);
   assert.equal(assistantRequestTimeoutMs("低库存补货建议"), 120_000);
-  assert.equal(assistantRequestTimeoutMs("Show me this week's sales performance"), 45_000);
-  assert.equal(assistantRequestTimeoutMs("Order 30 cases"), 45_000);
+  assert.equal(assistantRequestTimeoutMs("Show me this week's sales performance"), 60_000);
+  assert.equal(assistantRequestTimeoutMs("Order 30 cases"), 90_000);
   assert.match(assistantTimeoutMessage(question), /No quantities were generated/);
   assert.match(assistantTimeoutMessage(question), /Open Replenishment/);
   assert.doesNotMatch(assistantTimeoutMessage(question), /shorter question|Today's sales/);
@@ -350,6 +351,69 @@ test("cancellation remains cancellation rather than an unavailable result", asyn
   await assert.rejects(readOperationsPreview(question, null, controller.signal, async () => {
     throw new DOMException("aborted", "AbortError");
   }), { name: "AbortError" });
+});
+
+test("waits for session prefetch once and does not repeat the same live read", async () => {
+  for (const intent of ["replenishment", "sales_week", "opportunities"] as const) {
+    await awaitOperationsPreviewInflight(intent);
+  }
+  clearOperationsPreviewSnapshots();
+  let salesFetches = 0;
+  const salesPayload = {
+    data: {
+      source: "orithos_ledger",
+      dataSource: "orithos_ledger",
+      revenue: 100,
+      transactions: 2,
+      from: "2026-11-09",
+      to: "2026-11-12",
+      timeZone: "Australia/Melbourne",
+      reportPeriodFrom: "2026-11-09",
+      reportPeriodTo: "2026-11-12",
+      reportTimeZone: "Australia/Melbourne",
+      reportDataStatus: "available",
+      dataAsOf: "2026-11-13T01:00:00Z",
+      storeScope: "current_authenticated_store",
+    },
+  };
+  const fetcher: typeof fetch = async (url) => {
+    if (String(url).includes("native-overview")) {
+      salesFetches += 1;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      return Response.json(salesPayload);
+    }
+    if (String(url).includes("replenishment-report")) {
+      return Response.json({ data: {
+        top: [], itemsNeedingOrder: 0, dataGapCount: 0, dataGaps: [], coverageDays: 21,
+        dataSource: "orithos_ledger", reportPeriodFrom: "2026-10-01", reportPeriodTo: "2026-11-13",
+        reportTimeZone: "Australia/Melbourne", reportDataStatus: "available",
+      } });
+    }
+    return Response.json({ data: {
+      dataSource: "orithos_ledger", storeScope: "current_authenticated_store",
+      reportPeriodFrom: "2026-11-23", reportPeriodTo: "2026-11-23",
+      reportTimeZone: "Australia/Melbourne", reportDataStatus: "available",
+      sales: { revenue: "$100", transactions: 1, currency: "AUD", reportDataStatus: "available" },
+      replenishment: {
+        reportPeriodFrom: "2026-10-01", reportPeriodTo: "2026-11-23", reportTimeZone: "Australia/Melbourne",
+        coverageDays: 21, itemsNeedingOrder: 0, actionableItemCount: 0, dataGapCount: 0, top: [],
+        reportDataStatus: "available",
+      },
+    } });
+  };
+  prefetchOperationsPreviewSnapshots(undefined, fetcher);
+  const started = Date.now();
+  const result = await readOperationsPreview(
+    "Show me this week's sales performance",
+    "thread-1",
+    undefined,
+    fetcher,
+  );
+  const elapsed = Date.now() - started;
+  assert.ok(elapsed < 40, `expected one blocking sales read, took ${elapsed}ms`);
+  assert.ok(salesFetches >= 1);
+  assert.equal(result?.threadId, "thread-1");
+  assert.equal(result?.cards?.[0].status, "ready");
 });
 
 test("week boundaries use Monday and store timezone across DST and year boundaries", () => {
