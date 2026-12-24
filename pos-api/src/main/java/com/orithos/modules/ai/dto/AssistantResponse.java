@@ -45,5 +45,7 @@ public record AssistantResponse(
         @Schema(description = "Timezone used for report periods.", example = "Australia/Melbourne")
         String reportTimeZone,
         @Schema(description = "Report data status, such as complete or partial.", example = "complete")
-        String reportDataStatus
+        String reportDataStatus,
+        @Schema(description = "Independently answered clauses when one message contains multiple questions.")
+        List<AssistantAnswerPart> parts
 ) {}

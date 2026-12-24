@@ -102,12 +102,12 @@ public class AiAssistantController {
         }
 
         auditService.recordAssistant(tenant, result.intent(), true, elapsedMs(startedAt), request.question(), result.answer());
-        chatHistoryService.appendTurn(tenant, result.threadId(), request.question(), result.intent(),
+        chatHistoryService.appendTurn(tenant, result.threadId(), request.question(), result.continuityIntent(),
                 result.answer(), result.reportId(), result.slots(), result.source(), result.dataAsOf(), result.dataSource(),
                 result.storeScope(), result.reportPeriodFrom(), result.reportPeriodTo(),
                 result.reportTimeZone(), result.reportDataStatus());
-        log.info("AI assistant observed fastPathId={} intent={} source={} llmFallback={} sourceCommit={} runtimeCommit={} writeRequests={}",
-                result.fastPathId(), result.intent(), result.source(), result.llmFallback(),
+        log.info("AI assistant observed fastPathId={} intent={} parts={} source={} llmFallback={} sourceCommit={} runtimeCommit={} writeRequests={}",
+                result.fastPathId(), result.intent(), result.parts().size(), result.source(), result.llmFallback(),
                 sourceCommit, runtimeCommit(), result.writeRequests());
 
         return ApiResult.ok(new AssistantResponse(
@@ -130,7 +130,8 @@ public class AiAssistantController {
                 result.reportPeriodFrom(),
                 result.reportPeriodTo(),
                 result.reportTimeZone(),
-                result.reportDataStatus()
+                result.reportDataStatus(),
+                result.parts()
         ));
     }
 

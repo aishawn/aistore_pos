@@ -97,7 +97,8 @@ class AiAssistantControllerTest {
                 java.util.Map.of(), new com.orithos.modules.ai.dto.UiAction(null, null, null, null),
                 null, 91L, java.util.List.of(), java.util.List.of(), "report_sales", "deterministic", false,
                 "2026-11-12T07:30:00+10:30", "orithos_ledger", "current_authenticated_store",
-                "2026-11-11", "2026-11-11", "Australia/Melbourne", "available");
+                "2026-11-11", "2026-11-11", "Australia/Melbourne", "available",
+                java.util.List.of());
         when(service.ask(eq("What were sales and profit yesterday?"), isNull(), eq(tenant), isNull(),
                 eq("auto"), eq("standard")))
                 .thenReturn(assistantResult);

@@ -1035,6 +1035,30 @@ export interface AssistantCard {
   actionableItemCount?: number | null;
 }
 
+/** One independently answered clause of a compound user message. */
+export interface AssistantAnswerPart {
+  index: number;
+  question: string;
+  intent: string;
+  intentSummary?: string | null;
+  answer: string;
+  slots?: Record<string, string> | null;
+  cards?: AssistantCard[] | null;
+  reportId?: number | null;
+  table?: AssistantReportTable | null;
+  fastPathId?: string | null;
+  source?: string | null;
+  llmFallback?: boolean;
+  failed?: boolean;
+  dataAsOf?: string | null;
+  dataSource?: string | null;
+  storeScope?: string | null;
+  reportPeriodFrom?: string | null;
+  reportPeriodTo?: string | null;
+  reportTimeZone?: string | null;
+  reportDataStatus?: string | null;
+}
+
 export interface AssistantResponse {
   threadId: string;
   intent: string;
@@ -1063,6 +1087,8 @@ export interface AssistantResponse {
   suggestedFollowUps?: string[] | null;
   requiresConfirmation?: boolean;
   actionPreview?: Record<string, unknown> | null;
+  /** Present when one message contained multiple independently answered questions. */
+  parts?: AssistantAnswerPart[] | null;
 }
 
 export interface AiReportSnapshot {

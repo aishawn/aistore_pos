@@ -8,6 +8,7 @@ import com.orithos.config.CorrelationIdContext;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.context.StoreContextPack;
 import com.orithos.modules.ai.context.StoreContextPackAssembler;
+import com.orithos.modules.ai.dto.AssistantAnswerPart;
 import com.orithos.modules.ai.dto.AssistantCard;
 import com.orithos.modules.ai.dto.AssistantCardCta;
 import com.orithos.modules.ai.dto.ReportTable;
@@ -15,6 +16,8 @@ import com.orithos.modules.ai.dto.UiAction;
 import com.orithos.modules.ai.report.AiReportSnapshotService;
 import com.orithos.modules.ai.report.ReportJsonCells;
 import com.orithos.modules.ai.report.TenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -27,7 +30,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Graph-backed NLQ assistant. Bound to {@code app.ai.enabled} (not {@code @ConditionalOnBean})
@@ -36,6 +41,8 @@ import java.util.UUID;
 @Service
 @ConditionalOnProperty(name = "app.ai.enabled", havingValue = "true")
 public class PosAssistantGraphService {
+
+    private static final Logger log = LoggerFactory.getLogger(PosAssistantGraphService.class);
 
     private final CompiledGraph posAssistantGraph;
     private final AiReportSnapshotService snapshotService;
@@ -69,7 +76,22 @@ public class PosAssistantGraphService {
         String history = conversationMemory.formatHistory(effectiveThreadId);
         StoreContextPack pack = contextPackAssembler.assemble(
                 tenant, effectiveThreadId, FollowUpSupport.normalizeSurface(surface));
+        AssistantQuestionDecomposer.Plan plan = AssistantQuestionDecomposer.plan(question);
+        if (!plan.compound()) {
+            return askSingle(question, question, effectiveThreadId, tenant, history, pack, true,
+                    responseLanguage, responseLength);
+        }
+        return askCompound(question, plan, effectiveThreadId, tenant, history, pack,
+                responseLanguage, responseLength);
+    }
 
+    /**
+     * Executes one question against the graph. A compound turn calls this once per clause but
+     * records only one combined conversation turn after all clauses have completed.
+     */
+    private AssistantResult askSingle(String question, String snapshotQuestion, String effectiveThreadId,
+                                      TenantContext tenant, String history, StoreContextPack pack,
+                                      boolean appendConversation, String responseLanguage, String responseLength) {
         RunnableConfig config = RunnableConfig.builder()
                 .threadId(effectiveThreadId)
                 .build();
@@ -129,7 +151,7 @@ public class PosAssistantGraphService {
             String fastPathId = stringValue(data, "fast_path_id");
             String source = stringValue(data, "route_source");
             boolean llmFallback = Boolean.parseBoolean(stringValue(data, "llm_fallback"));
-            Long reportId = snapshotService.save(tenant, intent, question, answer, table, slots);
+            Long reportId = snapshotService.save(tenant, intent, snapshotQuestion, answer, table, slots);
             String dataAsOf = stringValue(data, "report_data_as_of");
             String dataSource = stringValue(data, "report_data_source");
             String storeScope = stringValue(data, "report_store_scope");
@@ -146,8 +168,10 @@ public class PosAssistantGraphService {
                 cards = List.copyOf(combined);
             }
 
-            conversationMemory.append(effectiveThreadId, question, intent, answer, slots);
-            conversationMemory.saveLastSlots(effectiveThreadId, intent, slots);
+            if (appendConversation) {
+                conversationMemory.append(effectiveThreadId, question, intent, answer, slots);
+                conversationMemory.saveLastSlots(effectiveThreadId, intent, slots);
+            }
 
             return new AssistantResult(
                     effectiveThreadId,
@@ -169,11 +193,160 @@ public class PosAssistantGraphService {
                     periodFrom,
                     periodTo,
                     timeZone,
-                    dataStatus
+                    dataStatus,
+                    List.of()
             );
         } finally {
             AssistantTenantContext.clear();
         }
+    }
+
+    /**
+     * Answers each high-confidence clause separately, carries the resolved date and filters into
+     * bare follow-up clauses, and returns one readable answer with structured per-clause results.
+     * Each clause uses the existing routing/report pipeline; no secondary SQL or model answer is
+     * synthesized here.
+     */
+    private AssistantResult askCompound(String originalQuestion, AssistantQuestionDecomposer.Plan plan,
+                                        String effectiveThreadId, TenantContext tenant, String history,
+                                        StoreContextPack pack, String responseLanguage, String responseLength) {
+        List<AssistantAnswerPart> parts = new ArrayList<>();
+        List<AssistantResult> results = new ArrayList<>();
+        List<String> writeRequests = new ArrayList<>();
+        AssistantResult lastSuccessful = null;
+        RuntimeException firstFailure = null;
+        boolean anyLlmFallback = false;
+        for (int i = 0; i < plan.questions().size(); i++) {
+            String clause = plan.questions().get(i);
+            String effectiveQuestion = clause;
+            StoreContextPack partPack = pack;
+            if (lastSuccessful != null) {
+                effectiveQuestion = AssistantQuestionDecomposer.inheritPeriod(
+                        clause, lastSuccessful.reportPeriodFrom(), lastSuccessful.reportPeriodTo());
+                partPack = pack.withContinuity(lastSuccessful.intent(), lastSuccessful.slots());
+            }
+            try {
+                AssistantResult result = askSingle(effectiveQuestion, clause, effectiveThreadId, tenant,
+                        history, partPack, false, responseLanguage, responseLength);
+                results.add(result);
+                lastSuccessful = result;
+                anyLlmFallback |= result.llmFallback();
+                for (String request : result.writeRequests()) {
+                    if (!writeRequests.contains(request)) {
+                        writeRequests.add(request);
+                    }
+                }
+                parts.add(partFrom(i + 1, clause, result));
+            } catch (RuntimeException e) {
+                if (firstFailure == null) {
+                    firstFailure = e;
+                }
+                log.warn("Compound assistant sub-question failed: correlationId={}, index={}, category={}, exceptionType={}",
+                        CorrelationIdContext.current(), i + 1, AiFailureDiagnostics.category(e),
+                        e.getClass().getSimpleName());
+                parts.add(failedPart(i + 1, clause, isChinese(clause)));
+            }
+        }
+        if (results.isEmpty()) {
+            throw firstFailure == null
+                    ? new IllegalStateException("Compound assistant produced no answers")
+                    : firstFailure;
+        }
+
+        boolean chinese = isChinese(originalQuestion);
+        String composedAnswer = combineAnswers(parts, plan.truncated(), chinese);
+        conversationMemory.append(effectiveThreadId, originalQuestion, lastSuccessful.intent(),
+                composedAnswer, lastSuccessful.slots());
+        conversationMemory.saveLastSlots(effectiveThreadId, lastSuccessful.intent(), lastSuccessful.slots());
+
+        return new AssistantResult(
+                effectiveThreadId,
+                "compound",
+                chinese ? "已分别回答 " + plan.questions().size() + " 个问题"
+                        : "Answered " + plan.questions().size() + " questions separately",
+                composedAnswer,
+                lastSuccessful.slots(),
+                null,
+                null,
+                null,
+                List.of(),
+                List.copyOf(writeRequests),
+                "compound_questions",
+                "compound",
+                anyLlmFallback,
+                lastSuccessful.dataAsOf(),
+                commonValue(parts, AssistantAnswerPart::dataSource),
+                commonValue(parts, AssistantAnswerPart::storeScope),
+                commonValue(parts, AssistantAnswerPart::reportPeriodFrom),
+                commonValue(parts, AssistantAnswerPart::reportPeriodTo),
+                commonValue(parts, AssistantAnswerPart::reportTimeZone),
+                combinedDataStatus(parts),
+                List.copyOf(parts)
+        );
+    }
+
+    private static AssistantAnswerPart partFrom(int index, String question, AssistantResult result) {
+        return new AssistantAnswerPart(index, question, result.intent(), result.intentSummary(),
+                result.answer(), result.slots(), result.cards(), result.reportId(), result.table(),
+                result.fastPathId(), result.source(), result.llmFallback(), false,
+                result.dataAsOf(), result.dataSource(), result.storeScope(),
+                result.reportPeriodFrom(), result.reportPeriodTo(), result.reportTimeZone(),
+                result.reportDataStatus());
+    }
+
+    private static AssistantAnswerPart failedPart(int index, String question, boolean chinese) {
+        return new AssistantAnswerPart(index, question, "unavailable",
+                chinese ? "这个问题暂时无法查询" : "This question is temporarily unavailable",
+                chinese ? "这个问题暂时无法查询，请稍后单独重试。"
+                        : "This question could not be answered right now. Please try it separately in a moment.",
+                Map.of(), List.of(), null, null, "compound_part_unavailable", "unavailable",
+                false, true, null, null, null, null, null, null, "unavailable");
+    }
+
+    static String combineAnswers(List<AssistantAnswerPart> parts, boolean truncated, boolean chinese) {
+        StringBuilder answer = new StringBuilder();
+        for (AssistantAnswerPart part : parts) {
+            if (answer.length() > 0) {
+                answer.append("\n\n");
+            }
+            answer.append(part.index()).append(". ").append(part.question()).append('\n')
+                    .append(part.answer() == null ? "" : part.answer().trim());
+        }
+        if (truncated) {
+            answer.append("\n\n").append(chinese
+                    ? "一次最多回答 " + AssistantQuestionDecomposer.MAX_QUESTIONS
+                    + " 个问题；其余问题请分开询问。"
+                    : "I can answer up to " + AssistantQuestionDecomposer.MAX_QUESTIONS
+                    + " questions at once; please ask any remaining questions separately.");
+        }
+        return answer.toString();
+    }
+
+    private static <T> T commonValue(List<AssistantAnswerPart> parts,
+                                     Function<AssistantAnswerPart, T> getter) {
+        T common = null;
+        boolean seen = false;
+        for (AssistantAnswerPart part : parts) {
+            if (part.failed()) {
+                continue;
+            }
+            T value = getter.apply(part);
+            if (!seen) {
+                common = value;
+                seen = true;
+            } else if (!Objects.equals(common, value)) {
+                return null;
+            }
+        }
+        return common;
+    }
+
+    private static String combinedDataStatus(List<AssistantAnswerPart> parts) {
+        if (parts.stream().anyMatch(AssistantAnswerPart::failed)) {
+            return "incomplete";
+        }
+        String common = commonValue(parts, AssistantAnswerPart::reportDataStatus);
+        return common == null ? "incomplete" : common;
     }
 
     private static ReportTable tableFrom(Map<String, Object> data) {
@@ -633,6 +806,22 @@ public class PosAssistantGraphService {
             String reportPeriodFrom,
             String reportPeriodTo,
             String reportTimeZone,
-            String reportDataStatus
-    ) {}
+            String reportDataStatus,
+            List<AssistantAnswerPart> parts
+    ) {
+        public AssistantResult {
+            parts = parts == null ? List.of() : List.copyOf(parts);
+        }
+
+        /** Intent that should anchor the next ordinary conversational follow-up. */
+        public String continuityIntent() {
+            for (int i = parts.size() - 1; i >= 0; i--) {
+                AssistantAnswerPart part = parts.get(i);
+                if (!part.failed() && part.intent() != null && !part.intent().isBlank()) {
+                    return part.intent();
+                }
+            }
+            return intent;
+        }
+    }
 }

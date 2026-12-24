@@ -69,4 +69,13 @@ public record StoreContextPack(
         sb.append("- Never invent sales, stock, or prices; use tools or report intents.\n");
         return sb.toString().trim();
     }
+
+    /**
+     * Reuses this trusted store pack for the next clause of a compound turn, with the
+     * preceding clause's resolved intent/slots as the conversational anchor.
+     */
+    public StoreContextPack withContinuity(String nextIntent, Map<String, String> nextSlots) {
+        return new StoreContextPack(vendorId, outletId, storeName, subdomain, businessTimezone,
+                canQueryReport, canQueryCost, nextIntent, nextSlots, lexiconHints, surface);
+    }
 }
