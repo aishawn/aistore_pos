@@ -60,7 +60,9 @@ export function ReplenishmentBriefCard({
 }: ReplenishmentBriefCardProps) {
   const zh = view.chinese;
   const { provenance, quality, items } = view;
+  const [qualityOpen, setQualityOpen] = useState(false);
   const [dataNotesOpen, setDataNotesOpen] = useState(false);
+  const qualityId = useId();
   const dataNotesId = useId();
   const range = formatReplenishmentRange(provenance.periodFrom, provenance.periodTo, zh);
   const timeZoneLabel = replenishmentTimeZoneLabel(provenance.timeZone, zh);
@@ -212,10 +214,15 @@ export function ReplenishmentBriefCard({
                           </li>
                         ) : null}
                       </ul>
-                    </div>
-                    {quality.excluded.length > 0 || quality.action || secondaryActions.length > 0 ? (
-                      <details className="group mt-0.5">
-                        <summary className="inline-flex min-h-9 cursor-pointer list-none items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--oh-primary)] outline-none transition-colors hover:text-[var(--oh-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--brand-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--brand-warning-tint)] motion-reduce:transition-none sm:min-h-8 [&::-webkit-details-marker]:hidden">
+                      {quality.excluded.length > 0 || quality.action || secondaryActions.length > 0 ? (
+                        <button
+                          type="button"
+                          data-replenishment-gaps
+                          aria-expanded={qualityOpen}
+                          aria-controls={qualityId}
+                          onClick={() => setQualityOpen((open) => !open)}
+                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--oh-primary)] outline-none transition-colors hover:text-[var(--oh-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--brand-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--brand-warning-tint)] motion-reduce:transition-none sm:ml-auto sm:min-h-8"
+                        >
                           {quality.excluded.length > 0
                             ? zh
                               ? `查看缺口与处理建议（${quality.excluded.length} 项示例）`
@@ -224,11 +231,14 @@ export function ReplenishmentBriefCard({
                           <ChevronDown
                             size={15}
                             strokeWidth={1.9}
-                            className="transition-transform group-open:rotate-180 motion-reduce:transition-none"
+                            className={cn("transition-transform motion-reduce:transition-none", qualityOpen && "rotate-180")}
                             aria-hidden="true"
                           />
-                        </summary>
-                        <div className="mb-1 space-y-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/85 px-3.5 py-3">
+                        </button>
+                      ) : null}
+                    </div>
+                    {qualityOpen ? (
+                        <div id={qualityId} className="mt-2 w-full space-y-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/85 px-3.5 py-3">
                           <div className="space-y-1 text-[13px] leading-5">
                             <p className="text-[var(--oh-text-secondary)]">{quality.note}</p>
                             {quality.action ? <p className="text-[var(--oh-text)]">{quality.action}</p> : null}
@@ -268,7 +278,6 @@ export function ReplenishmentBriefCard({
                             </div>
                           ) : null}
                         </div>
-                      </details>
                     ) : null}
                   </>
                 ) : (
@@ -302,7 +311,7 @@ export function ReplenishmentBriefCard({
                 return (
                   <li
                     key={`${item.name}-${index}`}
-                    className="grid grid-cols-1 items-center gap-2.5 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6"
+                    className="grid grid-cols-1 items-center gap-2.5 px-4 py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-6 sm:py-2"
                   >
                     <div className="flex min-w-0 items-start gap-3">
                       <span

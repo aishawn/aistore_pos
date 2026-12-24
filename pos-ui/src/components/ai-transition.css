@@ -236,6 +236,15 @@
   background: transparent;
   color: var(--oh-text);
 }
+.dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-gaps] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--brand-link);
+}
+.dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-gaps]:hover {
+  background: transparent;
+  color: var(--brand-orange);
+}
 .dark .ai-assistant-shell [class~="bg-[#eaf1ff]"] {
   background: var(--brand-info-tint);
   color: var(--brand-info);

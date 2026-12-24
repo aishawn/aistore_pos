@@ -178,9 +178,11 @@ test("caveat details and source methodology expand on demand", async ({ page }) 
   await mockAssistant(page);
   const brief = await sendQuestion(page);
   const excludedName = "FARM/UN YGT GRK STYL 500G";
-  const exclusionSummary = brief.locator("summary").filter({ hasText: "查看缺口与处理建议（3 项示例）" });
+  const exclusionButton = brief.getByRole("button", { name: "查看缺口与处理建议（3 项示例）" });
   await expect(brief.getByText(excludedName, { exact: true })).toBeHidden();
-  await exclusionSummary.click();
+  await expect(exclusionButton).toHaveAttribute("aria-expanded", "false");
+  await exclusionButton.click();
+  await expect(exclusionButton).toHaveAttribute("aria-expanded", "true");
   await expect(brief.getByText(excludedName, { exact: true })).toBeVisible();
   await expect(brief.getByText("供应商资料不可用", { exact: true }).first()).toBeVisible();
   await expect(brief).toContainText("请更新库存记录并补齐供应商资料后重试。另有 1 项缺少有效采购成本，请补齐成本记录。");
@@ -262,22 +264,24 @@ test("the dark palette retains distinct surfaces and readable primary figures", 
     const style = getComputedStyle(element);
     const figure = getComputedStyle(element.querySelector("strong")!);
     const cta = getComputedStyle(element.querySelector("header button")!);
-    const secondary = getComputedStyle(element.querySelector('[role="note"] [role="group"] button')!);
     const notes = getComputedStyle(element.querySelector("[data-replenishment-notes]")!);
+    const gaps = getComputedStyle(element.querySelector("[data-replenishment-gaps]")!);
     return {
       surface: style.backgroundColor,
       text: figure.color,
       buttonBg: cta.backgroundColor,
       buttonText: cta.color,
-      secondaryBg: secondary.backgroundColor,
-      secondaryText: secondary.color,
       notesBg: notes.backgroundColor,
+      gapsBg: gaps.backgroundColor,
     };
   });
   expect(palette.surface).not.toBe("rgb(255, 255, 255)");
   expect(palette.text).not.toBe("rgb(0, 0, 0)");
   expect(palette.buttonBg).toBe("rgb(253, 186, 140)");
-  expect(palette.secondaryBg).toBe("rgba(0, 0, 0, 0)");
   expect(palette.notesBg).toBe("rgba(0, 0, 0, 0)");
+  expect(palette.gapsBg).toBe("rgba(0, 0, 0, 0)");
   await saveEvidence(page, "desktop-dark.png");
+  await brief.getByRole("button", { name: "查看缺口与处理建议（3 项示例）" }).click();
+  const secondaryBg = await brief.locator("[data-replenishment-secondary]").first().evaluate((element) => getComputedStyle(element).backgroundColor);
+  expect(secondaryBg).toBe("rgba(0, 0, 0, 0)");
 });
