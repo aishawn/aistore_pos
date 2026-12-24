@@ -498,9 +498,9 @@ public class SampleDataSeeder {
                 "ai_forecast_target_exclusion", "ai_forecast_trading_closure", "ai_gateway_usage",
                 "ai_manager_daily_brief_event", "ai_manager_daily_brief", "ai_replenishment_approval",
                 "ai_replenishment_draft", "ai_replenishment_mark", "ai_report_audit", "ai_report_snapshot",
-                "ai_rpt_customer_sale", "ai_rpt_inventory", "ai_rpt_inventory_cost", "ai_rpt_product",
-                "ai_rpt_product_barcode", "ai_rpt_product_core", "ai_rpt_product_count", "ai_rpt_sale_item",
                 "ai_sommelier_feedback")) {
+            // ai_rpt_* are read-only reporting views over the ledger; deleting their
+            // base rows above is sufficient and DELETE on the views is not portable.
             jdbc.update("DELETE FROM " + table + " WHERE outlet_id = ?", outletId);
         }
         // Child rows first. Each table is scoped by outlet_id (the tenant boundary);
