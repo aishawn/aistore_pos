@@ -2,42 +2,43 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Download, FileUp, LoaderCircle, Trash2 } from "lucide-react";
+import { AlertCircle, Download, FileUp, LoaderCircle, RotateCcw } from "lucide-react";
 import { SettingsPage } from "@/components/admin/SettingsPage";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { exportStoreProductsCsv } from "@/lib/product-export";
 
+type SampleCounts = {
+  products: number;
+  sales: number;
+  customers: number;
+  suppliers: number;
+};
+
 type SampleDataStatus = {
-  dummyDataRequested: boolean;
-  sampleDataClearedAt: string | null;
-  state: "never_seeded" | "active" | "cleared" | string;
-  demoProductCount: number;
-  demoCustomerCount: number;
-  demoOrderCount: number;
-  nonDemoPaidOrderCount: number;
-  canPurge: boolean;
-  archiveOnly: boolean;
+  initialDataMode: "sample" | "import" | "empty" | string;
+  state: "active" | "failed" | "not_seeded" | "import_pending" | "empty" | string;
+  canReset: boolean;
   confirmPhrase: string;
+  outletId?: number;
+  datasetKey?: string | null;
+  datasetVersion?: string | null;
+  sourceStoreKey?: string | null;
+  seededAt?: string | null;
+  lastError?: string | null;
+  stats?: {
+    datasetVersion?: string;
+    sourceStoreKey?: string;
+    windowDays?: number;
+    counts?: Record<string, number>;
+  } | null;
+  currentCounts?: SampleCounts | null;
 };
 
-type PurgeResult = {
-  state: string;
-  archiveOnly: boolean;
-  productsArchived: number;
-  customersArchived: number;
-  sessionsClosed: number;
-  demoOrderCount: number;
-  sampleDataClearedAt: string | null;
-  message?: string;
-  idempotent?: boolean;
-};
-
-function stateLabel(state: string) {
-  if (state === "active") return "Sample data is active";
-  if (state === "cleared") return "Sample data removed";
-  if (state === "unavailable") return "Sample data is unavailable until Orithos is ready";
-  return "No sample data";
+function modeLabel(mode: string) {
+  if (mode === "sample") return "Sample data";
+  if (mode === "import") return "Import your POS data";
+  return "Start empty";
 }
 
 export default function SettingsDataPage() {
@@ -47,7 +48,7 @@ export default function SettingsDataPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState("");
-  const [purging, setPurging] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [exportBusy, setExportBusy] = useState(false);
 
@@ -55,11 +56,10 @@ export default function SettingsDataPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.get<SampleDataStatus>("/api/tenant/sample-data/status");
-      setStatus(data);
+      setStatus(await api.get<SampleDataStatus>("/api/tenant/sample-data/status"));
     } catch (cause) {
       setStatus(null);
-      setError(cause instanceof ApiError ? cause.message : "Could not load sample data status.");
+      setError(cause instanceof ApiError ? cause.message : "Could not load initial data status.");
     } finally {
       setLoading(false);
     }
@@ -69,23 +69,22 @@ export default function SettingsDataPage() {
     void load();
   }, [load]);
 
-  async function purge() {
-    if (!status?.canPurge || !isAdmin) return;
-    setPurging(true);
+  async function resetSample() {
+    if (!status?.canReset || !isAdmin || resetting) return;
+    setResetting(true);
     setError(null);
     setNotice(null);
     try {
-      const result = await api.post<PurgeResult>("/api/tenant/sample-data/purge", {
+      const result = await api.post<SampleDataStatus>("/api/tenant/sample-data/reset", {
         confirmation: confirm,
       });
+      setStatus(result);
       setConfirm("");
-      setNotice(result.message
-        || `Archived ${result.productsArchived} DEMO products and ${result.customersArchived} DEMO customers.`);
-      await load();
+      setNotice("Sample data was restored to the baseline for this outlet.");
     } catch (cause) {
-      setError(cause instanceof ApiError ? cause.message : "Could not remove sample data.");
+      setError(cause instanceof ApiError ? cause.message : "Could not restore sample data.");
     } finally {
-      setPurging(false);
+      setResetting(false);
     }
   }
 
@@ -100,6 +99,10 @@ export default function SettingsDataPage() {
       setExportBusy(false);
     }
   }
+
+  const counts = status?.currentCounts;
+  const phraseMatches = Boolean(status?.confirmPhrase)
+    && confirm.trim().toUpperCase() === status?.confirmPhrase.toUpperCase();
 
   return (
     <SettingsPage title="Data" activeHref="/settings/data">
@@ -120,62 +123,124 @@ export default function SettingsDataPage() {
         )}
 
         <section className="rounded-lg border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)]">
-          <h2 className="text-base font-semibold text-[var(--oh-text)]">Sample data</h2>
+          <h2 className="text-base font-semibold text-[var(--oh-text)]">Starting data</h2>
           <p className="mt-1 text-sm text-[var(--oh-muted)]">
-            Remove DEMO catalogue, customers, and open demo registers. Company, outlets, registers, and tax stay in place.
-            Demo seed orders stay in Orithos but are excluded from live Overview metrics after removal.
+            How this store was set up. Sample data is drawn from a reviewed Orithos retail catalogue with names and
+            contact details replaced. It is ordinary store data: you can edit, sell, adjust and delete it.
           </p>
           {loading ? (
-              <p role="status" aria-live="polite" aria-busy="true" className="mt-4 inline-flex items-center gap-2 text-sm text-[var(--oh-muted)]">
-              <LoaderCircle size={16} className="animate-spin" /> Checking sample data…
+            <p role="status" aria-live="polite" aria-busy="true" className="mt-4 inline-flex items-center gap-2 text-sm text-[var(--oh-muted)]">
+              <LoaderCircle size={16} className="animate-spin" /> Checking starting data…
             </p>
           ) : status ? (
             <div className="mt-4 space-y-3">
-              <p className="text-sm font-semibold text-[var(--oh-text)]">{stateLabel(status.state)}</p>
-              {status.state === "unavailable" && (
-                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                  Orithos is still provisioning this store, or provisioning failed. Sample data cleanup becomes available after the store is connected.
-                </p>
+              <p className="text-sm font-semibold text-[var(--oh-text)]">{modeLabel(status.initialDataMode)}</p>
+
+              {status.state === "active" && (
+                <>
+                  <p className="text-sm text-[var(--oh-text-secondary)]">
+                    Sample data is active in your first outlet. It was produced from an anonymous snapshot derived
+                    from real Orithos retail data, and is not linked to any live store or Shopfront sync.
+                  </p>
+                  {counts && (
+                    <ul className="grid gap-1 text-sm text-[var(--oh-text-secondary)] sm:grid-cols-2">
+                      <li>Products: {counts.products}</li>
+                      <li>Sales: {counts.sales}</li>
+                      <li>Sample customers: {counts.customers}</li>
+                      <li>Sample suppliers: {counts.suppliers}</li>
+                    </ul>
+                  )}
+                  <p className="text-xs text-[var(--oh-muted)]">
+                    Snapshot {status.datasetVersion || status.stats?.datasetVersion || "—"} · source {status.sourceStoreKey || status.stats?.sourceStoreKey || "—"}
+                    {status.seededAt ? ` · seeded ${status.seededAt}` : ""}
+                  </p>
+                  {status.stats?.windowDays ? (
+                    <p className="text-xs text-[var(--oh-muted)]">
+                      Includes the latest {status.stats.windowDays} days of sales from the snapshot, shifted to your setup date.
+                    </p>
+                  ) : null}
+                </>
               )}
-              <ul className="grid gap-1 text-sm text-[var(--oh-text-secondary)] sm:grid-cols-2">
-                <li>DEMO products: {status.demoProductCount}</li>
-                <li>DEMO customers: {status.demoCustomerCount}</li>
-                <li>Demo seed orders: {status.demoOrderCount}</li>
-                <li>Real paid orders: {status.nonDemoPaidOrderCount}</li>
-              </ul>
-              {status.sampleDataClearedAt && (
-                <p className="text-xs text-[var(--oh-muted)]">Cleared at {status.sampleDataClearedAt} (UTC).</p>
-              )}
-              {status.archiveOnly && status.canPurge && (
-                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                  This store already has real sales. Removal archives DEMO products and customers only; live metrics will exclude demo seed orders.
-                </p>
-              )}
-              {status.canPurge && isAdmin ? (
-                <div className="space-y-2 border-t border-[var(--oh-border)] pt-3">
-                  <label className="block text-sm text-[var(--oh-text)]">
-                    Type <span className="font-semibold">{status.confirmPhrase}</span> to confirm
-                    <input
-                      value={confirm}
-                      onChange={(event) => setConfirm(event.target.value)}
-                      className="mt-1 h-11 w-full rounded-md border border-[var(--oh-border)] px-3 text-sm outline-none focus:border-[var(--oh-primary)]"
-                      autoComplete="off"
-                      spellCheck={false}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => void purge()}
-                    disabled={purging || confirm.trim().toUpperCase() !== status.confirmPhrase}
-                    className="inline-flex min-h-11 items-center gap-2 rounded-md border border-red-300 bg-red-50 px-4 text-sm font-semibold text-red-900 hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {purging ? <LoaderCircle size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                    Remove sample data
-                  </button>
+
+              {(status.state === "queued" || status.state === "running") && (
+                <div className="space-y-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]">
+                  <p className="inline-flex items-center gap-2 font-medium text-[var(--oh-text)]">
+                    <LoaderCircle size={16} className="animate-spin" /> Sample data is being prepared…
+                  </p>
+                  <p>This usually takes under a minute. Refresh this page or open the preparation screen to see when it is ready.</p>
+                  <Link href="/onboarding/sample" className="inline-flex font-semibold text-[var(--oh-primary)] underline underline-offset-2">
+                    Open preparation status
+                  </Link>
                 </div>
-              ) : status.canPurge && !isAdmin ? (
-                <p className="text-sm text-[var(--oh-muted)]">Only a store admin can remove sample data.</p>
-              ) : null}
+              )}
+
+              {status.state === "failed" && (
+                <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  <p className="font-medium">We could not finish creating the sample data. Your store and sign-in still work.</p>
+                  {status.lastError && <p className="mt-1 break-words text-xs opacity-80">{status.lastError}</p>}
+                  <p className="mt-1 text-xs">Use &ldquo;Restore sample baseline&rdquo; below to try again, or contact support.</p>
+                </div>
+              )}
+
+              {status.state === "not_seeded" && (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  Sample data was selected for this store but has not been created yet. Contact support if this persists.
+                </p>
+              )}
+
+              {status.state === "import_pending" && (
+                <div className="space-y-2 text-sm text-[var(--oh-text-secondary)]">
+                  <p>You chose to bring your own POS data. This store starts empty so your real products, stock and sales are not mixed with sample records.</p>
+                  <Link href="/onboarding/import" className="inline-flex min-h-11 items-center rounded-md bg-[var(--oh-primary)] px-4 font-semibold text-white hover:bg-[var(--oh-primary-hover)]">
+                    Continue to import data
+                  </Link>
+                </div>
+              )}
+
+              {status.state === "empty" && (
+                <div className="space-y-2 text-sm text-[var(--oh-text-secondary)]">
+                  <p>This store started without sample data. You can import your catalogue from a file or connect a data source.</p>
+                  <Link href="/onboarding/import" className="font-semibold text-[var(--oh-primary)] underline underline-offset-2">
+                    See data import options
+                  </Link>
+                </div>
+              )}
+
+              {status.canReset && (
+                <div className="space-y-3 border-t border-[var(--oh-border)] pt-3">
+                  <h3 className="text-sm font-semibold text-[var(--oh-text)]">Restore sample baseline</h3>
+                  <p className="text-sm text-amber-900">
+                    This <strong>permanently deletes all catalogue, stock, sales, customers, suppliers, categories and
+                    payment methods in the sample outlet</strong>, including any changes or new records you made there,
+                    then recreates the original sample snapshot. Other outlets, users and settings are kept.
+                  </p>
+                  {isAdmin ? (
+                    <div className="space-y-2">
+                      <label className="block text-sm text-[var(--oh-text)]">
+                        Type <span className="font-semibold">{status.confirmPhrase}</span> to confirm
+                        <input
+                          value={confirm}
+                          onChange={(event) => setConfirm(event.target.value)}
+                          className="mt-1 h-11 w-full max-w-md rounded-md border border-[var(--oh-border)] px-3 text-sm outline-none focus:border-[var(--oh-primary)]"
+                          autoComplete="off"
+                          spellCheck={false}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void resetSample()}
+                        disabled={resetting || !phraseMatches}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-md border border-red-300 bg-red-50 px-4 text-sm font-semibold text-red-900 hover:bg-red-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {resetting ? <LoaderCircle size={16} className="animate-spin" /> : <RotateCcw size={16} />}
+                        {resetting ? "Restoring…" : "Restore sample baseline"}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-[var(--oh-muted)]">Only a store administrator can restore the sample baseline.</p>
+                  )}
+                </div>
+              )}
             </div>
           ) : null}
         </section>
@@ -215,7 +280,7 @@ export default function SettingsDataPage() {
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Next steps</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--oh-text-secondary)]">
             <li>Load opening stock with an Orithos receipt or stock adjustment after import.</li>
-            <li>Create customers in Customers as needed (CSV import for partners comes later).</li>
+            <li>Connect your current POS in Settings → Integrations, or import a catalogue file above.</li>
             <li>Trial teardown from the platform console deletes the store host; it does not wipe the Orithos company rows.</li>
           </ul>
         </section>

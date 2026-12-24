@@ -24,13 +24,16 @@ public class PublicSignupController {
     private final TenantProvisionService provisionService;
     private final SignupRateLimiter rateLimiter;
     private final TenantProperties tenantProperties;
+    private final TenantSampleDataService tenantSampleDataService;
 
     public PublicSignupController(TenantProvisionService provisionService,
                                   SignupRateLimiter rateLimiter,
-                                  TenantProperties tenantProperties) {
+                                  TenantProperties tenantProperties,
+                                  TenantSampleDataService tenantSampleDataService) {
         this.provisionService = provisionService;
         this.rateLimiter = rateLimiter;
         this.tenantProperties = tenantProperties;
+        this.tenantSampleDataService = tenantSampleDataService;
     }
 
     public record SignupRequest(
@@ -50,8 +53,10 @@ public class PublicSignupController {
             String phone,
             @Schema(description = "Initial outlets to provision.")
             List<TenantProvisionService.OutletSpec> outlets,
-            @Schema(description = "Whether to provision sample/dummy data.", example = "false")
+            @Schema(description = "Legacy boolean sample flag. New clients use initialDataMode.", example = "false")
             Boolean dummyData,
+            @Schema(description = "Starting data choice: sample (anonymous snapshot demo), import (empty then guided POS data import) or empty.", example = "sample")
+            String initialDataMode,
             @Schema(description = "Signup intent. AI creates an AI-only workspace with the existing POS as source of truth; omitted/POS keeps the existing full POS trial.", example = "AI")
             String intent
     ) {}
@@ -76,6 +81,10 @@ public class PublicSignupController {
                                                  HttpServletRequest request) {
         rateLimiter.checkSignup(clientIp(request));
         SignupIntent signupIntent = SignupIntent.parse(req.intent());
+        TenantInitialDataMode initialMode = TenantInitialDataMode.resolve(req.initialDataMode(), req.dummyData());
+        if (signupIntent.isAiOnly() && initialMode == TenantInitialDataMode.SAMPLE) {
+            initialMode = TenantInitialDataMode.EMPTY;
+        }
         TenantProvisionService.ProvisionResult result = provisionService.provision(
                 new TenantProvisionService.ProvisionRequest(
                         req.organisationName(),
@@ -88,8 +97,9 @@ public class PublicSignupController {
                         null,
                         req.outlets(),
                         req.dummyData(),
-                        signupIntent));
-        boolean seedDummy = !signupIntent.isAiOnly() && Boolean.TRUE.equals(req.dummyData());
+                        signupIntent,
+                        initialMode));
+        boolean seedDummy = initialMode == TenantInitialDataMode.SAMPLE;
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("vendorId", result.vendorId());
         body.put("subdomain", result.subdomain());
@@ -100,6 +110,29 @@ public class PublicSignupController {
         body.put("dummyData", seedDummy);
         body.put("outletCount", req.outlets() == null || req.outlets().isEmpty() ? 1 : req.outlets().size());
         body.put("workspaceMode", result.workspaceMode());
+        body.put("initialDataMode", initialMode.wireValue());
+
+        String nextPath = "/dashboard";
+        if (seedDummy) {
+            // Provisioning has already committed. Bulk loading runs on a background
+            // lane; signup returns immediately and the onboarding page polls status.
+            Map<String, Object> sample = tenantSampleDataService.enqueueSeedForNewTenant(
+                    result.vendorId(), result.outletId(), result.userId());
+            Object state = sample.get("state");
+            body.put("initialDataStatus", state);
+            body.put("initialData", sample);
+            if ("failed".equals(state)) {
+                nextPath = "/settings/data";
+            } else if (!"active".equals(state)) {
+                nextPath = "/onboarding/sample";
+            }
+        } else if (initialMode == TenantInitialDataMode.IMPORT) {
+            body.put("initialDataStatus", "pending_import");
+            nextPath = "/onboarding/import";
+        } else {
+            body.put("initialDataStatus", "empty");
+        }
+        body.put("nextPath", nextPath);
         return ApiResult.ok(body);
     }
 

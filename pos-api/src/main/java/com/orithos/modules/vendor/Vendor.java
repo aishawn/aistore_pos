@@ -21,4 +21,6 @@ public class Vendor {
     private String r2Prefix;
     private Boolean dummyDataRequested;
     private LocalDateTime sampleDataClearedAt;
+    /** sample | import | empty — chosen when the SaaS store is provisioned. */
+    private String initialDataMode;
 }

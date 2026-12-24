@@ -100,6 +100,7 @@ class TenantProvisionServiceAiOnlyTest {
         ArgumentCaptor<Vendor> vendor = ArgumentCaptor.forClass(Vendor.class);
         verify(vendors).insert(vendor.capture());
         assertFalse(vendor.getValue().getDummyDataRequested());
+        assertEquals("empty", vendor.getValue().getInitialDataMode());
         // The legacy lifecycle flag can still say trial; workspace mode is separate.
         assertEquals("trial", vendor.getValue().getStatus());
 
@@ -140,5 +141,37 @@ class TenantProvisionServiceAiOnlyTest {
         verify(taxRates, times(1)).insert(any());
         verify(paymentMethods, times(1)).insert(any());
         verify(registers, times(2)).insert(any());
+    }
+
+    @Test
+    void sampleModeAndItsLegacyBooleanArePersistedForANewPosStore() {
+        service.provision(req(null, true, null));
+
+        ArgumentCaptor<Vendor> vendor = ArgumentCaptor.forClass(Vendor.class);
+        verify(vendors).insert(vendor.capture());
+        assertTrue(vendor.getValue().getDummyDataRequested());
+        assertEquals("sample", vendor.getValue().getInitialDataMode());
+
+        service.provision(new TenantProvisionService.ProvisionRequest(
+                "Import Cellars", "import-cellars", "Import Owner", "owner2", "owner2@acme.test",
+                "password123", null, null, null, false, null, TenantInitialDataMode.IMPORT));
+        verify(vendors, times(2)).insert(vendor.capture());
+        assertFalse(vendor.getValue().getDummyDataRequested());
+        assertEquals("import", vendor.getValue().getInitialDataMode());
+    }
+
+    @Test
+    void initialDataModeParserAcceptsWireValuesAndLegacyInputs() {
+        assertEquals(TenantInitialDataMode.SAMPLE, TenantInitialDataMode.resolve("sample", false));
+        assertEquals(TenantInitialDataMode.IMPORT, TenantInitialDataMode.resolve("import", true));
+        assertEquals(TenantInitialDataMode.EMPTY, TenantInitialDataMode.resolve("empty", true));
+        assertEquals(TenantInitialDataMode.SAMPLE, TenantInitialDataMode.resolve(null, true));
+        assertEquals(TenantInitialDataMode.EMPTY, TenantInitialDataMode.resolve(null, false));
+        try {
+            TenantInitialDataMode.parse("copy-live-data");
+            throw new AssertionError("expected invalid mode rejection");
+        } catch (com.orithos.common.BusinessException expected) {
+            assertTrue(expected.getMessage().contains("initialDataMode"));
+        }
     }
 }

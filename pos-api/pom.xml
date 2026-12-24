@@ -88,7 +88,7 @@
     <dependency>
       <groupId>org.postgresql</groupId>
       <artifactId>postgresql</artifactId>
-      <scope>runtime</scope>
+      <!-- Compile scope is required for the COPY bulk-load API used by sample seeding. -->
     </dependency>
 
     <dependency>

@@ -48,9 +48,9 @@ public interface VendorMapper {
 
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("""
-            INSERT INTO vendor (name, subdomain, status, url, contact_name, trial_ends_at, outlet_id, dummy_data_requested)
+            INSERT INTO vendor (name, subdomain, status, url, contact_name, trial_ends_at, outlet_id, dummy_data_requested, initial_data_mode)
             VALUES (#{name}, #{subdomain}, #{status}, #{url}, #{contactName}, #{trialEndsAt}, #{outletId},
-                    CASE WHEN #{dummyDataRequested} THEN 1 ELSE 0 END)
+                    CASE WHEN #{dummyDataRequested} THEN 1 ELSE 0 END, COALESCE(#{initialDataMode,jdbcType=VARCHAR}, 'empty'))
             """)
     int insert(Vendor vendor);
 

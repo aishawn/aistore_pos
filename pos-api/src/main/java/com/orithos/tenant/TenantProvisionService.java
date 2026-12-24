@@ -82,8 +82,17 @@ public class TenantProvisionService {
             Integer trialDays,
             List<OutletSpec> outlets,
             Boolean dummyData,
-            SignupIntent intent
-    ) {}
+            SignupIntent intent,
+            TenantInitialDataMode initialDataMode
+    ) {
+        /** Legacy constructor kept for callers that only know the boolean dummy flag. */
+        public ProvisionRequest(String organisationName, String subdomain, String ownerName, String username,
+                                String email, String password, String phone, Integer trialDays,
+                                List<OutletSpec> outlets, Boolean dummyData, SignupIntent intent) {
+            this(organisationName, subdomain, ownerName, username, email, password, phone, trialDays, outlets,
+                    dummyData, intent, null);
+        }
+    }
 
     public record OutletSpec(
             @io.swagger.v3.oas.annotations.media.Schema(description = "Outlet display name.")
@@ -113,6 +122,13 @@ public class TenantProvisionService {
     public ProvisionResult provision(ProvisionRequest req) {
         SignupIntent intent = req.intent() == null ? SignupIntent.POS : req.intent();
         boolean aiOnly = intent.isAiOnly();
+        TenantInitialDataMode initialDataMode = req.initialDataMode() != null
+                ? req.initialDataMode()
+                : TenantInitialDataMode.resolve(null, req.dummyData());
+        // An AI-only workspace must never acquire native sample transactions or stock.
+        if (aiOnly && initialDataMode == TenantInitialDataMode.SAMPLE) {
+            initialDataMode = TenantInitialDataMode.EMPTY;
+        }
         String org = trim(req.organisationName());
         if (org == null || org.length() < 2) {
             throw new BusinessException(40001, "Organisation name is required");
@@ -153,8 +169,8 @@ public class TenantProvisionService {
         vendor.setUrl(tenantProperties.storeUrl(slug));
         vendor.setTrialEndsAt(LocalDateTime.now().plusDays(days));
         vendor.setOutletId(1L);
-        // An AI-only store must never acquire native demo transactions or stock.
-        vendor.setDummyDataRequested(!aiOnly && Boolean.TRUE.equals(req.dummyData()));
+        vendor.setDummyDataRequested(initialDataMode == TenantInitialDataMode.SAMPLE);
+        vendor.setInitialDataMode(initialDataMode.wireValue());
         try {
             vendorMapper.insert(vendor);
         } catch (DataIntegrityViolationException e) {

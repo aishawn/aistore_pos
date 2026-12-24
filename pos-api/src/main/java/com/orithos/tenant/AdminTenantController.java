@@ -64,6 +64,8 @@ public class AdminTenantController {
     private PlatformAdminAuditService adminAudit;
     @Autowired
     private TenantProvisionAttemptService provisionAttempts;
+    @Autowired
+    private TenantSampleDataService sampleDataService;
 
     public AdminTenantController(TenantProvisionService provisionService,
                                  PlatformAccessService platformAccess,
@@ -204,6 +206,18 @@ public class AdminTenantController {
         body.put("outletId", result.outletId());
         body.put("userId", result.userId());
         body.put("workspaceMode", result.workspaceMode());
+        // Admin provisioning historically exposed a boolean dummyData request.
+        // Keep that contract useful: seed the same reviewed snapshot after commit.
+        if (Boolean.TRUE.equals(req.dummyData()) && sampleDataService != null) {
+            Map<String, Object> sample = sampleDataService.seedNewTenant(
+                    result.vendorId(), result.outletId(), result.userId());
+            body.put("initialDataMode", "sample");
+            body.put("initialDataStatus", sample.get("state"));
+            body.put("initialData", sample);
+            body.put("nextPath", "active".equals(sample.get("state")) ? "/dashboard" : "/settings/data");
+        } else {
+            body.put("initialDataMode", Boolean.TRUE.equals(req.dummyData()) ? "sample" : "empty");
+        }
         return ApiResult.ok(body);
     }
 
