@@ -13,6 +13,7 @@ import { RegisterSellCatalogWorkspace } from "@/components/register-sell/Registe
 import { RegisterSellDiscountDialog } from "@/components/register-sell/RegisterSellDiscountDialog";
 import { RegisterSellParkedList } from "@/components/register-sell/RegisterSellParkedList";
 import { RegisterSellPaymentBar } from "@/components/register-sell/RegisterSellPaymentBar";
+import { RegisterSellRefundDialog } from "@/components/register-sell/RegisterSellRefundDialog";
 import {
   CASE_PACK_OPTIONS,
   money,
@@ -166,6 +167,7 @@ export function OdooRegisterPage() {
   const { hasPermission } = useAuth();
   const canSell = hasPermission("sell.checkout");
   const canDiscount = hasPermission("sell.discount");
+  const canRefund = hasPermission("sell.refund");
   const [bootstrap, setBootstrap] = useState<RetailPosBootstrap | null>(null);
   const [configId, setConfigId] = useState<number | null>(null);
   const [registerUserId, setRegisterUserId] = useState<string | null>(null);
@@ -252,6 +254,7 @@ export function OdooRegisterPage() {
     needsOpen: boolean;
   } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [refundOpen, setRefundOpen] = useState(false);
   const [closeRegisterCartWarn, setCloseRegisterCartWarn] = useState(false);
   const [draftNotice, setDraftNotice] = useState<{ kind: SellDraftNoticeKind; message: string } | null>(null);
   const { openCloseRegister } = useCloseRegisterUiOptional();
@@ -1777,7 +1780,8 @@ export function OdooRegisterPage() {
                 onIncrementQty={() => { const line = targetCartLine(); if (line) changeQuantity(line.product.id, line.packFactor || 1, 1); }}
                 onDecrementQty={() => { const line = targetCartLine(); if (line) changeQuantity(line.product.id, line.packFactor || 1, -1); }}
                 onCaseQuantity={applyCaseQuantity}
-                onReturnItem={() => openSalesHistory()}
+                onReturnItem={() => setRefundOpen(true)}
+                canRefund={canRefund}
                 canDiscount={canDiscount}
                 onDiscount={applyDiscount}
                 onPark={() => parkCurrentSale()}
@@ -1808,7 +1812,6 @@ export function OdooRegisterPage() {
           </div>
         </section>
 
-        {quoteIsCurrent && quote?.priceSource && <p role="status" className="px-3 text-xs text-[var(--oh-muted)]">Pricing: {quote.priceSource} · {quote.currency}</p>}
         <RegisterSellPaymentBar
           linesLength={lines.length}
           eftposSelected={eftposSelected}
@@ -1827,6 +1830,8 @@ export function OdooRegisterPage() {
           changeDue={changeDue}
           totalWhole={totalWhole}
           totalCents={totalCents}
+          priceSource={quoteIsCurrent ? quote?.priceSource ?? null : null}
+          currency={quote?.currency ?? null}
           onSelectCard={() => selectCardPayment()}
           onSelectCash={() => selectCashPayment(true)}
           onCashOut={() => { setCashOutAmount(""); setCashOutReason(""); setCashOutReasonIsCustom(false); setCashOutOpen(true); }}
@@ -2164,6 +2169,7 @@ export function OdooRegisterPage() {
           </section>
         </div>
       )}
+      {refundOpen && <RegisterSellRefundDialog open registerId={configId} sessionOpen={sessionOpen} canRefund={canRefund} onClose={() => setRefundOpen(false)} />}
     </main>
   );
 }

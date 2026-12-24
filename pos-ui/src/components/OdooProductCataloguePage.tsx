@@ -60,11 +60,6 @@ const PRODUCT_STATUS_OPTIONS = [
 ] as const;
 const ALL_PRODUCT_STATUSES = PRODUCT_STATUS_OPTIONS.map((option) => option.value);
 
-function parseFilterOptionId(id: string) {
-  const parsed = Number(id);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
 function productStatusBadge(product: RetailProductRecord) {
   const raw = String(product.shopfront_source_status || (product.active ? "ACTIVE" : "NOT_ACTIVE")).toUpperCase();
   const status = raw === "INACTIVE" || raw === "ARCHIVED" ? "NOT_ACTIVE" : raw;
@@ -180,17 +175,8 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState(() => searchParams.get("q") ?? "");
   const [categoryId, setCategoryId] = useState<number | null>(null);
-  const [brandIds, setBrandIds] = useState<string[]>([]);
-  const [familyId, setFamilyId] = useState<number | null>(null);
-  const [tagId, setTagId] = useState<number | null>(null);
-  const [supplierId, setSupplierId] = useState<number | null>(null);
-  const [productType, setProductType] = useState<string | null>(null);
-  const [taxRateIds, setTaxRateIds] = useState<string[]>([]);
-  const [costTaxRateIds, setCostTaxRateIds] = useState<string[]>([]);
   // Match Shopfront Products default: Status = Active.
   const [statusFilters, setStatusFilters] = useState<string[]>(() => ["ACTIVE"]);
-  const [viiGiftCard, setViiGiftCard] = useState<"ignore" | "yes" | "no">("ignore");
-  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [filterOptions, setFilterOptions] = useState<ProductFilterOptions | null>(null);
   const [filterOptionsError, setFilterOptionsError] = useState<string | null>(null);
   const [deletingProduct, setDeletingProduct] = useState(false);
@@ -247,6 +233,8 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const [categoriesTouched, setCategoriesTouched] = useState(false);
   const [savingProduct, setSavingProduct] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RetailProductRecord | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [newProductOpen, setNewProductOpen] = useState(false);
   const [creatingProduct, setCreatingProduct] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -258,13 +246,18 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const [importBusy, setImportBusy] = useState(false);
   const resultsPending = loading || query.trim() !== debouncedQuery;
   const renderedProductCount = printItems?.length ?? items.length;
+  const deleteProductLabel = deleteTarget ? friendlyProductName(deleteTarget.display_name || deleteTarget.name) : "";
   const requestRevision = useRef(0);
   const newProductNameInputRef = useRef<HTMLInputElement>(null);
   const productEditPriceInputRef = useRef<HTMLInputElement>(null);
   const importFileInputRef = useRef<HTMLInputElement>(null);
+  const deleteCancelRef = useRef<HTMLButtonElement>(null);
   useDialogFocus(editingProduct !== null, () => {
     if (!savingProduct) setEditingProduct(null);
   }, undefined, productEditPriceInputRef);
+  useDialogFocus(deleteTarget !== null, () => {
+    if (!deletingProduct) setDeleteTarget(null);
+  }, undefined, deleteCancelRef);
   useDialogFocus(importOpen, () => {
     if (!importBusy) setImportOpen(false);
   }, undefined, importFileInputRef);
@@ -330,31 +323,15 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const categoryOptions = useMemo(() => categoryGroups.map((group) => group[0]), [categoryGroups]);
 
   const catalogueProductFilters = useMemo((): ProductCatalogueFilters => ({
-    brandIds: brandIds.length ? brandIds.join(",") : null,
-    familyId,
-    tagId,
-    supplierId,
-    type: productType,
-    taxRateIds: taxRateIds.length ? taxRateIds.join(",") : null,
-    costTaxRateIds: costTaxRateIds.length ? costTaxRateIds.join(",") : null,
     statuses: statusFilters.length === ALL_PRODUCT_STATUSES.length ? null : statusFilters.join(","),
-    viiGiftCard: viiGiftCard === "ignore" ? null : viiGiftCard === "yes",
-  }), [brandIds, costTaxRateIds, familyId, productType, statusFilters, supplierId, tagId, taxRateIds, viiGiftCard]);
+  }), [statusFilters]);
 
   const catalogueFiltersActive = useCallback(() => Boolean(
     debouncedQuery
     || categoryId
-    || brandIds.length
-    || familyId
-    || tagId
-    || supplierId
-    || productType
-    || taxRateIds.length
-    || costTaxRateIds.length
-    || viiGiftCard !== "ignore"
     || !(statusFilters.length === 1 && statusFilters[0] === "ACTIVE")
     || catalogueView !== "all",
-  ), [brandIds, catalogueView, categoryId, costTaxRateIds, debouncedQuery, familyId, productType, statusFilters, supplierId, tagId, taxRateIds, viiGiftCard]);
+  ), [catalogueView, categoryId, debouncedQuery, statusFilters]);
 
   const showImportDisplayNote = useMemo(
     () => items.some((product) => {
@@ -563,13 +540,13 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
         setLoadingMore(false);
       }
     }
-  }, [brandIds, catalogueProductFilters, categoryId, categoryGroups, catalogueView, connected, costTaxRateIds, debouncedQuery, dialog, familyId, inventoryFilter, inventoryReport, productType, sortBy, sortDirection, statusFilters, supplierId, tagId, taxRateIds, viiGiftCard, refreshKey]);
+  }, [catalogueProductFilters, categoryId, categoryGroups, catalogueView, connected, debouncedQuery, dialog, inventoryFilter, inventoryReport, sortBy, sortDirection, refreshKey]);
 
   useEffect(() => {
     if (dialog === "cost-reconciliation") { setLoading(false); return; }
     const key = JSON.stringify([
       categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter,
-      brandIds, familyId, tagId, supplierId, productType, taxRateIds, costTaxRateIds, statusFilters, viiGiftCard,
+      statusFilters,
     ]);
     if (loadedQuery.current !== key) {
       setItems([]);
@@ -578,7 +555,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     scrollRoot.current?.scrollTo({ top: 0 });
     void loadProducts();
     return () => { requestRevision.current += 1; requestBusy.current = false; };
-  }, [loadProducts, refreshKey, categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter, dialog, brandIds, familyId, tagId, supplierId, productType, taxRateIds, costTaxRateIds, statusFilters, viiGiftCard]);
+  }, [loadProducts, refreshKey, categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter, dialog, statusFilters]);
 
   useEffect(() => {
     if (!hasNext || resultsPending || loadingMore || error || !sentinel.current) return;
@@ -686,16 +663,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     setQuery("");
     setDebouncedQuery("");
     setCategoryId(null);
-    setBrandIds([]);
-    setFamilyId(null);
-    setTagId(null);
-    setSupplierId(null);
-    setProductType(null);
-    setTaxRateIds([]);
-    setCostTaxRateIds([]);
     setStatusFilters(["ACTIVE"]);
-    setViiGiftCard("ignore");
-    setMoreFiltersOpen(false);
     setCatalogueView("all");
     if (inventoryReport) setInventoryFilter("all");
     const params = new URLSearchParams(searchParams.toString());
@@ -708,18 +676,30 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     setRefreshKey((value) => value + 1);
   }
 
-  async function deleteEditingProduct() {
+  function requestDeleteProduct(product: RetailProductRecord) {
+    if (deletingProduct || savingProduct) return;
+    setDeleteError(null);
+    setDeleteTarget(product);
+  }
+
+  function requestDeleteEditingProduct() {
     if (!editingProduct || deletingProduct || savingProduct) return;
-    const label = friendlyProductName(editingProduct.display_name || editingProduct.name);
-    if (!window.confirm(`Delete “${label}”? This permanently removes the product from Orithos.`)) return;
+    const product = editingProduct;
+    setDeleteError(null);
+    setEditingProduct(null);
+    setDeleteTarget(product);
+  }
+
+  async function confirmDeleteProduct() {
+    if (!deleteTarget || deletingProduct) return;
     setDeletingProduct(true);
-    setEditError(null);
+    setDeleteError(null);
     try {
-      await deleteRetailProduct(editingProduct.id);
-      setEditingProduct(null);
+      await deleteRetailProduct(deleteTarget.id);
+      setDeleteTarget(null);
       setRefreshKey((value) => value + 1);
     } catch (cause) {
-      setEditError(cause instanceof Error ? cause.message : "Could not delete this product.");
+      setDeleteError(cause instanceof Error ? cause.message : "Could not delete this product.");
     } finally {
       setDeletingProduct(false);
     }
@@ -921,47 +901,17 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                 <Search size={17} className="text-[var(--oh-muted)]" />
                 <input aria-label="Search products by name, barcode or SKU" value={query} onChange={(event) => { requestRevision.current += 1; setLoading(true); setQuery(event.target.value); }} placeholder="Search product, barcode or SKU" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--oh-placeholder)]" />
               </label>
-              <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-                <FilterMultiSelect
-                  label="Brand"
-                  placeholder="Brand"
-                  options={(filterOptions?.brands ?? []).map((option) => ({ value: option.id, label: option.name }))}
-                  values={brandIds}
-                  onChange={(values) => { requestRevision.current += 1; setLoading(true); setBrandIds(values); }}
-                />
+              {/* Keep filters to the columns this table actually shows. The API
+                  still accepts brand/family/tag/supplier/type/tax filters for
+                  other callers; exposing them without a result column makes
+                  the filter-to-column relationship impossible to verify. */}
+              <div className="grid items-end gap-3 sm:grid-cols-2 lg:max-w-xl">
                 <FilterDropdownSelect
                   label="Category"
                   placeholder="Category"
                   options={(filterOptions?.categories ?? []).map((option) => ({ value: option.id, label: option.name }))}
                   value={categoryId ? String(categoryId) : ""}
                   onChange={selectCategory}
-                  disabled={categoryLoading}
-                  ariaBusy={categoryLoading}
-                />
-                <FilterDropdownSelect
-                  label="Family"
-                  placeholder="Family"
-                  options={(filterOptions?.families ?? []).map((option) => ({ value: option.id, label: option.name }))}
-                  value={familyId ? String(familyId) : ""}
-                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setFamilyId(parseFilterOptionId(value)); }}
-                  disabled={categoryLoading}
-                  ariaBusy={categoryLoading}
-                />
-                <FilterDropdownSelect
-                  label="Tag"
-                  placeholder="Tag"
-                  options={(filterOptions?.tags ?? []).map((option) => ({ value: option.id, label: option.name }))}
-                  value={tagId ? String(tagId) : ""}
-                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setTagId(parseFilterOptionId(value)); }}
-                  disabled={categoryLoading}
-                  ariaBusy={categoryLoading}
-                />
-                <FilterDropdownSelect
-                  label="Supplier"
-                  placeholder="Supplier"
-                  options={(filterOptions?.suppliers ?? []).map((option) => ({ value: option.id, label: option.name }))}
-                  value={supplierId ? String(supplierId) : ""}
-                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setSupplierId(parseFilterOptionId(value)); }}
                   disabled={categoryLoading}
                   ariaBusy={categoryLoading}
                 />
@@ -973,47 +923,9 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                   onChange={(values) => { requestRevision.current += 1; setLoading(true); setStatusFilters(values); }}
                 />
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setMoreFiltersOpen((open) => !open)} className="min-h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">
-                  {moreFiltersOpen ? "— Less Filters" : "+ More Filters"}
-                </button>
-                {catalogueFiltersActive() && <button type="button" onClick={clearFilters} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><X size={14} /> Clear filters</button>}
-              </div>
-              {moreFiltersOpen && (
-                <div className="grid items-end gap-3 rounded-lg border border-[var(--oh-border)] bg-white p-3 sm:grid-cols-2 lg:grid-cols-3">
-                  <FilterDropdownSelect
-                    label="Type"
-                    placeholder="All types"
-                    options={(filterOptions?.types ?? []).map((option) => ({ value: option.id, label: option.name }))}
-                    value={productType ?? ""}
-                    onChange={(value) => { requestRevision.current += 1; setLoading(true); setProductType(value || null); }}
-                  />
-                  <FilterMultiSelect
-                    label="Retail Tax Rate"
-                    placeholder="Any retail tax"
-                    options={(filterOptions?.taxRates ?? []).map((option) => ({ value: option.id, label: option.name }))}
-                    values={taxRateIds}
-                    onChange={(values) => { requestRevision.current += 1; setLoading(true); setTaxRateIds(values); }}
-                  />
-                  <FilterMultiSelect
-                    label="Purchase Tax Rate"
-                    placeholder="Any purchase tax"
-                    options={(filterOptions?.costTaxRates ?? []).map((option) => ({ value: option.id, label: option.name }))}
-                    values={costTaxRateIds}
-                    onChange={(values) => { requestRevision.current += 1; setLoading(true); setCostTaxRateIds(values); }}
-                  />
-                  <FilterDropdownSelect
-                    label="Is Vii gift card"
-                    placeholder="Ignore"
-                    options={[
-                      { value: "yes", label: "Yes" },
-                      { value: "no", label: "No" },
-                    ]}
-                    value={viiGiftCard === "ignore" ? "" : viiGiftCard}
-                    onChange={(value) => { requestRevision.current += 1; setLoading(true); setViiGiftCard((value || "ignore") as "ignore" | "yes" | "no"); }}
-                  />
-                </div>
-              )}
+              {catalogueFiltersActive() && <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={clearFilters} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-xs font-semibold text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><X size={14} /> Clear filters</button>
+              </div>}
             </div>
           ) : (
             <div className="print:hidden flex shrink-0 flex-wrap items-center gap-3">
@@ -1117,7 +1029,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                       {inventoryColumns.includes("price") && <td className="px-4 py-3 text-right font-semibold tabular-nums text-[var(--oh-text)]">{!inventoryReport ? sourceUnavailable ? <span className="font-normal text-[var(--oh-muted)]">Price unavailable</span> : typeof product.shopfront_price === "number" ? <>{money(product.shopfront_price)}</> : <span className="font-normal text-[var(--oh-muted)]">No shelf price</span> : <CataloguePrice product={product} />}{!inventoryReport && product.shopfront_price_tiers?.length ? <span className="mt-1 block text-[11px] font-normal text-[var(--oh-muted)]" title="Volume price tiers">{product.shopfront_price_tiers.slice(0, 2).map((tier) => { const priceEx = Number(tier.priceEx ?? tier.price_ex); return `${quantity(Number(tier.quantity) || 1)}+ ${money(Number(tier.price) || 0)}${Number.isFinite(priceEx) ? ` · ex tax ${money(priceEx)}` : ""}`; }).join(" · ")}</span> : null}</td>}
                       {inventoryReport && inventoryColumns.includes("pos") && <td className="px-4 py-3">{product.available_in_pos ? <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">Available</span> : <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">Hidden</span>}</td>}
                       {!inventoryReport && <td className="px-4 py-3"><div className="flex min-w-[140px] flex-col items-center gap-1" title={`${performanceSourceLabel(product.performance_source)} · units sold per day over the past 30 days`}><Sparkline points={product.performance_30d ?? []} width={132} height={36} /><span className="text-[11px] tabular-nums text-[var(--oh-muted)]">{product.performance_30d ? `${quantity(product.performance_30d.reduce((sum, point) => sum + point, 0))} units · 30d ${performanceSourceLabel(product.performance_source)}` : "Performance unavailable"}</span></div></td>}
-                      {!inventoryReport && <td className="sticky right-0 z-10 border-l border-[var(--oh-border)] bg-white px-4 py-3 text-right group-hover:bg-[var(--oh-tile-blue-bg)]"><div className="flex items-center justify-end gap-2"><button type="button" onClick={() => setViewingProduct(product)} aria-label={`View ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Eye size={15} /> View</button>{(product.shopfront_source_duplicate_count ?? 0) > 1 ? <span className="text-xs text-amber-800">Review mapping</span> : <><button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Edit ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Pencil size={14} /> Edit</button><button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Delete ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Trash2 size={14} /> Delete</button></>}</div></td>}
+                      {!inventoryReport && <td className="sticky right-0 z-10 border-l border-[var(--oh-border)] bg-white px-4 py-3 text-right group-hover:bg-[var(--oh-tile-blue-bg)]"><div className="flex items-center justify-end gap-2"><button type="button" onClick={() => setViewingProduct(product)} aria-label={`View ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-sky-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Eye size={15} /> View</button>{(product.shopfront_source_duplicate_count ?? 0) > 1 ? <span className="text-xs text-amber-800">Review mapping</span> : <><button type="button" onClick={() => { setEditingProduct(product); setCategoriesTouched(false); setEditError(null); }} aria-label={`Edit ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-emerald-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Pencil size={14} /> Edit</button><button type="button" onClick={() => requestDeleteProduct(product)} aria-label={`Delete ${label}`} className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 font-semibold text-red-700 hover:underline focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Trash2 size={14} /> Delete</button></>}</div></td>}
                     </tr>
                   );
                 })}
@@ -1234,13 +1146,31 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
             <p className="rounded-md bg-[var(--oh-surface)] px-3 py-2 text-xs leading-5 text-[var(--oh-muted)]">The base price follows the product’s Orithos tax configuration. Stock is managed through receipts and inventory adjustments.</p>
             {editError && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900">{editError}</p>}
             <footer className="flex flex-col gap-2 border-t border-[var(--oh-border)] pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <button type="button" onClick={() => void deleteEditingProduct()} disabled={savingProduct || deletingProduct} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-red-200 bg-white px-4 text-sm font-semibold text-red-800 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:opacity-50 sm:w-auto">{deletingProduct ? <LoaderCircle size={15} className="animate-spin" /> : <Trash2 size={15} />} Delete</button>
+              <button type="button" onClick={requestDeleteEditingProduct} disabled={savingProduct || deletingProduct} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md border border-red-200 bg-white px-4 text-sm font-semibold text-red-800 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:opacity-50 sm:w-auto"><Trash2 size={15} /> Delete…</button>
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <button type="button" onClick={() => setEditingProduct(null)} disabled={savingProduct || deletingProduct} className="h-11 w-full rounded-md border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50 sm:w-auto">Cancel</button>
                 <button type="submit" disabled={savingProduct || deletingProduct} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60 sm:w-auto">{savingProduct ? <LoaderCircle size={15} className="animate-spin" /> : <Check size={15} />} Save changes</button>
               </div>
             </footer>
           </form>
+        </section>
+      </div>, document.body)}
+
+      {deleteTarget && createPortal(<div className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-slate-950/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !deletingProduct) setDeleteTarget(null); }}>
+        <section role="alertdialog" aria-modal="true" aria-labelledby="product-delete-title" aria-describedby="product-delete-description" className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-xl border border-[var(--oh-border)] bg-white p-4 shadow-2xl sm:p-5">
+          <div className="flex items-start gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-red-50 text-red-700"><Trash2 size={19} aria-hidden="true" /></span>
+            <div className="min-w-0">
+              <h2 id="product-delete-title" className="text-lg font-semibold text-[var(--oh-text)]">Delete “{deleteProductLabel}”?</h2>
+              <p id="product-delete-description" className="mt-2 text-sm leading-6 text-[var(--oh-text-secondary)]">This permanently removes the product from Orithos. This cannot be undone.</p>
+              <p className="mt-1 text-xs text-[var(--oh-muted)]">Orithos #{deleteTarget.id}</p>
+            </div>
+          </div>
+          {deleteError && <p role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900">{deleteError}</p>}
+          <footer className="mt-5 flex flex-col-reverse gap-2 border-t border-[var(--oh-border)] pt-4 sm:flex-row sm:justify-end">
+            <button ref={deleteCancelRef} type="button" onClick={() => setDeleteTarget(null)} disabled={deletingProduct} className="h-11 w-full rounded-md border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50 sm:w-auto">Cancel</button>
+            <button type="button" onClick={() => void confirmDeleteProduct()} disabled={deletingProduct} className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-md bg-red-700 px-4 text-sm font-semibold text-white hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">{deletingProduct ? <LoaderCircle size={15} className="animate-spin" /> : <Trash2 size={15} />}{deletingProduct ? "Deleting…" : "Delete product"}</button>
+          </footer>
         </section>
       </div>, document.body)}
 

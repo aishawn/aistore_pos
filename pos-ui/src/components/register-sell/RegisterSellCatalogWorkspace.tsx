@@ -32,6 +32,7 @@ type RegisterSellCatalogWorkspaceProps = {
   onDecrementQty: () => void;
   onCaseQuantity: () => void;
   onReturnItem: () => void;
+  canRefund: boolean;
   canDiscount: boolean;
   onDiscount: () => void;
   onPark: () => void;
@@ -75,6 +76,7 @@ export function RegisterSellCatalogWorkspace({
   onDecrementQty,
   onCaseQuantity,
   onReturnItem,
+  canRefund,
   canDiscount,
   onDiscount,
   onPark,
@@ -132,9 +134,9 @@ export function RegisterSellCatalogWorkspace({
         </button>
         <button
           type="button"
-          disabled={!linesLength}
+          disabled={!canRefund || !sessionOpen || busy}
           onClick={onReturnItem}
-          title="Open completed sales to select and record a full refund"
+          title={!sessionOpen ? "Open a register session before refunding a sale" : !canRefund ? "You do not have permission to refund sales" : "Open a completed sale to refund all or part of it"}
           className="min-h-11 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-[13px] font-medium text-[var(--oh-text-secondary)] hover:border-[var(--oh-orange)] disabled:cursor-not-allowed disabled:opacity-40"
         >
           Return Item

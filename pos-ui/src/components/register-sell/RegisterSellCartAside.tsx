@@ -128,7 +128,7 @@ export function RegisterSellCartAside({
           </button>
         </div>
       )}
-      <div className="border-b border-[var(--oh-border)] px-4 py-3">
+      <div className="shrink-0 border-b border-[var(--oh-border)] px-4 py-3">
         {customer ? (
           <div className="flex items-center gap-3">
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--oh-surface-inverse)] text-[13px] font-bold text-white">
@@ -201,7 +201,7 @@ export function RegisterSellCartAside({
         )}
       </div>
 
-      <div className="border-b border-[var(--oh-border)] px-4 py-3">
+      <div className="shrink-0 border-b border-[var(--oh-border)] px-4 py-3">
         <div className="flex h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3">
           <Search size={16} className="shrink-0 text-[var(--sf-placeholder)]" />
           <input
@@ -222,7 +222,7 @@ export function RegisterSellCartAside({
         </div>
       </div>
 
-      <div className="min-h-[120px] flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {!lines.length ? (
           <div className="flex h-full flex-col items-center justify-center gap-2 px-4 py-10 text-center">
             <CartIcon size={28} className="text-[var(--oh-border-strong)]" />
@@ -325,7 +325,7 @@ export function RegisterSellCartAside({
         )}
       </div>
 
-      <div className="border-t border-[var(--oh-border)] bg-[var(--oh-surface)]/50 p-4">
+      <div className="shrink-0 border-t border-[var(--oh-border)] bg-[var(--oh-surface)]/50 p-4">
         <div className="mb-3 grid grid-cols-2 gap-x-4 gap-y-1 text-[13px] text-[var(--oh-muted)]">
           <span>
             {quantity} {quantity === 1 ? "item" : "items"}

@@ -24,6 +24,8 @@ type RegisterSellPaymentBarProps = {
   changeDue: number;
   totalWhole: string;
   totalCents: string;
+  priceSource?: string | null;
+  currency?: string | null;
   onSelectCard: () => void;
   onSelectCash: () => void;
   onCashOut: () => void;
@@ -49,6 +51,8 @@ export function RegisterSellPaymentBar({
   changeDue,
   totalWhole,
   totalCents,
+  priceSource,
+  currency,
   onSelectCard,
   onSelectCash,
   onCashOut,
@@ -56,7 +60,7 @@ export function RegisterSellPaymentBar({
   onCashTenderedChange,
 }: RegisterSellPaymentBarProps) {
   return (
-    <div className="order-1 shrink-0 lg:order-none lg:col-span-2 lg:col-start-1 lg:row-start-1">
+    <div className="relative order-1 shrink-0 lg:order-none lg:col-span-2 lg:col-start-1 lg:row-start-1">
       <div className="flex flex-wrap items-center gap-2">
         {eftposSelected ? (
           <AdminNavyButton className="min-h-11 ring-2 ring-[var(--oh-primary)] ring-offset-1" onClick={onSelectCard} disabled={!cardMethod || !eftposAvailable} title={!eftposAvailable ? "EFTPOS terminal not connected or validated" : undefined}>
@@ -106,6 +110,7 @@ export function RegisterSellPaymentBar({
         >
           Clear Sale
         </AdminSecondaryButton>
+        {priceSource && <span className="text-xs text-[var(--oh-muted)]">Pricing: {priceSource} · {currency}</span>}
         <div className="ml-auto flex flex-wrap items-center gap-3 rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-1.5 shadow-sm">
           <span className={cn("text-[22px] font-bold leading-none tabular-nums", linesLength ? "text-[var(--oh-text)]" : "text-[var(--oh-border-strong)]")}>
             ${totalWhole}
@@ -115,7 +120,7 @@ export function RegisterSellPaymentBar({
       </div>
       {isCashPayment && linesLength > 0 && (
         <div
-          className="mt-2 flex flex-wrap items-end gap-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2"
+          className="mt-2 flex flex-wrap items-end gap-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 lg:absolute lg:left-0 lg:top-full lg:z-40 lg:w-[420px] lg:max-w-full lg:shadow-lg"
         >
           {isCashPayment && (
             <label className="grid min-w-[160px] flex-1 gap-1 text-[13px] font-medium text-[var(--oh-text-secondary)]">
