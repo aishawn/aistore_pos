@@ -36,7 +36,8 @@ public final class ReportAdhocRouter {
             "(?is).*(?:库存(?:总量|总数|数量|件数|有多少|多少件|多少个|多少商品)|(?:多少|多少件|多少个).{0,8}库存|负库存商品数|有多少商品库存是负数|当前库存有多少件|"
                     + "how many (?:units|items|products).*(?:stock|inventory)|how much (?:stock|inventory) do (?:we|i|our store) have|"
                     + "(?:stock|inventory).*(?:total|quantity|units|count)|(?:total|on-hand) (?:stock|inventory)|"
-                    + "what is (?:our )?(?:total|current) inventory|how many products? (?:have )?negative stock).*",
+                    + "what is (?:our )?(?:total|current) inventory|how many products? (?:have )?negative stock|"
+                    + "(?:当前|现在|目前)?(?:库存|存货)(?:一共|总共|合计|总计)?(?:有|共有)?多少(?:件|个|单位)?).*",
             Pattern.CASE_INSENSITIVE
     );
 
@@ -74,7 +75,7 @@ public final class ReportAdhocRouter {
                     + "列出.*(?:top|前)\\s*\\d+|(?:商品|产品|单品).*(?:排行|排名)|"
                     + "which products? sold (?:the )?(?:best|most)|which product sold (?:best|most)|"
                     + "what (?:product|item|products) sold (?:best|most)|what (?:were |are )?the top\\s*\\d+\\s+sellers?|"
-                    + "what did we sell most|top[- ]selling products?"
+                    + "what did we sell most|what sold (?:the )?best|what(?:'s| is)? selling best|what sells best|top[- ]selling products?"
                     + ").*"
     );
     /**

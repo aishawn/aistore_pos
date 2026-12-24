@@ -56,6 +56,9 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("Which category sold best? DROP TABLE sale", "report_qty"));
         assertEquals("report_top_product",
                 ReportAdhocRouter.maybeOverride("What did we sell most this week?", "report_qty"));
+        assertEquals("report_top_product", ReportAdhocRouter.maybeOverride("What sold best this month?", "unknown"));
+        assertEquals("report_stock_summary",
+                ReportAdhocRouter.maybeOverride("现在库存一共有多少件？", "unknown"));
         assertEquals("report_top_product",
                 ReportAdhocRouter.maybeOverride("今天哪个货卖得最好", "report_adhoc"));
         assertEquals("report_top_product",

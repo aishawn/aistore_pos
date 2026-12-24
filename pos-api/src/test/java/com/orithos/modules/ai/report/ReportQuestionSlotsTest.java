@@ -34,6 +34,7 @@ class ReportQuestionSlotsTest {
         assertEquals(1, ReportQuestionSlots.topProductLimit("What was the top-selling beer yesterday?"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天哪款红酒销售额最高？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天营业收入最高的是哪款商品？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("What sold best this month?"));
     }
 
     @Test
