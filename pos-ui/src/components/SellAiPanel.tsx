@@ -11,6 +11,8 @@ import { AiCommandPreviewCard } from "@/components/ai/AiCommandPreviewCard";
 import { AssistantDailyBriefCard } from "@/components/ai/AssistantDailyBriefCard";
 import { AssistantSettingsDialog } from "@/components/ai/AssistantSettingsDialog";
 import { ReplenishmentBriefCard, type ReplenishmentSecondaryAction } from "@/components/ai/ReplenishmentBriefCard";
+import { PricingBriefCard, ProductCountCard, RecommendationBriefCard, SalesSummaryCard } from "@/components/ai/AssistantBriefCards";
+import { RichAssistantText } from "@/components/ai/RichAssistantText";
 import { OrithosLogo } from "@/components/OrithosLogo";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -40,6 +42,7 @@ import { assistantCardMetadataValue, messageMetadataAppliesToCards, restoredAssi
 import { assistantAbortOutcome, type AssistantAbortReason } from "@/lib/assistant-request-state";
 import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, requestedSalesDateRange } from "@/lib/assistant-provenance";
 import { parseReplenishmentBrief, replenishmentTimeZoneLabel } from "@/lib/assistant-replenishment";
+import { parsePricingBrief, parseProductCountBrief, parseRecommendationBrief, parseSalesBrief, parseSalesReportBrief } from "@/lib/assistant-briefs";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { AiFabIcon } from "@/components/AiFabIcon";
@@ -857,17 +860,17 @@ export function SellAiPanel({
     const scroller = scrollRef.current;
     if (!scroller || (messages.length <= 1 && !busy)) return;
     const last = messages[messages.length - 1];
-    // A long, structured answer should open at its decision summary, not jump past the
-    // headline to the bottom. Short replies keep the familiar scroll-to-latest behavior.
-    if (!busy && last?.role === "assistant" && last.cards?.some((card) => card.type === "replenishment")) {
+    // A finished answer should open with its heading/decision at the top of the reading area.
+    // While busy we still follow the latest user message at the bottom.
+    if (!busy && last?.role === "assistant") {
       const frame = window.requestAnimationFrame(() => {
-        const cards = scroller.querySelectorAll<HTMLElement>("[data-assistant-replenishment-brief]");
-        const card = cards[cards.length - 1];
-        if (!card) {
+        const message = scroller.querySelector<HTMLElement>(`[data-assistant-message-index="${messages.length - 1}"]`);
+        if (!message) {
           scroller.scrollTop = scroller.scrollHeight;
           return;
         }
-        scroller.scrollTop = Math.max(0, scroller.scrollTop + card.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16);
+        const target = scroller.scrollTop + message.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 16;
+        scroller.scrollTop = Math.max(0, Math.min(target, scroller.scrollHeight - scroller.clientHeight));
       });
       return () => window.cancelAnimationFrame(frame);
     }
@@ -2071,7 +2074,7 @@ function DialogueView({
           Clear
         </button>
       </div>
-      {diagnosticMessages.length > 0 && !compact ? (
+      {diagnosticMessages.length > 0 && !compact && !isWorkspace ? (
         <p
           aria-label="AI session diagnostics"
           className="ai-dialogue-session mb-2.5 shrink-0 rounded-md bg-[var(--oh-surface-elevated)] px-2.5 py-1.5 text-[11px] tabular-nums text-[var(--oh-muted)]"
@@ -2092,12 +2095,29 @@ function DialogueView({
           const fallbackLinks = links.filter((link) => !cardRoutes.has(link.href));
           const hasStructuredCards = msg.role === "assistant" && cards.length > 0;
           const chineseMessage = /[\u3400-\u9fff]/.test(msg.question ?? msg.text);
-          const messageProvenance = msg.role === "assistant" && cards.length === 0
+          const requestedRangeParts = msg.requestedDateRange?.split(/\s+to\s+/i) ?? [];
+          const salesReportBrief = msg.role === "assistant" && cards.length === 0 && !msg.command
+            ? parseSalesReportBrief({
+                chinese: chineseMessage,
+                intent: msg.diagnostics?.intent ?? null,
+                answer: msg.text,
+                table: msg.table ?? null,
+                periodFrom: msg.reportPeriodFrom ?? requestedRangeParts[0] ?? null,
+                periodTo: msg.reportPeriodTo ?? requestedRangeParts[1] ?? null,
+                timeZone: msg.reportTimeZone ?? null,
+                dataAsOf: msg.dataAsOf ?? null,
+                dataSourceLabel: assistantDisplayDataSource(msg.dataSource, chineseMessage) ?? msg.dataSource ?? null,
+                storeLabel: assistantStoreScopeLabel(msg.storeScope, chineseMessage, storeHost) ?? msg.storeScope ?? null,
+              })
+            : null;
+          const salesReportStatus = assistantCardDisplayStatus(msg.reportDataStatus, "ready", chineseMessage);
+          const messageProvenance = msg.role === "assistant" && cards.length === 0 && !salesReportBrief
             ? messageProvenanceParts(msg, chineseMessage, storeHost)
             : [];
           return (
           <div
             key={i}
+            data-assistant-message-index={i}
             className={cn(
               "w-full max-w-[96%] text-[14px] leading-relaxed sm:max-w-[92%]",
               msg.role === "user"
@@ -2105,10 +2125,10 @@ function DialogueView({
                   ? "ai-message ai-message-user ml-auto"
                   : "ml-auto rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-orange-light)] px-3.5 py-2.5 text-[var(--oh-text)]"
                 : hasStructuredCards
-                  ? cn("mr-auto whitespace-pre-wrap text-[var(--oh-text)]", isWorkspace && "ai-message-structured")
+                  ? cn("mr-auto text-[var(--oh-text)]", isWorkspace && "ai-message-structured")
                   : isWorkspace
-                    ? "ai-message ai-message-assistant mr-auto whitespace-pre-wrap"
-                    : "mr-auto whitespace-pre-wrap rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-surface-elevated)] px-3.5 py-2.5 text-[var(--oh-text)] shadow-sm",
+                    ? "ai-message ai-message-assistant mr-auto"
+                    : "mr-auto rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-surface-elevated)] px-3.5 py-2.5 text-[var(--oh-text)] shadow-sm",
             )}
           >
             {msg.role === "assistant" && msg.reportId && cards.length === 0 ? (
@@ -2209,6 +2229,92 @@ function DialogueView({
                       />
                     );
                   }
+                  const briefMetaInput = {
+                    chinese: chineseCard,
+                    dataSourceLabel: assistantDisplayDataSource(cardDataSource, chineseCard) ?? cardDataSource ?? null,
+                    storeLabel: assistantStoreScopeLabel(cardStoreScope, chineseCard, storeHost) ?? cardStoreScope ?? null,
+                    periodFrom: cardPeriod ?? null,
+                    periodTo: cardPeriodTo ?? null,
+                    timeZone: cardTimeZone ?? null,
+                    dataAsOf: cardDataAsOf ?? null,
+                  };
+                  const salesBrief = card.type === "sales"
+                    ? parseSalesBrief({ ...briefMetaInput, title, summary: card.summary ?? null })
+                    : null;
+                  if (salesBrief) {
+                    const salesCta = cardCta && chineseCard && cardCta.href.split(/[?#]/, 1)[0] === "/reports/dashboard"
+                      ? { ...cardCta, label: "打开销售报表" }
+                      : cardCta;
+                    return (
+                      <SalesSummaryCard
+                        key={`${card.type}-${cardIndex}`}
+                        view={salesBrief}
+                        status={displayStatus}
+                        cta={salesCta}
+                        busy={busy}
+                        onOpenLink={onOpenLink}
+                      />
+                    );
+                  }
+                  const pricingBrief = card.type === "pricing"
+                    ? parsePricingBrief({
+                        ...briefMetaInput,
+                        title,
+                        summary: card.summary ?? null,
+                        itemLabels: (card.items ?? []).flatMap((item) => {
+                          const label = item.label ?? item.name ?? item.title;
+                          return typeof label === "string" && label.trim() ? [label] : [];
+                        }),
+                      })
+                    : null;
+                  if (pricingBrief) {
+                    return (
+                      <PricingBriefCard
+                        key={`${card.type}-${cardIndex}`}
+                        view={pricingBrief}
+                        status={displayStatus}
+                        cta={cardCta}
+                        busy={busy}
+                        onOpenLink={onOpenLink}
+                      />
+                    );
+                  }
+                  const recommendationBrief = card.type === "sommelier" || card.type === "recommend"
+                    ? parseRecommendationBrief({
+                        ...briefMetaInput,
+                        title,
+                        summary: card.summary ?? null,
+                        cardType: card.type,
+                        items: card.items ?? [],
+                      })
+                    : null;
+                  if (recommendationBrief) {
+                    return (
+                      <RecommendationBriefCard
+                        key={`${card.type}-${cardIndex}`}
+                        view={recommendationBrief}
+                        status={displayStatus}
+                        cta={cardCta}
+                        busy={busy}
+                        onOpenLink={onOpenLink}
+                      />
+                    );
+                  }
+                  const productCountBrief = card.type === "product_count"
+                    ? parseProductCountBrief({ ...briefMetaInput, title, summary: card.summary ?? null })
+                    : null;
+                  if (productCountBrief) {
+                    return (
+                      <ProductCountCard
+                        key={`${card.type}-${cardIndex}`}
+                        view={productCountBrief}
+                        status={displayStatus}
+                        cta={cardCta}
+                        busy={busy}
+                        onOpenLink={onOpenLink}
+                      />
+                    );
+                  }
                   return (
                   <section
                     key={`${card.type}-${cardIndex}`}
@@ -2229,9 +2335,11 @@ function DialogueView({
                       </span>
                     </div>
                     {card.summary ? (
-                      <p className="mt-1 whitespace-pre-wrap text-[13px] leading-relaxed text-[var(--oh-text-secondary)]">
-                        {card.summary}
-                      </p>
+                      <RichAssistantText
+                        text={card.summary}
+                        chinese={chineseCard}
+                        className="mt-2 text-[13px] leading-[1.65] text-[var(--ai-ink-soft,var(--oh-text-secondary))]"
+                      />
                     ) : null}
                     {cardProvenance.length ? (
                       <p className="mt-1 text-[11px] text-[var(--oh-muted)]">
@@ -2239,9 +2347,16 @@ function DialogueView({
                       </p>
                     ) : null}
                     {card.items && card.items.length > 0 ? (
-                      <ul className="mt-1 space-y-0.5 text-[12px] text-[var(--oh-text-secondary)]">
+                      <ul className="mt-2 space-y-1.5">
                         {card.items.slice(0, 3).map((item, itemIndex) => (
-                          <li key={itemIndex}>• {String(item.label ?? item.name ?? item.title ?? "")}</li>
+                          <li key={itemIndex} className="flex items-start gap-2">
+                            <span className="mt-[0.68em] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--ai-accent,var(--oh-primary))]" aria-hidden="true" />
+                            <RichAssistantText
+                              text={String(item.label ?? item.name ?? item.title ?? "")}
+                              chinese={chineseCard}
+                              className="min-w-0 flex-1 text-[13px] leading-[1.65] text-[var(--ai-ink-soft,var(--oh-text-secondary))]"
+                            />
+                          </li>
                         ))}
                       </ul>
                     ) : null}
@@ -2311,9 +2426,19 @@ function DialogueView({
                   </a>
                 ) : null}
               </div>
+            ) : salesReportBrief ? (
+              <SalesSummaryCard
+                view={salesReportBrief}
+                status={salesReportStatus}
+                cta={null}
+                busy={busy}
+                onOpenLink={onOpenLink}
+              />
             ) : (
               <>
-                {msg.text}
+                {msg.role === "assistant"
+                  ? <RichAssistantText text={msg.text} chinese={chineseMessage} />
+                  : msg.text}
                 {msg.role === "assistant" && msg.retryQuestion ? (
                   <button
                     type="button"
@@ -2327,16 +2452,21 @@ function DialogueView({
                 ) : null}
               </>
             )}
-            {msg.role === "assistant" && msg.table && msg.table.rows.length > 0 && tableColumns.length > 0 && (
-              <div className="mt-2 overflow-x-auto">
-                <table aria-label="Assistant result table" className="w-full border-collapse text-[13px]">
-                  <thead>
+            {msg.role === "assistant" && !salesReportBrief && msg.table && msg.table.rows.length > 0 && tableColumns.length > 0 && (
+              <div
+                role="region"
+                tabIndex={0}
+                aria-label={chineseMessage ? "数据表格，可横向滚动" : "Data table, scroll horizontally"}
+                className="mt-3 max-w-full overflow-x-auto rounded-xl border border-[var(--ai-line,var(--oh-border))] outline-none focus-visible:ring-2 focus-visible:ring-[var(--ai-focus,var(--brand-focus))]"
+              >
+                <table aria-label="Assistant result table" className="w-full min-w-[360px] border-collapse text-left text-[13px] leading-5">
+                  <thead className="bg-[var(--ai-surface-soft,var(--oh-surface-muted))]">
                     <tr>
                       {tableColumns.map((col) => (
                         <th
                           key={col}
                           scope="col"
-                          className="border-b border-[var(--oh-border)] px-1.5 py-1 text-left font-semibold text-[var(--oh-text-secondary)]"
+                          className="whitespace-nowrap border-b border-[var(--ai-line,var(--oh-border))] px-3 py-2 font-semibold text-[var(--ai-ink-strong,var(--oh-text))]"
                         >
                           {formatReportColumnHeader(col)}
                         </th>
@@ -2345,9 +2475,9 @@ function DialogueView({
                   </thead>
                   <tbody>
                     {msg.table.rows.slice(0, 8).map((row, ri) => (
-                      <tr key={ri}>
+                      <tr key={ri} className="[&:not(:last-child)]:border-b [&:not(:last-child)]:border-[var(--ai-line,var(--oh-border))]">
                         {tableColumns.map((col) => (
-                          <td key={col} className="px-1.5 py-1 text-[var(--oh-text-secondary)]">
+                          <td key={col} className="px-3 py-2 align-top text-[var(--ai-ink,var(--oh-text))]">
                             {row[col] == null ? "" : String(row[col])}
                           </td>
                         ))}
@@ -2355,12 +2485,12 @@ function DialogueView({
                     ))}
                   </tbody>
                 </table>
-                {msg.table.rows.length > 8 && (
-                  <p className="mt-1 text-[13px] text-[var(--oh-muted)]">
-                    +{msg.table.rows.length - 8} more
-                  </p>
-                )}
               </div>
+            )}
+            {msg.role === "assistant" && !salesReportBrief && msg.table && msg.table.rows.length > 8 && tableColumns.length > 0 && (
+              <p className="mt-1 text-[12px] text-[var(--ai-ink-soft,var(--oh-muted))]">
+                +{msg.table.rows.length - 8} more
+              </p>
             )}
             {msg.role === "assistant" && fallbackLinks.length > 0 ? (
               <ChatActionLinks links={fallbackLinks} onOpenLink={onOpenLink} />
@@ -2385,7 +2515,7 @@ function DialogueView({
                 {messageProvenance.join(" · ")}
               </p>
             ) : null}
-            {msg.role === "assistant" && msg.diagnostics && !compact ? (
+            {msg.role === "assistant" && msg.diagnostics && !compact && !isWorkspace ? (
               <details className="mt-2 text-[12px] text-[var(--oh-muted)]"><summary className="min-h-8 cursor-pointer">Response details</summary>
               <span className={cn(
                 "mt-2 block text-[11px] tabular-nums",

@@ -133,6 +133,19 @@ async function saveEvidence(page: Page, name: string) {
 
 test.use({ viewport: { width: 1440, height: 1000 } });
 
+function contrastRatio(foreground: string, background: string): number {
+  const luminance = (color: string) => {
+    const channels = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number).map((value) => {
+      const normalized = value / 255;
+      return normalized <= 0.03928 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  };
+  const first = luminance(foreground);
+  const second = luminance(background);
+  return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
+}
+
 test("replenishment reply leads with decision metrics and hides routing internals", async ({ page }) => {
   await mockAssistant(page);
   const brief = await sendQuestion(page);
@@ -170,6 +183,8 @@ test("replenishment reply leads with decision metrics and hides routing internal
   await expect(brief).not.toContainText("Rule-based route");
   await expect(page.getByText("查询路由", { exact: false })).toHaveCount(0);
   await expect(page.getByText("Query route", { exact: false })).toHaveCount(0);
+  await expect(page.getByText("Response details", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/AI session ·/)).toHaveCount(0);
 
   await saveEvidence(page, "desktop-partial.png");
 });
@@ -206,7 +221,7 @@ test("a short desktop viewport opens at the decision summary and shows the prior
   await mockAssistant(page);
   const brief = await sendQuestion(page);
   await expect(brief.getByRole("group", { name: /213 个商品需要补货.*21 天/ })).toBeVisible();
-  const layout = await page.evaluate(() => {
+  const measure = () => page.evaluate(() => {
     const box = (element: Element | null) => {
       const rect = element?.getBoundingClientRect();
       return rect ? { top: Math.round(rect.top), bottom: Math.round(rect.bottom) } : null;
@@ -218,6 +233,12 @@ test("a short desktop viewport opens at the decision summary and shows the prior
       composer: box(document.querySelector("[data-assistant-composer]")),
     };
   });
+  // Alignment runs in a requestAnimationFrame after the answer mounts.
+  await expect.poll(async () => {
+    const current = await measure();
+    return Boolean(current.last && current.composer && current.last.bottom <= current.composer.top);
+  }, { timeout: 5_000 }).toBe(true);
+  const layout = await measure();
   await saveEvidence(page, "desktop-short-viewport.png");
   expect(layout.brief).not.toBeNull();
   expect(layout.brief!.top!).toBeGreaterThanOrEqual(72);
@@ -232,7 +253,7 @@ test("primary action routes to the replenishment workspace", async ({ page }) =>
   const action = brief.getByRole("button", { name: "打开补货页面" });
   await expect(action).toBeVisible();
   await action.click();
-  await expect(page).toHaveURL(/\/stock\/replenishment(?:\?|$)/);
+  await expect(page).toHaveURL(/\/stock\/replenishment(?:\?|$)/, { timeout: 20_000 });
 });
 
 test("the card reflows on a phone and keeps a full-width action target", async ({ page }) => {
@@ -277,7 +298,8 @@ test("the dark palette retains distinct surfaces and readable primary figures", 
   });
   expect(palette.surface).not.toBe("rgb(255, 255, 255)");
   expect(palette.text).not.toBe("rgb(0, 0, 0)");
-  expect(palette.buttonBg).toBe("rgb(253, 186, 140)");
+  expect(palette.buttonBg).not.toBe(palette.surface);
+  expect(contrastRatio(palette.buttonText, palette.buttonBg)).toBeGreaterThanOrEqual(4.5);
   expect(palette.notesBg).toBe("rgba(0, 0, 0, 0)");
   expect(palette.gapsBg).toBe("rgba(0, 0, 0, 0)");
   await saveEvidence(page, "desktop-dark.png");

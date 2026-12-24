@@ -38,7 +38,7 @@ export interface ReplenishmentBriefCardProps {
 const STATUS_TONE: Record<ReplenishmentBriefCardProps["status"]["tone"], string> = {
   ready: "bg-[var(--brand-success-tint)] text-[var(--brand-success)]",
   partial: "bg-[var(--brand-warning-tint)] text-[var(--brand-warning)]",
-  empty: "bg-[var(--oh-surface-muted)] text-[var(--oh-text-secondary)]",
+  empty: "bg-[var(--ai-surface-soft,var(--oh-surface-muted))] text-[var(--ai-ink-soft,var(--oh-text-secondary))]",
   unavailable: "bg-[var(--brand-danger-tint)] text-[var(--brand-danger)]",
 };
 
@@ -92,20 +92,20 @@ export function ReplenishmentBriefCard({
     <section
       aria-label={view.title}
       data-assistant-replenishment-brief
-      className="overflow-hidden rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[0_1px_2px_rgba(15,23,42,0.04),0_12px_32px_rgba(39,62,102,0.07)]"
+      className="overflow-hidden rounded-[20px] border border-[var(--ai-line,var(--oh-border))] bg-[var(--ai-surface,var(--oh-surface-elevated))] text-[var(--ai-ink,var(--oh-text))] shadow-[0_1px_0_rgba(255,255,255,0.55)_inset,0_24px_54px_-38px_rgba(24,43,34,0.48)] backdrop-blur-[16px]"
     >
       <div className="px-4 py-4 sm:px-5">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 items-start gap-3.5">
             <span
-              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--oh-orange-light)] text-[var(--oh-primary)]"
+              className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--ai-accent-soft,var(--oh-orange-light))] text-[var(--ai-accent,var(--oh-primary))]"
               aria-hidden="true"
             >
               <ClipboardList size={19} strokeWidth={1.8} />
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-[18px] font-semibold leading-6 tracking-[-0.015em] text-[var(--oh-text)]">
+                <h3 className="text-[18px] font-semibold leading-6 tracking-[-0.015em] text-[var(--ai-ink-strong,var(--oh-text))]">
                   {view.title}
                 </h3>
                 <span
@@ -118,7 +118,7 @@ export function ReplenishmentBriefCard({
                   {status.label}
                 </span>
               </div>
-              <p className="mt-1 text-[13px] leading-5 text-[var(--oh-text-secondary)]">
+              <p className="mt-1 text-[13px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                 {zh ? "按近期销量与当前库存生成补货建议。" : "Suggested from recent sales and current stock."}
               </p>
             </div>
@@ -129,7 +129,7 @@ export function ReplenishmentBriefCard({
               disabled={busy}
               data-replenishment-primary
               onClick={() => onOpenLink(cta.href)}
-              className="inline-flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--brand-control)] px-4 text-[13px] font-semibold leading-5 text-[var(--brand-on-control)] outline-none transition-colors hover:bg-[var(--brand-control-hover)] focus-visible:ring-2 focus-visible:ring-[var(--brand-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--oh-surface-elevated)] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+              className="inline-flex min-h-11 w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[var(--ai-action,var(--brand-control))] px-4 text-[13px] font-semibold leading-5 text-[var(--ai-action-ink,var(--brand-on-control))] outline-none transition-colors hover:bg-[var(--ai-action-hover,var(--brand-control-hover))] focus-visible:ring-2 focus-visible:ring-[var(--ai-focus,var(--brand-focus))] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ai-surface,var(--oh-surface-elevated))] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
             >
               {cta.label}
               <ArrowUpRight size={16} strokeWidth={1.9} aria-hidden="true" />
@@ -142,28 +142,28 @@ export function ReplenishmentBriefCard({
           aria-label={zh
             ? `${view.count} 个商品需要补货，建议覆盖 ${view.coverageDays} 天`
             : `${view.count} products need restocking; suggested cover is ${view.coverageDays} days`}
-          className="mt-3.5 grid w-full grid-cols-2 overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] sm:inline-grid sm:w-auto sm:min-w-[330px]"
+          className="mt-3.5 grid w-full grid-cols-2 overflow-hidden rounded-xl border border-[var(--ai-line,var(--oh-border))] bg-[var(--ai-surface-soft,var(--oh-surface))] sm:inline-grid sm:w-auto sm:min-w-[330px]"
         >
           <div className="min-w-0 px-4 py-3">
-            <p className="text-[12px] font-medium leading-5 text-[var(--oh-text-secondary)]">
+            <p className="text-[12px] font-medium leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
               {zh ? "需要补货" : "Products to reorder"}
             </p>
             <p className="mt-1 flex items-baseline gap-1.5">
-              <strong className="text-[30px] font-semibold leading-8 tracking-[-0.025em] tabular-nums text-[var(--oh-text)] sm:text-[32px]">
+              <strong className="text-[30px] font-semibold leading-8 tracking-[-0.025em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))] sm:text-[32px]">
                 {metric(view.count)}
               </strong>
-              <span className="text-[13px] text-[var(--oh-text-secondary)]">{zh ? "个商品" : "items"}</span>
+              <span className="text-[13px] text-[var(--ai-ink-soft,var(--oh-text-secondary))]">{zh ? "个商品" : "items"}</span>
             </p>
           </div>
-          <div className="min-w-0 border-l border-[var(--oh-border)] px-4 py-3">
-            <p className="text-[12px] font-medium leading-5 text-[var(--oh-text-secondary)]">
+          <div className="min-w-0 border-l border-[var(--ai-line,var(--oh-border))] px-4 py-3">
+            <p className="text-[12px] font-medium leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
               {zh ? "建议覆盖" : "Suggested cover"}
             </p>
             <p className="mt-1 flex items-baseline gap-1.5">
-              <strong className="text-[30px] font-semibold leading-8 tracking-[-0.025em] tabular-nums text-[var(--oh-text)] sm:text-[32px]">
+              <strong className="text-[30px] font-semibold leading-8 tracking-[-0.025em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))] sm:text-[32px]">
                 {metric(view.coverageDays)}
               </strong>
-              <span className="text-[13px] text-[var(--oh-text-secondary)]">{zh ? "天" : "days"}</span>
+              <span className="text-[13px] text-[var(--ai-ink-soft,var(--oh-text-secondary))]">{zh ? "天" : "days"}</span>
             </p>
           </div>
         </div>
@@ -187,7 +187,7 @@ export function ReplenishmentBriefCard({
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                       <p className="text-[14px] font-semibold leading-5 text-[var(--brand-warning)]">
                         {quality.title}
-                        <span className="ml-2 inline-block whitespace-nowrap font-medium text-[var(--oh-text-secondary)]">
+                        <span className="ml-2 inline-block whitespace-nowrap font-medium text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                           {zh ? `共 ${quality.total} 项资料待补齐` : `${quality.total} data gaps need attention`}
                         </span>
                       </p>
@@ -196,20 +196,20 @@ export function ReplenishmentBriefCard({
                         className="flex flex-wrap gap-1.5"
                       >
                         {quality.counts.inventory > 0 ? (
-                          <li className="inline-flex items-center rounded-full bg-[var(--oh-surface-elevated)]/85 px-2.5 py-1 text-[12px] leading-4 text-[var(--oh-text)]">
-                            <span className="text-[var(--oh-text-secondary)]">{zh ? "库存异常" : "Inventory issues"}</span>
+                          <li className="inline-flex items-center rounded-full bg-[var(--ai-surface,var(--oh-surface-elevated))]/85 px-2.5 py-1 text-[12px] leading-4 text-[var(--ai-ink-strong,var(--oh-text))]">
+                            <span className="text-[var(--ai-ink-soft,var(--oh-text-secondary))]">{zh ? "库存异常" : "Inventory issues"}</span>
                             <strong className="ml-1.5 font-semibold tabular-nums">{metric(quality.counts.inventory)}</strong>
                           </li>
                         ) : null}
                         {quality.counts.supplier > 0 ? (
-                          <li className="inline-flex items-center rounded-full bg-[var(--oh-surface-elevated)]/85 px-2.5 py-1 text-[12px] leading-4 text-[var(--oh-text)]">
-                            <span className="text-[var(--oh-text-secondary)]">{zh ? "供应商资料缺失" : "Supplier details missing"}</span>
+                          <li className="inline-flex items-center rounded-full bg-[var(--ai-surface,var(--oh-surface-elevated))]/85 px-2.5 py-1 text-[12px] leading-4 text-[var(--ai-ink-strong,var(--oh-text))]">
+                            <span className="text-[var(--ai-ink-soft,var(--oh-text-secondary))]">{zh ? "供应商资料缺失" : "Supplier details missing"}</span>
                             <strong className="ml-1.5 font-semibold tabular-nums">{metric(quality.counts.supplier)}</strong>
                           </li>
                         ) : null}
                         {quality.counts.cost > 0 ? (
-                          <li className="inline-flex items-center rounded-full bg-[var(--oh-surface-elevated)]/85 px-2.5 py-1 text-[12px] leading-4 text-[var(--oh-text)]">
-                            <span className="text-[var(--oh-text-secondary)]">{zh ? "缺少采购成本" : "Purchase cost missing"}</span>
+                          <li className="inline-flex items-center rounded-full bg-[var(--ai-surface,var(--oh-surface-elevated))]/85 px-2.5 py-1 text-[12px] leading-4 text-[var(--ai-ink-strong,var(--oh-text))]">
+                            <span className="text-[var(--ai-ink-soft,var(--oh-text-secondary))]">{zh ? "缺少采购成本" : "Purchase cost missing"}</span>
                             <strong className="ml-1.5 font-semibold tabular-nums">{metric(quality.counts.cost)}</strong>
                           </li>
                         ) : null}
@@ -221,7 +221,7 @@ export function ReplenishmentBriefCard({
                           aria-expanded={qualityOpen}
                           aria-controls={qualityId}
                           onClick={() => setQualityOpen((open) => !open)}
-                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--oh-primary)] outline-none transition-colors hover:text-[var(--oh-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--brand-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--brand-warning-tint)] motion-reduce:transition-none sm:ml-auto sm:min-h-8"
+                          className="inline-flex min-h-9 shrink-0 cursor-pointer items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--ai-accent,var(--oh-primary))] outline-none transition-colors hover:text-[var(--ai-action-hover,var(--brand-control-hover))] focus-visible:ring-2 focus-visible:ring-[var(--ai-focus,var(--brand-focus))] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--brand-warning-tint)] motion-reduce:transition-none sm:ml-auto sm:min-h-8"
                         >
                           {quality.excluded.length > 0
                             ? zh
@@ -238,10 +238,10 @@ export function ReplenishmentBriefCard({
                       ) : null}
                     </div>
                     {qualityOpen ? (
-                        <div id={qualityId} className="mt-2 w-full space-y-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/85 px-3.5 py-3">
+                        <div id={qualityId} className="mt-2 w-full space-y-3 rounded-lg border border-[var(--ai-line,var(--oh-border))] bg-[var(--ai-surface,var(--oh-surface-elevated))]/85 px-3.5 py-3">
                           <div className="space-y-1 text-[13px] leading-5">
-                            <p className="text-[var(--oh-text-secondary)]">{quality.note}</p>
-                            {quality.action ? <p className="text-[var(--oh-text)]">{quality.action}</p> : null}
+                            <p className="text-[var(--ai-ink-soft,var(--oh-text-secondary))]">{quality.note}</p>
+                            {quality.action ? <p className="text-[var(--ai-ink-strong,var(--oh-text))]">{quality.action}</p> : null}
                           </div>
                           {quality.excluded.length > 0 ? (
                             <ul className="space-y-2">
@@ -250,10 +250,10 @@ export function ReplenishmentBriefCard({
                                   key={`${item.name}-${index}`}
                                   className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4"
                                 >
-                                  <span className="min-w-0 break-words text-[13px] font-medium leading-5 text-[var(--oh-text)]">
+                                  <span className="min-w-0 break-words text-[13px] font-medium leading-5 text-[var(--ai-ink-strong,var(--oh-text))]">
                                     {item.name}
                                   </span>
-                                  <span className="shrink-0 text-[12px] leading-5 text-[var(--oh-text-secondary)]">
+                                  <span className="shrink-0 text-[12px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                                     {item.reason}
                                   </span>
                                 </li>
@@ -261,7 +261,7 @@ export function ReplenishmentBriefCard({
                             </ul>
                           ) : null}
                           {secondaryActions.length > 0 ? (
-                            <div role="group" aria-label={zh ? "补齐数据" : "Fix data"} className="flex flex-wrap gap-x-4 border-t border-[var(--oh-border)] pt-1">
+                            <div role="group" aria-label={zh ? "补齐数据" : "Fix data"} className="flex flex-wrap gap-x-4 border-t border-[var(--ai-line,var(--oh-border))] pt-1">
                               {secondaryActions.map((action) => (
                                 <button
                                   key={`${action.href}-${action.label}`}
@@ -269,7 +269,7 @@ export function ReplenishmentBriefCard({
                                   disabled={busy}
                                   data-replenishment-secondary
                                   onClick={() => onOpenLink(action.href)}
-                                  className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--oh-primary)] outline-none transition-colors hover:text-[var(--oh-primary-hover)] focus-visible:ring-2 focus-visible:ring-[var(--brand-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--oh-surface-elevated)] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50"
+                                  className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--ai-accent,var(--oh-primary))] outline-none transition-colors hover:text-[var(--ai-action-hover,var(--brand-control-hover))] focus-visible:ring-2 focus-visible:ring-[var(--ai-focus,var(--brand-focus))] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ai-surface,var(--oh-surface-elevated))] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50"
                                 >
                                   {action.label}
                                   <ExternalLink size={12} className="shrink-0 opacity-75" aria-hidden="true" />
@@ -281,7 +281,7 @@ export function ReplenishmentBriefCard({
                     ) : null}
                   </>
                 ) : (
-                  <p className="text-[13px] leading-5 text-[var(--oh-text-secondary)]">
+                  <p className="text-[13px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                     <strong className="font-semibold text-[var(--brand-warning)]">{quality.title}</strong>
                     {zh ? "：" : ": "}{quality.note}
                   </p>
@@ -294,20 +294,20 @@ export function ReplenishmentBriefCard({
         {items.length > 0 ? (
           <div className="mt-3">
             <div className="mb-1.5 flex items-baseline justify-between gap-3">
-              <h4 className="text-[14px] font-semibold leading-5 text-[var(--oh-text)]">
+              <h4 className="text-[14px] font-semibold leading-5 text-[var(--ai-ink-strong,var(--oh-text))]">
                 {zh ? "优先查看" : "Review first"}
               </h4>
-              <span className="text-[12px] leading-5 text-[var(--oh-text-secondary)]">
+              <span className="text-[12px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                 {zh ? `建议清单前 ${items.length} 项` : `First ${items.length} suggestions`}
               </span>
             </div>
-            <ol className="divide-y divide-[var(--oh-border)] overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+            <ol className="divide-y divide-[var(--ai-line,var(--oh-border))] overflow-hidden rounded-xl border border-[var(--ai-line,var(--oh-border))] bg-[var(--ai-surface,var(--oh-surface-elevated))]">
               {items.map((item, index) => {
                 const stockClass = item.stock?.kind === "out"
                   ? "bg-[var(--brand-danger-tint)] text-[var(--brand-danger)]"
                   : item.stock?.kind === "low"
                     ? "bg-[var(--brand-warning-tint)] text-[var(--brand-warning)]"
-                    : "bg-[var(--oh-surface-muted)] text-[var(--oh-text-secondary)]";
+                    : "bg-[var(--ai-surface-soft,var(--oh-surface-muted))] text-[var(--ai-ink-soft,var(--oh-text-secondary))]";
                 return (
                   <li
                     key={`${item.name}-${index}`}
@@ -315,17 +315,17 @@ export function ReplenishmentBriefCard({
                   >
                     <div className="flex min-w-0 items-start gap-3">
                       <span
-                        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--oh-surface-muted)] text-[12px] font-semibold leading-4 tabular-nums text-[var(--oh-text-secondary)]"
+                        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--ai-surface-soft,var(--oh-surface-muted))] text-[12px] font-semibold leading-4 tabular-nums text-[var(--ai-ink-soft,var(--oh-text-secondary))]"
                         aria-hidden="true"
                       >
                         {index + 1}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <p className="break-words text-[15px] font-semibold leading-6 text-[var(--oh-text)] [overflow-wrap:anywhere]">
+                        <p className="break-words text-[15px] font-semibold leading-6 text-[var(--ai-ink-strong,var(--oh-text))] [overflow-wrap:anywhere]">
                           {item.name}
                         </p>
                         {item.stock || item.pack || item.leadTimeLabel || item.notes.length > 0 ? (
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12px] leading-5 text-[var(--oh-text-secondary)] sm:text-[13px]">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-[12px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))] sm:text-[13px]">
                             {item.stock ? (
                               <span
                                 className={cn(
@@ -346,7 +346,7 @@ export function ReplenishmentBriefCard({
                                 <span>
                                   {item.leadTimeLabel}
                                   {item.leadTimeDetail ? (
-                                    <span className="text-[var(--oh-text-secondary)]">
+                                    <span className="text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                                       {`（${item.leadTimeDetail}）`}
                                     </span>
                                   ) : null}
@@ -369,14 +369,14 @@ export function ReplenishmentBriefCard({
                       </div>
                     </div>
                     <div className="flex items-baseline gap-1.5 pl-9 sm:flex-col sm:items-end sm:gap-0 sm:pl-0">
-                      <span className="text-[12px] leading-5 text-[var(--oh-text-secondary)]">
+                      <span className="text-[12px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                         {zh ? "建议订购" : "Suggested order"}
                       </span>
                       <span className="ml-auto inline-flex items-baseline whitespace-nowrap sm:ml-0">
-                        <strong className="text-[24px] font-semibold leading-7 tracking-[-0.015em] tabular-nums text-[var(--oh-text)]">
+                        <strong className="text-[24px] font-semibold leading-7 tracking-[-0.015em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))]">
                           {metric(item.quantity)}
                         </strong>
-                        <span className="ml-1 text-[12px] font-medium leading-5 text-[var(--oh-text-secondary)]">
+                        <span className="ml-1 text-[12px] font-medium leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                           {item.unit}
                         </span>
                       </span>
@@ -390,9 +390,9 @@ export function ReplenishmentBriefCard({
       </div>
 
       {provenance.sourceLabel || provenance.timestamps.length > 0 || hasDetails ? (
-        <footer className="border-t border-[var(--oh-border)] bg-[var(--oh-surface)]/45 px-5 py-2.5">
+        <footer className="border-t border-[var(--ai-line,var(--oh-border))] bg-[var(--ai-surface-soft,var(--oh-surface))]/45 px-5 py-2.5">
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:gap-4">
-            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[12px] leading-5 text-[var(--oh-text-secondary)]">
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-[12px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
               {provenance.sourceLabel ? (
                 <span className="inline-flex items-center gap-1.5">
                   <Database size={13} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
@@ -424,7 +424,7 @@ export function ReplenishmentBriefCard({
                 aria-expanded={dataNotesOpen}
                 aria-controls={dataNotesId}
                 onClick={() => setDataNotesOpen((open) => !open)}
-                className="inline-flex min-h-11 w-fit shrink-0 cursor-pointer items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--oh-text-secondary)] outline-none transition-colors hover:text-[var(--oh-text)] focus-visible:ring-2 focus-visible:ring-[var(--brand-focus)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--oh-surface-elevated)] motion-reduce:transition-none sm:ml-auto"
+                className="inline-flex min-h-11 w-fit shrink-0 cursor-pointer items-center gap-1 rounded-md text-[13px] font-medium leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))] outline-none transition-colors hover:text-[var(--ai-ink-strong,var(--oh-text))] focus-visible:ring-2 focus-visible:ring-[var(--ai-focus,var(--brand-focus))] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--ai-surface,var(--oh-surface-elevated))] motion-reduce:transition-none sm:ml-auto"
               >
                 {zh ? "查看统计口径" : "View data notes"}
                 <ChevronDown
@@ -439,15 +439,15 @@ export function ReplenishmentBriefCard({
           {hasDetails && dataNotesOpen ? (
             <div id={dataNotesId} className="mt-1">
               {showRawSource ? (
-                <p className="whitespace-pre-wrap break-words rounded-lg bg-[var(--oh-surface-elevated)] px-3.5 py-3 text-[12px] leading-5 text-[var(--oh-text-secondary)]">
+                <p className="whitespace-pre-wrap break-words rounded-lg bg-[var(--ai-surface,var(--oh-surface-elevated))] px-3.5 py-3 text-[12px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
                   {provenance.sourceNote}
                 </p>
               ) : (
-                <dl className="grid gap-x-4 gap-y-2 rounded-lg bg-[var(--oh-surface-elevated)] px-3.5 py-3 text-[12px] leading-5 sm:grid-cols-[84px_minmax(0,1fr)]">
+                <dl className="grid gap-x-4 gap-y-2 rounded-lg bg-[var(--ai-surface,var(--oh-surface-elevated))] px-3.5 py-3 text-[12px] leading-5 sm:grid-cols-[84px_minmax(0,1fr)]">
                   {detailRows.map((row) => (
                     <Fragment key={row.label}>
-                      <dt className="font-medium text-[var(--oh-text-secondary)]">{row.label}</dt>
-                      <dd className="min-w-0 break-words text-[var(--oh-text)]">{row.value}</dd>
+                      <dt className="font-medium text-[var(--ai-ink-soft,var(--oh-text-secondary))]">{row.label}</dt>
+                      <dd className="min-w-0 break-words text-[var(--ai-ink-strong,var(--oh-text))]">{row.value}</dd>
                     </Fragment>
                   ))}
                 </dl>

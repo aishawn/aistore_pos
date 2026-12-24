@@ -191,38 +191,38 @@
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-primary] {
   border-color: transparent;
-  background: var(--brand-control);
-  color: var(--brand-on-control);
+  background: var(--ai-action, var(--brand-control));
+  color: var(--ai-action-ink, var(--brand-on-control));
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-primary]:hover {
-  background: var(--brand-control-hover);
+  background: var(--ai-action-hover, var(--brand-control-hover));
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-secondary] {
   border-color: transparent;
   background: transparent;
-  color: var(--brand-link);
+  color: var(--ai-accent, var(--brand-link));
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-secondary]:hover {
   background: transparent;
-  color: var(--brand-orange);
+  color: var(--ai-accent-bright, var(--brand-orange));
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-notes] {
   border-color: transparent;
   background: transparent;
-  color: var(--oh-text-secondary);
+  color: var(--ai-ink-soft, var(--oh-text-secondary));
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-notes]:hover {
   background: transparent;
-  color: var(--oh-text);
+  color: var(--ai-ink-strong, var(--oh-text));
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-gaps] {
   border-color: transparent;
   background: transparent;
-  color: var(--brand-link);
+  color: var(--ai-accent, var(--brand-link));
 }
 .dark .ai-assistant-shell [data-assistant-replenishment-brief] button[data-replenishment-gaps]:hover {
   background: transparent;
-  color: var(--brand-orange);
+  color: var(--ai-accent-bright, var(--brand-orange));
 }
 @media (max-width: 767px) {
   .ai-transition-orbits { width: 112vw; height: 112vw; }
