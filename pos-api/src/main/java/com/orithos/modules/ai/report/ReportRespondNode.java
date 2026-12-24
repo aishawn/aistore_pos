@@ -96,12 +96,28 @@ public class ReportRespondNode implements NodeAction {
                 case "report_top_category" -> chinese
                         ? "所选期间没有已完成销售记录，暂时无法比较品类销量。"
                         : "No completed sales were recorded for that period, so category sales cannot be ranked.";
-                case "report_top_product" -> chinese
-                        ? "所选期间没有已完成销售记录，暂时无法比较单品销量。"
-                        : "No completed sales were recorded for that period, so product sales cannot be ranked.";
-                case "report_top_product_revenue" -> chinese
-                        ? "所选期间没有已完成销售记录，暂时无法比较单品销售额。"
-                        : "No completed sales were recorded for that period, so product revenue cannot be ranked.";
+                case "report_top_product" -> {
+                    String category = slots.get("category");
+                    yield chinese
+                            ? category == null || category.isBlank()
+                            ? "所选期间没有已完成销售记录，暂时无法比较单品销量。"
+                            : "所选期间没有找到「" + category + "」商品的已完成销售记录，暂时无法比较该品类销量。"
+                            : category == null || category.isBlank()
+                            ? "No completed sales were recorded for that period, so product sales cannot be ranked."
+                            : "No completed sales were recorded for products in \"" + category
+                            + "\" during that period, so this category cannot be ranked.";
+                }
+                case "report_top_product_revenue" -> {
+                    String category = slots.get("category");
+                    yield chinese
+                            ? category == null || category.isBlank()
+                            ? "所选期间没有已完成销售记录，暂时无法比较单品销售额。"
+                            : "所选期间没有找到「" + category + "」商品的已完成销售记录，暂时无法比较该品类销售额。"
+                            : category == null || category.isBlank()
+                            ? "No completed sales were recorded for that period, so product revenue cannot be ranked."
+                            : "No completed sales were recorded for products in \"" + category
+                            + "\" during that period, so this category's revenue cannot be ranked.";
+                }
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)

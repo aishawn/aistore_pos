@@ -21,7 +21,7 @@ export const ASSISTANT_QUESTION_DIVERSITY_CASES = [
   { id: "rank-zh-cap100", group: "ranking", locale: "zh-CN", question: "昨天销量前100的商品", expected: { intent: "report_top_product", period: "yesterday", limit: 50 } },
   { id: "rank-zh-beer-one", group: "ranking", locale: "zh-CN", question: "昨天哪款啤酒最受欢迎？", expected: { intent: "report_top_product", period: "yesterday", limit: 1, category: ["beer", "啤酒"] } },
   { id: "rank-zh-beer-top5", group: "ranking", locale: "zh-CN", question: "昨天卖得最好的五款啤酒是哪些？", expected: { intent: "report_top_product", period: "yesterday", limit: 5, category: ["beer", "啤酒"] } },
-  { id: "rank-zh-red-wine", group: "ranking", locale: "zh-CN", question: "昨天哪款红酒最畅销？", expected: { intent: "report_top_product", period: "yesterday", limit: 1, category: ["red wine", "wine", "红酒", "葡萄酒"] } },
+  { id: "rank-zh-red-wine", group: "ranking", locale: "zh-CN", question: "昨天哪款红酒最畅销？", expected: { intent: "report_top_product", period: "yesterday", limit: 1, category: ["red wine", "wine", "红酒", "葡萄酒"], emptyOk: true } },
   { id: "rank-zh-whisky", group: "ranking", locale: "zh-CN", question: "昨天最畅销的威士忌是什么？", expected: { intent: "report_top_product", period: "yesterday", limit: 1, category: ["whisky", "whiskey", "威士忌"], emptyOk: true } },
   { id: "rank-zh-snack", group: "ranking", locale: "zh-CN", question: "昨天卖得最多的零食是什么？", expected: { intent: "report_top_product", period: "yesterday", limit: 1, category: ["snack", "snacks", "零食"], emptyOk: true } },
   { id: "rank-zh-soft-drink", group: "ranking", locale: "zh-CN", question: "昨天最畅销的饮料是什么？", expected: { intent: "report_top_product", period: "yesterday", limit: 1, category: ["soft drink", "soft drinks", "drink", "drinks", "饮料"], emptyOk: true } },

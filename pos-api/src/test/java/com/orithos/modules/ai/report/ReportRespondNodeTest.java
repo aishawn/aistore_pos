@@ -39,6 +39,21 @@ class ReportRespondNodeTest {
     }
 
     @Test
+    void emptyFilteredRankingNamesTheCategoryInsteadOfClaimingTheWholeStoreHadNoSales() {
+        OverAllState state = state("", List.of(), "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-24", "to", "2026-12-24", "category", "红酒")));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天哪款红酒最畅销？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("「红酒」商品"));
+        assertTrue(answer.contains("没有找到"));
+        assertFalse(answer.startsWith("所选期间没有已完成销售记录"));
+    }
+
+    @Test
     void emptyDayIsReportedAsAValidNoDataResultAndAudited() {
         OverAllState state = state("", List.of());
 
