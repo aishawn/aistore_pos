@@ -188,6 +188,7 @@ function SidebarNavLink({
       <Link
         href={item.href}
         tabIndex={tabIndex}
+        aria-current={active ? "page" : undefined}
         onClick={(event) => {
           guardNav(event, item.href);
           if (!event.defaultPrevented) onNavigate?.();
@@ -270,6 +271,7 @@ function SidebarNavGroup({
                   href={groupItem.href}
                   tabIndex={tabIndex}
                   title={groupItem.hint}
+                  aria-current={active ? "page" : undefined}
                   onClick={(event) => {
                     guardNav(event, groupItem.href);
                     if (!event.defaultPrevented) onNavigate?.();
@@ -352,6 +354,7 @@ function SidebarNavSubGroup({
                   href={groupItem.href}
                   tabIndex={tabIndex}
                   title={groupItem.hint}
+                  aria-current={itemActive ? "page" : undefined}
                   onClick={(event) => {
                     guardNav(event, groupItem.href);
                     if (!event.defaultPrevented) onNavigate?.();

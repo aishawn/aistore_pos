@@ -50,6 +50,11 @@ import {
 } from "@/lib/product-display-name";
 import { type InventorySort, type InventoryDirection, type InventoryTotals } from "@/lib/inventory-report";
 import { shopfrontCostDisplayState, shopfrontCostPresentation, shopfrontCostValue } from "@/lib/shopfront-cost";
+import {
+  clearProductsInventoryReturnState,
+  readProductsInventoryReturnState,
+  saveProductsInventoryReturnState,
+} from "@/lib/products-inventory-return";
 
 const PAGE_SIZE = 40;
 const PRODUCT_STATUS_OPTIONS = [
@@ -149,6 +154,9 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const [categoryBusy, setCategoryBusy] = useState(false);
   const dialog = searchParams.get("dialog");
   const dialogBusy = stockBusy || categoryBusy;
+  const [inventoryReturn] = useState<ReturnType<typeof readProductsInventoryReturnState>>(() =>
+    inventoryReport || typeof window === "undefined" ? null : readProductsInventoryReturnState(window.sessionStorage),
+  );
   function setDialog(value: string | null) {
     if (dialogBusy) return;
     const next = new URLSearchParams(searchParams.toString());
@@ -172,18 +180,22 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const [items, setItems] = useState<RetailProductRecord[]>([]);
   const [printItems, setPrintItems] = useState<RetailProductRecord[] | null>(null);
   const [categories, setCategories] = useState<RetailPosCategoryRecord[]>([]);
-  const [query, setQuery] = useState(() => searchParams.get("q") ?? "");
-  const [debouncedQuery, setDebouncedQuery] = useState(() => searchParams.get("q") ?? "");
-  const [categoryId, setCategoryId] = useState<number | null>(null);
+  const [query, setQuery] = useState(() => inventoryReturn?.query ?? searchParams.get("q") ?? "");
+  const [debouncedQuery, setDebouncedQuery] = useState(() => inventoryReturn?.query ?? searchParams.get("q") ?? "");
+  const [categoryId, setCategoryId] = useState<number | null>(() => inventoryReturn?.categoryId ?? null);
   // Match Shopfront Products default: Status = Active.
-  const [statusFilters, setStatusFilters] = useState<string[]>(() => ["ACTIVE"]);
+  const [statusFilters, setStatusFilters] = useState<string[]>(() => {
+    const restored = inventoryReturn?.statusFilters.filter((value) => (ALL_PRODUCT_STATUSES as readonly string[]).includes(value)) ?? [];
+    return restored.length ? restored : ["ACTIVE"];
+  });
   const [filterOptions, setFilterOptions] = useState<ProductFilterOptions | null>(null);
   const [filterOptionsError, setFilterOptionsError] = useState<string | null>(null);
   const [deletingProduct, setDeletingProduct] = useState(false);
   const requestedView = searchParams.get("view");
-  const [catalogueView, setCatalogueView] = useState<CatalogueView>(() =>
-    CATALOGUE_VIEWS.some((view) => view.value === requestedView) ? requestedView as CatalogueView : "all",
-  );
+  const [catalogueView, setCatalogueView] = useState<CatalogueView>(() => {
+    if (CATALOGUE_VIEWS.some((view) => view.value === inventoryReturn?.catalogueView)) return inventoryReturn?.catalogueView as CatalogueView;
+    return CATALOGUE_VIEWS.some((view) => view.value === requestedView) ? requestedView as CatalogueView : "all";
+  });
   const [viewingProduct, setViewingProduct] = useState<RetailProductRecord | null>(null);
   const [sortBy, setSortBy] = useState<InventorySort>(() => {
     if (!inventoryReport) return "name";
@@ -349,9 +361,13 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   }, [requestedQuery, inventoryReport]);
   const requestedCategoryId = searchParams.get("categoryId");
   useEffect(() => {
+    if (requestedCategoryId === null) {
+      if (!inventoryReturn) setCategoryId(null);
+      return;
+    }
     const parsed = Number(requestedCategoryId);
-    setCategoryId(requestedCategoryId !== null && Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null);
-  }, [requestedCategoryId]);
+    setCategoryId(Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null);
+  }, [inventoryReturn, requestedCategoryId]);
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(query.trim());
@@ -557,6 +573,20 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     return () => { requestRevision.current += 1; requestBusy.current = false; };
   }, [loadProducts, refreshKey, categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter, dialog, statusFilters]);
 
+  const restoredInventoryReturn = useRef(false);
+  useEffect(() => {
+    if (inventoryReport || !inventoryReturn || restoredInventoryReturn.current || loading || categoryLoading) return;
+    // The grouped-category refresh can trigger a second catalogue request. Wait
+    // for the view to settle before restoring the scroll position, otherwise
+    // the normal filter-change cleanup would immediately jump back to the top.
+    const timer = window.setTimeout(() => {
+      scrollRoot.current?.scrollTo({ top: inventoryReturn.scrollTop });
+      restoredInventoryReturn.current = true;
+      clearProductsInventoryReturnState(window.sessionStorage);
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [categoryGroups.length, categoryLoading, inventoryReport, inventoryReturn, items.length, loading]);
+
   useEffect(() => {
     if (!hasNext || resultsPending || loadingMore || error || !sentinel.current) return;
     const observer = new IntersectionObserver((entries) => {
@@ -634,6 +664,16 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
       .finally(() => { if (!cancelled) setCategoryLoading(false); });
     return () => { cancelled = true; };
   }, [categoryRetryKey, connected, dialog]);
+
+  function rememberProductsViewForInventory() {
+    saveProductsInventoryReturnState({
+      query,
+      categoryId,
+      statusFilters,
+      catalogueView,
+      scrollTop: scrollRoot.current?.scrollTop ?? 0,
+    }, window.sessionStorage);
+  }
 
   function selectCategory(value: string) {
     requestRevision.current += 1;
@@ -862,7 +902,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
           {inventoryReport && hasPermission("stock.products.view") && <button type="button" onClick={() => void printInventoryReport()} disabled={connected !== true || loading} aria-label="Print all matching inventory rows" title="Print all matching inventory rows" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--oh-border)] bg-white disabled:opacity-50"><Printer size={16} /></button>}
           {inventoryReport && <ReportColumnChooser columns={[...INVENTORY_COLUMNS]} selected={inventoryColumns} required={["product"]} onChange={toggleInventoryColumn} />}
           {!inventoryReport && (hasPermission("stock.products.view") || hasPermission("stock.products.edit") || hasPermission("stock.products.import_export")) && <details className="relative"><summary className="cursor-pointer rounded-lg border border-[var(--oh-border)] bg-white px-3 py-3 text-sm font-medium text-[var(--oh-text)] hover:bg-[var(--oh-surface)]">More</summary><div className="absolute right-0 z-20 mt-2 flex w-52 flex-col gap-2 rounded-lg border border-[var(--oh-border)] bg-white p-2 shadow-[var(--oh-shadow-card)]">
-          {hasPermission("stock.products.view") && <Link href="/reports/inventory" onClick={(event) => event.currentTarget.closest("details")?.removeAttribute("open")} className="min-h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)] flex items-center">Inventory</Link>}
+          {hasPermission("stock.products.view") && <Link href="/reports/inventory" onClick={(event) => { rememberProductsViewForInventory(); event.currentTarget.closest("details")?.removeAttribute("open"); }} className="min-h-11 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)] flex items-center">Inventory</Link>}
           {hasPermission("stock.products.edit") && <button type="button" onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); setDialog("categories"); }} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]"><Tag size={16} /> Classifications</button>}
           {hasPermission("stock.products.import_export") && <><button type="button" onClick={() => void exportProductsCsv()} disabled={connected !== true || exportBusy} className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-2.5 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3">{exportBusy ? <LoaderCircle size={16} className="animate-spin" /> : <Download size={16} />}<span className="sm:hidden">Export</span><span className="hidden sm:inline">Export CSV</span></button>
           <button type="button" onClick={() => { setImportRows([]); setImportErrors([]); setImportResult(null); setImportFileName(""); setImportOpen(true); }} disabled={connected !== true} className="inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-2.5 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"><FileUp size={16} /><span className="sm:hidden">Import</span><span className="hidden sm:inline">Import CSV</span></button></>}

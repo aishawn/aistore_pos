@@ -71,7 +71,14 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
     label: "Stock",
     icon: "inventory",
     items: [
-      { label: "Products", href: "/products", permission: "stock.products.view" },
+      {
+        label: "Products",
+        href: "/products",
+        permission: "stock.products.view",
+        // The Inventory report is opened from Products → More and belongs to
+        // this stock workspace; keep its sidebar destination selected.
+        matchHrefs: ["/reports/inventory"],
+      },
       {
         label: "Competitor prices",
         href: "/stock/competitor-prices",

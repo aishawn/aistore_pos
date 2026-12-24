@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpDown, Boxes, ChevronDown, Download, Printer, Save, Search } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpDown, Boxes, ChevronDown, Download, Printer, Save, Search } from "lucide-react";
 import { ReportColumnChooser } from "@/components/admin/ReportColumnChooser";
 import { useDebouncedValue } from "@/hooks/useApi";
 import { api, ApiError, type Page } from "@/lib/api";
@@ -340,6 +340,12 @@ export function NativeInventoryReportPage() {
       <header className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 py-3 md:px-6">
           <div>
+            <Link
+              href="/products"
+              className="mb-1 inline-flex min-h-10 items-center gap-1.5 rounded-md text-sm font-semibold text-[var(--oh-primary)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            >
+              <ArrowLeft size={16} aria-hidden="true" /> Back to Products
+            </Link>
             <h1 className="text-lg font-semibold tracking-tight text-[var(--oh-text)]">Inventory on hand</h1>
             <p className="mt-0.5 text-sm text-[var(--oh-muted)]">
               Case, item, and value totals for the full matching catalog.

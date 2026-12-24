@@ -132,12 +132,16 @@ export function CreateClassificationModal({
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4 font-sans"
       onClick={close}
     >
-      <div
+      <form
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-[var(--oh-radius)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]"
+        className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-[var(--oh-radius)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]"
         onClick={(e) => e.stopPropagation()}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit();
+        }}
       >
         {/* Header */}
         <div className="flex items-center gap-2 bg-[var(--oh-tile-blue-bg)] px-5 py-3.5">
@@ -198,12 +202,8 @@ className="flex w-full max-w-[560px] flex-col overflow-hidden rounded-[var(--oh-
         </div>
 
         {/* Footer */}
-        <form
+        <div
           className="flex justify-end gap-2 border-t border-[var(--oh-border)] px-5 py-3.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void submit();
-          }}
         >
           <button
             type="button"
@@ -220,8 +220,8 @@ className="rounded-[var(--oh-radius)] bg-[var(--oh-surface-muted)] px-4 py-1.5 t
           >
             {busy ? "Creating…" : "Create"}
           </button>
-        </form>
-      </div>
+        </div>
+      </form>
     </div>
   );
 }
