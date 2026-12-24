@@ -1534,7 +1534,7 @@ export function SellAiPanel({
           title="Dashboard"
           className="ai-sidebar-brand"
         >
-          <OrithosLogo inverse />
+          <OrithosLogo />
         </Link>
         <nav className="ai-sidebar-nav" aria-label="AI assistant navigation">
           <Link href="/" className="ai-nav-link">
