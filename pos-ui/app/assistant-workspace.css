@@ -79,14 +79,14 @@
 }
 
 .ai-assistant-backdrop {
-  background-image: url("/images/ai-assistant-background.webp");
+  background-image: url("/images/ai-assistant-background-sunrise-d7c0e32b.webp");
   background-position: center;
   background-repeat: no-repeat;
   background-size: cover;
 }
 
 .dark .ai-assistant-backdrop {
-  background-image: url("/images/ai-assistant-background-dark.webp");
+  background-image: url("/images/ai-assistant-background-sunrise-dark-bca669b0.webp");
 }
 
 /* ── Inky navigation rail ─────────────────────────────────────────────── */
