@@ -65,6 +65,15 @@ required. The credential stays in the backend process. The user question is sent
 to the classification provider as data; it is never logged in full, and report
 rows never leave the POS ledger.
 
+### Deployment wiring
+
+A key stored in the Dokploy Compose Environment is **not** automatically present
+inside a container. `docker-compose.yml` explicitly passes the router variables
+to the `backend` service only. A missing pass-through makes `isConfigured()`
+false, so the request silently uses the legacy `llm_classifier` path. After a
+deployment, check the assistant response's `fastPathId` is
+`fast_intent_router` (not just that the runtime SHA changed).
+
 ## Slot and answer accuracy
 
 - The intent schema is generated from enabled `ai_intent` rows; the system prompt
