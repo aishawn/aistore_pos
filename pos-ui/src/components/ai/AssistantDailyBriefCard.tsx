@@ -69,36 +69,33 @@ export function AssistantDailyBriefCard({ responseLanguage }: { responseLanguage
         onClick={() => setOpen(true)}
         aria-haspopup="dialog"
         aria-label={`${title}. ${summary}`}
-        className="group inline-flex max-w-full shrink-0 items-center gap-2 rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]/92 py-1 pl-1.5 pr-2 text-left shadow-[0_4px_16px_rgba(37,62,99,.10)] backdrop-blur transition hover:border-[var(--oh-primary)]/35 hover:bg-[var(--oh-surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] focus-visible:ring-offset-1 sm:gap-2.5 sm:pr-2.5"
+        className="ai-daily-brief group"
       >
-        <span className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
-          unavailable ? "bg-[var(--oh-danger-tint)] text-[var(--oh-danger)]" : "bg-[var(--oh-orange-light)] text-[var(--oh-primary)]",
-        )}>
-          <Sparkles size={15} />
+        <span className={cn("ai-daily-brief-icon", unavailable && "ai-daily-brief-icon--error")} aria-hidden="true">
+          <Sparkles size={15} strokeWidth={1.8} />
         </span>
-        <span className="hidden min-w-0 sm:block">
-          <span className="block text-[13px] font-semibold leading-4 text-[var(--oh-text)]">{title}</span>
+        <span className="ai-daily-brief-copy">
+          <span className="ai-daily-brief-title">{title}.</span>
           <span className={cn(
-            "block max-w-[240px] truncate text-[12px] leading-4",
-            unavailable ? "text-[var(--oh-danger)]" : count === 0 ? "text-[var(--brand-success)]" : "text-[var(--oh-muted)]",
+            "ai-daily-brief-summary",
+            unavailable ? "ai-daily-brief-summary--error" : count === 0 ? "ai-daily-brief-summary--clear" : "",
           )}>
             {summary}
           </span>
         </span>
-        <ChevronRight size={16} className="shrink-0 text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" />
+        <ChevronRight size={16} className="ai-daily-brief-chevron" aria-hidden="true" />
       </button>
 
       {open ? createPortal(
         <div
-          className="fixed inset-0 z-[9000] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6"
+          className="ai-daily-brief-scrim fixed inset-0 z-[9000] flex items-start justify-center overflow-y-auto bg-slate-950/45 p-3 backdrop-blur-sm sm:p-6"
           onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className="mt-6 w-full max-w-[980px] rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4 shadow-[0_28px_80px_rgba(20,34,57,.26)] sm:p-6"
+            className="ai-daily-brief-dialog mt-6 w-full max-w-[980px] rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4 shadow-[0_28px_80px_rgba(20,34,57,.26)] sm:p-6"
           >
             <div className="mb-2 flex justify-end">
               <button

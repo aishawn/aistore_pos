@@ -16,7 +16,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { NEGATIVE_STOCK_REVIEW_HREF } from "@/lib/replenishment-safety";
 import { usePathname, useRouter } from "next/navigation";
-import { BarChart3, Boxes, ChevronDown, ChevronRight, Eraser, ExternalLink, History, Lightbulb, MessageCircle, MoreHorizontal, PackageSearch, Plus, RefreshCw, Settings2, ShoppingCart, Sparkles, Store, X } from "lucide-react";
+import { ArrowUpRight, BarChart3, Boxes, ChevronDown, ClipboardList, Eraser, ExternalLink, History, Lightbulb, MessageCircle, PackageSearch, Plus, RefreshCw, Settings2, ShoppingCart, Sparkles, Tag, TrendingUp, Users, Wine, X } from "lucide-react";
 import { cn, formatReportColumnHeader } from "@/lib/utils";
 import {
   askAssistant,
@@ -1499,7 +1499,7 @@ export function SellAiPanel({
   useEffect(() => { submitPendingQuestion(); }, [pagePresentation, clientConfigReady]);
 
   const composer = (
-    <AssistantComposer value={input} onChange={setInput} inputRef={inputRef} disabled={busy || historyLoading || (workspace && !!historyError) || chatOff || !expanded} cancelable={requestCancelable} onCancel={cancelAssistantRequest} voiceAvailable={transcriptionAvailable} placeholder={chatOff ? "AI chat is off for this store" : busy ? "Waiting for reply…" : "Ask Orithos AI…"} onSend={async question => {
+    <AssistantComposer variant={workspace ? "workspace" : "default"} value={input} onChange={setInput} inputRef={inputRef} disabled={busy || historyLoading || (workspace && !!historyError) || chatOff || !expanded} cancelable={requestCancelable} onCancel={cancelAssistantRequest} voiceAvailable={transcriptionAvailable} placeholder={chatOff ? "AI chat is off for this store" : busy ? "Waiting for reply…" : "Ask Orithos AI…"} onSend={async question => {
       if (busyRef.current || chatOff) return;
       setQuickActionsOpen(false);
       await runIntent(question);
@@ -1507,99 +1507,146 @@ export function SellAiPanel({
   );
 
   const workspaceHeroUi = {
-    hero_stock: { icon: BarChart3, tone: "orange" as const },
-    hero_sales: { icon: BarChart3, tone: "blue" as const },
-    hero_restock: { icon: Boxes, tone: "green" as const },
-    hero_opportunities: { icon: Lightbulb, tone: "amber" as const },
+    hero_stock: { icon: PackageSearch, tone: "orange" as const, kicker: "Inventory" },
+    hero_sales: { icon: BarChart3, tone: "blue" as const, kicker: "Performance" },
+    hero_restock: { icon: ClipboardList, tone: "green" as const, kicker: "Purchasing" },
+    hero_opportunities: { icon: Lightbulb, tone: "plum" as const, kicker: "Growth" },
   };
   const sidebarWorkflows = [
-    { label: "Low stock analysis", icon: PackageSearch },
-    { label: "Create purchase order", icon: ShoppingCart },
-    { label: "Sales performance", icon: BarChart3 },
-    { label: "Top selling products", icon: Boxes },
-    { label: "Customer insights", icon: Store },
-    { label: "Stock recommendations", icon: PackageSearch },
-    { label: "Price optimisation", icon: BarChart3 },
-    { label: "Find a wine", icon: Sparkles },
+    { label: "Low stock analysis", icon: PackageSearch, tone: "orange" },
+    { label: "Create purchase order", icon: ShoppingCart, tone: "gold" },
+    { label: "Sales performance", icon: TrendingUp, tone: "blue" },
+    { label: "Top selling products", icon: Boxes, tone: "green" },
+    { label: "Customer insights", icon: Users, tone: "plum" },
+    { label: "Stock recommendations", icon: ClipboardList, tone: "teal" },
+    { label: "Price optimisation", icon: Tag, tone: "violet" },
+    { label: "Find a wine", icon: Wine, tone: "rose" },
   ] as const;
 
   const workspaceUi = (
-    <div className="ai-assistant-shell pointer-events-auto relative z-10 flex h-full w-full overflow-hidden bg-[var(--oh-surface)]">
-      <div
-        className="ai-assistant-backdrop pointer-events-none absolute inset-0 z-0 bg-[url('/images/ai-assistant-background.webp')] bg-cover bg-[center_bottom] opacity-35"
-        aria-hidden="true"
-      />
-      <div
-        className="ai-assistant-wash pointer-events-none absolute inset-x-0 bottom-0 z-0 h-[68%] bg-gradient-to-t from-[#edf2fa]/10 via-[#edf2fa]/38 to-transparent"
-        aria-hidden="true"
-      />
-      <aside className="relative z-10 hidden w-[256px] shrink-0 flex-col overflow-y-auto border-r border-white/70 bg-[var(--oh-surface-elevated)]/55 px-4 py-3 backdrop-blur-xl md:flex">
+    <div className="ai-assistant-shell pointer-events-auto relative z-10 flex h-full w-full overflow-hidden">
+      <div className="ai-assistant-backdrop pointer-events-none absolute inset-0 z-0" aria-hidden="true" />
+      <aside className="ai-assistant-sidebar relative z-20 hidden shrink-0 flex-col overflow-y-auto md:flex">
         {/* Full-bleed brand row: the hover/focus surface spans the whole sidebar width. */}
         <Link
           href="/dashboard"
-          aria-label="Open Dashboard"
+          aria-label="Orithos — Open Dashboard"
           title="Dashboard"
-          className="-mx-4 flex min-h-12 shrink-0 items-center pl-7 pr-4 transition-colors hover:bg-[var(--oh-surface-elevated)] focus-visible:bg-[var(--oh-surface-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)]"
+          className="ai-sidebar-brand"
         >
-          <OrithosLogo />
+          <OrithosLogo inverse />
         </Link>
-        <nav className="mt-4 space-y-1 text-[14px]" aria-label="AI assistant navigation">
-          <Link href="/" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)]">
-            <ShoppingCart size={17} /> Sell
+        <nav className="ai-sidebar-nav" aria-label="AI assistant navigation">
+          <Link href="/" className="ai-nav-link">
+            <ShoppingCart size={17} aria-hidden="true" />
+            <span>Sell</span>
           </Link>
-          <button type="button" onClick={clearChat} disabled={busy || historyLoading} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50">
-            <MessageCircle size={17} /> New chat
+          <button type="button" onClick={clearChat} disabled={busy || historyLoading} className="ai-nav-link ai-new-chat">
+            <span className="flex items-center gap-3">
+              <span className="ai-new-chat-icon" aria-hidden="true"><Plus size={17} strokeWidth={2.1} /></span>
+              <span>New chat</span>
+            </span>
+            <MessageCircle size={17} className="ai-new-chat-tail" aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-current={historyOpen ? "page" : undefined} className={cn("flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50", historyOpen ? "bg-[var(--oh-orange-light)] font-semibold text-[var(--oh-primary)]" : "text-[var(--oh-muted)] hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)]")}>
-            <History size={17} /> History
+          <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-current={historyOpen ? "page" : undefined} className={cn("ai-nav-link", historyOpen && "ai-nav-current")}>
+            <History size={17} aria-hidden="true" />
+            <span>History</span>
           </button>
         </nav>
-        <div className="mt-5 border-t border-white/70 pt-3 text-[13px] text-[var(--oh-muted)]">
-          <button type="button" onClick={() => setWorkflowsOpen((open) => !open)} aria-expanded={workflowsOpen} aria-controls="assistant-workflows" className="flex min-h-10 w-full items-center justify-between rounded-lg px-3 font-medium transition hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)]">
-            Suggested workflows <ChevronDown size={15} className={cn("transition-transform", workflowsOpen && "rotate-180")} />
+        <div className="ai-sidebar-workflows">
+          <button type="button" onClick={() => setWorkflowsOpen((open) => !open)} aria-expanded={workflowsOpen} aria-controls="assistant-workflows" className="ai-sidebar-section-toggle">
+            <span>Suggested workflows</span>
+            <ChevronDown size={15} aria-hidden="true" className={cn("transition-transform", workflowsOpen && "rotate-180")} />
           </button>
-          <div id="assistant-workflows" hidden={!workflowsOpen} className="mt-1 space-y-0.5">
+          <div id="assistant-workflows" hidden={!workflowsOpen} className="ai-workflows-list">
             {sidebarWorkflows.map((item) => {
               const Icon = item.icon;
-              return <button key={item.label} type="button" onClick={() => navigateSidebarItem(item.label)} disabled={busy} className="flex min-h-10 w-full items-center gap-3 rounded-lg px-3 text-left transition hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"><Icon size={15} />{item.label}</button>;
+              return (
+                <button key={item.label} type="button" onClick={() => navigateSidebarItem(item.label)} disabled={busy} className={`ai-workflow-link ai-workflow-${item.tone}`}>
+                  <span className="ai-workflow-icon" aria-hidden="true"><Icon size={15} strokeWidth={1.85} /></span>
+                  <span>{item.label}</span>
+                </button>
+              );
             })}
           </div>
         </div>
-        <div className="mt-auto border-t border-white/70 pt-3">
-          <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)]">
-            <Settings2 size={17} /> Settings
+        <div className="ai-sidebar-footer">
+          <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="ai-nav-link">
+            <Settings2 size={17} aria-hidden="true" />
+            <span>Settings</span>
           </button>
         </div>
       </aside>
       <section className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(255,255,255,.82),transparent_54%),linear-gradient(180deg,rgba(237,242,250,.2),rgba(237,242,250,.55))]" aria-hidden="true" />
-        <header className="relative z-10 flex h-[72px] shrink-0 items-center justify-between gap-3 px-5 sm:px-8 lg:px-10">
-          <div className="flex min-w-0 items-center gap-2 md:hidden"><Link href="/dashboard" aria-label="Open Dashboard" title="Dashboard" className="inline-flex min-h-11 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] focus-visible:ring-offset-2"><OrithosLogo /></Link></div>
-          <div className="relative ml-auto flex min-w-0 items-center gap-2">
+        <header className="ai-workspace-header">
+          <div className="flex min-w-0 items-center gap-2 md:hidden"><Link href="/dashboard" aria-label="Orithos — Open Dashboard" title="Dashboard" className="inline-flex min-h-11 items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ai-focus)] focus-visible:ring-offset-2"><OrithosLogo /></Link></div>
+          <div className="ai-workspace-label" aria-hidden="true">
+            <span className="ai-workspace-label-icon"><Sparkles size={15} strokeWidth={1.8} /></span>
+            <span><strong>Assistant</strong><span className="ai-workspace-label-sep">/</span><span>Workspace</span></span>
+          </div>
+          <div className="relative ml-auto flex min-w-0 items-center gap-2 sm:gap-2.5">
             {workspace && pagePresentation && <AssistantDailyBriefCard responseLanguage={assistantPreferences.responseLanguage} />}
-            <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-label="Chat history" title="Chat history" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)]/70 md:hidden"><MoreHorizontal size={18} /></button>
-            <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface-elevated)]/70 md:hidden"><Settings2 size={18} /></button>
+            <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-label="Chat history" title="Chat history" className="ai-header-icon md:hidden"><History size={18} aria-hidden="true" /></button>
+            <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="ai-header-icon md:hidden"><Settings2 size={18} aria-hidden="true" /></button>
           </div>
         </header>
-        {historyError && <p role="alert" className="relative z-10 px-4 py-2 text-sm text-rose-700">{historyError}</p>}
-        {historyLoading && <p role="status" className="relative z-10 px-4 py-2 text-sm">Loading chat…</p>}
-        <div ref={scrollRef} aria-live="polite" aria-atomic="false" className="relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-32 sm:px-8 lg:px-10">
-          {historyOpen ? <HistoryView loading={historyLoading || busy} error={historyError} threads={historyThreads} onBack={() => setHistoryOpen(false)} onSelect={(id) => void loadHistoryThread(id)} onRefresh={() => void openHistory()} /> : (
-            <div className={cn("mx-auto flex w-full max-w-[1080px] flex-col", messages.length > 1 ? "py-6 sm:py-12" : "my-auto py-5 sm:py-8")}>
+        {historyError && <p role="alert" className="relative z-10 px-5 py-2 text-sm text-[var(--oh-danger)]">{historyError}</p>}
+        {historyLoading && <p role="status" className="relative z-10 px-5 py-2 text-sm text-[var(--ai-ink-soft)]">Loading chat…</p>}
+        <div ref={scrollRef} aria-live="polite" aria-atomic="false" className="ai-workspace-scroll relative z-10 flex min-h-0 flex-1 flex-col overflow-y-auto">
+          {historyOpen ? (
+            <div className="ai-history-wrap mx-auto w-full max-w-[820px] px-4 py-4 sm:px-8 sm:py-6">
+              <HistoryView loading={historyLoading || busy} error={historyError} threads={historyThreads} onBack={() => setHistoryOpen(false)} onSelect={(id) => void loadHistoryThread(id)} onRefresh={() => void openHistory()} />
+            </div>
+          ) : (
+            <div className={cn("ai-landing flex w-full flex-col", messages.length > 1 && "ai-landing--chat")}>
               {/* Auto margins centre the landing when there is room and collapse to 0 when the
-                  content is taller than the viewport, so the last card stays scrollable instead
-                  of hiding under the composer. */}
-              {messages.length <= 1 && <div className="mb-6 text-center sm:mb-8"><div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-white/85 bg-[var(--oh-surface-elevated)]/70 text-[var(--oh-primary)] shadow-[0_10px_26px_rgba(245,120,55,.14)] backdrop-blur sm:h-14 sm:w-14"><Sparkles size={24} strokeWidth={1.7} /></div><h1 className="text-balance text-[26px] font-semibold tracking-[-0.035em] text-[var(--oh-text)] sm:text-[34px]">Hello, I’m <span className="text-[var(--oh-primary)]">Orithos AI</span></h1><p className="mx-auto mt-2 max-w-[44ch] text-pretty text-[15px] leading-6 text-[var(--oh-text-secondary)] sm:text-[17px]">How can I help with your store today?</p></div>}
-              {messages.length <= 1 && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{WORKSPACE_HERO_SHORTCUTS.map((item) => {
-                const ui = workspaceHeroUi[item.id as keyof typeof workspaceHeroUi];
-                const Icon = ui.icon;
-                return <button key={item.id} type="button" onClick={() => runQuickAction(item.quickActionKey)} disabled={busy} className="group flex h-full min-h-[92px] w-full flex-col rounded-2xl border border-white/85 bg-[var(--oh-surface-elevated)]/92 p-3.5 text-left shadow-[0_8px_24px_rgba(77,101,145,.08)] backdrop-blur transition hover:-translate-y-0.5 hover:border-[var(--oh-primary)]/30 hover:bg-[var(--oh-surface-elevated)] hover:shadow-[0_14px_32px_rgba(77,101,145,.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] focus-visible:ring-offset-1 disabled:cursor-wait disabled:opacity-60 sm:p-4"><span className={cn("mb-2.5 flex h-9 w-9 items-center justify-center rounded-xl", ui.tone === "orange" && "bg-[var(--oh-orange-light)] text-[var(--oh-primary)]", ui.tone === "blue" && "bg-[var(--brand-module-blue-tint)] text-[var(--brand-module-blue)]", ui.tone === "green" && "bg-[var(--brand-module-green-tint)] text-[var(--brand-module-green)]", ui.tone === "amber" && "bg-[var(--brand-module-purple-tint)] text-[var(--brand-module-purple)]")}><Icon size={18} strokeWidth={1.8} /></span><span className="flex w-full flex-1 items-start justify-between gap-2"><span className="min-w-0"><span className="block text-[15px] font-semibold leading-5 text-[var(--oh-text)]">{item.title}</span><span className="mt-1 block text-[13px] leading-[18px] text-[var(--oh-muted)]">{item.description}</span></span><ChevronRight size={16} className="mt-0.5 shrink-0 text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" /></span></button>;
-              })}</div>}
-              {messages.length > 1 && <div><DialogueView messages={messages} onOpenLink={followChatLink} onRetry={(question) => void runIntent(question, true)} onClear={clearChat} onCommandChange={updateCommandMessage} busy={busy} thinkingHint={thinkingHint} compact storeHost={storeHost} /></div>}
+                  content is taller than the viewport. The composer sits in normal flow below,
+                  so it can never cover the last starter or a focused control. */}
+              {messages.length <= 1 && (
+                <>
+                  <div className="ai-hero">
+                    <p className="ai-hero-eyebrow">Orithos Intelligence</p>
+                    <h1 className="ai-hero-title" aria-label="Hello, I’m Orithos AI.">
+                      <span className="ai-hero-greeting">Hello, I’m</span>{" "}
+                      <span className="ai-hero-name">Orithos <em>AI</em><span className="ai-hero-dot">.</span></span>
+                    </h1>
+                    <p className="ai-hero-lead">Your store’s numbers, in plain English. Ask about stock, sales, or what deserves your attention next.</p>
+                  </div>
+                  <div className="ai-starters">
+                    <div className="ai-starters-head">
+                      <p className="ai-starters-label">Start with a question</p>
+                      <span className="ai-starters-hint">Or ask in your own words below</span>
+                    </div>
+                    <div className="ai-starters-grid">
+                      {WORKSPACE_HERO_SHORTCUTS.map((item, index) => {
+                        const ui = workspaceHeroUi[item.id as keyof typeof workspaceHeroUi];
+                        const Icon = ui.icon;
+                        return (
+                          <button key={item.id} type="button" onClick={() => runQuickAction(item.quickActionKey)} disabled={busy} className="ai-starter">
+                            <span className={cn("ai-starter-icon", `ai-tone-${ui.tone}`)} aria-hidden="true"><Icon size={22} strokeWidth={1.7} /></span>
+                            <span className="ai-starter-copy">
+                              <span className="ai-starter-meta" aria-hidden="true">{String(index + 1).padStart(2, "0")} · {ui.kicker}</span>
+                              <span className="ai-starter-title">{item.title}</span>
+                              <span className="ai-starter-desc">{item.description}</span>
+                            </span>
+                            <span className="ai-starter-arrow" aria-hidden="true"><ArrowUpRight size={18} strokeWidth={1.8} /></span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+              {messages.length > 1 && <div className="ai-dialogue-wrap"><DialogueView variant="workspace" messages={messages} onOpenLink={followChatLink} onRetry={(question) => void runIntent(question, true)} onClear={clearChat} onCommandChange={updateCommandMessage} busy={busy} thinkingHint={thinkingHint} compact={false} storeHost={storeHost} /></div>}
             </div>
           )}
         </div>
-        <div className="absolute inset-x-0 bottom-0 z-20 px-4 pb-4 sm:px-8 sm:pb-6 lg:px-10"><div className="mx-auto max-w-[1080px]">{composer}</div></div>
+        <div className="ai-composer-dock">
+          <div className="ai-composer-inner">
+            {composer}
+            {messages.length <= 1 && <p className="ai-composer-note">Orithos uses your store data. Check figures before acting on them.</p>}
+          </div>
+        </div>
       </section>
     </div>
   );
@@ -1886,64 +1933,78 @@ function HistoryView({
   }, {});
   const groupOrder = ["Today", "Last 7 days", "Earlier"];
   return (
-    <div className="flex h-full flex-col p-3.5">
-      <div className="mb-2.5 flex items-center justify-between gap-2">
-        <p className="text-[13px] font-semibold uppercase tracking-wider text-[var(--oh-muted)]">
-          History
-        </p>
-        <div className="flex items-center gap-1">
+    <div className="ai-history">
+      <header className="ai-history-head">
+        <div>
+          <p className="ai-history-eyebrow">Conversation archive</p>
+          <h2 className="ai-history-title">History</h2>
+        </div>
+        <div className="ai-history-actions">
           <button
             type="button"
             onClick={onRefresh}
             disabled={loading}
-            className="min-h-11 rounded-md px-2.5 py-2 text-[13px] font-medium text-[var(--oh-muted)] hover:bg-[var(--oh-surface-elevated)] hover:text-[var(--oh-text)] disabled:opacity-40"
+            className="ai-history-action"
           >
+            <RefreshCw size={14} aria-hidden="true" className={loading ? "animate-spin" : ""} />
             Refresh
           </button>
           <button
             type="button"
             onClick={onBack}
-            className="min-h-11 rounded-md px-2.5 py-2 text-[13px] font-medium text-[var(--oh-primary)] hover:bg-[var(--oh-surface-elevated)]"
+            className="ai-history-action ai-history-action--primary"
           >
             Back
           </button>
         </div>
-      </div>
-      <p className="mb-2.5 text-[12px] text-[var(--oh-muted)]">
+      </header>
+      <p className="ai-history-note">
         Your chats on this store only. Opening a thread continues that conversation.
       </p>
-      {threads.length > 0 ? (
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search chats"
-          aria-label="Search chats"
-          className="mb-2.5 min-h-11 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-[13px] text-[var(--oh-text)] outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
-        />
-      ) : null}
+      <div className="ai-history-toolbar">
+        {threads.length > 0 ? (
+          <input
+            type="search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search chats"
+            aria-label="Search chats"
+            className="ai-history-search"
+          />
+        ) : <span />}
+        {!loading && threads.length > 0 ? <span className="ai-history-count">{visibleThreads.length} {visibleThreads.length === 1 ? "conversation" : "conversations"}</span> : null}
+      </div>
       {error ? (
-        <p role="alert" className="mb-2 rounded-md bg-rose-50 px-2.5 py-2 text-[13px] text-rose-700">
+        <p role="alert" className="ai-history-error">
           {error}
         </p>
       ) : null}
       {loading ? (
-        <p className="text-[13px] text-[var(--oh-muted)]">Loading…</p>
+        <p role="status" className="ai-history-state">Loading your chats…</p>
       ) : threads.length === 0 ? (
-        <p className="text-[13px] text-[var(--oh-muted)]">No saved chats yet. Ask a question to start one.</p>
+        <div className="ai-history-empty">
+          <span className="ai-history-empty-mark" aria-hidden="true"><History size={22} strokeWidth={1.6} /></span>
+          <p className="ai-history-empty-title">No saved chats yet</p>
+          <p className="ai-history-state">Ask a question to start one.</p>
+        </div>
       ) : visibleThreads.length === 0 ? (
-        <p className="text-[13px] text-[var(--oh-muted)]">No chats match that search.</p>
+        <p className="ai-history-state">No chats match that search.</p>
       ) : (
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <div className="ai-history-scroll">
           {groupOrder.filter((group) => groupedThreads[group]?.length).map((group) => (
-            <section key={group} aria-labelledby={`history-${group.replaceAll(" ", "-").toLowerCase()}`}>
-              <h2 id={`history-${group.replaceAll(" ", "-").toLowerCase()}`} className="mb-1.5 px-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--oh-muted)]">{group}</h2>
-              <ul className="space-y-1.5">
+            <section key={group} aria-labelledby={`history-${group.replaceAll(" ", "-").toLowerCase()}`} className="ai-history-group">
+              <h3 id={`history-${group.replaceAll(" ", "-").toLowerCase()}`} className="ai-history-group-label">{group}</h3>
+              <ul className="ai-history-list">
                 {groupedThreads[group].map((thread) => (
                   <li key={thread.id}>
-                    <button type="button" onClick={() => onSelect(thread.id)} className="min-h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2.5 text-left transition-colors hover:border-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]">
-                      <span className="block truncate text-[14px] font-medium text-[var(--oh-text)]">{thread.title || "Chat"}</span>
-                      <span className="mt-0.5 block text-[11px] tabular-nums text-[var(--oh-muted)]">{thread.updatedAt ? new Date(thread.updatedAt).toLocaleString() : ""}</span>
+                    <button type="button" onClick={() => onSelect(thread.id)} className="ai-history-thread">
+                      <span className="ai-history-thread-copy">
+                        <span className="ai-history-thread-title">{thread.title || "Chat"}</span>
+                        <span className="ai-history-thread-meta">
+                          {thread.updatedAt ? new Date(thread.updatedAt).toLocaleString("en-AU", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : ""}
+                        </span>
+                      </span>
+                      <span className="ai-history-thread-arrow" aria-hidden="true"><ArrowUpRight size={17} strokeWidth={1.8} /></span>
                     </button>
                   </li>
                 ))}
@@ -1966,6 +2027,7 @@ function DialogueView({
   thinkingHint,
   compact = false,
   storeHost,
+  variant = "default",
 }: {
   messages: ChatMessage[];
   onOpenLink: (href: string) => void;
@@ -1976,7 +2038,9 @@ function DialogueView({
   thinkingHint?: string | null;
   compact?: boolean;
   storeHost?: string | null;
+  variant?: "default" | "workspace";
 }) {
+  const isWorkspace = variant === "workspace";
   const canClear = !busy && messages.length > 1;
   const diagnosticMessages = messages.filter((message) => message.role === "assistant" && message.diagnostics);
   const successfulResponses = diagnosticMessages.filter((message) => message.diagnostics?.status === "ok").length;
@@ -1990,9 +2054,9 @@ function DialogueView({
     ? Math.round((successfulResponses / diagnosticMessages.length) * 100)
     : 0;
   return (
-    <div className="flex min-h-full flex-col p-3.5">
+    <div className={cn("flex min-h-full flex-col p-3.5", isWorkspace && "ai-dialogue")}>
       <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
-        <p className="text-[13px] font-semibold uppercase tracking-wider text-[var(--oh-muted)]">
+        <p className="ai-dialogue-label text-[13px] font-semibold uppercase tracking-wider text-[var(--oh-muted)]">
           Chat
         </p>
         <button
@@ -2001,7 +2065,7 @@ function DialogueView({
           disabled={!canClear}
           title="Clear chat"
           aria-label="Clear chat"
-          className="inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[13px] font-medium text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--oh-muted)]"
+          className="ai-dialogue-clear inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-[13px] font-medium text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--oh-muted)]"
         >
           <Eraser size={13} />
           Clear
@@ -2010,13 +2074,13 @@ function DialogueView({
       {diagnosticMessages.length > 0 && !compact ? (
         <p
           aria-label="AI session diagnostics"
-          className="mb-2.5 shrink-0 rounded-md bg-[var(--oh-surface-elevated)] px-2.5 py-1.5 text-[11px] tabular-nums text-[var(--oh-muted)]"
+          className="ai-dialogue-session mb-2.5 shrink-0 rounded-md bg-[var(--oh-surface-elevated)] px-2.5 py-1.5 text-[11px] tabular-nums text-[var(--oh-muted)]"
         >
           AI session · {diagnosticMessages.length} {diagnosticMessages.length === 1 ? "response" : "responses"}
           {" · "}{successRate}% success · {averageLatency}ms avg
         </p>
       ) : null}
-      <div className="space-y-2.5 pb-1">
+      <div className={cn("space-y-2.5 pb-1", isWorkspace && "ai-dialogue-messages")}>
         {messages.map((msg, i) => {
           const links = messageLinks(msg);
           const cards = msg.cards ?? [];
@@ -2037,10 +2101,14 @@ function DialogueView({
             className={cn(
               "w-full max-w-[96%] text-[14px] leading-relaxed sm:max-w-[92%]",
               msg.role === "user"
-                ? "ml-auto rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-orange-light)] px-3.5 py-2.5 text-[var(--oh-text)]"
+                ? isWorkspace
+                  ? "ai-message ai-message-user ml-auto"
+                  : "ml-auto rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-orange-light)] px-3.5 py-2.5 text-[var(--oh-text)]"
                 : hasStructuredCards
-                  ? "mr-auto whitespace-pre-wrap text-[var(--oh-text)]"
-                  : "mr-auto whitespace-pre-wrap rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-surface-elevated)] px-3.5 py-2.5 text-[var(--oh-text)] shadow-sm",
+                  ? cn("mr-auto whitespace-pre-wrap text-[var(--oh-text)]", isWorkspace && "ai-message-structured")
+                  : isWorkspace
+                    ? "ai-message ai-message-assistant mr-auto whitespace-pre-wrap"
+                    : "mr-auto whitespace-pre-wrap rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-surface-elevated)] px-3.5 py-2.5 text-[var(--oh-text)] shadow-sm",
             )}
           >
             {msg.role === "assistant" && msg.reportId && cards.length === 0 ? (
@@ -2145,7 +2213,7 @@ function DialogueView({
                   <section
                     key={`${card.type}-${cardIndex}`}
                     aria-label={title}
-                    className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-sm"
+                    className="ai-answer-card rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-sm"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <strong className="text-[13px] text-[var(--oh-text)]">{title}</strong>

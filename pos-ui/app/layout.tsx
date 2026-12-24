@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./assistant-workspace.css";
 import { AppShell } from "@/components/AppShell";
 import { ORITHOS_BRAND } from "@/components/OrithosBrandMark";
 import { AuthProvider } from "@/lib/auth";

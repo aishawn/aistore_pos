@@ -14,7 +14,7 @@ import {
 } from "@/lib/voice";
 
 /** Shared, editable composer. Attachments are included as text in the chat request. */
-export function AssistantComposer({ value, onChange, onSend, onCancel, cancelable = false, disabled = false, voiceAvailable, inputRef, placeholder = "Ask Orithos AI…" }: {
+export function AssistantComposer({ value, onChange, onSend, onCancel, cancelable = false, disabled = false, voiceAvailable, inputRef, placeholder = "Ask Orithos AI…", variant = "default" }: {
   value: string;
   onChange: (value: string) => void;
   onSend: (question: string) => void | Promise<void>;
@@ -24,6 +24,8 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   voiceAvailable: boolean | null;
   inputRef?: RefObject<HTMLInputElement | null>;
   placeholder?: string;
+  /** "workspace" opts into the dedicated assistant page's paper-and-ink composer. */
+  variant?: "default" | "workspace";
 }) {
   const fallbackRef = useRef<HTMLInputElement>(null);
   const field = inputRef ?? fallbackRef;
@@ -153,7 +155,7 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   const voiceEnabled = resolveVoiceInputMode(voiceAvailable === true, browserSpeechAvailable) !== "unavailable";
   const button = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-40";
   return (
-    <div className="w-full min-w-0" data-assistant-composer>
+    <div className={`w-full min-w-0${variant === "workspace" ? " ai-composer" : ""}`} data-assistant-composer data-variant={variant}>
       {files.length > 0 && <div className="mb-2 flex flex-wrap gap-2 px-3">{files.map((file, index) => <span key={index} className="flex max-w-full items-center gap-1 rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-xs text-[var(--oh-text)]"><span className="truncate">{file.name}</span><button type="button" disabled={locked} aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((_, i) => i !== index))} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"><X size={14} /></button></span>)}</div>}
       <form className="flex min-w-0 items-center gap-1 rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-1.5 shadow-[0_16px_40px_rgba(65,87,126,.16)] transition focus-within:border-[var(--oh-primary)]/50 focus-within:shadow-[0_16px_40px_rgba(65,87,126,.16),0_0_0_3px_var(--oh-orange-muted)] sm:gap-2" onSubmit={event => { event.preventDefault(); void send(); }}>
         <input ref={picker} type="file" multiple accept=".txt,.csv,.md,.json,.tsv,.log" className="hidden" aria-label="Choose attachments" onChange={event => {
