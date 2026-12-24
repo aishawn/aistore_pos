@@ -2,6 +2,12 @@ export function canRecordPurchaseOrderSent(type: string, status: string): boolea
   return type === "ORDER" && status === "OPEN";
 }
 
+/** Receiving is meaningful only when an open order still has an outstanding line. */
+export function canReceivePurchaseOrder(status?: string | null, outstandingLineCount?: number | null): boolean {
+  return ["OPEN", "SENT", "PARTIALLY_RECEIVED"].includes((status ?? "").toUpperCase())
+    && Number(outstandingLineCount ?? 0) > 0;
+}
+
 /** The POS API serializes the database's UTC LocalDateTime without an offset. */
 export function formatPurchaseOrderSentAt(value?: string | null): string {
   if (!value) return "—";

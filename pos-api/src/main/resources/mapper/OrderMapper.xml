@@ -22,6 +22,7 @@
         <result property="feePercentage" column="fee_percentage"/>
         <result property="linesTotalCost" column="lines_total_cost"/>
         <result property="lineCount" column="line_count"/>
+        <result property="outstandingLineCount" column="outstanding_line_count"/>
         <result property="createdById" column="created_by_id"/>
         <result property="sentById" column="sent_by_id"/>
         <result property="receivedById" column="received_by_id"/>
@@ -37,6 +38,10 @@
     <sql id="listSelect">
         SELECT po.*,
                (SELECT COUNT(*) FROM order_product op WHERE op.order_id = po.id) AS line_count,
+               (SELECT COUNT(*) FROM order_product op
+                  WHERE op.order_id = po.id
+                    AND COALESCE(op.ordered_quantity, 0) > COALESCE(op.received_quantity, 0)
+               ) AS outstanding_line_count,
                (SELECT COALESCE(SUM(
                    CASE
                        WHEN po.entered_as = 'SHOPFRONT' AND COALESCE(op.case_quantity, 0) > 0

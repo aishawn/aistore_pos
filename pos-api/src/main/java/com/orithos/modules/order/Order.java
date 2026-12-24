@@ -43,12 +43,15 @@ public class Order {
     private BigDecimal expectedTotal;
     @Schema(description = "Fee percentage applied to the order.", example = "0.00")
     private BigDecimal feePercentage;
-    /** Sum of ordered_cost × ordered_quantity across imported lines (list honesty). */
-    @Schema(description = "Sum of ordered cost times ordered quantity across imported lines.",
+    /** Source-aware line total (Shopfront Total(inc) includes line adjustments). */
+    @Schema(description = "Sum of computed line totals; Shopfront lines include source fees/freight/rebates.",
             example = "1200.00")
     private BigDecimal linesTotalCost;
     @Schema(description = "Number of order lines.", example = "12")
     private Integer lineCount;
+    @Schema(description = "Number of lines still awaiting receipt (ordered quantity exceeds received quantity).",
+            example = "3")
+    private Integer outstandingLineCount;
     @Schema(description = "User who created the order.")
     private Long createdById;
     @Schema(description = "User who sent the order.")

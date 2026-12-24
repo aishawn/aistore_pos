@@ -52,4 +52,19 @@ class OrderMapperLinesTotalTest {
         assertFalse(duplicateFilter.contains("canonical.invoice_number = po.invoice_number"));
         assertFalse(duplicateFilter.contains("canonical.status = 'RECEIVED'"));
     }
+
+    @Test
+    void purchaseOrderListExposesOnlyOutstandingLinesAsReceivable() throws IOException {
+        String mapperXml;
+        try (var stream = getClass().getClassLoader().getResourceAsStream("mapper/OrderMapper.xml")) {
+            if (stream == null) throw new IOException("OrderMapper.xml not found on classpath");
+            mapperXml = new String(stream.readAllBytes(), StandardCharsets.UTF_8).replaceAll("\\s+", " ");
+        }
+
+        // A SENT Shopfront order can have orderedQuantity=0 and all received
+        // units already booked in. The list must not offer Receive unless a
+        // line actually has ordered > received.
+        assertTrue(mapperXml.contains("AS outstanding_line_count"));
+        assertTrue(mapperXml.contains("COALESCE(op.ordered_quantity, 0) > COALESCE(op.received_quantity, 0)"));
+    }
 }

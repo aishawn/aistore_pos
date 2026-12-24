@@ -20,6 +20,7 @@ import {
 } from "@/components/admin/OrdersFilterPanel";
 import { useAuth } from "@/lib/auth";
 import { formatPurchaseQuantity } from "@/lib/purchase-quantity";
+import { canReceivePurchaseOrder } from "@/lib/purchase-order-events";
 
 const PURCHASE_ORDER_FILTERS_KEY = "orithos.purchases.filters.v1";
 
@@ -59,6 +60,7 @@ type Order = {
   totalCost?: number | null;
   linesTotalCost?: number | null;
   lineCount?: number;
+  outstandingLineCount?: number;
   enteredAs?: string | null;
 };
 
@@ -360,7 +362,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
                           <Eye size={15} aria-hidden />
                           View
                         </Link>
-                        {canReceive && ["OPEN", "SENT", "PARTIALLY_RECEIVED"].includes(order.status ?? "") && (
+                        {canReceive && canReceivePurchaseOrder(order.status, order.outstandingLineCount) && (
                           <button
                             type="button"
                             onClick={() => {
