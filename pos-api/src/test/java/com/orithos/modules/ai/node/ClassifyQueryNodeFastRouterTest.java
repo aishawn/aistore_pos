@@ -164,6 +164,34 @@ class ClassifyQueryNodeFastRouterTest {
         verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
     }
 
+    @Test
+    void limitOnlyRankingFollowUpKeepsPriorPeriodCategoryAndMetric() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+        OverAllState state = state("给我看前三名就行");
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "from", "2026-12-21", "to", "2026-12-25", "days", "5", "limit", "5", "category", "啤酒")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("followup_ranking_limit", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        Map<?, ?> slots = (Map<?, ?>) result.get("slots");
+        assertEquals("3", slots.get("limit"));
+        assertEquals("2026-12-21", slots.get("from"));
+        assertEquals("2026-12-25", slots.get("to"));
+        assertEquals("啤酒", slots.get("category"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
+    }
+
     private static OverAllState state(String question) {
         OverAllState state = mock(OverAllState.class);
         when(state.value("question", String.class)).thenReturn(Optional.of(question));

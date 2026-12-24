@@ -24,6 +24,20 @@ class FollowUpSupportTest {
     }
 
     @Test
+    void recognizesLimitOnlyRankingRefinementsWithoutTreatingNewQuestionsAsFollowUps() {
+        for (String question : new String[]{
+                "给我看前三名就行", "只要前3名", "只看前三", "前三名", "top 3 only"
+        }) {
+            assertTrue(FollowUpSupport.isLimitOnlyFollowUp(question), question);
+        }
+        for (String question : new String[]{
+                "昨天前三名商品", "前三名销售额", "啤酒卖得怎么样？", "asdfgh"
+        }) {
+            assertFalse(FollowUpSupport.isLimitOnlyFollowUp(question), question);
+        }
+    }
+
+    @Test
     void recognizesDatedSalesQuestionsAboutThePreviouslyMentionedItem() {
         assertTrue(FollowUpSupport.isContextualSalesFollowUp("这个商品昨天卖了多少？"));
         assertTrue(FollowUpSupport.isContextualSalesFollowUp("How many did this item sell yesterday?"));

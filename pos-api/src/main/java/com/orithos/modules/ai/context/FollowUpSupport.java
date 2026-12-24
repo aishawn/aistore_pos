@@ -32,6 +32,12 @@ public final class FollowUpSupport {
             "(?is)^(?=.*(?:\\b(?:this|that|same)\\s+(?:item|product)\\b|这个商品|该商品|这款商品|这个产品|该产品))"
                     + "(?=.*(?:昨天|昨日|yesterday|前天|day before yesterday|上周|last week|本周|this week))"
                     + "(?=.*(?:\\bsell(?:s|ing)?\\b|\\bsold\\b|\\bsales\\b|销售额|销量|销售|卖了|售出)).*$");
+    private static final Pattern LIMIT_ONLY_FOLLOW_UP = Pattern.compile(
+            "^(?:那|还有|再看|就|只要|只看|给我看|让我看|麻烦)?(?:给我|只)?(?:看|显示|列出|要|保留)?\\s*"
+                    + "(?:(?:前|top\\s*)(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:名|个|款|位|items?|products?)?"
+                    + "|(?:\\d+|[〇零一二两三四五六七八九十百]+)\\s*(?:名|个|款|位))"
+                    + "\\s*(?:就行|就好|即可|吧|呢|only|please)?[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
 
     private FollowUpSupport() {}
 
@@ -40,6 +46,11 @@ public final class FollowUpSupport {
             return false;
         }
         return RELATIVE_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /** "Just show me the top three" changes only the ranking limit from the prior report. */
+    public static boolean isLimitOnlyFollowUp(String question) {
+        return question != null && LIMIT_ONLY_FOLLOW_UP.matcher(question.trim()).matches();
     }
 
     /**

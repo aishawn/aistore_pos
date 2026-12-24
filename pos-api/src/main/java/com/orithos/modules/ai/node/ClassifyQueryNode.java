@@ -26,6 +26,7 @@ import com.orithos.modules.ai.pricing.PricingChatBrief;
 import com.orithos.modules.ai.replenishment.ReplenishmentChatBrief;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
+import com.orithos.modules.ai.report.ReportQuestionSlots;
 import com.orithos.modules.ai.report.ReportTemplateRegistry;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.routing.FastIntentRouter;
@@ -306,6 +307,19 @@ public class ClassifyQueryNode implements NodeAction {
             Map<String, String> slots = FollowUpSupport.mergeFollowUpSlots(
                     question, lastIntent, Map.of(), lastSlots);
             return shortcutResult(lastIntent, "Follow-up report", slots, "", "", "", "");
+        }
+        if (FollowUpSupport.isLimitOnlyFollowUp(question)
+                && ("report_top_product".equals(lastIntent) || "report_top_product_revenue".equals(lastIntent))
+                && lastSlots != null && !lastSlots.isEmpty()) {
+            // A pure "just the top three" refinement must keep the prior period,
+            // category and metric. Without this, a model that leaves the period
+            // empty silently defaults to today and changes the answer.
+            Map<String, String> slots = new HashMap<>(lastSlots);
+            slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, lastSlots.get("limit"))));
+            Map<String, Object> result = shortcutResult(
+                    lastIntent, "Follow-up ranking limit", slots, "", "", "", "");
+            result.put("fast_path_id", "followup_ranking_limit");
+            return result;
         }
 
         AssistantFastPathRouter.Match fast = AssistantFastPathRouter.maybeMatch(question);
