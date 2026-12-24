@@ -75,7 +75,7 @@ public class SampleDataSeeder {
     public Map<String, Object> resetToBaseline(long vendorId, long outletId, long actorUserId) {
         Snapshot snapshot = loadSnapshot();
         jdbc.queryForObject("SELECT pg_advisory_xact_lock(?, ?)", Object.class, 774412, (int) vendorId);
-        deleteOutletBusinessData(outletId);
+        deleteOutletBusinessData(vendorId, outletId);
         return seedInternal(snapshot, vendorId, outletId, actorUserId, true);
     }
 
@@ -485,7 +485,24 @@ public class SampleDataSeeder {
         return stats;
     }
 
-    private void deleteOutletBusinessData(long outletId) {
+    private void deleteOutletBusinessData(long vendorId, long outletId) {
+        // AI answers, forecasts and decisions are caches derived from the old rows.
+        // Remove them with the baseline so the next request recomputes from the
+        // freshly seeded history instead of showing stale counts/snapshots.
+        jdbc.update("DELETE FROM ai_chat_message WHERE thread_id IN (SELECT id FROM ai_chat_thread WHERE vendor_id = ?)", vendorId);
+        jdbc.update("DELETE FROM ai_chat_thread WHERE vendor_id = ?", vendorId);
+        for (String table : List.of(
+                "ai_command_audit", "ai_command_draft", "ai_decision_audit", "ai_decision_snapshot",
+                "ai_forecast_promotion_calendar_snapshot", "ai_forecast_sku_shadow_run", "ai_forecast_snapshot",
+                "ai_forecast_stockout_day", "ai_forecast_stockout_source_day", "ai_forecast_store_sales_final",
+                "ai_forecast_target_exclusion", "ai_forecast_trading_closure", "ai_gateway_usage",
+                "ai_manager_daily_brief_event", "ai_manager_daily_brief", "ai_replenishment_approval",
+                "ai_replenishment_draft", "ai_replenishment_mark", "ai_report_audit", "ai_report_snapshot",
+                "ai_rpt_customer_sale", "ai_rpt_inventory", "ai_rpt_inventory_cost", "ai_rpt_product",
+                "ai_rpt_product_barcode", "ai_rpt_product_core", "ai_rpt_product_count", "ai_rpt_sale_item",
+                "ai_sommelier_feedback")) {
+            jdbc.update("DELETE FROM " + table + " WHERE outlet_id = ?", outletId);
+        }
         // Child rows first. Each table is scoped by outlet_id (the tenant boundary);
         // registers/outlets/users/tax+payment dictionaries are replaced by seedInternal.
         for (String table : List.of(
