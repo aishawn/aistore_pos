@@ -48,7 +48,8 @@ class ReportTemplateRegistryTest {
         ReportTemplateRegistry.BoundSql bound = registry.bind(
                 "report_qty", tenant, Map.of("category", "啤酒类"), window);
         assertNull(bound.error());
-        assertTrue(bound.sql().contains("category_name LIKE ?"));
+        assertTrue(bound.sql().contains("category_name ILIKE ?"));
+        assertTrue(bound.sql().contains("p.name ILIKE ?"));
         List<Object> likes = bound.params().subList(4, bound.params().size());
         assertTrue(likes.stream().anyMatch(p -> String.valueOf(p).equalsIgnoreCase("%beer%")));
         assertTrue(likes.stream().anyMatch(p -> String.valueOf(p).equals("%啤酒%")));

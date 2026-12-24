@@ -194,6 +194,10 @@ function evaluateCase(testCase, turns) {
   if (expected.days != null) {
     addCheck(checks, "days_slot", Number(slots.days) === expected.days, { expected: expected.days, actual: slots.days ?? null });
   }
+  if (expected.rowsPresent) {
+    addCheck(checks, "data_rows_present", tableRows.length > 0 && response.reportDataStatus !== "no_data",
+      { rows: tableRows.length, reportDataStatus: response.reportDataStatus ?? null });
+  }
   return finalize(testCase, checks, turns, true);
 }
 

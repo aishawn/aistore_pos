@@ -255,7 +255,7 @@ public class ReportTemplateRegistry {
                 if (i > 0) {
                     pred.append(" OR ");
                 }
-                pred.append("p.category_name LIKE ? OR p.name LIKE ?");
+                pred.append("p.category_name ILIKE ? OR p.name ILIKE ?");
                 String like = "%" + terms.get(i) + "%";
                 params.add(like);
                 params.add(like);
