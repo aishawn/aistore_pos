@@ -45,7 +45,8 @@ class ClassifyQueryNodeFastRouterTest {
         when(config.getSnapshot()).thenReturn(snapshot());
         when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
                 "report_top_product", "Product ranking",
-                Map.of("category", "啤酒", "limit", "1"), "", "", "", ""));
+                Map.of("category", "啤酒", "limit", "1", "route", "/dashboard", "panel", "dialogue",
+                        "op", "list"), "/dashboard", "", "dialogue", "list"));
         ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
                 null, null, null, null, null, gateway, fast);
 
@@ -55,6 +56,11 @@ class ClassifyQueryNodeFastRouterTest {
         assertEquals("fast_intent_router", result.get("fast_path_id"));
         assertEquals("llm", result.get("route_source"));
         assertEquals("1", ((Map<?, ?>) result.get("slots")).get("limit"));
+        assertEquals("", result.get("ui_route"));
+        assertEquals("", result.get("ui_panel"));
+        assertEquals("", result.get("ui_action"));
+        assertTrue(!((Map<?, ?>) result.get("slots")).containsKey("route"));
+        assertTrue(!((Map<?, ?>) result.get("slots")).containsKey("panel"));
         verify(fast).classify(any(), eq(QUESTION), eq(""), eq(""));
         verifyNoInteractions(chatClient, gateway);
     }

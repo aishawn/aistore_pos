@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.configstore;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.Collections;
@@ -18,6 +20,8 @@ import java.util.stream.Collectors;
  */
 @Service
 public class IntentConfigService {
+
+    private static final Logger log = LoggerFactory.getLogger(IntentConfigService.class);
 
     public static final String PROMPT_CLASSIFY = "classify_system";
     public static final String PROMPT_RESPOND = "respond_system";
@@ -75,6 +79,9 @@ public class IntentConfigService {
         Map<String, AiPrompt> prompts = safeList(promptMapper::findAll).stream()
                 .filter(p -> Boolean.TRUE.equals(p.getEnabled()))
                 .collect(Collectors.toMap(AiPrompt::getCode, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+        if (intents.isEmpty()) {
+            log.warn("AI config snapshot loaded no enabled intents; classifier shortcuts will be degraded");
+        }
 
         Map<String, AiIntent> intentByCode = intents.stream()
                 .collect(Collectors.toMap(AiIntent::getCode, Function.identity(), (a, b) -> a, LinkedHashMap::new));
@@ -109,6 +116,7 @@ public class IntentConfigService {
             List<T> list = supplier.get();
             return list == null ? List.of() : list;
         } catch (Exception e) {
+            log.warn("AI config query failed; using empty list failureType={}", e.getClass().getSimpleName());
             return List.of();
         }
     }

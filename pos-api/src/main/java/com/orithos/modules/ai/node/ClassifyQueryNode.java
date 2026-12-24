@@ -26,6 +26,7 @@ import com.orithos.modules.ai.pricing.PricingChatBrief;
 import com.orithos.modules.ai.replenishment.ReplenishmentChatBrief;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
+import com.orithos.modules.ai.report.ReportTemplateRegistry;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.routing.FastIntentRouter;
 import com.orithos.modules.ai.sommelier.SommelierChatBrief;
@@ -437,17 +438,28 @@ public class ClassifyQueryNode implements NodeAction {
         String intent = workflow == null
                 ? ReportAdhocRouter.maybeOverride(question, result.intent())
                 : workflow.intent();
+        boolean reportTemplate = intent != null
+                && (ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent) || "report_adhoc".equals(intent));
         // A report override must discard any model-supplied workflow route. This
         // keeps report wording from opening a page that the classifier guessed.
         String route = workflow == null
                 ? (intent != null && intent.equals(result.intent()) ? nullToEmpty(result.route()) : "")
                 : workflow.route();
+        // A reporting intent is answered in chat. Never let a stray model-supplied
+        // route/view/action navigate the cashier away from the answer.
+        if (reportTemplate) {
+            route = "";
+        }
         if (intent != null && !intent.equals(result.intent())) {
             log.info("Forced intent {} -> {} for explicit workflow request", result.intent(), intent);
         }
 
         Map<String, String> slots = FollowUpSupport.mergeFollowUpSlots(
                 question, lastIntent, result.slots(), lastSlots);
+        if (reportTemplate) {
+            slots = new HashMap<>(slots);
+            slots.keySet().removeAll(List.of("route", "view", "panel", "action", "entity", "op"));
+        }
         String summary = result.summary();
         AssistantCard assistantCard = null;
         if ("/recommend/grocery".equals(route) || "/sommelier".equals(route)) {
@@ -465,10 +477,10 @@ public class ClassifyQueryNode implements NodeAction {
         out.put("intent", intent);
         out.put("intent_summary", summary);
         out.put("slots", slots);
-        out.put("ui_panel", nullToEmpty(result.panel()));
-        out.put("ui_view", nullToEmpty(result.view()));
+        out.put("ui_panel", reportTemplate ? "" : nullToEmpty(result.panel()));
+        out.put("ui_view", reportTemplate ? "" : nullToEmpty(result.view()));
         out.put("ui_route", route);
-        out.put("ui_action", nullToEmpty(result.action()));
+        out.put("ui_action", reportTemplate ? "" : nullToEmpty(result.action()));
         if (assistantCard != null) out.put("assistant_card", assistantCard);
         out.put("fast_path_id", usedFastSemanticRouter ? "fast_intent_router" : "llm_classifier");
         out.put("route_source", "llm");

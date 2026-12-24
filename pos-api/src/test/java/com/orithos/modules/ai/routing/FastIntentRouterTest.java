@@ -73,7 +73,7 @@ class FastIntentRouterTest {
             assertEquals("json_schema", sent.path("response_format").path("type").asText());
             assertEquals(true, sent.path("response_format").path("json_schema").path("strict").asBoolean());
             JsonNode schema = sent.path("response_format").path("json_schema").path("schema");
-            assertEquals(List.of("report_top_product", "report_sales", "unknown"),
+            assertEquals(List.of("report_top_product", "report_sales", "unknown", "qa"),
                     JSON.convertValue(schema.path("properties").path("intent").path("enum"), List.class));
             assertTrue(schema.path("required").toString().contains("\"limit\""));
             assertTrue(sent.path("messages").path(1).path("content").asText()
@@ -155,11 +155,12 @@ class FastIntentRouterTest {
         assertTrue(prompt.contains("最受欢迎"));
         assertTrue(prompt.contains("销量冠军"));
         assertTrue(prompt.contains("number words"));
+        assertTrue(prompt.contains("how do I import products"));
         assertTrue(prompt.contains("Do not"));
     }
 
     private static IntentConfigService.Snapshot snapshot() {
-        List<AiIntent> intents = List.of(intent("report_top_product"), intent("report_sales"), intent("unknown"));
+        List<AiIntent> intents = List.of(intent("report_top_product"), intent("report_sales"), intent("unknown"), intent("qa"));
         Map<String, AiIntent> byCode = new LinkedHashMap<>();
         intents.forEach(intent -> byCode.put(intent.getCode(), intent));
         Map<String, Map<String, String>> enums = new LinkedHashMap<>();

@@ -67,8 +67,8 @@ public class FastIntentRouter {
             Map.entry("navigate", "Open a POS screen or sell view, not answer a live number. Pick route/view only from the allowed values."),
             Map.entry("sale_action", "A sell-screen action such as discount, void or finalise. Never execute it; only suggest it for confirmation."),
             Map.entry("entity_action", "Read-only inventory/customer/supplier/order list, search or view. Use only for lookup; writes belong to guided_action."),
-            Map.entry("guided_action", "Any create/edit/delete/import/merge/receive/save/confirm/price or inventory change. Open the relevant confirmation page; never perform the write."),
-            Map.entry("qa", "A general how-to or POS usage question that needs no live store data."),
+            Map.entry("guided_action", "An explicit request to actually perform a create/edit/delete/import/merge/receive/save/confirm/price or inventory change. Open the relevant confirmation page; never perform the write. A procedural how-to question (怎么导入商品 / how do I import products) is qa, not guided_action."),
+            Map.entry("qa", "A general how-to or POS usage question that needs no live store data, including procedural questions like 怎么导入商品 or how do I import products. The user is asking for steps, not asking you to perform the import."),
             Map.entry("unknown", "Vague chatter, unsupported request, or genuinely not confident. Do not guess.")
     );
 
