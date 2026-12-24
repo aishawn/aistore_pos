@@ -90,7 +90,7 @@ export function RegisterSellRefundDialog({ open, registerId, sessionOpen, canRef
 
   const preview = useMemo(() => buildRegisterRefundPreview(selectedSale, quantities), [selectedSale, quantities]);
   const hasRefundableLine = selectedSale?.items?.some((line) => line.refundableQuantity > 0 && line.quantity > 0) ?? false;
-  const submitDisabled = busy || !selectedSale || !preview || (!recovery && (!sessionOpen || !registerId)) || !canRefund;
+  const submitDisabled = busy || !selectedSale || (!recovery && (!preview || !sessionOpen || !registerId)) || !canRefund;
 
   async function loadCompletedSales() {
     setSalesLoading(true);
