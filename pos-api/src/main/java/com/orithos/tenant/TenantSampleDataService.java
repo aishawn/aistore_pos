@@ -41,6 +41,7 @@ public class TenantSampleDataService {
     private final VendorMapper vendorMapper;
     private final SampleDataSeeder seeder;
     private final ObjectMapper objectMapper;
+    private final DemoSampleRefreshPolicy demoRefreshPolicy;
     /** One background lane so sample prep never makes signup wait on a multi-second bulk load. */
     private final ExecutorService seedExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "tenant-sample-seed");
@@ -49,11 +50,13 @@ public class TenantSampleDataService {
     });
 
     public TenantSampleDataService(JdbcTemplate jdbc, VendorMapper vendorMapper,
-                                   SampleDataSeeder seeder, ObjectMapper objectMapper) {
+                                   SampleDataSeeder seeder, ObjectMapper objectMapper,
+                                   DemoSampleRefreshPolicy demoRefreshPolicy) {
         this.jdbc = jdbc;
         this.vendorMapper = vendorMapper;
         this.seeder = seeder;
         this.objectMapper = objectMapper;
+        this.demoRefreshPolicy = demoRefreshPolicy;
     }
 
     /**
@@ -185,6 +188,9 @@ public class TenantSampleDataService {
                 && !"QUEUED".equals(seedStatus) && !"RUNNING".equals(seedStatus));
         body.put("confirmPhrase", RESET_CONFIRM_PHRASE);
         body.put("outletId", seedOutletId);
+        boolean autoRefresh = "sample".equals(mode) && demoRefreshPolicy.appliesTo(vendor.getSubdomain());
+        body.put("autoRefresh", autoRefresh);
+        body.put("autoRefreshLabel", autoRefresh ? demoRefreshPolicy.label() : null);
 
         if (seed != null) {
             body.put("datasetKey", seed.get("dataset_key"));
@@ -243,6 +249,26 @@ public class TenantSampleDataService {
             throw new BusinessException(50001,
                     "Could not restore sample data. The previous store data was kept; check server logs for the blocker.");
         }
+    }
+
+    /**
+     * Scheduler entry point for a configured shared demo store. The original
+     * seed owner is kept as the sales owner so a refresh does not transfer the
+     * sample sales to a system account.
+     */
+    public Map<String, Object> refreshDesignatedDemo(long vendorId) {
+        Vendor vendor = vendorMapper.findById(vendorId);
+        if (vendor == null || !demoRefreshPolicy.appliesTo(vendor.getSubdomain())) {
+            throw new BusinessException(40001, "This store is not a designated auto-refreshing demo.");
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT seeded_by FROM tenant_sample_seed WHERE vendor_id = ?", vendorId);
+        if (rows.isEmpty()) {
+            throw new BusinessException(40001, "Sample data was never created for this store.");
+        }
+        Object original = rows.getFirst().get("seeded_by");
+        long ownerId = original instanceof Number n ? n.longValue() : 0L;
+        return resetSample(vendorId, ownerId);
     }
 
     private Map<String, Object> parseStats(Object statsJson) {

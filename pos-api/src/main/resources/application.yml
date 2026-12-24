@@ -113,6 +113,14 @@ app:
     daily-quota: ${API_TOKEN_DAILY_QUOTA:10000}
     default-expiry-days: ${API_TOKEN_DEFAULT_EXPIRY_DAYS:365}
     audit-retention-days: ${API_TOKEN_AUDIT_RETENTION_DAYS:90}
+  # Shared public demo only: restore the sample baseline daily. Never applies to
+  # a signup user's own sample tenant. Disable with DEMO_SAMPLE_REFRESH_ENABLED=false.
+  demo-sample-refresh:
+    enabled: ${DEMO_SAMPLE_REFRESH_ENABLED:true}
+    subdomains: ${DEMO_SAMPLE_REFRESH_SUBDOMAINS:demo}
+    cron: "${DEMO_SAMPLE_REFRESH_CRON:0 30 3 * * *}"
+    zone: ${DEMO_SAMPLE_REFRESH_ZONE:Australia/Melbourne}
+    label: "${DEMO_SAMPLE_REFRESH_LABEL:Daily around 03:30 (Australia/Melbourne)}"
   tenant:
     base-domain: ${APP_TENANT_BASE_DOMAIN:orithos.com.au}
     reserved-slugs: ${APP_TENANT_RESERVED_SLUGS:www,app,api,odoo,cdn,support,mail,status}

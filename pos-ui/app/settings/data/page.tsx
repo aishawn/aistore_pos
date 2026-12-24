@@ -25,6 +25,8 @@ type SampleDataStatus = {
   datasetVersion?: string | null;
   sourceStoreKey?: string | null;
   seededAt?: string | null;
+  autoRefresh?: boolean;
+  autoRefreshLabel?: string | null;
   lastError?: string | null;
   stats?: {
     datasetVersion?: string;
@@ -142,6 +144,16 @@ export default function SettingsDataPage() {
                     Sample data is active in your first outlet. It was produced from an anonymous snapshot derived
                     from real Orithos retail data, and is not linked to any live store or Shopfront sync.
                   </p>
+                  {status.autoRefresh ? (
+                    <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                      This shared demo store refreshes automatically {status.autoRefreshLabel || "on a daily schedule"}.
+                      Changes you make here are temporary and will be reset.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-[var(--oh-text-secondary)]">
+                      This sample copy is yours: edits are saved. Restore the baseline only when you choose.
+                    </p>
+                  )}
                   {counts && (
                     <ul className="grid gap-1 text-sm text-[var(--oh-text-secondary)] sm:grid-cols-2">
                       <li>Products: {counts.products}</li>
@@ -156,7 +168,7 @@ export default function SettingsDataPage() {
                   </p>
                   {status.stats?.windowDays ? (
                     <p className="text-xs text-[var(--oh-muted)]">
-                      Includes the latest {status.stats.windowDays} days of sales from the snapshot, shifted to your setup date.
+                      Includes {status.stats.windowDays} days of sales history from the snapshot, shifted to your setup date — enough for AI sales forecasting, pricing and replenishment insights.
                     </p>
                   ) : null}
                 </>

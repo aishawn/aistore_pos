@@ -17,6 +17,7 @@ import { AiAssistantProvider } from "@/lib/ai-assistant";
 import { SellScreenProvider } from "@/lib/sell-screen";
 import { StoreDateTimeProvider } from "@/lib/store-date-time-context";
 import { FrontendUpdateNotice } from "@/components/FrontendUpdateNotice";
+import { SampleDataBanner } from "@/components/SampleDataBanner";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import {
   controlPlaneLandingPath,
@@ -289,6 +290,7 @@ function AppShellChrome({
         <div className="flex h-screen overflow-hidden bg-[var(--oh-surface)] font-sans print:block print:h-auto print:overflow-visible">
           <div className="flex min-w-0 flex-1 flex-col print:w-full">
             <FrontendUpdateNotice />
+            <SampleDataBanner />
             {userMenu}
             {skipLink}
             {main}
@@ -324,6 +326,7 @@ function AppShellChrome({
           onSidebarToggle={toggleNavigation}
           onUserClick={() => setUserMenuOpen((v) => !v)}
         />
+        <SampleDataBanner />
         {aiOnly ? (
           <div role="status" className="border-b border-[var(--oh-border)] bg-[var(--oh-orange-light,var(--oh-surface))] px-4 py-2 text-center text-xs font-medium text-[var(--oh-text-secondary)] print:hidden">
             AI-only workspace · your existing POS stays the register · Orithos data is read-only
