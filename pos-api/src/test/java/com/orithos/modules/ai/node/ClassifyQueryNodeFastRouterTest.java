@@ -1,0 +1,142 @@
+package com.orithos.modules.ai.node;
+
+import com.alibaba.cloud.ai.graph.OverAllState;
+import com.orithos.modules.ai.AiProperties;
+import com.orithos.modules.ai.configstore.AiIntent;
+import com.orithos.modules.ai.configstore.IntentConfigService;
+import com.orithos.modules.ai.configstore.IntentSanitizeService;
+import com.orithos.modules.ai.gateway.AiCompletion;
+import com.orithos.modules.ai.gateway.AiGateway;
+import com.orithos.modules.ai.gateway.AiTask;
+import com.orithos.modules.ai.routing.FastIntentRouter;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class ClassifyQueryNodeFastRouterTest {
+    private static final String QUESTION = "昨天哪款啤酒最受欢迎？";
+
+    @Test
+    void semanticRouterSelectsRankingWithoutCallingLegacyClassifierOrModel() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(QUESTION), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("report_top_product")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product", "Product ranking",
+                Map.of("category", "啤酒", "limit", "1"), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(QUESTION));
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        assertEquals("llm", result.get("route_source"));
+        assertEquals("1", ((Map<?, ?>) result.get("slots")).get("limit"));
+        verify(fast).classify(any(), eq(QUESTION), eq(""), eq(""));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
+    void fastRouterFailureUsesDeterministicDegradationAndSkipsSlowGatewayByDefault() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.allowLegacyGatewayFallback()).thenReturn(false);
+        when(fast.classify(any(), eq(QUESTION), anyString(), anyString())).thenReturn(Optional.empty());
+        when(config.getSnapshot()).thenReturn(snapshot());
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(QUESTION));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("classify_provider_degraded", result.get("fast_path_id"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("分类服务暂时不可用"));
+        verifyNoInteractions(chatClient, gateway, sanitizer);
+    }
+
+    @Test
+    void optInGatewayFallbackRunsLegacyClassifierWhenFastRouterFails() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.allowLegacyGatewayFallback()).thenReturn(true);
+        when(fast.classify(any(), eq(QUESTION), anyString(), anyString())).thenReturn(Optional.empty());
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(gateway.<String>complete(any(), eq(AiTask.CLASSIFICATION), any(), anyString(), eq(String.class)))
+                .thenReturn(new AiCompletion<>("{\"intent\":\"report_top_product\",\"limit\":\"1\"}",
+                        "test", "test", 0, 0, Duration.ZERO, false));
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product", "Product ranking", Map.of("limit", "1"), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        OverAllState state = state(QUESTION);
+        when(state.value("vendor_id", Number.class)).thenReturn(Optional.of(9L));
+        when(state.value("user_id", Number.class)).thenReturn(Optional.of(8L));
+        when(state.value("outlet_id", Number.class)).thenReturn(Optional.of(7L));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("llm_classifier", result.get("fast_path_id"));
+        verify(gateway).complete(any(), eq(AiTask.CLASSIFICATION), any(), anyString(), eq(String.class));
+        verifyNoInteractions(chatClient);
+    }
+
+    private static OverAllState state(String question) {
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of(question));
+        return state;
+    }
+
+    private static IntentSanitizeService.RawIntent raw(String intent) {
+        return new IntentSanitizeService.RawIntent(intent, null, null, null, null, null, null,
+                null, null, null, null, "1", "啤酒", "1");
+    }
+
+    private static IntentConfigService.Snapshot snapshot() {
+        List<AiIntent> intents = List.of(intent("report_top_product"), intent("unknown"));
+        Map<String, AiIntent> byCode = Map.of("report_top_product", intents.get(0), "unknown", intents.get(1));
+        return new IntentConfigService.Snapshot(true, intents, byCode, List.of(), Map.of(), Map.of(), Map.of(), List.of());
+    }
+
+    private static AiIntent intent(String code) {
+        AiIntent intent = new AiIntent();
+        intent.setCode(code);
+        intent.setName(code);
+        intent.setEnabled(true);
+        return intent;
+    }
+}

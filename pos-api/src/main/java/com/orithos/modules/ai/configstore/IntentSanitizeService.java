@@ -44,6 +44,7 @@ public class IntentSanitizeService {
         putSlot(snap, slots, "to", raw.to());
         putSlot(snap, slots, "days", raw.days());
         putSlot(snap, slots, "category", raw.category());
+        putSlot(snap, slots, "limit", raw.limit());
 
         // A missing entity operation can mean "open the list" in the UI, but an
         // explicitly supplied operation that fails the enum whitelist is a bad
@@ -135,8 +136,16 @@ public class IntentSanitizeService {
             String from,
             String to,
             String days,
-            String category
-    ) {}
+            String category,
+            String limit
+    ) {
+        public RawIntent(String intent, String summary, String query, String route, String view,
+                         String panel, String action, String entity, String op,
+                         String from, String to, String days, String category) {
+            this(intent, summary, query, route, view, panel, action, entity, op,
+                    from, to, days, category, null);
+        }
+    }
 
     public record SanitizedIntent(
             String intent,

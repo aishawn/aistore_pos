@@ -109,6 +109,17 @@ class IntentSanitizeServiceTest {
         assertEquals(11, result.slots().get("query").length());
     }
 
+    @Test
+    void rankingLimitAndCategoryAreKeptAsWhitelistedSlots() {
+        IntentSanitizeService.SanitizedIntent result = service.sanitize(new IntentSanitizeService.RawIntent(
+                "report_top_product", "Ranking", null, null, null, null, null, null, null,
+                null, null, null, "啤酒", "7"));
+
+        assertEquals("report_top_product", result.intent());
+        assertEquals("7", result.slots().get("limit"));
+        assertEquals("啤酒", result.slots().get("category"));
+    }
+
     private static IntentSanitizeService.RawIntent raw(String intent, String summary, String route,
                                                        String action, String panel, String view,
                                                        String entity, String op) {
@@ -128,7 +139,8 @@ class IntentSanitizeServiceTest {
         AiSlotValueMapper values = mock(AiSlotValueMapper.class);
         AiPromptMapper prompts = mock(AiPromptMapper.class);
         when(intents.findEnabled()).thenReturn(List.of(
-                intent("unknown"), intent("navigate"), intent("search_product"), intent("entity_action"), intent("guided_action")));
+                intent("unknown"), intent("navigate"), intent("search_product"), intent("entity_action"),
+                intent("guided_action"), intent("report_top_product")));
         when(slots.findEnabled()).thenReturn(List.of(
                 slot("query", "string", 11),
                 slot("route", "enum", 64),
@@ -136,7 +148,9 @@ class IntentSanitizeServiceTest {
                 slot("panel", "enum", 32),
                 slot("action", "enum", 32),
                 slot("entity", "enum", 32),
-                slot("op", "enum", 32)));
+                slot("op", "enum", 32),
+                slot("category", "string", 100),
+                slot("limit", "string", 4)));
         when(values.findEnabled()).thenReturn(List.of(
                 value("route", "products", "/products"), value("route", "orders", "/orders"),
                 value("route", "replenishment", "/stock/replenishment"),

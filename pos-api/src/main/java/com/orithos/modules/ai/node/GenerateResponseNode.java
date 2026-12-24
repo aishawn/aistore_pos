@@ -82,6 +82,12 @@ public class GenerateResponseNode implements NodeAction {
         if ("unknown".equals(intent) && "deterministic".equals(routeSource)) {
             return Map.of("answer", deterministicFallback(question, intent));
         }
+        // The fast semantic router already decided that no supported action or
+        // report applies. Do not spend another long model round-trip on the same
+        // non-answer; return the bounded clarification immediately.
+        if ("unknown".equals(intent) && "fast_intent_router".equals(fastPathId)) {
+            return Map.of("answer", deterministicFallback(question, intent));
+        }
         if ("qa".equals(intent) && "deterministic".equals(routeSource) && !summary.isBlank()) {
             return Map.of("answer", summary);
         }

@@ -173,6 +173,25 @@ class GenerateResponseNodeTest {
     }
 
     @Test
+    void fastRouterUnknownReturnsBoundedClarificationWithoutAnotherModelCall() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        AiProperties properties = mock(AiProperties.class);
+        PosAssistantTools tools = mock(PosAssistantTools.class);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("asdfgh"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("unknown"));
+        when(state.value("fast_path_id", String.class)).thenReturn(Optional.of("fast_intent_router"));
+        when(state.value("route_source", String.class)).thenReturn(Optional.of("llm"));
+
+        GenerateResponseNode node = new GenerateResponseNode(chatClient, config, properties, tools);
+
+        assertEquals("I can help with products, stock, sales, customers, or opening recommendation and purchasing pages. Tell me what you want to finish.",
+                node.apply(state).get("answer"));
+        verifyNoInteractions(chatClient, config, properties, tools);
+    }
+
+    @Test
     void deterministicQaSummaryReturnsWithoutCallingTheModel() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

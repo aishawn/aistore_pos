@@ -2,16 +2,38 @@ package com.orithos.modules.ai.report;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.Locale;
+import java.util.Map;
 
 /** Deterministic slot extraction from cashier phrasing (no LLM). */
 public final class ReportQuestionSlots {
 
     private static final int MAX_TOP_PRODUCTS = 50;
-    private static final Pattern TOP_LIMIT = Pattern.compile(
-            "(?i)top\\s*(\\d+)|前\\s*(\\d+)\\s*(?:名|个)?|(?:前|top)\\s*(\\d+)",
+    private static final Pattern TOP_LIMIT_NUMBER = Pattern.compile(
+            "(?i)(?:\\btop|\\bbest|\\bfirst)\\s*(\\d+|[〇零一二两三四五六七八九十百]+)"
+                    + "|(?:前|头)\\s*(\\d+|[〇零一二两三四五六七八九十百]+)",
             Pattern.CASE_INSENSITIVE);
+    private static final String NUMBER_WORD = "(?i:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+            + "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)";
+    private static final Pattern TOP_LIMIT_WORD = Pattern.compile(
+            "(?i)(?:\\btop|\\bbest|\\bfirst|\\bwhich|\\bwhat|\\bshow\\s+me|\\bgive\\s+me|\\blist|\\bname)"
+                    + "\\s+(?:the\\s+)?(" + NUMBER_WORD + "(?:[ -]" + NUMBER_WORD + ")?)\\b");
+    private static final Pattern TOP_LIMIT_WORD_BEFORE = Pattern.compile(
+            "\\b(" + NUMBER_WORD + "(?:[ -]" + NUMBER_WORD + ")?)"
+                    + "\\s+(?:best[- ]selling|best[- ]sellers?|top[- ]selling|most[- ]popular|most[- ]sold|hottest)\\b",
+            Pattern.CASE_INSENSITIVE);
+    private static final Map<String, Integer> NUMBER_WORDS = Map.ofEntries(
+            Map.entry("one", 1), Map.entry("two", 2), Map.entry("three", 3), Map.entry("four", 4),
+            Map.entry("five", 5), Map.entry("six", 6), Map.entry("seven", 7), Map.entry("eight", 8),
+            Map.entry("nine", 9), Map.entry("ten", 10), Map.entry("eleven", 11), Map.entry("twelve", 12),
+            Map.entry("thirteen", 13), Map.entry("fourteen", 14), Map.entry("fifteen", 15),
+            Map.entry("sixteen", 16), Map.entry("seventeen", 17), Map.entry("eighteen", 18),
+            Map.entry("nineteen", 19), Map.entry("twenty", 20), Map.entry("thirty", 30),
+            Map.entry("forty", 40), Map.entry("fifty", 50)
+    );
     private static final Pattern BEST_SINGLE = Pattern.compile(
-            "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|best[- ]?sell(?:er|ing)?|sold (?:the )?most|sold most",
+            "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠"
+                    + "|best[- ]?sell(?:er|ing)?|sold (?:the )?most|sold most|hottest|most popular",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern DEAD_WINE = Pattern.compile(
             "(?i)(?:哪款|哪一款|哪些|什么).{0,12}(?:葡萄酒|红酒|白酒|啤酒|威士忌|酒)",
@@ -20,27 +42,126 @@ public final class ReportQuestionSlots {
             "(?:啤酒|葡萄酒|红酒|白酒|威士忌|零食|饮料|可乐)(?:类)?(?:的)?(?:滞销|死库存)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern SALES_CATEGORY = Pattern.compile(
-            "(?i)(?:啤酒|葡萄酒|红酒|白酒|威士忌|可乐|零食|饮料)(?:类)?(?=.{0,16}(?:卖得最好|卖得最多|卖得好|销量|top\\s*\\d+|前\\s*\\d+))"
+            "(?i)(?:啤酒|葡萄酒|红酒|白酒|威士忌|可乐|零食|饮料)(?:类)?"
+                    + "(?=.{0,18}(?:最畅销|最热卖|最受欢迎|最好卖|销量冠军|销售冠军|销冠|卖得最好|卖得最多|卖得好|销量|排行|排名|top\\s*\\d+|前\\s*[\\d一二两三四五六七八九十]+))"
+    );
+    private static final Pattern SALES_CATEGORY_AFTER = Pattern.compile(
+            "(?i)(?:最畅销|最热卖|最受欢迎|最好卖|销量冠军|销售冠军|销冠|卖得最好|卖得最多|卖得好|排行|排名).{0,10}"
+                    + "(啤酒|葡萄酒|红酒|白酒|威士忌|可乐|零食|饮料)(?:类)?"
     );
 
     private ReportQuestionSlots() {}
 
     public static int topProductLimit(String question) {
+        return topProductLimit(question, null);
+    }
+
+    /**
+     * Explicit wording in the utterance beats a model hint. The hint is still
+     * useful for less regular phrasings the fast intent router understands.
+     */
+    public static int topProductLimit(String question, String modelHint) {
+        Integer explicit = explicitLimit(question);
+        if (explicit != null) {
+            return clamp(explicit);
+        }
+        Integer hinted = positiveInteger(modelHint);
+        if (hinted != null) {
+            return clamp(hinted);
+        }
         if (question == null || question.isBlank()) {
             return 10;
         }
-        Matcher limit = TOP_LIMIT.matcher(question);
-        if (limit.find()) {
-            String digits = firstNonBlank(limit.group(1), limit.group(2), limit.group(3));
-            if (digits != null) {
-                return clamp(Integer.parseInt(digits));
-            }
-        }
-        if (BEST_SINGLE.matcher(question).find()
-                && !question.matches("(?is).*(?:top\\s*\\d+|前\\s*\\d+).*")) {
+        if (BEST_SINGLE.matcher(question).find()) {
             return 1;
         }
         return 10;
+    }
+
+    private static Integer explicitLimit(String question) {
+        if (question == null || question.isBlank()) return null;
+        Matcher number = TOP_LIMIT_NUMBER.matcher(question);
+        if (number.find()) {
+            String token = firstNonBlank(number.group(1), number.group(2));
+            Integer parsed = parseNumber(token);
+            if (parsed != null) return parsed;
+        }
+        Matcher word = TOP_LIMIT_WORD.matcher(question);
+        while (word.find()) {
+            Integer parsed = parseEnglishWords(word.group(1));
+            if (parsed != null) return parsed;
+        }
+        Matcher before = TOP_LIMIT_WORD_BEFORE.matcher(question);
+        while (before.find()) {
+            Integer parsed = parseEnglishWords(before.group(1));
+            if (parsed != null) return parsed;
+        }
+        return null;
+    }
+
+    private static Integer positiveInteger(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            int parsed = Integer.parseInt(raw.trim());
+            return parsed > 0 ? parsed : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    private static Integer parseNumber(String token) {
+        if (token == null || token.isBlank()) return null;
+        if (token.chars().allMatch(Character::isDigit)) return positiveInteger(token);
+        int total = 0;
+        int current = 0;
+        boolean sawDigit = false;
+        for (char c : token.toCharArray()) {
+            Integer digit = switch (c) {
+                case '〇', '零' -> 0;
+                case '一' -> 1;
+                case '二', '两' -> 2;
+                case '三' -> 3;
+                case '四' -> 4;
+                case '五' -> 5;
+                case '六' -> 6;
+                case '七' -> 7;
+                case '八' -> 8;
+                case '九' -> 9;
+                default -> null;
+            };
+            if (digit != null) {
+                current = digit;
+                sawDigit = true;
+            } else if (c == '十') {
+                total += (sawDigit && current > 0 ? current : 1) * 10;
+                current = 0;
+                sawDigit = true;
+            } else if (c == '百') {
+                total += (sawDigit && current > 0 ? current : 1) * 100;
+                current = 0;
+                sawDigit = true;
+            } else {
+                return null;
+            }
+        }
+        int parsed = total + current;
+        return sawDigit && parsed > 0 ? parsed : null;
+    }
+
+    private static Integer parseEnglishWords(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String normalized = raw.trim().toLowerCase(Locale.ROOT);
+        Integer whole = NUMBER_WORDS.get(normalized);
+        if (whole != null) return whole;
+        String[] tensAndOnes = normalized.split("[ -]");
+        if (tensAndOnes.length == 2) {
+            Integer tens = NUMBER_WORDS.get(tensAndOnes[0]);
+            Integer ones = NUMBER_WORDS.get(tensAndOnes[1]);
+            if (tens != null && tens >= 20 && ones != null && ones >= 1 && ones <= 9) {
+                return tens + ones;
+            }
+        }
+        return null;
     }
 
     public static String salesCategoryHint(String question) {
@@ -48,10 +169,13 @@ public final class ReportQuestionSlots {
             return null;
         }
         Matcher sales = SALES_CATEGORY.matcher(question);
-        if (!sales.find()) {
-            return null;
+        if (sales.find()) {
+            String token = sales.group(0).replaceAll("类$", "").trim();
+            return token.isBlank() ? null : token;
         }
-        String token = sales.group(0).replaceAll("类$", "").trim();
+        sales = SALES_CATEGORY_AFTER.matcher(question);
+        if (!sales.find()) return null;
+        String token = sales.group(1).trim();
         return token.isBlank() ? null : token;
     }
 
@@ -92,6 +216,19 @@ public final class ReportQuestionSlots {
 
     public static boolean asksWhy(String question) {
         return question != null && question.matches("(?is).*为什么.*");
+    }
+
+    /**
+     * A broad "酒" is useful for dead-stock wording but is not a catalogue
+     * category: filtering a product ranking by LIKE '%酒%' can silently drop
+     * every English-named category. For rankings, prefer the overall leader
+     * unless the user named a concrete class or the model supplied one.
+     */
+    public static boolean isVagueRankingCategory(String raw) {
+        if (raw == null || raw.isBlank()) return false;
+        String normalized = raw.trim().toLowerCase(Locale.ROOT).replaceAll("类$", "");
+        return java.util.Set.of("酒", "酒水", "酒类", "酒精饮料", "alcohol", "alcoholic drinks",
+                "drink", "drinks", "beverage", "beverages").contains(normalized);
     }
 
     private static int clamp(int limit) {

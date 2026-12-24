@@ -27,6 +27,7 @@ import com.orithos.modules.ai.replenishment.ReplenishmentChatBrief;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
 import com.orithos.modules.ai.report.TenantContext;
+import com.orithos.modules.ai.routing.FastIntentRouter;
 import com.orithos.modules.ai.sommelier.SommelierChatBrief;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -71,6 +72,7 @@ public class ClassifyQueryNode implements NodeAction {
     private final ObjectProvider<PricingChatBrief> pricingChatBrief;
     private final ObjectProvider<GroceryChatBrief> groceryChatBrief;
     private final AiGateway aiGateway;
+    private final FastIntentRouter fastIntentRouter;
 
     public ClassifyQueryNode(ChatClient chatClient,
                              IntentConfigService configService,
@@ -110,6 +112,21 @@ public class ClassifyQueryNode implements NodeAction {
                              ObjectProvider<PricingChatBrief> pricingChatBrief,
                              ObjectProvider<GroceryChatBrief> groceryChatBrief,
                              AiGateway aiGateway) {
+        this(chatClient, configService, sanitizeService, properties, reportQueryService, sommelierChatBrief,
+                replenishmentChatBrief, pricingChatBrief, groceryChatBrief, aiGateway, null);
+    }
+
+    public ClassifyQueryNode(ChatClient chatClient,
+                             IntentConfigService configService,
+                             IntentSanitizeService sanitizeService,
+                             AiProperties properties,
+                             NativeAiReportQueryService reportQueryService,
+                             ObjectProvider<SommelierChatBrief> sommelierChatBrief,
+                             ObjectProvider<ReplenishmentChatBrief> replenishmentChatBrief,
+                             ObjectProvider<PricingChatBrief> pricingChatBrief,
+                             ObjectProvider<GroceryChatBrief> groceryChatBrief,
+                             AiGateway aiGateway,
+                             FastIntentRouter fastIntentRouter) {
         this.chatClient = chatClient;
         this.configService = configService;
         this.sanitizeService = sanitizeService;
@@ -120,6 +137,7 @@ public class ClassifyQueryNode implements NodeAction {
         this.pricingChatBrief = pricingChatBrief;
         this.groceryChatBrief = groceryChatBrief;
         this.aiGateway = aiGateway;
+        this.fastIntentRouter = fastIntentRouter;
     }
 
     public ClassifyQueryNode(ChatClient chatClient,
@@ -141,6 +159,7 @@ public class ClassifyQueryNode implements NodeAction {
         this.pricingChatBrief = pricingChatBrief;
         this.groceryChatBrief = groceryChatBrief;
         this.aiGateway = null;
+        this.fastIntentRouter = null;
     }
 
     @Override
@@ -369,17 +388,34 @@ public class ClassifyQueryNode implements NodeAction {
         String storeContext = optionalString(state, "store_context");
         String userPrompt = buildUserPrompt(snap, question, history, storeContext);
 
-        RawIntent raw;
-        try {
-            raw = callModel(system, userPrompt, tenantContext(state));
-        } catch (RuntimeException failure) {
-            if (isStoreGrowthUtterance(question)) {
-                log.warn("Classify failed for store-growth utterance; using deterministic shortcut");
-                return storeGrowthShortcut(question);
+        RawIntent raw = null;
+        boolean usedFastSemanticRouter = false;
+        boolean fastRouterConfigured = fastIntentRouter != null && fastIntentRouter.isConfigured();
+        if (fastRouterConfigured) {
+            Optional<RawIntent> predicted = fastIntentRouter.classify(snap, question, history, storeContext);
+            if (predicted.isPresent()) {
+                raw = predicted.get();
+                usedFastSemanticRouter = true;
+            } else if (!fastIntentRouter.allowLegacyGatewayFallback()) {
+                // The fast model is the bounded primary classifier. An outage or
+                // malformed prediction fails fast to deterministic routes instead
+                // of silently adding the old multi-second model timeout.
+                log.warn("Fast intent router unavailable; using deterministic degradation");
+                return providerDegradedClassify(question);
             }
-            log.warn("Classify provider unavailable; using deterministic degradation failureType={}",
-                    failure.getClass().getSimpleName());
-            return providerDegradedClassify(question);
+        }
+        if (raw == null) {
+            try {
+                raw = callModel(system, userPrompt, tenantContext(state));
+            } catch (RuntimeException failure) {
+                if (isStoreGrowthUtterance(question)) {
+                    log.warn("Classify failed for store-growth utterance; using deterministic shortcut");
+                    return storeGrowthShortcut(question);
+                }
+                log.warn("Classify provider unavailable; using deterministic degradation failureType={}",
+                        failure.getClass().getSimpleName());
+                return providerDegradedClassify(question);
+            }
         }
         SanitizedIntent result = sanitizeService.sanitize(raw);
         if (isWriteEntityResult(result) || isUnknownEntityOperation(result)) {
@@ -434,7 +470,7 @@ public class ClassifyQueryNode implements NodeAction {
         out.put("ui_route", route);
         out.put("ui_action", nullToEmpty(result.action()));
         if (assistantCard != null) out.put("assistant_card", assistantCard);
-        out.put("fast_path_id", "llm_classifier");
+        out.put("fast_path_id", usedFastSemanticRouter ? "fast_intent_router" : "llm_classifier");
         out.put("route_source", "llm");
         out.put("llm_fallback", true);
         return out;
@@ -1127,7 +1163,8 @@ public class ClassifyQueryNode implements NodeAction {
                         entity.from(),
                         entity.to(),
                         entity.days(),
-                        entity.category()
+                        entity.category(),
+                        entity.limit()
                 );
             }
         } catch (Exception e) {
@@ -1162,7 +1199,7 @@ public class ClassifyQueryNode implements NodeAction {
         }
         return new RawIntent(entity.intent(), entity.summary(), entity.query(), entity.route(), entity.view(),
                 entity.panel(), entity.action(), entity.entity(), entity.op(), entity.from(), entity.to(),
-                entity.days(), entity.category());
+                entity.days(), entity.category(), entity.limit());
     }
 
     private static AiTenantContext tenantContext(OverAllState state) {
@@ -1218,7 +1255,7 @@ public class ClassifyQueryNode implements NodeAction {
                 ---
 
                 Reply with JSON only:
-                {"intent":"...","summary":"one-line","query":null,"route":null,"view":null,"panel":null,"action":null,"entity":null,"op":null,"from":null,"to":null,"days":null,"category":null}
+                {"intent":"...","summary":"one-line","query":null,"route":null,"view":null,"panel":null,"action":null,"entity":null,"op":null,"from":null,"to":null,"days":null,"category":null,"limit":null}
                 Use null for unused slots. Use entity_action only for read-only list/search/view requests. Any create, edit, delete, import, receive, save, confirm, price change, or inventory adjustment must use guided_action with a page route; the assistant never writes business data.
                 Creating a user/customer (创建一个用户/客户) → intent guided_action, entity=customer, op=create (query optional; page collects required fields and user confirms Save).
                 Creating a product (创建商品/产品) → intent guided_action, entity=product, op=create (query optional; page collects required fields and user confirms Save).
@@ -1268,7 +1305,7 @@ public class ClassifyQueryNode implements NodeAction {
                     jsonValue(fields, "route"), jsonValue(fields, "view"), jsonValue(fields, "panel"),
                     jsonValue(fields, "action"), jsonValue(fields, "entity"), jsonValue(fields, "op"),
                     jsonValue(fields, "from"), jsonValue(fields, "to"), jsonValue(fields, "days"),
-                    jsonValue(fields, "category"));
+                    jsonValue(fields, "category"), jsonValue(fields, "limit"));
         } catch (Exception ignored) {
             return new RawIntent(null, "invalid model response", null, null, null, null, null,
                     null, null, null, null, null, null);
@@ -1299,6 +1336,14 @@ public class ClassifyQueryNode implements NodeAction {
             String from,
             String to,
             String days,
-            String category
-    ) {}
+            String category,
+            String limit
+    ) {
+        public LlmIntentOutput(String intent, String summary, String query, String route, String view,
+                               String panel, String action, String entity, String op,
+                               String from, String to, String days, String category) {
+            this(intent, summary, query, route, view, panel, action, entity, op,
+                    from, to, days, category, null);
+        }
+    }
 }

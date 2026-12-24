@@ -9,11 +9,64 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class FillReportSlotsNodeTest {
+
+    @Test
+    void rankingUsesFastRouterLimitHintUnlessTheQuestionStatesAnExplicitLimit() {
+        AiReportQuotaService quotaService = mock(AiReportQuotaService.class);
+        FillReportSlotsNode node = new FillReportSlotsNode(new ReportPeriodResolver(), quotaService);
+
+        for (String[] sample : new String[][]{
+                {"show me the leaders", "7", "7"},
+                {"top 2 products", "9", "2"}
+        }) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value(anyString())).thenReturn(Optional.empty());
+            when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of("limit", sample[1])));
+            when(state.value("question", String.class)).thenReturn(Optional.of(sample[0]));
+            when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product"));
+
+            Map<String, Object> result = node.apply(state);
+            @SuppressWarnings("unchecked")
+            Map<String, String> slots = (Map<String, String>) result.get("slots");
+
+            assertEquals(sample[2], slots.get("limit"), sample[0]);
+        }
+    }
+
+    @Test
+    void rankingDropsVagueModelCategoryAndUsesConcreteWordsFromTheQuestion() {
+        AiReportQuotaService quotaService = mock(AiReportQuotaService.class);
+        FillReportSlotsNode node = new FillReportSlotsNode(new ReportPeriodResolver(), quotaService);
+
+        OverAllState broad = mock(OverAllState.class);
+        when(broad.value(anyString())).thenReturn(Optional.empty());
+        when(broad.value("slots")).thenReturn(Optional.<Object>of(Map.of("category", "酒", "query", "酒")));
+        when(broad.value("question", String.class)).thenReturn(Optional.of("昨天店里最畅销的酒是什么？"));
+        when(broad.value("intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        Map<String, Object> broadResult = node.apply(broad);
+        @SuppressWarnings("unchecked")
+        Map<String, String> broadSlots = (Map<String, String>) broadResult.get("slots");
+
+        assertEquals("1", broadSlots.get("limit"));
+        assertFalse(broadSlots.containsKey("category"));
+
+        OverAllState beer = mock(OverAllState.class);
+        when(beer.value(anyString())).thenReturn(Optional.empty());
+        when(beer.value("slots")).thenReturn(Optional.<Object>of(Map.of("category", "酒")));
+        when(beer.value("question", String.class)).thenReturn(Optional.of("昨天哪款啤酒最受欢迎？"));
+        when(beer.value("intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        Map<String, Object> beerResult = node.apply(beer);
+        @SuppressWarnings("unchecked")
+        Map<String, String> beerSlots = (Map<String, String>) beerResult.get("slots");
+
+        assertEquals("啤酒", beerSlots.get("category"));
+    }
 
     @Test
     void yesterdayFollowUpClearsPriorRangeLengthAndKeepsProductFilters() {

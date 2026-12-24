@@ -27,6 +27,7 @@ import com.orithos.modules.ai.report.ReportRespondNode;
 import com.orithos.modules.ai.pricing.PricingChatBrief;
 import com.orithos.modules.ai.replenishment.ReplenishmentChatBrief;
 import com.orithos.modules.ai.report.ReportTemplateRegistry;
+import com.orithos.modules.ai.routing.FastIntentRouter;
 import com.orithos.modules.ai.sommelier.SommelierChatBrief;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
@@ -139,12 +140,14 @@ public class PosAssistantGraphConfig {
             ObjectProvider<PricingChatBrief> pricingChatBriefProvider,
             ObjectProvider<GroceryChatBrief> groceryChatBriefProvider,
             AiGateway aiGateway,
+            FastIntentRouter fastIntentRouter,
             @Value("${spring.ai.openai.chat.options.model:qwen-plus}") String primaryModel) throws GraphStateException {
 
         var classify = node_async(withCorrelationContext(new ClassifyQueryNode(
                 posAssistantChatClient, intentConfigService, intentSanitizeService, properties,
                 nativeReportQueryService, sommelierChatBriefProvider,
-                replenishmentChatBriefProvider, pricingChatBriefProvider, groceryChatBriefProvider, aiGateway)));
+                replenishmentChatBriefProvider, pricingChatBriefProvider, groceryChatBriefProvider, aiGateway,
+                fastIntentRouter)));
         var respond = node_async(withCorrelationContext(new GenerateResponseNode(
                 posAssistantChatClient, intentConfigService, properties, posAssistantTools, primaryModel, aiGateway)));
         return new StateGraph(properties.graphName(), posAssistantKeyStrategyFactory)

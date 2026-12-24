@@ -18,6 +18,25 @@ class ReportQuestionSlotsTest {
     }
 
     @Test
+    void parsesWordLimitsAndTreatsPopularitySynonymsAsSingularBestSeller() {
+        assertEquals(5, ReportQuestionSlots.topProductLimit("昨天销量前五的商品有哪些？"));
+        assertEquals(11, ReportQuestionSlots.topProductLimit("前十一名商品"));
+        assertEquals(5, ReportQuestionSlots.topProductLimit("昨天 top five products 是什么？"));
+        assertEquals(5, ReportQuestionSlots.topProductLimit("Which five products sold the most units this week?"));
+        assertEquals(25, ReportQuestionSlots.topProductLimit("the twenty-five best-selling items"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天店里最畅销的酒是什么？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天哪款啤酒最受欢迎？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天销量冠军是哪个？"));
+    }
+
+    @Test
+    void explicitQuestionLimitWinsOverModelHintButValidHintFillsAmbiguousWording() {
+        assertEquals(2, ReportQuestionSlots.topProductLimit("top 2 products", "9"));
+        assertEquals(7, ReportQuestionSlots.topProductLimit("show me the leaders", "7"));
+        assertEquals(10, ReportQuestionSlots.topProductLimit("show me the leaders", "not-a-number"));
+    }
+
+    @Test
     void extractsDeadStockCategoryHints() {
         assertEquals("酒", ReportQuestionSlots.deadStockCategory("最近哪款酒滞销了"));
         assertEquals("啤酒", ReportQuestionSlots.deadStockCategory("哪些啤酒滞销"));
@@ -28,6 +47,8 @@ class ReportQuestionSlotsTest {
     @Test
     void extractsSalesCategoryForRankings() {
         assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天啤酒卖得最好"));
+        assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天哪款啤酒最受欢迎？"));
+        assertEquals("零食", ReportQuestionSlots.salesCategoryHint("昨天最畅销的零食是什么？"));
     }
 
     @Test

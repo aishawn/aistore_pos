@@ -49,12 +49,13 @@ public class FillReportSlotsNode implements NodeAction {
                 - window.from().toLocalDate().toEpochDay());
         slots.put("days", String.valueOf(Math.max(1, days)));
         if ("report_top_product".equals(intent)) {
-            slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question)));
-            if (!slots.containsKey("category")) {
-                String categoryHint = ReportQuestionSlots.salesCategoryHint(question);
-                if (categoryHint != null) {
-                    slots.put("category", categoryHint);
-                }
+            slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, slots.get("limit"))));
+            String categoryHint = ReportQuestionSlots.salesCategoryHint(question);
+            if (categoryHint != null) {
+                // An explicit, concrete class in the utterance beats any model guess.
+                slots.put("category", categoryHint);
+            } else if (ReportQuestionSlots.isVagueRankingCategory(slots.get("category"))) {
+                slots.remove("category");
             }
         }
         if ("report_dead_stock".equals(intent) && !slots.containsKey("category")) {
