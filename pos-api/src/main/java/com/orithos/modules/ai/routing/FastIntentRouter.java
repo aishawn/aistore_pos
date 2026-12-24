@@ -52,15 +52,21 @@ public class FastIntentRouter {
                     number words. For a singular best-seller question set limit to "1"; for an explicit top-N \
                     (including 前五/five) copy the number as a string. Set category only for a concrete category \
                     (e.g. 啤酒, 葡萄酒, 零食); omit a vague generic 酒. Do not use report_sales/report_qty for a ranking."""),
+            Map.entry("report_top_product_revenue", """
+                    Products ranked by sales value (money/revenue), not by units. Use for 销售额最高的商品, \
+                    top products by revenue, or which product generated the most sales. Set limit for the \
+                    requested count and category for a concrete product class. Never use report_top_product \
+                    for a revenue ranking; it ranks units. Do not use for total-store revenue without a \
+                    product ranking, or for product profit rankings (cost coverage is insufficient)."""),
             Map.entry("report_top_category", "Product-category rankings by units sold, e.g. 哪类商品卖得最好 / top-selling category. Not an individual product."),
-            Map.entry("report_dead_stock", "Products with stock that did not sell (or sold poorly) in a recent period: 滞销/卖不动/慢销/dead stock. Set category when a class is named; 酒 is a valid broad category here. Use days for an explicit window."),
-            Map.entry("report_qty", "Units sold for a period. Use for 卖了多少瓶/件/个 or how many units were sold, when no ranking is requested. Put a named category in category."),
+            Map.entry("report_dead_stock", "Products with on-hand stock that did not sell in a recent period: 滞销/卖不动/慢销/dead stock/slow-moving. Set category when a class is named; 酒 is valid here. NOT a bottom/worst-seller ranking (卖得最差). Use days for an explicit window."),
+            Map.entry("report_qty", "Individual sale units sold for a period. Use for 卖了多少瓶/件/个 or how many units were sold, when no ranking is requested. Put a named category in category. This template counts individual units; for cases, boxes, cartons, packs or other package conversions do not use report_qty (ask to clarify the unit instead)."),
             Map.entry("report_sales", "Sales revenue, takings, gross profit or sales summary for a period. Use for 营业额/销售额/收入/流水/毛利. Not for unit quantity or rankings."),
             Map.entry("report_aov", "Average transaction value (客单价) or the number of transactions/tickets."),
             Map.entry("report_stock", "On-hand quantity for a named product. Put that product name in query; not for aggregate stock."),
             Map.entry("report_stock_summary", "Aggregate current stock units or count of negative-stock products across the store; not a product lookup and not product catalogue count."),
             Map.entry("report_stock_value", "Inventory cash value or which products tie up the most stock value. Not stock unit count."),
-            Map.entry("report_adhoc", "A numerical report request that none of the report templates fits (mixed metrics, unusual comparisons, unsupported breakdowns). Never invent an answer."),
+            Map.entry("report_adhoc", "A numerical report request that none of the report templates fits: per-staff/per-store rankings, worst/bottom-seller rankings, product-level profit rankings, mixed metrics or unsupported comparisons. Never answer those with a different metric or template."),
             Map.entry("product_count", "Number of products/SKUs in the catalogue. Not on-hand stock units."),
             Map.entry("search_product", "Find a named product, SKU or barcode; put the search text in query."),
             Map.entry("search_customer", "Find a customer; put the name in query."),
@@ -196,8 +202,10 @@ public class FastIntentRouter {
                 the user changes only the period or number, keep report_top_product and update that slot. Do not copy
                 an old intent into an unrelated new question.
 
-                Do not use qa for live numbers. Prefer the nearest report template over report_adhoc. For a report
-                ranking, rank by units sold, not revenue. Writes must use guided_action/sale_action and never execute.
+                Do not use qa for live numbers. Prefer the nearest report template over report_adhoc. For a product
+                ranking, use report_top_product for units and report_top_product_revenue for sales value. Never
+                relabel a different metric (revenue, profit, units) or a different subject (staff, store) to fit a
+                template. Writes must use guided_action/sale_action and never execute.
                 """.formatted(intents);
     }
 

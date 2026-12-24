@@ -99,6 +99,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_top_product" -> chinese
                         ? "所选期间没有已完成销售记录，暂时无法比较单品销量。"
                         : "No completed sales were recorded for that period, so product sales cannot be ranked.";
+                case "report_top_product_revenue" -> chinese
+                        ? "所选期间没有已完成销售记录，暂时无法比较单品销售额。"
+                        : "No completed sales were recorded for that period, so product revenue cannot be ranked.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -123,6 +126,8 @@ public class ReportRespondNode implements NodeAction {
                     rows, from, to, slots.getOrDefault("product_name", ""), chinese);
             case "report_top_category" -> formatTopCategories(rows, from, to, chinese);
             case "report_top_product" -> formatTopProducts(rows, from, to, slots, chinese, question);
+            case "report_top_product_revenue" ->
+                    formatTopProductsByRevenue(rows, from, to, slots, chinese, question);
             case "report_adhoc" -> formatAdhoc(rows, from, to);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -443,6 +448,47 @@ public class ReportRespondNode implements NodeAction {
             answer.append(chinese
                     ? " 我只能根据账本销量说明排名和差距，无法推断陈列、促销或顾客偏好等原因。"
                     : " Ranking and unit gaps come from the ledger only; I cannot infer display, promotion, or customer-preference causes.");
+        }
+        return answer.toString();
+    }
+
+    private String formatTopProductsByRevenue(List<Map<String, Object>> rows, String from, String to,
+                                              Map<String, String> slots, boolean chinese, String question) {
+        String category = slots == null ? null : slots.get("category");
+        String scope = category == null || category.isBlank()
+                ? (chinese ? "单品" : "products")
+                : (chinese ? "「" + category + "」类商品" : "products in \"" + category + "\"");
+        StringBuilder answer = new StringBuilder(chinese
+                ? rangeText(from, to, true) + scope + "销售额排名（按销售额，前 " + rows.size() + " 名）："
+                : "Top " + rows.size() + " " + scope + " by sales revenue for " + rangeText(from, to) + ":");
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            String name = String.valueOf(row.getOrDefault("name", ""));
+            String sales = money(ReportQueryService.toDecimal(row.get("sales_amount")));
+            String units = ReportQueryService.toDecimal(row.get("units_sold"))
+                    .stripTrailingZeros().toPlainString();
+            answer.append("\n").append(i + 1).append(". ").append(name)
+                    .append(chinese ? "：销售额 AUD " : ": sales AUD ").append(sales)
+                    .append(chinese ? "，售出 " : ", ").append(units)
+                    .append(chinese ? " 件" : " units sold");
+        }
+        if (rows.size() >= 2) {
+            BigDecimal firstSales = ReportQueryService.toDecimal(rows.get(0).get("sales_amount"));
+            BigDecimal secondSales = ReportQueryService.toDecimal(rows.get(1).get("sales_amount"));
+            if (firstSales.signum() > 0) {
+                BigDecimal gap = firstSales.subtract(secondSales);
+                answer.append(chinese
+                        ? "\n第 1 名比第 2 名多 AUD " + money(gap) + " 销售额。"
+                        : "\n#1 generated AUD " + money(gap) + " more revenue than #2.");
+            }
+        }
+        answer.append(chinese
+                ? "\n数据来源：Orithos POS 已完成销售记录；按销售额排序，销售额含 GST。"
+                : "\nSource: completed Orithos POS sales; ranked by sales value. Sales values include GST.");
+        if (ReportQuestionSlots.asksWhy(question)) {
+            answer.append(chinese
+                    ? " 我只能根据账本销售额说明排名和差距，无法推断陈列、促销或顾客偏好等原因。"
+                    : " Ranking and revenue gaps come from the ledger only; I cannot infer display, promotion, or customer-preference causes.");
         }
         return answer.toString();
     }

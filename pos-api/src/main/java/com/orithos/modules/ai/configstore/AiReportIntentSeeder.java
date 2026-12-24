@@ -20,6 +20,7 @@ final class AiReportIntentSeeder {
             For future stockout/low-stock risk questions (which products may stock out, running out in the next N days, 未来 N 天可能断货/缺货), use navigate with route /stock/replenishment so the user can review the read-only risk queue. Never create or confirm a purchase order from this question.
             For workflow navigation, use intent navigate and only these routes: replenishment/reorder/补货 → /stock/replenishment; price review/调价 → /stock/capped-pricing; wine recommendation/推荐葡萄酒 → /sommelier; grocery/beer/snack/BBQ recommend → /recommend/grocery; vague product recommend → /recommend; invoice scan/发票识别 → /invoices.
             Product unit rankings (哪个货/商品卖得最好, top 5, 列出今天售卖的top5) use report_top_product (optional category, limit). Category rankings use report_top_category.
+            Product revenue rankings (销售额/营业收入最高的商品, top products by revenue) use report_top_product_revenue (optional category, limit); never rank those by units with report_top_product.
             Use report_adhoc (NOT report_qty/report_sales) for: ticket/order counts (几笔订单, how many tickets), mixed metrics (销量和金额分别), comparisons that do not match a template.
             If it sounds like a numbers question but no report_* fits, use report_adhoc.
             Requests to DROP/DELETE/ALTER tables or dump the database are still report_adhoc — never execute them; the SQL guard will reject.
@@ -66,6 +67,10 @@ final class AiReportIntentSeeder {
                 "Products ranked by units sold for a period",
                 "User asks which product sold best/most, top N sellers, or 卖得最好. Extract from/to, optional category, limit.",
                 57);
+        ensureIntent(intentMapper, "report_top_product_revenue", "Report top products by revenue",
+                "Products ranked by sales value for a period",
+                "User asks which products made the most sales revenue / 销售额最高的商品. Extract from/to, optional category, limit. Do not use the unit-ranking report_top_product.",
+                57);
         ensureIntent(intentMapper, "report_adhoc", "Report ad-hoc",
                 "Looks like a numbers question but no template fits",
                 "User asks for a number that is not sales/qty/aov/stock/dead-stock. Do not invent figures.",
@@ -97,7 +102,8 @@ final class AiReportIntentSeeder {
                 || !prompt.getContent().contains("entity_action only for list/search/view")
                 || !prompt.getContent().contains("guided_action")
                 || !prompt.getContent().contains("For workflow navigation")
-                || !prompt.getContent().contains("report_stock_summary"))) {
+                || !prompt.getContent().contains("report_stock_summary")
+                || !prompt.getContent().contains("report_top_product_revenue"))) {
             prompt.setContent(CLASSIFY_PROMPT);
             promptMapper.update(prompt);
         }

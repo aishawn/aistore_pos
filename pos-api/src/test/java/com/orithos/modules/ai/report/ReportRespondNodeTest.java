@@ -21,6 +21,24 @@ class ReportRespondNodeTest {
     private final ReportRespondNode node = new ReportRespondNode(auditService);
 
     @Test
+    void revenueRankingDisclosesSalesOrderingAndUnitsSeparately() {
+        OverAllState state = state("", List.of(
+                Map.of("name", "A", "units_sold", 7, "sales_amount", BigDecimal.valueOf(685.93)),
+                Map.of("name", "B", "units_sold", 169, "sales_amount", BigDecimal.valueOf(416.94))),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product_revenue"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天销售额最高的商品是什么？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.startsWith("2026-12-24单品销售额排名（按销售额，前 2 名）："));
+        assertTrue(answer.contains("1. A：销售额 AUD 685.93，售出 7 件"));
+        assertTrue(answer.contains("2. B：销售额 AUD 416.94，售出 169 件"));
+        assertTrue(answer.contains("第 1 名比第 2 名多 AUD 268.99 销售额"));
+        assertTrue(answer.contains("按销售额排序"));
+    }
+
+    @Test
     void emptyDayIsReportedAsAValidNoDataResultAndAudited() {
         OverAllState state = state("", List.of());
 

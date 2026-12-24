@@ -126,7 +126,7 @@ public final class WorkflowRouteRouter {
                     + "(?:发票|账单).*?(?:创建|添加|编辑|修改|删除|移除|归档|恢复|取消|作废|关闭|导入|上传|传上去|传一下|收货|退货|调拨|调整|确认|批准|保存|开始|启动|提交|发送|发布|入账|登记|合并)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern REPORT_CONTEXT = Pattern.compile(
-            "sales|sold|revenue|takings|units|quantity|how much .*sold|how many .*invoice|how many .*supplier bills?|(?:do we have|any) .*invoices?|(?:have we|did we) receive .*bills?|invoice.*(?:received|total|count|paid|cost|price|exist|available|left|还有|有没有|有吗)|bill.*(?:received|total|count|paid|cost|exist|available)|(?:paid|pay|cost).*invoice|supplier.*(?:paid|payment|spend)|销量|销售|卖了|营业额|发票.*(?:多少|数量|总额|花了|成本|价格|收到|存在|还有|有没有|有吗)|账单.*(?:多少|数量|总额|收到|存在|还有|有没有|有吗)|(?:付款|支付).*发票|供应商.*(?:付款|支出)",
+            "sales|sold|revenue|takings|units|quantity|best[- ]?sell(?:er|ing)?|top[- ]?sell(?:er|ing)?|hottest|most popular|sold most|sell(?:s|ing)? most|top sellers?|best sellers?|slow[- ]?moving|dead stock|how much .*sold|how many .*invoice|how many .*supplier bills?|(?:do we have|any) .*invoices?|(?:have we|did we) receive .*bills?|invoice.*(?:received|total|count|paid|cost|price|exist|available|left|还有|有没有|有吗)|bill.*(?:received|total|count|paid|cost|exist|available)|(?:paid|pay|cost).*invoice|supplier.*(?:paid|payment|spend)|滞销|卖不动|慢销|卖得最好|卖得最多|卖得好|最好卖|最畅销|最热卖|最受欢迎|最抢手|最走俏|销量冠军|销售冠军|销冠|销量|销售|卖了|营业额|发票.*(?:多少|数量|总额|花了|成本|价格|收到|存在|还有|有没有|有吗)|账单.*(?:多少|数量|总额|收到|存在|还有|有没有|有吗)|(?:付款|支付).*发票|供应商.*(?:付款|支出)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern WORKFLOW_REPORT_CONTEXT = Pattern.compile(
             "(?:how much|how many|what (?:was|were)) .*"

@@ -48,7 +48,7 @@ public class FillReportSlotsNode implements NodeAction {
         int days = (int) (window.toExclusive().toLocalDate().toEpochDay()
                 - window.from().toLocalDate().toEpochDay());
         slots.put("days", String.valueOf(Math.max(1, days)));
-        if ("report_top_product".equals(intent)) {
+        if ("report_top_product".equals(intent) || "report_top_product_revenue".equals(intent)) {
             slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, slots.get("limit"))));
             String categoryHint = ReportQuestionSlots.salesCategoryHint(question);
             if (categoryHint != null) {

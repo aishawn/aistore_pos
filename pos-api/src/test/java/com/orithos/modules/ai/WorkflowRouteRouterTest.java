@@ -328,6 +328,18 @@ class WorkflowRouteRouterTest {
         assertNull(WorkflowRouteRouter.maybeOverride("   "));
     }
 
+    @Test
+    void liveRankingAndSlowMovingQuestionsOutrankWineSpiritAndGroceryNavigation() {
+        for (String question : new String[]{
+                "昨天哪款红酒最畅销？", "昨天最畅销的威士忌是什么？",
+                "昨天最畅销的苹果酒是什么？", "昨天哪款啤酒最受欢迎？",
+                "Which wines have been slow-moving recently?",
+                "What was the top-selling beer yesterday?"
+        }) {
+            assertNull(WorkflowRouteRouter.maybeOverride(question), question);
+        }
+    }
+
     private static void assertRoute(String question, String route) {
         WorkflowRouteRouter.Override override = WorkflowRouteRouter.maybeOverride(question);
         assertEquals("navigate", override.intent());

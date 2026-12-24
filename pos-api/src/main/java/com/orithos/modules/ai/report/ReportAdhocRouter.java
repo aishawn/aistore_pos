@@ -14,6 +14,7 @@ public final class ReportAdhocRouter {
     private static final Set<String> OVERRIDE_FROM = Set.of(
             "report_sales", "report_qty", "report_aov", "report_stock", "report_dead_stock",
             "report_stock_summary", "report_top_category", "report_top_product",
+            "report_top_product_revenue",
             "product_count", "qa", "unknown", "navigate", "report_adhoc"
     );
 
@@ -55,14 +56,19 @@ public final class ReportAdhocRouter {
             "(?is).*(?:哪类|哪一类|哪个品类|哪些品类|which\s+(?:product\s+)?categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)|top[- ]selling\s+categor(?:y|ies)|best[- ]selling\s+categor(?:y|ies)|categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)).*"
     );
     private static final Pattern TOP_PRODUCT_SALES = Pattern.compile(
-            "(?is)(?!.*滞销)(?!.*卖不动)(?!.*慢销).*(?:"
+            "(?is)(?!.*滞销)(?!.*卖不动)(?!.*慢销)(?!.*(?:最差|卖得最少|销量最低|最不受欢迎|worst|least popular|bottom sellers?))"
+                    + "(?!.*(?:员工|收银员|店员|营业员|staff|employee|cashier))"
+                    + "(?!.*(?:哪家|哪个|哪间).{0,4}(?:门店|分店|店铺))"
+                    + "(?!.*(?:利润|毛利|profit|margin)).*(?:"
                     + "哪个(?:货|商品|产品).*(?:卖得最好|卖得最多|销量最高|卖最多|卖最好|卖得好)|"
                     + "哪款(?:货|商品|产品|酒).*(?:卖得最好|卖得最多|销量最高|卖最多|卖最好|卖得好)|"
                     + "哪一(?:款)?(?:货|商品|产品).*(?:卖得最好|卖得最多|销量最高|卖最多|卖最好|卖得好)|"
                     + "哪些(?:货|商品|产品).*(?:卖得好|卖得最好|卖得最多)|"
                     + "什么(?:货|商品|产品)(?:卖得最好|卖得最多|销量最高)|"
                     + "(?:热销|畅销).{0,12}(?:前|top)\\s*\\d+|"
+                    + "最畅销|最热卖|最受欢迎|最抢手|最走俏|销量冠军|销售冠军|销冠|"
                     + "(?:卖得最好|卖得最多|销量最高|卖最多|卖最好|卖得好|sell(?:s|ing)? most|sold most|best[- ]?sell(?:er|ing)?)|"
+                    + "best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|hottest|most popular|number one seller|top sellers?|best sellers?|"
                     + "top\\s*\\d+\\s*(?:products?|items?|sellers?|goods?)?|"
                     + "top\\s*\\d+.*(?:卖|售|sales|sold)|(?:卖|售|sales|sold).*top\\s*\\d+|"
                     + "列出.*(?:top|前)\\s*\\d+|(?:商品|产品|单品).*(?:排行|排名)|"
@@ -70,6 +76,26 @@ public final class ReportAdhocRouter {
                     + "what (?:product|item|products) sold (?:best|most)|what (?:were |are )?the top\\s*\\d+\\s+sellers?|"
                     + "what did we sell most|top[- ]selling products?"
                     + ").*"
+    );
+    /**
+     * Product rankings by sales value need a different aggregate than unit
+     * rankings. Ask for products explicitly (or "which product/款") so a total
+     * revenue question ("昨天销售额多少") stays on report_sales.
+     */
+    private static final Pattern TOP_PRODUCT_REVENUE = Pattern.compile(
+            "(?is)(?!.*(?:利润|毛利|profit|margin|员工|收银员|店员|staff|employee|cashier))"
+                    + "(?!.*(?:哪家|哪个|哪间).{0,4}(?:门店|分店|店铺)).*"
+                    + "(?:(?:销售额|销售收入|营业收入|营收|revenue).{0,20}(?:最高|最多|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|best|highest)"
+                    + ".{0,24}(?:商品|产品|单品|货|酒|啤酒|红酒|零食|饮料|products?|items?|skus?)?"
+                    + "|(?:哪款|哪个|哪些|什么).{0,10}(?:商品|产品|单品|货|酒|产品).{0,20}(?:销售额|营业收入|营收|revenue).{0,8}(?:最高|最多|最大|排行|排名)"
+                    + "|(?:top|best|highest|most).{0,24}(?:products?|items?|skus?).{0,20}(?:sales|revenue)"
+                    + "|(?:which|what)\\s+(?:products?|items?|skus?).{0,40}(?:highest|most|top|best).{0,20}(?:sales|revenue)"
+                    + "|(?:highest|most|top).{0,12}(?:sales|revenue).{0,20}(?:products?|items?|skus?)"
+                    + "|(?:sales|revenue).{0,12}(?:top|best|highest|ranking)).*"
+    );
+    private static final Pattern PRODUCT_PROFIT_RANKING = Pattern.compile(
+            "(?is).*(?:利润|毛利|profit|margin).*(?:最高|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|highest|most profitable).*"
+                    + "|.*(?:利润最高|毛利最高|最赚钱|利润排名|毛利排名|which products?.*(?:most profitable|highest profit)).*"
     );
     static final Pattern DEAD_STOCK_COLLOQUIAL = Pattern.compile(
             "(?is)(?!.*卖得最好)(?!.*卖得好)(?!.*sold most).*(?:"
@@ -179,6 +205,14 @@ public final class ReportAdhocRouter {
         if (TOP_CATEGORY_SALES.matcher(q).matches() && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {
             return "report_top_category";
+        }
+        if (PRODUCT_PROFIT_RANKING.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
+            return "report_adhoc";
+        }
+        if (TOP_PRODUCT_REVENUE.matcher(q).matches() && !isRawSqlStatement(question)
+                && !containsSqlMutation(question) && canOverride(intent)) {
+            return "report_top_product_revenue";
         }
         if (DEAD_STOCK_COLLOQUIAL.matcher(q).matches() && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {

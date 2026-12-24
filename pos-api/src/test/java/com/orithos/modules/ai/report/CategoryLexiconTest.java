@@ -27,8 +27,22 @@ class CategoryLexiconTest {
 
     @Test
     void unknownCategoryStaysSingleTerm() {
-        assertEquals(List.of("Wine"), CategoryLexicon.searchTerms("Wine"));
-        String sql = "SELECT 1 FROM ai_rpt_product p WHERE p.name LIKE '%Wine%' LIMIT 1";
+        assertEquals(List.of("Furniture"), CategoryLexicon.searchTerms("Furniture"));
+        String sql = "SELECT 1 FROM ai_rpt_product p WHERE p.name LIKE '%Furniture%' LIMIT 1";
         assertEquals(sql, CategoryLexicon.expandLikePredicates(sql));
+    }
+
+    @Test
+    void cashierCategoriesExpandAcrossRealCatalogueAliases() {
+        assertTrue(CategoryLexicon.searchTerms("红酒").contains("red wine"));
+        assertTrue(CategoryLexicon.searchTerms("葡萄酒").contains("white wine"));
+        assertTrue(CategoryLexicon.searchTerms("wine").contains("sparkling wine"));
+        assertTrue(CategoryLexicon.searchTerms("苹果酒").contains("cider"));
+        assertTrue(CategoryLexicon.searchTerms("零食").contains("chips"));
+        assertTrue(CategoryLexicon.searchTerms("饮料").contains("sprites"));
+        assertTrue(CategoryLexicon.searchTerms("威士忌").contains("whisky"));
+        List<String> redWine = CategoryLexicon.searchTerms("红酒");
+        assertEquals(4, redWine.size());
+        assertTrue(redWine.containsAll(List.of("红酒", "红葡萄酒", "red wine", "red wines")));
     }
 }

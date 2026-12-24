@@ -94,8 +94,29 @@ class ReportTemplateRegistryTest {
         assertTrue(bound.sql().contains("GROUP BY p.id, p.name"));
         assertTrue(bound.sql().contains("ORDER BY SUM(si.qty) DESC"));
         assertTrue(bound.sql().contains("LIMIT ?"));
+        assertTrue(bound.sql().contains("category_name ILIKE ?"));
+        assertTrue(bound.sql().contains("p.name ILIKE ?"));
         assertEquals(5, bound.params().get(bound.params().size() - 1));
         assertTrue(bound.params().stream().anyMatch(value -> "%啤酒%".equals(value)));
+        assertTrue(bound.params().stream().anyMatch(value -> "%beer%".equals(value)));
+    }
+
+    @Test
+    void topProductRevenueUsesTheSalesAggregateNotUnitOrdering() {
+        TenantContext tenant = new TenantContext(
+                55L, 12L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
+        LocalDate day = LocalDate.of(2026, 12, 24);
+        ReportPeriodResolver.Window window = new ReportPeriodResolver.Window(
+                day.atStartOfDay(), day.plusDays(1).atStartOfDay(), 1);
+
+        ReportTemplateRegistry.BoundSql bound = registry.bind(
+                "report_top_product_revenue", tenant, Map.of("limit", "5", "category", "红酒"), window);
+
+        assertNull(bound.error());
+        assertTrue(bound.sql().contains("ORDER BY SUM(si.amount) DESC, SUM(si.qty) DESC, p.name"));
+        assertTrue(bound.sql().contains("category_name ILIKE ?"));
+        assertEquals(5, bound.params().get(bound.params().size() - 1));
+        assertTrue(bound.params().stream().anyMatch(value -> "%red wine%".equals(value)));
     }
 
     @Test

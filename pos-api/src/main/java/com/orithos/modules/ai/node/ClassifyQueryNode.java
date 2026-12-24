@@ -195,6 +195,16 @@ public class ClassifyQueryNode implements NodeAction {
             log.info("Restricted request rejected before classification");
             return restrictedRequestResult(question);
         }
+        if (isPackQuantityUtterance(question)) {
+            log.info("Pack-conversion quantity question clarified before classification");
+            Map<String, Object> clarified = shortcutResult("qa",
+                    isChinese(question)
+                            ? "销量报表按单件售出数量统计，无法仅凭销量笔数可靠换算成箱、盒或 pack 数。请改问“卖了多少件/瓶”，或到销量报表核对原始单位。"
+                            : "Sales reports count individual units. I cannot reliably convert those to cases, boxes or packs without the pack size. Ask for units sold, or check the sales report for the original unit.",
+                    Map.of(), "", "", "", "");
+            clarified.put("fast_path_id", "pack_quantity_clarification");
+            return clarified;
+        }
         if (ReportAdhocRouter.containsSqlMutation(question)
                 && !ReportAdhocRouter.isRawSqlStatement(question)
                 && (WorkflowRouteRouter.hasWriteIntent(question)
@@ -365,6 +375,7 @@ public class ClassifyQueryNode implements NodeAction {
         if ("report_sales".equals(reportIntent) || "report_aov".equals(reportIntent)
                 || "report_top_category".equals(reportIntent)
                 || "report_top_product".equals(reportIntent)
+                || "report_top_product_revenue".equals(reportIntent)
                 || "report_dead_stock".equals(reportIntent)) {
             log.info("Report fast-path intent={} (skipped classify LLM)", reportIntent);
             String summary = switch (reportIntent) {
@@ -372,6 +383,8 @@ public class ClassifyQueryNode implements NodeAction {
                 case "report_aov" -> isChinese(question) ? "正在查询客单价报表。" : "Opening the average-ticket report.";
                 case "report_top_category" -> isChinese(question) ? "正在查询品类销量报表。" : "Opening the category sales report.";
                 case "report_top_product" -> isChinese(question) ? "正在查询单品销量排名。" : "Opening the product sales ranking.";
+                case "report_top_product_revenue" -> isChinese(question)
+                        ? "正在查询单品销售额排名。" : "Opening the product revenue ranking.";
                 case "report_dead_stock" -> isChinese(question) ? "正在查询滞销商品。" : "Opening the dead-stock report.";
                 default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
             };
@@ -1010,6 +1023,9 @@ public class ClassifyQueryNode implements NodeAction {
                 case "report_top_product" -> isChinese(question)
                         ? "正在查询单品销量排名（分类服务暂不可用，已使用确定性路由）。"
                         : "Opening the product sales ranking (classification unavailable; deterministic route).";
+                case "report_top_product_revenue" -> isChinese(question)
+                        ? "正在查询单品销售额排名（分类服务暂不可用，已使用确定性路由）。"
+                        : "Opening the product revenue ranking (classification unavailable; deterministic route).";
                 case "report_dead_stock" -> isChinese(question)
                         ? "正在查询滞销商品（分类服务暂不可用，已使用确定性路由）。"
                         : "Opening the dead-stock report (classification unavailable; deterministic route).";
@@ -1080,6 +1096,12 @@ public class ClassifyQueryNode implements NodeAction {
         if (question == null) {
             return false;
         }
+        // "How many products have negative stock?" is an inventory-quality
+        // metric, not the number of sellable catalogue products. The old broad
+        // "有多少…商品" pattern swallowed it before the stock report could run.
+        if (question.matches("(?is).*(?:负库存|库存(?:是|为)?负数|库存小于零|negative\\s+(?:stock|inventory)|stock\\s+is\\s+negative).*")) {
+            return false;
+        }
         String q = question.trim().toLowerCase(Locale.ROOT)
                 .replaceAll("[\\u3000\\s]+", " ")
                 .replace('？', '?')
@@ -1093,6 +1115,13 @@ public class ClassifyQueryNode implements NodeAction {
                 || q.matches(".*(?:what(?:'s| is) (?:our )?product count|total products? count|total number of products?)[?!.]?$")
                 || q.contains("product count") || q.contains("total products")
                 || q.contains("catalogue size") || q.contains("catalog size");
+    }
+
+    private static boolean isPackQuantityUtterance(String question) {
+        if (question == null) return false;
+        return question.matches("(?is).*(?:(?:多少|几)\\s*(?:箱|盒|包|提|打|托盘)|"
+                + "how many (?:cases|boxes|cartons|packs|pallets)|"
+                + "(?:cases|boxes|cartons|packs|pallets) (?:did we sell|were sold|sold yesterday|sold today)).*");
     }
 
     private static Map<String, Object> shortcutResult(
@@ -1274,6 +1303,8 @@ public class ClassifyQueryNode implements NodeAction {
                 For sales/revenue/profit/quantity/stock/dead-stock/average-ticket questions use report_* intents (not qa). Sales and gross-profit answers use the audited Orithos report; gross profit is ex-GST revenue minus cost, and may be unavailable when tax or cost coverage is incomplete. Dates as YYYY-MM-DD when known.
                 Ticket counts (几笔订单 / how many tickets) → report_aov (tickets field).
                 Product sales rankings (哪个货/商品卖得最好, top 5 sellers, 列出今天售卖的top5) → report_top_product (optional category, limit).
+                Product revenue rankings (销售额最高的商品, top products by revenue) → report_top_product_revenue (optional category, limit). Never rank revenue questions with report_top_product (units).
+                Product profit rankings are unsupported because cost coverage is insufficient → report_adhoc; do not turn them into total-store report_sales.
                 Category sales rankings (哪类商品卖得最好) → report_top_category.
                 Colloquial dead-stock questions (最近哪款酒滞销了) → report_dead_stock with days default 30 and optional category.
                 Mixed metrics and comparisons without explicit template → report_adhoc.

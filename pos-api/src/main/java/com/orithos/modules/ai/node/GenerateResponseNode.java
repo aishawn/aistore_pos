@@ -225,7 +225,8 @@ public class GenerateResponseNode implements NodeAction {
         }
         if ("unknown".equals(intent) || "qa".equals(intent)) {
             String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
-            if ("report_top_product".equals(reportIntent) || "report_top_category".equals(reportIntent)) {
+            if ("report_top_product".equals(reportIntent) || "report_top_product_revenue".equals(reportIntent)
+                    || "report_top_category".equals(reportIntent)) {
                 return chinese
                         ? "请直接说时间段，例如：今天销量前 5 的商品、昨天哪个货卖得最好，或本周哪类商品卖得最好。"
                         : "Say the period directly, for example: top 5 products today, best seller yesterday, or top category this week.";

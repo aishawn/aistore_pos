@@ -29,7 +29,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class ClassifyQueryNodeFastRouterTest {
-    private static final String QUESTION = "昨天哪款啤酒最受欢迎？";
+    private static final String QUESTION = "昨天哪款啤酒卖爆了？";
 
     @Test
     void semanticRouterSelectsRankingWithoutCallingLegacyClassifierOrModel() {
@@ -119,6 +119,49 @@ class ClassifyQueryNodeFastRouterTest {
         assertEquals("llm_classifier", result.get("fast_path_id"));
         verify(gateway).complete(any(), eq(AiTask.CLASSIFICATION), any(), anyString(), eq(String.class));
         verifyNoInteractions(chatClient);
+    }
+
+    @Test
+    void negativeStockCountReachesTheInventoryReportRatherThanTheProductCountShortcut() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "现在有多少种商品是负库存？";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), anyString(), anyString())).thenReturn(Optional.of(raw("report_stock_summary")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_stock_summary", "Stock summary", Map.of(), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("report_stock_summary", result.get("intent"));
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
+    void casesAndBoxesReceiveSpecificUnitClarificationInsteadOfAUnitReport() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state("昨天总共卖了多少箱？"));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("pack_quantity_clarification", result.get("fast_path_id"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("单件售出数量"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
     }
 
     private static OverAllState state(String question) {

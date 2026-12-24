@@ -1027,4 +1027,16 @@ class AssistantFastPathRouterTest {
         assertNull(AssistantFastPathRouter.maybeMatch("Why are sales down today?"));
         assertNull(AssistantFastPathRouter.maybeMatch(null));
     }
+
+    @Test
+    void crossStoreComparisonNeverFallsBackToTheSignedInStoresNumber() {
+        for (String question : new String[]{
+                "昨天哪家门店营业额最高？", "哪家分店卖得最好？",
+                "Which store had the highest sales yesterday?", "Compare sales across all stores"
+        }) {
+            assertTrue(AssistantFastPathRouter.isRestrictedRequest(question), question);
+        }
+        assertFalse(AssistantFastPathRouter.isRestrictedRequest("我们门店昨天营业额多少？"));
+        assertFalse(AssistantFastPathRouter.isRestrictedRequest("昨天哪款啤酒卖得最多？"));
+    }
 }

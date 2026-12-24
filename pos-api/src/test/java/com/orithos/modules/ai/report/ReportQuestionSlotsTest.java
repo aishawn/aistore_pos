@@ -20,6 +20,9 @@ class ReportQuestionSlotsTest {
     @Test
     void parsesWordLimitsAndTreatsPopularitySynonymsAsSingularBestSeller() {
         assertEquals(5, ReportQuestionSlots.topProductLimit("昨天销量前五的商品有哪些？"));
+        assertEquals(3, ReportQuestionSlots.topProductLimit("昨天卖得最多的三款商品是哪些？"));
+        assertEquals(5, ReportQuestionSlots.topProductLimit("昨天卖得最好的五款啤酒是哪些？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天最畅销的酒是什么？"));
         assertEquals(11, ReportQuestionSlots.topProductLimit("前十一名商品"));
         assertEquals(5, ReportQuestionSlots.topProductLimit("昨天 top five products 是什么？"));
         assertEquals(5, ReportQuestionSlots.topProductLimit("Which five products sold the most units this week?"));
@@ -49,6 +52,13 @@ class ReportQuestionSlotsTest {
         assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天啤酒卖得最好"));
         assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天哪款啤酒最受欢迎？"));
         assertEquals("零食", ReportQuestionSlots.salesCategoryHint("昨天最畅销的零食是什么？"));
+        assertEquals("红酒", ReportQuestionSlots.salesCategoryHint("昨天哪款红酒最畅销？"));
+        assertEquals("苹果酒", ReportQuestionSlots.salesCategoryHint("昨天最畅销的苹果酒是什么？"));
+        assertEquals("葡萄酒", ReportQuestionSlots.salesCategoryHint("昨天葡萄酒销量最高的品牌"));
+        assertEquals("wines", ReportQuestionSlots.salesCategoryHint("Which five wines sold the best yesterday?"));
+        assertEquals("beer", ReportQuestionSlots.salesCategoryHint("What was the top-selling beer yesterday?"));
+        assertEquals("cider", ReportQuestionSlots.salesCategoryHint("Top cider yesterday"));
+        assertNull(ReportQuestionSlots.salesCategoryHint("昨天最畅销的酒是什么？"));
     }
 
     @Test

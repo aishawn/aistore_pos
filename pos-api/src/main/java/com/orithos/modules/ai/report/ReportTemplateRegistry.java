@@ -14,7 +14,8 @@ public class ReportTemplateRegistry {
 
     public static final Set<String> TEMPLATE_INTENTS = Set.of(
             "report_sales", "report_qty", "report_aov", "report_stock", "report_stock_summary",
-            "report_dead_stock", "report_stock_value", "report_top_category", "report_top_product"
+            "report_dead_stock", "report_stock_value", "report_top_category", "report_top_product",
+            "report_top_product_revenue"
     );
 
     /** Classifier often stuffs the metric word into category ("销量"), which matches no product. */
@@ -68,6 +69,8 @@ public class ReportTemplateRegistry {
                     LIMIT 10
                     """, List.of(outletId, outletId, fromDay, toDay));
             case "report_top_product" -> topProducts(outletId, fromDay, toDay, category, parseLimit(slots));
+            case "report_top_product_revenue" ->
+                    topProductsByRevenue(outletId, fromDay, toDay, category, parseLimit(slots));
             case "report_aov" -> BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_stock" -> {
                 if (query == null) {
@@ -141,6 +144,16 @@ public class ReportTemplateRegistry {
     }
 
     private BoundSql topProducts(long outletId, Date from, Date to, String category, int limit) {
+        return rankedProducts(outletId, from, to, category, limit,
+                "SUM(si.qty) DESC, SUM(si.amount) DESC, p.name");
+    }
+
+    private BoundSql topProductsByRevenue(long outletId, Date from, Date to, String category, int limit) {
+        return rankedProducts(outletId, from, to, category, limit,
+                "SUM(si.amount) DESC, SUM(si.qty) DESC, p.name");
+    }
+
+    private BoundSql rankedProducts(long outletId, Date from, Date to, String category, int limit, String orderBy) {
         List<String> terms = CategoryLexicon.searchTerms(category);
         List<Object> params = new ArrayList<>();
         params.add(outletId);
@@ -166,9 +179,9 @@ public class ReportTemplateRegistry {
                   AND si.business_date < ?
                 %s
                 GROUP BY p.id, p.name
-                ORDER BY SUM(si.qty) DESC, SUM(si.amount) DESC, p.name
+                ORDER BY %s
                 LIMIT ?
-                """.formatted(categoryFilter), params);
+                """.formatted(categoryFilter, orderBy), params);
     }
 
     private BoundSql deadStock(long outletId, Date from, Date to, String category) {
@@ -206,7 +219,9 @@ public class ReportTemplateRegistry {
     private static String categoryPredicate(String alias, List<String> terms, List<Object> params) {
         List<String> parts = new ArrayList<>();
         for (String term : terms) {
-            parts.add(alias + ".category_name LIKE ? OR " + alias + ".name LIKE ?");
+            // PostgreSQL LIKE is case-sensitive; catalogue categories are upper-case
+            // ("RED WINE", "SOFT DRINK") while cashier/model hints are lower-case.
+            parts.add(alias + ".category_name ILIKE ? OR " + alias + ".name ILIKE ?");
             String like = "%" + term + "%";
             params.add(like);
             params.add(like);

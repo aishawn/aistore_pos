@@ -18,12 +18,6 @@ public final class CategoryLexicon {
     private static final Pattern LIKE_PRED = Pattern.compile(
             "(?i)((?:[a-z_][\\w$]*\\.)?(?:category_name|name))\\s+LIKE\\s+'%([^%']+)%'");
 
-    private static final List<Set<String>> GROUPS = List.of(
-            Set.of("啤酒", "beer", "ale", "lager"),
-            Set.of("可乐", "cola", "coke", "coca"),
-            Set.of("威士忌", "whisky", "whiskey")
-    );
-
     private static final Map<String, Set<String>> INDEX = index();
 
     private CategoryLexicon() {}
@@ -82,11 +76,40 @@ public final class CategoryLexicon {
 
     private static Map<String, Set<String>> index() {
         Map<String, Set<String>> map = new java.util.HashMap<>();
-        for (Set<String> group : GROUPS) {
-            for (String term : group) {
-                map.put(term.toLowerCase(Locale.ROOT), group);
-            }
-        }
+        add(map, Set.of("啤酒", "beer", "beers", "ale", "ales", "lager", "lagers"),
+                "啤酒", "beer", "beers", "ale", "ales", "lager", "lagers");
+        add(map, Set.of("红酒", "红葡萄酒", "red wine", "red wines"),
+                "红酒", "红葡萄酒", "red wine", "red wines");
+        add(map, Set.of("白葡萄酒", "white wine", "white wines"),
+                "白葡萄酒", "white wine", "white wines");
+        // A generic wine question includes sparkling, red and white; a specific
+        // "red wine" stays narrow because its trigger keys were registered first.
+        add(map, Set.of("葡萄酒", "wine", "wines", "red wine", "red wines", "white wine", "white wines",
+                        "sparkling", "sparkling wine", "sparkling wines", "champagne", "prosecco"),
+                "葡萄酒", "wine", "wines");
+        add(map, Set.of("威士忌", "whisky", "whiskies", "whiskey", "whiskeys"),
+                "威士忌", "whisky", "whiskies", "whiskey", "whiskeys");
+        add(map, Set.of("苹果酒", "cider", "ciders"),
+                "苹果酒", "cider", "ciders");
+        add(map, Set.of("零食", "snack", "snacks", "chips", "crisps", "nuts", "peanuts", "cashews",
+                        "chocolate", "lollies", "candy"),
+                "零食", "snack", "snacks");
+        add(map, Set.of("薯片", "chips", "crisps"), "薯片", "chips", "crisps");
+        add(map, Set.of("饮料", "软饮", "软饮料", "soft drink", "soft drinks", "softdrink", "softdrinks",
+                        "soda", "sodas", "sprite", "sprites", "lemonade", "mineral water"),
+                "饮料", "软饮", "软饮料", "soft drink", "soft drinks", "softdrink", "softdrinks",
+                "soda", "sodas", "sprite", "sprites", "lemonade", "mineral water");
+        add(map, Set.of("可乐", "cola", "colas", "coke", "cokes", "coca", "coca cola", "coca-cola"),
+                "可乐", "cola", "colas", "coke", "cokes", "coca", "coca cola", "coca-cola");
+        add(map, Set.of("烈酒", "洋酒", "spirit", "spirits", "liquor", "liquors"),
+                "烈酒", "洋酒", "spirit", "spirits", "liquor", "liquors");
         return Map.copyOf(map);
+    }
+
+    private static void add(Map<String, Set<String>> map, Set<String> terms, String... triggerKeys) {
+        Set<String> canonical = Set.copyOf(terms);
+        for (String key : triggerKeys) {
+            map.put(key.toLowerCase(Locale.ROOT), canonical);
+        }
     }
 }

@@ -13,6 +13,8 @@ public final class ReportQuestionSlots {
             "(?i)(?:\\btop|\\bbest|\\bfirst)\\s*(\\d+|[〇零一二两三四五六七八九十百]+)"
                     + "|(?:前|头)\\s*(\\d+|[〇零一二两三四五六七八九十百]+)",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOP_LIMIT_QUANTIFIER = Pattern.compile(
+            "(\\d+|[〇零一二两三四五六七八九十百]+)\\s*(?:款|个|种|件|名|位|支)");
     private static final String NUMBER_WORD = "(?i:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
             + "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty)";
     private static final Pattern TOP_LIMIT_WORD = Pattern.compile(
@@ -32,8 +34,8 @@ public final class ReportQuestionSlots {
             Map.entry("forty", 40), Map.entry("fifty", 50)
     );
     private static final Pattern BEST_SINGLE = Pattern.compile(
-            "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠"
-                    + "|best[- ]?sell(?:er|ing)?|sold (?:the )?most|sold most|hottest|most popular",
+            "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠|最抢手|最走俏"
+                    + "|best[- ]?sell(?:er|ing)?\\b|sold (?:the )?most|sold most|hottest|most popular|number one seller",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern DEAD_WINE = Pattern.compile(
             "(?i)(?:哪款|哪一款|哪些|什么).{0,12}(?:葡萄酒|红酒|白酒|啤酒|威士忌|酒)",
@@ -41,13 +43,18 @@ public final class ReportQuestionSlots {
     private static final Pattern DEAD_CATEGORY_SUFFIX = Pattern.compile(
             "(?:啤酒|葡萄酒|红酒|白酒|威士忌|零食|饮料|可乐)(?:类)?(?:的)?(?:滞销|死库存)",
             Pattern.CASE_INSENSITIVE);
+    private static final String CATEGORY_HINT = "红葡萄酒|白葡萄酒|葡萄酒|苹果酒|软饮料|威士忌|啤酒|红酒|白酒|可乐|零食|饮料|软饮|烈酒|洋酒";
+    private static final String RANKING_CUE = "最畅销|最热卖|最受欢迎|最好卖|最抢手|最走俏|销量冠军|销售冠军|销冠"
+            + "|卖得最好|卖得最多|卖得好|销量|排行|排名|top\\s*\\d+|前\\s*[\\d一二两三四五六七八九十]+";
     private static final Pattern SALES_CATEGORY = Pattern.compile(
-            "(?i)(?:啤酒|葡萄酒|红酒|白酒|威士忌|可乐|零食|饮料)(?:类)?"
-                    + "(?=.{0,18}(?:最畅销|最热卖|最受欢迎|最好卖|销量冠军|销售冠军|销冠|卖得最好|卖得最多|卖得好|销量|排行|排名|top\\s*\\d+|前\\s*[\\d一二两三四五六七八九十]+))"
+            "(?i)(" + CATEGORY_HINT + ")(?:类)?"
+                    + "(?=.{0,24}(?:" + RANKING_CUE + "))"
     );
     private static final Pattern SALES_CATEGORY_AFTER = Pattern.compile(
-            "(?i)(?:最畅销|最热卖|最受欢迎|最好卖|销量冠军|销售冠军|销冠|卖得最好|卖得最多|卖得好|排行|排名).{0,10}"
-                    + "(啤酒|葡萄酒|红酒|白酒|威士忌|可乐|零食|饮料)(?:类)?"
+            "(?i)(?:" + RANKING_CUE + ").{0,10}(" + CATEGORY_HINT + ")(?:类)?"
+    );
+    private static final Pattern SALES_CATEGORY_EN = Pattern.compile(
+            "(?i)\\b(red wines?|white wines?|wines?|beers?|ales?|lagers?|whisk(?:y|ies|ey|eys)|ciders?|snacks?|chips|soft\\s*drinks?|drinks?|beverages?|colas?|cokes?|spirits?|liquor)\\b"
     );
 
     private ReportQuestionSlots() {}
@@ -86,6 +93,11 @@ public final class ReportQuestionSlots {
             Integer parsed = parseNumber(token);
             if (parsed != null) return parsed;
         }
+        Matcher quantifier = TOP_LIMIT_QUANTIFIER.matcher(question);
+        if (quantifier.find()) {
+            Integer parsed = parseNumber(firstNonBlank(quantifier.group(1)));
+            if (parsed != null) return parsed;
+        }
         Matcher word = TOP_LIMIT_WORD.matcher(question);
         while (word.find()) {
             Integer parsed = parseEnglishWords(word.group(1));
@@ -109,7 +121,7 @@ public final class ReportQuestionSlots {
         }
     }
 
-    private static Integer parseNumber(String token) {
+    static Integer parseNumber(String token) {
         if (token == null || token.isBlank()) return null;
         if (token.chars().allMatch(Character::isDigit)) return positiveInteger(token);
         int total = 0;
@@ -148,7 +160,7 @@ public final class ReportQuestionSlots {
         return sawDigit && parsed > 0 ? parsed : null;
     }
 
-    private static Integer parseEnglishWords(String raw) {
+    static Integer parseEnglishWords(String raw) {
         if (raw == null || raw.isBlank()) return null;
         String normalized = raw.trim().toLowerCase(Locale.ROOT);
         Integer whole = NUMBER_WORDS.get(normalized);
@@ -170,13 +182,17 @@ public final class ReportQuestionSlots {
         }
         Matcher sales = SALES_CATEGORY.matcher(question);
         if (sales.find()) {
-            String token = sales.group(0).replaceAll("类$", "").trim();
+            String token = sales.group(1).trim();
             return token.isBlank() ? null : token;
         }
         sales = SALES_CATEGORY_AFTER.matcher(question);
-        if (!sales.find()) return null;
-        String token = sales.group(1).trim();
-        return token.isBlank() ? null : token;
+        if (sales.find()) {
+            String token = sales.group(1).trim();
+            if (!token.isBlank()) return token;
+        }
+        Matcher english = SALES_CATEGORY_EN.matcher(question);
+        if (english.find()) return english.group(1).toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        return null;
     }
 
     public static String deadStockCategory(String question) {

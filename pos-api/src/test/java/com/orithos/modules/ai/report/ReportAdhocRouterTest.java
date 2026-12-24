@@ -188,4 +188,31 @@ class ReportAdhocRouterTest {
             assertEquals("report_adhoc", ReportAdhocRouter.maybeOverride(question, "unknown"), question);
         }
     }
+
+    @Test
+    void colloquialRankingWordingRoutesOnProductDimensionNotWineOrStaffWorkflow() {
+        for (String question : new String[]{
+                "昨天哪款红酒最畅销？", "昨天最畅销的威士忌是什么？",
+                "昨天哪款啤酒最受欢迎？", "Which product sold best yesterday?",
+                "Which wines are slow-moving recently?"
+        }) {
+            String expected = question.contains("slow-moving") ? "report_dead_stock" : "report_top_product";
+            assertEquals(expected, ReportAdhocRouter.maybeOverride(question, "unknown"), question);
+        }
+        assertEquals("unknown", ReportAdhocRouter.maybeOverride("昨天哪个员工卖得最多？", "unknown"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天卖得最差的商品是什么？"));
+    }
+
+    @Test
+    void revenueAndProfitRankingsNeverBorrowTheWrongMetricTemplate() {
+        for (String question : new String[]{
+                "昨天销售额最高的五款商品是什么？", "昨天啤酒销售额最高的是哪款？",
+                "Top 5 products by revenue yesterday", "Which products generated the highest sales yesterday?"
+        }) {
+            assertEquals("report_top_product_revenue", ReportAdhocRouter.maybeOverride(question, "unknown"), question);
+        }
+        assertEquals("report_adhoc", ReportAdhocRouter.maybeOverride("昨天利润最高的商品是哪款？", "unknown"));
+        assertEquals("report_adhoc", ReportAdhocRouter.maybeOverride("Which products are most profitable?", "unknown"));
+        assertEquals("report_sales", ReportAdhocRouter.maybeOverride("昨天毛利多少？", "unknown"));
+    }
 }

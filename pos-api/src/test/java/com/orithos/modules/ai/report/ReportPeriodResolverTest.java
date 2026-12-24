@@ -270,4 +270,44 @@ class ReportPeriodResolverTest {
             assertEquals(first.plusMonths(1), w.toExclusive().toLocalDate(), q);
         }
     }
+
+    @Test
+    void colloquialAndWordNumberPeriodsResolveInStoreTimezone() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        for (String phrase : List.of("昨晚营业额", "昨日销量")) {
+            ReportPeriodResolver.Window w = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 24), w.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 25), w.toExclusive().toLocalDate(), phrase);
+        }
+        ReportPeriodResolver.Window bigBefore = fixed.resolve(Map.of(), "大前天营业额");
+        assertEquals(LocalDate.of(2026, 12, 22), bigBefore.from().toLocalDate());
+        assertEquals(1, bigBefore.days());
+
+        for (String phrase : List.of("过去三天营业额", "past three days sales")) {
+            ReportPeriodResolver.Window w = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 23), w.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 26), w.toExclusive().toLocalDate(), phrase);
+            assertEquals(3, w.days(), phrase);
+        }
+        for (String phrase : List.of("这个月营业额", "上星期营业额", "最近一周哪款啤酒最畅销",
+                "Top 5 products in the last seven days")) {
+            ReportPeriodResolver.Window w = fixed.resolve(Map.of(), phrase);
+            LocalDate from = switch (phrase) {
+                case "这个月营业额" -> LocalDate.of(2026, 12, 1);
+                case "上星期营业额" -> LocalDate.of(2026, 12, 14);
+                default -> LocalDate.of(2026, 12, 19);
+            };
+            assertEquals(from, w.from().toLocalDate(), phrase);
+            LocalDate expectedTo = phrase.equals("上星期营业额")
+                    ? LocalDate.of(2026, 12, 21) : LocalDate.of(2026, 12, 26);
+            assertEquals(expectedTo, w.toExclusive().toLocalDate(), phrase);
+        }
+        for (String phrase : List.of("上周末营业额多少？", "上周末最畅销的商品是什么？")) {
+            ReportPeriodResolver.Window w = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 19), w.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 21), w.toExclusive().toLocalDate(), phrase);
+        }
+    }
 }
