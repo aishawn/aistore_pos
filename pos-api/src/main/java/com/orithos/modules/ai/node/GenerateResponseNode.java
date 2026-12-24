@@ -217,17 +217,23 @@ public class GenerateResponseNode implements NodeAction {
                     ? "AI 只会生成建议或草稿。采购、改价和发票收货仍需要你在对应页面核对并确认。"
                     : "AI only prepares suggestions or drafts. Purchasing, price changes, and invoice receiving still require review and confirmation on their pages.";
         }
-        if ("unknown".equals(intent)) {
+        if ("unknown".equals(intent) || "qa".equals(intent)) {
             String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
-            if ("report_top_product".equals(reportIntent)) {
+            if ("report_top_product".equals(reportIntent) || "report_top_category".equals(reportIntent)) {
                 return chinese
-                        ? "请再说一次你想查的时间段，例如：今天销量前 5 的商品，或今天哪个货卖得最好。"
-                        : "Say the period again, for example: top 5 products today, or which product sold best today.";
+                        ? "请直接说时间段，例如：今天销量前 5 的商品、昨天哪个货卖得最好，或本周哪类商品卖得最好。"
+                        : "Say the period directly, for example: top 5 products today, best seller yesterday, or top category this week.";
             }
             if ("report_dead_stock".equals(reportIntent)) {
                 return chinese
-                        ? "我可以按时间段查滞销商品，例如：最近哪款酒滞销了，或连续 30 天没有销售的商品有哪些。"
-                        : "I can query dead stock for a period, for example: which wines have been slow-selling recently.";
+                        ? "我可以按时间段查滞销或卖不动的商品，例如：最近哪款酒滞销了，或连续 30 天没有销售的商品有哪些。"
+                        : "I can query dead or slow-moving stock, for example: which wines have had no recent sales.";
+            }
+            if ("report_sales".equals(reportIntent) || "report_qty".equals(reportIntent)
+                    || "report_aov".equals(reportIntent)) {
+                return chinese
+                        ? "请直接说时间范围，例如：昨天营业额多少、本周卖了多少件、今天客单价多少。"
+                        : "Say the date range directly, for example: yesterday's sales, units this week, or today's average ticket.";
             }
         }
         if ("unknown".equals(intent) || normalized.matches("(?:asdfghjkl|qwerty|test|测试)")) {

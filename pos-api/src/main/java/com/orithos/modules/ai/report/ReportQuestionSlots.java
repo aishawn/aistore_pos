@@ -19,6 +19,9 @@ public final class ReportQuestionSlots {
     private static final Pattern DEAD_CATEGORY_SUFFIX = Pattern.compile(
             "(?:啤酒|葡萄酒|红酒|白酒|威士忌|零食|饮料|可乐)(?:类)?(?:的)?(?:滞销|死库存)",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern SALES_CATEGORY = Pattern.compile(
+            "(?i)(?:啤酒|葡萄酒|红酒|白酒|威士忌|可乐|零食|饮料)(?:类)?(?=.{0,16}(?:卖得最好|卖得最多|卖得好|销量|top\\s*\\d+|前\\s*\\d+))"
+    );
 
     private ReportQuestionSlots() {}
 
@@ -40,8 +43,23 @@ public final class ReportQuestionSlots {
         return 10;
     }
 
+    public static String salesCategoryHint(String question) {
+        if (question == null || question.isBlank()) {
+            return null;
+        }
+        Matcher sales = SALES_CATEGORY.matcher(question);
+        if (!sales.find()) {
+            return null;
+        }
+        String token = sales.group(0).replaceAll("类$", "").trim();
+        return token.isBlank() ? null : token;
+    }
+
     public static String deadStockCategory(String question) {
         if (question == null || question.isBlank()) {
+            return null;
+        }
+        if (question.matches("(?is).*(?:卖得最好|卖得最多|卖得好|sold most|best.?sell).*")) {
             return null;
         }
         Matcher wine = DEAD_WINE.matcher(question);

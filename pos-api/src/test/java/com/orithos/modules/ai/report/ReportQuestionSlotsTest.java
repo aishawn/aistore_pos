@@ -22,6 +22,12 @@ class ReportQuestionSlotsTest {
         assertEquals("酒", ReportQuestionSlots.deadStockCategory("最近哪款酒滞销了"));
         assertEquals("啤酒", ReportQuestionSlots.deadStockCategory("哪些啤酒滞销"));
         assertNull(ReportQuestionSlots.deadStockCategory("连续30天没有销售的商品有哪些"));
+        assertNull(ReportQuestionSlots.deadStockCategory("昨天哪款酒卖得好"));
+    }
+
+    @Test
+    void extractsSalesCategoryForRankings() {
+        assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天啤酒卖得最好"));
     }
 
     @Test

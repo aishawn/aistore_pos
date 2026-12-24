@@ -98,7 +98,7 @@ public final class FollowUpSupport {
         if (previous == null || previous.isEmpty()) {
             return out;
         }
-        for (String key : new String[] {"category", "query", "days"}) {
+        for (String key : new String[] {"category", "query", "days", "limit"}) {
             String existing = out.get(key);
             String prior = previous.get(key);
             if ((existing == null || existing.isBlank()) && prior != null && !prior.isBlank()) {
@@ -117,7 +117,7 @@ public final class FollowUpSupport {
         }
         Map<String, String> priorFilters = new HashMap<>();
         if (previous != null) {
-            for (String key : new String[] {"category", "query"}) {
+            for (String key : new String[] {"category", "query", "limit"}) {
                 String value = previous.get(key);
                 if (value != null && !value.isBlank()) priorFilters.put(key, value);
             }

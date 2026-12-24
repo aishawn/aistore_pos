@@ -50,6 +50,12 @@ public class FillReportSlotsNode implements NodeAction {
         slots.put("days", String.valueOf(Math.max(1, days)));
         if ("report_top_product".equals(intent)) {
             slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question)));
+            if (!slots.containsKey("category")) {
+                String categoryHint = ReportQuestionSlots.salesCategoryHint(question);
+                if (categoryHint != null) {
+                    slots.put("category", categoryHint);
+                }
+            }
         }
         if ("report_dead_stock".equals(intent) && !slots.containsKey("category")) {
             String categoryHint = ReportQuestionSlots.deadStockCategory(question);
