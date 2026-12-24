@@ -23,4 +23,6 @@ public class Vendor {
     private LocalDateTime sampleDataClearedAt;
     /** sample | import | empty — chosen when the SaaS store is provisioned. */
     private String initialDataMode;
+    /** True for self-serve POS stores provisioned after the native POS launch. */
+    private Boolean nativePosEnabled;
 }

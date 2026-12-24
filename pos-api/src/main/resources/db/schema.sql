@@ -37,6 +37,7 @@ CREATE TABLE vendor (
   dummy_data_requested SMALLINT NOT NULL DEFAULT 0,
   sample_data_cleared_at TIMESTAMP NULL,
   initial_data_mode VARCHAR(16) NOT NULL DEFAULT 'empty',
+  native_pos_enabled BOOLEAN NOT NULL DEFAULT FALSE,
 
   PRIMARY KEY (id),
   CONSTRAINT uq_vendor_subdomain UNIQUE (subdomain));

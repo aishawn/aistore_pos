@@ -171,6 +171,9 @@ public class TenantProvisionService {
         vendor.setOutletId(1L);
         vendor.setDummyDataRequested(initialDataMode == TenantInitialDataMode.SAMPLE);
         vendor.setInitialDataMode(initialDataMode.wireValue());
+        // Self-serve POS signup creates a usable store immediately: checkout, purchasing
+        // and register sessions must not be blocked by the old fixed vendor allowlist.
+        vendor.setNativePosEnabled(!aiOnly);
         try {
             vendorMapper.insert(vendor);
         } catch (DataIntegrityViolationException e) {

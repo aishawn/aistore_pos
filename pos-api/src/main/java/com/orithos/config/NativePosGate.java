@@ -48,6 +48,19 @@ public final class NativePosGate {
         }
     }
 
+    /** Explicit allowlist entries (legacy synced stores) plus self-serve signup entitlements. */
+    public boolean enabledFor(Long vendorId) {
+        if (vendorId == null) return false;
+        if (enabledVendorIds.contains(vendorId)) return true;
+        if (enabledVendorIds.isEmpty()) return false;
+        try {
+            return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                    "SELECT native_pos_enabled FROM vendor WHERE id = ?", Boolean.class, vendorId));
+        } catch (RuntimeException unavailableOrLegacySchema) {
+            return false;
+        }
+    }
+
     public boolean databaseAuthorized() {
         if (!PosDatabaseIdentity.matchesAuthorizedDatabase(
                 expectedDatabase, expectedDatabase, allowSharedDatabase)) {
@@ -64,10 +77,6 @@ public final class NativePosGate {
         } catch (RuntimeException unavailable) {
             return false;
         }
-    }
-
-    public boolean enabledFor(Long vendorId) {
-        return vendorId != null && enabledVendorIds.contains(vendorId);
     }
 
     public boolean allowSharedDatabase() {

@@ -113,6 +113,19 @@ class NativePosGateTest {
     }
 
     @Test
+    void selfServeSignupFlagEnablesNativePosWithoutEditingTheLegacyAllowlist() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject("select current_database()", String.class)).thenReturn("postgres");
+        when(jdbc.queryForObject(contains("native_pos_enabled"), eq(Boolean.class), eq(165L))).thenReturn(true);
+        NativePosGate gate = new NativePosGate("1", "postgres", "", "production", true, jdbc);
+
+        authenticate(165L);
+        assertDoesNotThrow(gate::requireEnabled);
+        authenticate(166L);
+        assertEquals(40300, assertThrows(BusinessException.class, gate::requireEnabled).getCode());
+    }
+
+    @Test
     void emptyAllowlistFailsClosedAndUnauthenticatedRequestsAreRejected() {
         NativePosGate gate = new NativePosGate("", "postgres", "postgres", "uat", true, mock(JdbcTemplate.class));
         authenticate(1L);

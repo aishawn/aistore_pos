@@ -101,6 +101,7 @@ class TenantProvisionServiceAiOnlyTest {
         verify(vendors).insert(vendor.capture());
         assertFalse(vendor.getValue().getDummyDataRequested());
         assertEquals("empty", vendor.getValue().getInitialDataMode());
+        assertFalse(vendor.getValue().getNativePosEnabled());
         // The legacy lifecycle flag can still say trial; workspace mode is separate.
         assertEquals("trial", vendor.getValue().getStatus());
 
@@ -151,6 +152,7 @@ class TenantProvisionServiceAiOnlyTest {
         verify(vendors).insert(vendor.capture());
         assertTrue(vendor.getValue().getDummyDataRequested());
         assertEquals("sample", vendor.getValue().getInitialDataMode());
+        assertTrue(vendor.getValue().getNativePosEnabled());
 
         service.provision(new TenantProvisionService.ProvisionRequest(
                 "Import Cellars", "import-cellars", "Import Owner", "owner2", "owner2@acme.test",

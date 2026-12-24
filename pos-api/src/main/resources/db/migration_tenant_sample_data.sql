@@ -7,6 +7,11 @@ SELECT pg_advisory_xact_lock(731245, 21935);
 ALTER TABLE vendor
     ADD COLUMN IF NOT EXISTS initial_data_mode VARCHAR(16) NOT NULL DEFAULT 'empty';
 
+-- New self-serve POS stores get native checkout/purchasing immediately, without
+-- editing the legacy fixed allowlist (which still protects the synced stores).
+ALTER TABLE vendor
+    ADD COLUMN IF NOT EXISTS native_pos_enabled BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- One sample baseline per tenant. The snapshot itself is a checked-in resource;
 -- only seed lifecycle/status lives here. No credential or mapping table is used.
 CREATE TABLE IF NOT EXISTS tenant_sample_seed (
