@@ -79,8 +79,8 @@ def main() -> int:
     url = env.get("POSTGRESQL_URL")
     if not url:
         raise SystemExit("POSTGRESQL_URL is not present in the env file")
-    if args.window_days < 1 or args.window_days > 365:
-        raise SystemExit("--window-days must be between 1 and 365")
+    if args.window_days < 1 or args.window_days > 2000:
+        raise SystemExit("--window-days must be between 1 and 2000")
 
     connection = psycopg2.connect(url, connect_timeout=20)
     connection.set_session(readonly=True, autocommit=False)
@@ -235,23 +235,25 @@ def main() -> int:
             (args.outlet_id, window_start, cutoff),
         )
         sale_ids = {str(item["id"]) for item in sales}
-        sale_items = [
-            item for item in rows(
-                cur,
-                "SELECT id, sale_id, product_id, quantity, case_quantity, cost, base_price, total_price, "
-                "savings, tax, tax_rate_id, discount_amount, loyalty_value, refund_of_sale_item_id "
-                "FROM sale_item WHERE outlet_id=%s AND sale_id = ANY(%s) ORDER BY id",
-                (args.outlet_id, sorted(int(sid) for sid in sale_ids)),
-            )
-        ]
-        sale_payments = [
-            item for item in rows(
-                cur,
-                "SELECT id, sale_id, payment_method_id, subtype, register_id, status, amount, rounding, "
-                "cashout, process_time, cancelled_at FROM sale_payment WHERE outlet_id=%s AND sale_id = ANY(%s) ORDER BY id",
-                (args.outlet_id, sorted(int(sid) for sid in sale_ids)),
-            )
-        ]
+        # Join against the exported sale window instead of binding tens of
+        # thousands of ids as an array parameter. This stays fast for full-year
+        # AI-ready snapshots while producing the same rows.
+        sale_items = rows(
+            cur,
+            "SELECT i.id, i.sale_id, i.product_id, i.quantity, i.case_quantity, i.cost, i.base_price, i.total_price, "
+            "i.savings, i.tax, i.tax_rate_id, i.discount_amount, i.loyalty_value, i.refund_of_sale_item_id "
+            "FROM sale_item i JOIN sale s ON s.id = i.sale_id AND s.outlet_id = i.outlet_id "
+            "WHERE i.outlet_id=%s AND s.outlet_id=%s AND s.created_at >= %s AND s.created_at <= %s ORDER BY i.id",
+            (args.outlet_id, args.outlet_id, window_start, cutoff),
+        )
+        sale_payments = rows(
+            cur,
+            "SELECT p.id, p.sale_id, p.payment_method_id, p.subtype, p.register_id, p.status, p.amount, p.rounding, "
+            "p.cashout, p.process_time, p.cancelled_at FROM sale_payment p "
+            "JOIN sale s ON s.id = p.sale_id AND s.outlet_id = p.outlet_id "
+            "WHERE p.outlet_id=%s AND s.outlet_id=%s AND s.created_at >= %s AND s.created_at <= %s ORDER BY p.id",
+            (args.outlet_id, args.outlet_id, window_start, cutoff),
+        )
         # Only lines/payments belonging to exported sales may be present.
         sale_items = [item for item in sale_items if str(item["sale_id"]) in sale_ids]
         sale_payments = [item for item in sale_payments if str(item["sale_id"]) in sale_ids]
