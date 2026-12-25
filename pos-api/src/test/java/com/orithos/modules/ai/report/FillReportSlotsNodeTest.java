@@ -40,6 +40,33 @@ class FillReportSlotsNodeTest {
     }
 
     @Test
+    void countingUnitIsNeverAcceptedAsAQuantityReportCategory() {
+        AiReportQuotaService quotaService = mock(AiReportQuotaService.class);
+        FillReportSlotsNode node = new FillReportSlotsNode(new ReportPeriodResolver(), quotaService);
+        for (String unit : new String[]{"件", "瓶", "units", "bottles"}) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value(anyString())).thenReturn(Optional.empty());
+            when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of("category", unit)));
+            when(state.value("question", String.class)).thenReturn(Optional.of("昨天卖了多少件？"));
+            when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+            Map<String, Object> result = node.apply(state);
+            @SuppressWarnings("unchecked")
+            Map<String, String> slots = (Map<String, String>) result.get("slots");
+            assertFalse(slots.containsKey("category"), unit);
+        }
+
+        OverAllState beer = mock(OverAllState.class);
+        when(beer.value(anyString())).thenReturn(Optional.empty());
+        when(beer.value("slots")).thenReturn(Optional.<Object>of(Map.of("category", "啤酒")));
+        when(beer.value("question", String.class)).thenReturn(Optional.of("昨天卖了多少瓶啤酒？"));
+        when(beer.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+        Map<String, Object> result = node.apply(beer);
+        @SuppressWarnings("unchecked")
+        Map<String, String> beerSlots = (Map<String, String>) result.get("slots");
+        assertEquals("啤酒", beerSlots.get("category"));
+    }
+
+    @Test
     void rankingDropsVagueModelCategoryAndUsesConcreteWordsFromTheQuestion() {
         AiReportQuotaService quotaService = mock(AiReportQuotaService.class);
         FillReportSlotsNode node = new FillReportSlotsNode(new ReportPeriodResolver(), quotaService);

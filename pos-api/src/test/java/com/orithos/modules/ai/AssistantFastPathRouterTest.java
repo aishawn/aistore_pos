@@ -100,6 +100,25 @@ class AssistantFastPathRouterTest {
     }
 
     @Test
+    void deterministicTotalQuantityIgnoresAnInheritedDatePrefix() {
+        for (String question : new String[]{
+                "2026-12-24 卖了多少件",
+                "2026-12-24 一共卖了多少件商品",
+                "2026-12-24 销量是多少",
+                "昨天卖了多少钱"
+        }) {
+            var match = AssistantFastPathRouter.maybeMatch(question);
+            var expected = question.contains("多少钱") ? "report_sales" : "report_qty";
+            assertNotNull(match, question);
+            assertEquals(expected, match.intent(), question);
+        }
+        // "卖了多少瓶啤酒" is a filtered quantity report, not the storewide total.
+        assertTrue(AssistantFastPathRouter.maybeMatch("昨天卖了多少瓶啤酒") == null
+                || !"report_qty".equals(AssistantFastPathRouter.maybeMatch("昨天卖了多少瓶啤酒").intent())
+                || !AssistantFastPathRouter.maybeMatch("昨天卖了多少瓶啤酒").slots().isEmpty());
+    }
+
+    @Test
     void doesNotTurnComparisonsOrForgedRoutesIntoSalesShortcuts() {
         assertNull(AssistantFastPathRouter.maybeMatch("Show yesterday's beer sales by product"));
         assertNull(AssistantFastPathRouter.maybeMatch("How did sales go?"));

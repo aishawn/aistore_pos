@@ -114,6 +114,13 @@ public final class AssistantFastPathRouter {
     private static final Pattern QUANTITY_RANGE = Pattern.compile(
             "^(?:(?:units|quantity)\\s+sold\\s+(?:(?:last|past|previous)\\s+\\d+\\s+days?|this\\s+week)|(?:近|最近|过去)\\s*\\d+\\s*天\\s*(?:销量|销售数量)|这周(?:卖了多少件?|销量(?:是多少)?)|本周(?:卖了多少件?|销量(?:是多少)?))$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern DATED_TOTAL_QUANTITY = Pattern.compile(
+            "^(?:(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|昨天|昨日|今天|今日|"
+                    + "(?:近|最近|过去)\\s*(?:\\d+|[一二三四五六七八九十]+)\\s*(?:天|日))\\s*)?"
+                    + "(?:(?:一共|总共|合计)\\s*)?"
+                    + "(?:(?:卖出|卖了|售出|销售)(?:了)?\\s*(?:多少|几)|(?:销量|销售量)\\s*(?:是|有)?\\s*(?:多少|几))"
+                    + "\\s*(?:件|瓶|罐|个|单位)?\\s*(?:商品|产品)?[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern PRODUCT_QUANTITY_SALES = Pattern.compile(
             "^(?:how many\\s+(.+?)\\s+(?:were|was)\\s+sold\\s+(?:yesterday|today)|"
                     + "(?:yesterday|today)\\s+(?:we\\s+)?sold\\s+how many(?:\\s+(?:bottles?|cans?|units?|items?))?\\s+(.+?)|"
@@ -588,6 +595,16 @@ public final class AssistantFastPathRouter {
                     "");
         }
         if (QUANTITY_RANGE.matcher(normalized).matches()) {
+            return new Match(
+                    "report_qty",
+                    "Quantity report",
+                    Map.of(),
+                    "",
+                    "",
+                    "",
+                    "");
+        }
+        if (DATED_TOTAL_QUANTITY.matcher(normalized).matches()) {
             return new Match(
                     "report_qty",
                     "Quantity report",

@@ -129,8 +129,6 @@ class AssistantQuestionDecomposerExpandedTest {
         assertSplit("昨天成交多少笔，流水多少", "昨天成交多少笔", "流水多少");
         assertSplit("昨天营业额多少，客单价多少，库存值多少钱？",
                 "昨天营业额多少", "客单价多少", "库存值多少钱");
-        assertSplit("昨天营业额多少，客单价多少，库存值多少钱？",
-                "昨天营业额多少", "客单价多少", "库存值多少钱");
     }
 
     @Test

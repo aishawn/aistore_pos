@@ -40,6 +40,13 @@ public class FillReportSlotsNode implements NodeAction {
         } else {
             slots.put("category", category);
         }
+        // A counting unit ("件"/"瓶"/"units") is never a product category. Some model
+        // predictions placed it in the category slot for "卖了多少件", yielding an empty
+        // filtered quantity report even though the unfiltered series was available.
+        if ("report_qty".equals(intent) && category != null && category.trim().matches(
+                "(?i)件|瓶|罐|个|单位|units?|bottles?|cans?|items?")) {
+            slots.remove("category");
+        }
         // "Recently" means the default dead-stock window (30 days). A model
         // sometimes invents 90 days for that word; only an explicit phrase such
         // as "last 60 days" may change the window.
