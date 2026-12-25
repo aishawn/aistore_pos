@@ -246,6 +246,21 @@ class CustomerDirectoryServiceTest {
     }
 
     @Test
+    void productAndHistoryActivityIsDelegatedBeforeTheMasterDataParser() {
+        CustomerActivityService activity = mock(CustomerActivityService.class);
+        when(activity.tryAnswer(eq("哪些客户买过Peroni？"), eq(tenant))).thenReturn(Optional.of(
+                new CustomerActivityService.Answer("商品购买客户结果", "customer_product_buyers")));
+        CustomerDirectoryService withActivity = new CustomerDirectoryService(reader, timezone, activity);
+
+        CustomerDirectoryService.Answer answer = withActivity.tryAnswer(
+                "哪些客户买过Peroni？", tenant).orElseThrow();
+
+        assertEquals("customer_product_buyers", answer.fastPathId());
+        assertEquals("商品购买客户结果", answer.text());
+        verifyNoInteractions(reader);
+    }
+
+    @Test
     void englishQuestionStillGetsEnglishAnswer() {
         when(reader.findProfiles(any(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
                 .thenReturn(new CustomerProfilePage(List.of(profile("Alex", Map.of(

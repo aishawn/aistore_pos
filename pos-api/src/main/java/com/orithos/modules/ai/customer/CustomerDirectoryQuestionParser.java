@@ -158,6 +158,18 @@ public final class CustomerDirectoryQuestionParser {
 
     private CustomerDirectoryQuestionParser() {}
 
+    static CustomerDirectoryQuestion.Period periodHint(String question) {
+        return parsePeriod(question);
+    }
+
+    static Integer limitHint(String question) {
+        return parseLimit(question);
+    }
+
+    static boolean mentionsRecent(String question) {
+        return question != null && RECENT_WORD.matcher(question).find();
+    }
+
     public static Optional<CustomerDirectoryQuestion> parse(String question) {
         if (question == null || question.isBlank()) return Optional.empty();
         String q = question.trim().replaceAll("\\s+", " ");
@@ -398,7 +410,13 @@ public final class CustomerDirectoryQuestionParser {
             if (full.find() && (trigger < 0 || full.start() < trigger)) trigger = full.start();
         }
         if (trigger <= 0) return null;
-        String candidate = q.substring(0, trigger).trim();
+        return cleanCustomerNameCandidate(q.substring(0, trigger));
+    }
+
+    /** Normalise the text before a field/history trigger into a customer search value. */
+    static String cleanCustomerNameCandidate(String raw) {
+        if (raw == null) return null;
+        String candidate = raw.trim();
         candidate = candidate.replaceAll("[，,。.!！？?：:；;\\s]+$", "").trim();
         candidate = POSSESSIVE_TAIL.matcher(candidate).replaceFirst("").trim();
         String previous;

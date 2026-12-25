@@ -12,6 +12,7 @@ import com.orithos.modules.ai.customer.CustomerDirectoryReader.SalesLinkage;
 import com.orithos.modules.ai.report.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
@@ -50,15 +51,29 @@ public class CustomerDirectoryService {
 
     private final CustomerDirectoryReader reader;
     private final BusinessTimezoneService timezone;
+    private final CustomerActivityService activityService;
 
     public CustomerDirectoryService(CustomerDirectoryReader reader, BusinessTimezoneService timezone) {
+        this(reader, timezone, null);
+    }
+
+    @Autowired
+    public CustomerDirectoryService(CustomerDirectoryReader reader, BusinessTimezoneService timezone,
+                                    CustomerActivityService activityService) {
         this.reader = reader;
         this.timezone = timezone;
+        this.activityService = activityService;
     }
 
     public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
         if (question == null || question.isBlank()) return Optional.empty();
         if (WorkflowRouteRouter.hasWriteIntent(question)) return Optional.empty();
+        if (activityService != null) {
+            Optional<CustomerActivityService.Answer> activity = activityService.tryAnswer(question, tenant);
+            if (activity.isPresent()) {
+                return Optional.of(new Answer(activity.get().text(), activity.get().fastPathId()));
+            }
+        }
         Optional<CustomerDirectoryQuestion> parsed = CustomerDirectoryQuestionParser.parse(question);
         if (parsed.isEmpty()) return Optional.empty();
 

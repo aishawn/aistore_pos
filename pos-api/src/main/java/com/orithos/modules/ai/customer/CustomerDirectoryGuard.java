@@ -82,7 +82,7 @@ public final class CustomerDirectoryGuard {
 
     public static Optional<Reason> check(String question, CustomerDirectoryQuestion query) {
         if (question == null || query == null) return Optional.empty();
-        if (NEGATED_OR_INACTIVE_PURCHASE.matcher(question).find()) {
+        if (isNegatedOrInactivePurchase(question)) {
             return Optional.of(Reason.NEGATED_OR_INACTIVE_PURCHASE);
         }
         if (NUMERIC_CONDITION.matcher(question).find()) {
@@ -97,6 +97,10 @@ public final class CustomerDirectoryGuard {
             return Optional.of(Reason.PRODUCT_SCOPED_RANKING);
         }
         return Optional.empty();
+    }
+
+    static boolean isNegatedOrInactivePurchase(String question) {
+        return question != null && NEGATED_OR_INACTIVE_PURCHASE.matcher(question).find();
     }
 
     public static String message(Reason reason, boolean chinese) {
