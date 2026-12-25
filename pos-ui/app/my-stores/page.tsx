@@ -43,7 +43,7 @@ export default function MyStoresPage() {
 
   if (blocked) {
     return (
-      <main className="flex min-h-dvh flex-col items-center justify-center bg-[var(--oh-surface)] px-4 text-center">
+      <main className="flex min-h-full flex-col items-center justify-center bg-[var(--oh-surface)] px-4 py-8 text-center">
         <OrithosLogo />
         <p className="mt-6 max-w-md text-sm text-[var(--oh-text-secondary)]">
           Open this page from the Orithos home or app host to manage store access.

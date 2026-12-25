@@ -144,7 +144,7 @@ export function AiEvaluationPage() {
   if (visibleTypes.length === 0) return <p className="p-6 text-sm text-[var(--oh-muted)]">当前账号没有门店评估权限。</p>;
 
   return (
-    <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
+    <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-6xl">
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div className="max-w-3xl">

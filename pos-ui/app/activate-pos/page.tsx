@@ -60,7 +60,7 @@ export default function ActivatePosPage() {
   }
   if (user?.workspaceMode !== "AI_ONLY") {
     return (
-      <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] p-6">
+      <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] p-6">
         <div className="mx-auto max-w-3xl rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
           <h1 className="text-xl font-semibold">You are already using Orithos POS</h1>
           <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">This outlet already uses the Orithos native ledger.</p>
@@ -91,7 +91,7 @@ export default function ActivatePosPage() {
   }
   if (!user?.isAdmin && !hasPermission("settings.store")) {
     return (
-      <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] p-6">
+      <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] p-6">
         <p className="mx-auto max-w-3xl text-sm text-[var(--oh-text-secondary)]">Only the store owner can review or execute the switch to Orithos POS.</p>
       </main>
     );
@@ -171,7 +171,7 @@ export default function ActivatePosPage() {
   const preflight = activation?.preflight;
 
   return (
-    <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
+    <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-4xl">
         <header className="max-w-3xl">
           <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Voluntary upgrade</p>

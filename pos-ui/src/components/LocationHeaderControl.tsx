@@ -73,7 +73,7 @@ export function LocationHeaderControl() {
         title={label}
         aria-label={`Current location: ${label}. Change location.`}
         onClick={() => setOpen(true)}
-        className="inline-flex max-w-[12rem] min-h-11 cursor-pointer items-center gap-1.5 truncate rounded-lg px-2 text-sm font-medium text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] sm:max-w-[16rem]"
+        className="inline-flex min-h-11 min-w-0 max-w-[16rem] flex-1 cursor-pointer items-center justify-start gap-1.5 truncate rounded-lg px-2 text-sm font-medium text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] sm:flex-none"
       >
         <MapPin size={18} strokeWidth={1.6} className="shrink-0 text-[var(--oh-muted)]" aria-hidden />
         <span className="truncate">{label}</span>

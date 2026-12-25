@@ -95,6 +95,11 @@ function saveAnchor(anchor: FloatAnchor) {
   }
 }
 
+function clearSavedAnchor() {
+  try { window.localStorage.removeItem(FLOAT_POS_KEY); } catch { /* unavailable */ }
+  try { window.sessionStorage.removeItem(FLOAT_POS_KEY); } catch { /* unavailable */ }
+}
+
 function clampAnchor(anchor: FloatAnchor, width: number, height: number, bottomInset = 8): FloatAnchor {
   const margin = 8;
   const minX = width + margin;
@@ -734,6 +739,15 @@ export function SellAiPanel({
     const compactRegister = pathname === "/register/classic" && mobile;
     const size = mobile ? 44 : 64;
     const bottomInset = mobile ? mobileFloatBottomInset(pathname, compactRegister) : 8;
+    if (mobile) {
+      // Phones render the launcher in the header slot, never over page
+      // content. Drop previous overlay coordinates (including coordinates
+      // written when the old obstacle scan landed on the top bar) so a later
+      // desktop visit starts from a clean bottom-right anchor too.
+      clearSavedAnchor();
+      setAnchor(defaultAnchor(bottomInset));
+      return;
+    }
     const savedAnchor = loadAnchor();
     const preferredAnchor = savedAnchor ?? defaultAnchor(bottomInset);
     // Only auto-place when there is no remembered position. A position the user
@@ -749,7 +763,7 @@ export function SellAiPanel({
 
   useEffect(() => {
     // The expanded panel fills the viewport edge; its size must never move the orb.
-    if (!mounted || expanded || pagePresentation || workspace || !launcherVisible) return;
+    if (!mounted || expanded || pagePresentation || workspace || !launcherVisible || mobileViewport) return;
     function reclamp() {
       const el = floatRef.current;
       if (!el || dragRef.current) return;
@@ -781,7 +795,7 @@ export function SellAiPanel({
       contentObserver.disconnect();
       cancelAnimationFrame(scrollFrame);
     };
-  }, [mounted, expanded, pagePresentation, workspace, launcherVisible, pathname]);
+  }, [mounted, expanded, pagePresentation, workspace, launcherVisible, mobileViewport, pathname]);
 
   function beginDrag(e: React.PointerEvent) {
     if (e.button !== 0 || !e.isPrimary || dragRef.current) return;
@@ -1679,6 +1693,16 @@ export function SellAiPanel({
     </>
   );
 
+  // On phones the collapsed launcher belongs in the header's reserved 44px
+  // slot. A floating overlay cannot stay clear of every dense POS page (and
+  // the old localStorage anchor let a stale floating position cover the
+  // hamburger and location). The expanded sheet still renders through the
+  // normal fullscreen portal below.
+  const mobileHeaderSlot = mounted && mobileViewport && launcherVisible
+    && !expanded && !pagePresentation && !workspace
+    ? document.getElementById("orithos-mobile-ai-slot")
+    : null;
+
   const floatUi = workspace ? (
     <div className="pointer-events-none absolute inset-0 z-10 h-full w-full">
       {expanded ? workspaceUi : null}
@@ -1894,13 +1918,27 @@ export function SellAiPanel({
     </div>
   );
 
+  const mobileHeaderLauncher = mobileHeaderSlot ? createPortal(
+    <button
+      data-ai-fab
+      type="button"
+      onClick={onFabClick}
+      aria-label="Open Orithos AI assistant"
+      title="Open Orithos AI assistant"
+      className="pointer-events-auto inline-flex h-11 w-11 shrink-0 touch-manipulation items-center justify-center rounded-full border-0 bg-transparent p-0 leading-none outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] focus-visible:ring-offset-2 active:scale-95"
+    >
+      <AiFabIcon size={44} state={busy ? "thinking" : orbCompleted ? "success" : "idle"} />
+    </button>,
+    mobileHeaderSlot,
+  ) : null;
+
   return (
     <>
-      {pagePresentation
+      {mobileHeaderLauncher ?? (pagePresentation
         ? floatUi
         : mounted
           ? createPortal(floatUi, document.body)
-          : null}
+          : null)}
       {panelDialogs}
     </>
   );

@@ -1978,21 +1978,22 @@
 }
 @media (max-width: 480px) { .ov-ai-composer .ov-ai-suggestions { justify-content: flex-start; } }
 
-/* Keep Dashboard chat reachable while the radial menu and insight panels
- * scroll underneath it. The safe-area inset prevents the composer from
- * colliding with the phone gesture bar. */
+/* Keep Dashboard chat reachable without painting it over the Store pulse or
+ * Quick insights cards. On phones the composer follows the dashboard content
+ * in normal flow, so every metric stays readable at rest and while scrolling.
+ * (The radial centre still opens the full AI sheet for a quick entry point.) */
 @media (max-width: 767px) {
   .ov-ai-mobile-dock {
-    position: fixed;
-    z-index: 40;
-    right: 12px;
-    bottom: max(8px, env(safe-area-inset-bottom));
-    left: 12px;
-    width: auto;
-    margin: 0;
+    position: static;
+    z-index: auto;
+    width: 100%;
+    margin: 4px 0 0;
     padding: 8px;
     border-radius: 22px;
     box-shadow: 0 12px 34px #25355026, 0 0 0 1px #ffffffcc;
+  }
+  .ov-radial .ov-container {
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
   }
   .ov-ai-mobile-dock > [data-assistant-composer] {
     min-width: 0;

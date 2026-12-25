@@ -597,7 +597,7 @@ export function CompetitorPricesPage() {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/stock/price-suggestions"
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
             >
               Price suggestions
               <ArrowUpRight size={15} aria-hidden="true" />
@@ -608,7 +608,7 @@ export function CompetitorPricesPage() {
               disabled={refreshing}
               aria-label="Refresh competitor prices"
               title="Refresh competitor prices"
-              className="grid size-10 place-items-center rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+              className="grid size-11 place-items-center rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
             >
               {refreshing ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
             </button>
@@ -616,7 +616,7 @@ export function CompetitorPricesPage() {
               type="button"
               onClick={downloadCsv}
               disabled={visible.length === 0}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download size={15} aria-hidden="true" />
               Export
@@ -696,7 +696,7 @@ export function CompetitorPricesPage() {
               </span>
               <Link
                 href="/settings/price-intelligence/sources"
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
               >
                 Manage sources
                 <ArrowUpRight size={14} aria-hidden="true" />
@@ -720,7 +720,7 @@ export function CompetitorPricesPage() {
                 <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>{error}</span>
               </span>
-              <button type="button" onClick={() => void load(true)} disabled={refreshing} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold disabled:cursor-wait disabled:opacity-60">
+              <button type="button" onClick={() => void load(true)} disabled={refreshing} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold disabled:cursor-wait disabled:opacity-60">
                 {refreshing ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />} Retry
               </button>
             </div>
@@ -748,7 +748,7 @@ export function CompetitorPricesPage() {
                       onClick={() => applyFilter(option.id)}
                       disabled={count === 0 && option.id !== "all"}
                       className={cn(
-                        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40",
+                        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40",
                         active
                           ? "bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"
                           : "text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]",
@@ -766,7 +766,7 @@ export function CompetitorPricesPage() {
                   <select
                     value={sourceKey}
                     onChange={(event) => setSourceKey(event.target.value)}
-                    className="h-9 max-w-[190px] rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                    className="h-11 max-w-[190px] rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
                   >
                     <option value="all">All sources</option>
                     {reportingSources.map((source) => (
@@ -781,10 +781,10 @@ export function CompetitorPricesPage() {
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Search product"
-                    className="h-9 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-52"
+                    className="h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-52"
                   />
                   {query && (
-                    <button type="button" onClick={() => setQuery("")} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
+                    <button type="button" onClick={() => setQuery("")} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
                       <X size={14} aria-hidden="true" />
                     </button>
                   )}
@@ -794,7 +794,7 @@ export function CompetitorPricesPage() {
                   <select
                     value={sort}
                     onChange={(event) => setSort(event.target.value as OverviewSortId)}
-                    className="h-9 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                    className="h-11 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
                   >
                     <option value="sales">28-day sales</option>
                     <option value="gap">Dearest vs market</option>
@@ -819,11 +819,11 @@ export function CompetitorPricesPage() {
                     : "Clear the search, source, or status filter to see the other products."}
                 </p>
                 {items.length === 0 ? (
-                  <Link href="/settings/price-intelligence/sources" className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)]">
+                  <Link href="/settings/price-intelligence/sources" className="mt-2 inline-flex min-h-11 items-center rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)]">
                     Set up sources
                   </Link>
                 ) : (
-                  <button type="button" onClick={() => { setQuery(""); setSourceKey("all"); setFilter("all"); }} className="mt-2 inline-flex min-h-10 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)]">
+                  <button type="button" onClick={() => { setQuery(""); setSourceKey("all"); setFilter("all"); }} className="mt-2 inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)]">
                     Clear filters
                   </button>
                 )}
@@ -988,10 +988,10 @@ export function CompetitorPricesPage() {
                       <span className="font-semibold tabular-nums text-[var(--oh-text)]">{selectedIds.length}</span> pending quote{selectedIds.length === 1 ? "" : "s"} selected for approval
                     </p>
                     <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => setSelected(new Set())} className="inline-flex min-h-10 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]">
+                      <button type="button" onClick={() => setSelected(new Set())} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]">
                         Clear
                       </button>
-                      <button type="button" onClick={() => void approveSelected()} disabled={approving} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
+                      <button type="button" onClick={() => void approveSelected()} disabled={approving} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
                         {approving ? <LoaderCircle size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
                         Approve {selectedIds.length}
                       </button>

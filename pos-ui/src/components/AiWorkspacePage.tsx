@@ -108,7 +108,7 @@ export function AiWorkspacePage() {
   );
 
   return (
-    <main className="oh-workspace-main min-h-full bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
+    <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-5xl">
         <header className="max-w-2xl">
           <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">

@@ -763,7 +763,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               type="button"
               onClick={() => setMethodOpen(true)}
               aria-label="How this estimate works"
-              className="grid h-7 w-7 place-items-center rounded-md text-[var(--oh-muted)] outline-none hover:bg-[var(--oh-paper)] hover:text-[var(--oh-text)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+              className="grid h-11 w-11 place-items-center rounded-md text-[var(--oh-muted)] outline-none hover:bg-[var(--oh-paper)] hover:text-[var(--oh-text)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
             >
               <CircleHelp size={16} aria-hidden="true" />
             </button>
@@ -958,7 +958,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                   setSelectedIds(new Set());
                 }}
                 aria-label="Filter by supplier"
-                className="h-10 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] lg:w-[200px] lg:flex-none"
+                className="h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] lg:w-[200px] lg:flex-none"
               >
                 <option value="">All suppliers</option>
                 {supplierGroups.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
@@ -967,7 +967,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 value={listFilter}
                 onChange={(event) => setListFilter(event.target.value as ListFilter)}
                 aria-label="Filter replenishment list"
-                className="h-10 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 lg:w-[220px] lg:flex-none"
+                className="h-11 w-full rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 lg:w-[220px] lg:flex-none"
               >
                 <option value="suggestions">Ready to order</option>
                 <option value="urgent">Urgent risks ({number.format(urgentRiskCount)})</option>
@@ -983,7 +983,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               onClick={() => setColumnsOpen((value) => !value)}
               aria-expanded={columnsOpen}
               aria-controls="replenishment-columns"
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
             >
               <Columns3 size={15} aria-hidden="true" />
               Columns
@@ -993,7 +993,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               onClick={() => setViewsOpen((value) => !value)}
               aria-expanded={viewsOpen}
               aria-controls="replenishment-views"
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+              className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
             >
               <Bookmark size={15} aria-hidden="true" />
               Views
@@ -1005,7 +1005,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               title={!draftRfqEnabled
                 ? data?.purchaseWorkflow?.disabledReason ?? "Draft RFQ creation is disabled in this environment"
                 : undefined}
-              className="inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white outline-none hover:bg-[var(--oh-primary-hover)] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50 lg:ml-auto lg:w-auto"
+              className="inline-flex h-11 w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white outline-none hover:bg-[var(--oh-primary-hover)] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50 lg:ml-auto lg:w-auto"
             >
               <ShoppingCart size={16} aria-hidden="true" /> {draftRfqEnabled ? "Review order draft" : "Ordering paused"} <span className="rounded-full bg-black/15 px-1.5 py-0.5 text-xs tabular-nums">{rfqLineCount}</span>
             </button>

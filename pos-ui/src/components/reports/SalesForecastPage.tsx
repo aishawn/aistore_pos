@@ -496,7 +496,7 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
                   aria-pressed={horizon === option.days}
                   onClick={() => chooseHorizon(option.days)}
                   className={cn(
-                    "min-h-9 rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]",
+                    "min-h-11 rounded-lg px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]",
                     horizon === option.days
                       ? "bg-[var(--oh-surface-elevated)] text-[var(--oh-primary)] shadow-sm"
                       : "text-[var(--oh-muted)] hover:text-[var(--oh-text)]",
@@ -512,7 +512,7 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
               disabled={loading}
               aria-label="Refresh sales forecast"
               title="Refresh forecast"
-              className="grid size-10 place-items-center rounded-xl border border-[var(--oh-border)] text-[var(--oh-muted)] hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-50"
+              className="grid size-11 place-items-center rounded-xl border border-[var(--oh-border)] text-[var(--oh-muted)] hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-50"
             >
               <RefreshCw size={16} aria-hidden="true" className={loading ? "animate-spin" : undefined} />
             </button>
@@ -525,7 +525,7 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
           {error && (
             <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
               <span className="inline-flex items-start gap-2"><AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" /> {error}</span>
-              <button type="button" onClick={refresh} className="min-h-9 rounded-lg border border-red-300 px-3 text-xs font-semibold hover:bg-red-100">Retry</button>
+              <button type="button" onClick={refresh} className="min-h-11 rounded-lg border border-red-300 px-3 text-xs font-semibold hover:bg-red-100">Retry</button>
             </div>
           )}
           {!activeData && !error && <ForecastSkeleton />}

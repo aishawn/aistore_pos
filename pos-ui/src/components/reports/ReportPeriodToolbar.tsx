@@ -93,7 +93,7 @@ export function ReportPeriodToolbar({
             disabled={loading}
             aria-label="Refresh report"
             title="Refresh report"
-            className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-50 sm:size-11"
+            className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-50"
           >
             <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
           </button>

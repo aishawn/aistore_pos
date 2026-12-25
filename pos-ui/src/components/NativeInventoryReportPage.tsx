@@ -330,7 +330,7 @@ export function NativeInventoryReportPage() {
   }
 
   const toolBtn =
-    "inline-flex min-h-10 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50";
+    "inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50";
   const filterBtn =
     "relative flex min-h-10 min-w-[10.5rem] flex-1 cursor-pointer items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] transition-colors hover:border-[var(--oh-primary)]/40 focus-within:border-[var(--oh-primary)] focus-within:ring-2 focus-within:ring-[var(--oh-primary)]/15 sm:flex-none";
   const summaryBusyEmpty = summaryBusy && items.length === 0;
@@ -435,16 +435,18 @@ export function NativeInventoryReportPage() {
               <Save size={15} aria-hidden="true" />
               <span className="hidden sm:inline">Save</span>
             </button>
-            <div className="flex min-h-10 items-center gap-2 text-sm text-[var(--oh-text-secondary)]">
+            <div className="flex min-h-11 items-center gap-2 text-sm text-[var(--oh-text-secondary)]">
               <button
                 type="button"
                 role="switch"
                 aria-checked={includeDeleted}
                 aria-label="Include Deleted"
                 onClick={() => setIncludeDeleted((value) => !value)}
-                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${includeDeleted ? "bg-[var(--oh-primary)]" : "bg-[var(--oh-border-strong)]"}`}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
               >
-                <span className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${includeDeleted ? "translate-x-5" : "translate-x-0"}`} />
+                <span className={`flex h-6 w-11 items-center rounded-full p-0.5 transition-colors ${includeDeleted ? "bg-[var(--oh-primary)]" : "bg-[var(--oh-border-strong)]"}`}>
+                  <span className={`h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${includeDeleted ? "translate-x-5" : "translate-x-0"}`} />
+                </span>
               </button>
               <span className="hidden md:inline">Include deleted</span>
             </div>

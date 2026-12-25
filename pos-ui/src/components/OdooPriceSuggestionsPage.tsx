@@ -388,7 +388,7 @@ export function OdooPriceSuggestionsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-xs font-medium text-[var(--oh-muted)]">
+            <label className="inline-flex h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-xs font-medium text-[var(--oh-muted)]">
               Target margin
               <select
                 value={String(marginTarget)}
@@ -406,13 +406,13 @@ export function OdooPriceSuggestionsPage() {
               disabled={refreshing}
               aria-label="Refresh price suggestions"
               title="Refresh price suggestions"
-              className="grid size-10 place-items-center rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+              className="grid size-11 place-items-center rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
             >
               {refreshing ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
             </button>
             <Link
               href="/stock/bulk-price-edit"
-              className="inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] sm:w-auto"
+              className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] sm:w-auto"
             >
               Bulk price edit
               <ArrowUpRight size={15} aria-hidden="true" />
@@ -469,7 +469,7 @@ export function OdooPriceSuggestionsPage() {
                   {requestId ? <span className="mt-1 block break-all font-mono text-xs opacity-80">Request ID: {requestId}</span> : null}
                 </span>
               </span>
-              <button type="button" onClick={() => void load(true, failedAppend.current)} disabled={refreshing || loadingMore} className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold disabled:cursor-wait disabled:opacity-60">
+              <button type="button" onClick={() => void load(true, failedAppend.current)} disabled={refreshing || loadingMore} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold disabled:cursor-wait disabled:opacity-60">
                 {refreshing ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />} Retry
               </button>
             </div>
@@ -489,7 +489,7 @@ export function OdooPriceSuggestionsPage() {
                       onClick={() => setFilter(option.id)}
                       disabled={count === 0 && option.id !== "review"}
                       className={cn(
-                        "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40",
+                        "inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40",
                         active
                           ? "bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"
                           : "text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]",
@@ -513,10 +513,10 @@ export function OdooPriceSuggestionsPage() {
                       if (!next.trim() && serverSearch) setServerSearch("");
                     }}
                     placeholder="Search product or SKU"
-                    className="h-9 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                    className="h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
                   />
                   {query && (
-                    <button type="button" onClick={() => { setQuery(""); if (serverSearch) setServerSearch(""); }} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-9 w-9 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
+                    <button type="button" onClick={() => { setQuery(""); if (serverSearch) setServerSearch(""); }} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
                       <X size={14} aria-hidden="true" />
                     </button>
                   )}
@@ -525,7 +525,7 @@ export function OdooPriceSuggestionsPage() {
                   type="button"
                   onClick={() => downloadSuggestions(visibleItems)}
                   disabled={visibleItems.length === 0}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Download size={14} aria-hidden="true" />
                   <span className="hidden sm:inline">Export</span>
@@ -563,7 +563,7 @@ export function OdooPriceSuggestionsPage() {
                 action={
                   <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
                     {filter !== "all" && (
-                      <button type="button" onClick={() => setFilter("all")} className="inline-flex min-h-10 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+                      <button type="button" onClick={() => setFilter("all")} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
                         Show all {counts.all} items
                       </button>
                     )}
@@ -572,7 +572,7 @@ export function OdooPriceSuggestionsPage() {
                         type="button"
                         onClick={() => void load(false, true)}
                         disabled={loadingMore}
-                        className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+                        className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
                       >
                         {loadingMore ? <LoaderCircle size={14} className="animate-spin" /> : null}
                         Load more products
@@ -727,7 +727,7 @@ export function OdooPriceSuggestionsPage() {
                                   <Link
                                     href={bulkEditHref(product)}
                                     onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
-                                    className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                                    className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                                   >
                                     Edit price
                                   </Link>
@@ -740,7 +740,7 @@ export function OdooPriceSuggestionsPage() {
                                   aria-expanded={expanded}
                                   aria-controls={`price-suggestion-explanation-${product.id}-table`}
                                   aria-label={expanded ? `Hide details for ${product.name}` : `Show details for ${product.name}`}
-                                  className="grid size-9 place-items-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                                  className="grid size-11 place-items-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                                 >
                                   <ChevronDown size={16} aria-hidden="true" className={cn("transition-transform", expanded && "rotate-180")} />
                                 </button>
@@ -825,7 +825,7 @@ export function OdooPriceSuggestionsPage() {
                             <Link
                               href={bulkEditHref(product)}
                               onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
-                              className="inline-flex min-h-9 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                              className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                             >
                               Edit price
                             </Link>
@@ -838,7 +838,7 @@ export function OdooPriceSuggestionsPage() {
                             aria-expanded={expanded}
                             aria-controls={`price-suggestion-explanation-${product.id}-card`}
                             aria-label={expanded ? `Hide details for ${product.name}` : `Show details for ${product.name}`}
-                            className="grid size-9 place-items-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                            className="grid size-11 place-items-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                           >
                             <ChevronDown size={16} aria-hidden="true" className={cn("transition-transform", expanded && "rotate-180")} />
                           </button>
@@ -870,7 +870,7 @@ export function OdooPriceSuggestionsPage() {
                 {loadingMore ? (
                   <span className="inline-flex items-center gap-1.5"><LoaderCircle size={14} className="animate-spin" /> Loading more…</span>
                 ) : data?.nextOffset != null ? (
-                  <button type="button" disabled={loading || refreshing || loadingMore} onClick={() => void load(Boolean(error), true)} className="inline-flex min-h-9 items-center rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
+                  <button type="button" disabled={loading || refreshing || loadingMore} onClick={() => void load(Boolean(error), true)} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
                     {error ? "Retry loading" : "Load more"}
                   </button>
                 ) : (
