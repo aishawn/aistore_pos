@@ -231,6 +231,21 @@ Live verification at 2026-12-25 UTC:
 Final suite for this slice: 313 suites / 1909 tests / 0 failures / 0 errors /
 4 skipped. Runtime code on SKR and Demo: `d38f3bab2aea51a71d977d4efb772eba03bede83`.
 
+### Production canary scope (2026-12-25 UTC)
+
+The running POS Compose environment now explicitly sets
+`AI_QUERY_AGENT_VENDOR_IDS=55` and `AI_QUERY_AGENT_OUTLET_IDS=87` on top of
+`AI_QUERY_AGENT_ENABLED=true`; `AI_QUERY_AGENT_SHADOW=false`. That is the SKR
+tenant (vendor 55, outlet 87). Demo is vendor 165, outlet 218 and is outside the
+allowlist, so the new Query Agent review path is off there while deterministic
+routing and the existing assistant remain available. The previous environment
+file was backed up beside `/etc/dokploy/compose/orithos-pos-qeyai0/code/.env`
+as `.env.bak-query-agent-scope-20261225` before editing. This was applied to the
+live Compose environment and the backend was recreated; re-check these values
+if Dokploy regenerates the environment file. SKR's metrics endpoint increment
+and answered normally after the restart; the allowlist branch itself is covered
+by the vendor/outlet unit tests.
+
 ## Configuration and evaluation
 
 ```powershell
