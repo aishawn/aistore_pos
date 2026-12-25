@@ -120,24 +120,33 @@ Key files:
 
 ## Verification snapshot (2026-12-25)
 
-- Exact-commit clean worktree at `28e2acfe` (`mvn -q test`): **307 suites,
-  1867 tests, 0 failures, 0 errors, 4 skipped**.
-- Query-agent acceptance at `28e2acfe` with the planner active: **17/17 cases,
-  18/18 checks PASS**. The same 17 cases on the flag-off build were 10/17 cases,
-  10/18 checks — the failures were exactly the supported→unsupported and
-  missing-period boundaries above.
-- Existing accuracy/language suite after enabling the agent (at `5e66d829`):
-  **25/25 cases, 60/60 checks PASS**.
-- Full SKR regressions after the final wording fixes (at `28e2acfe`):
-  multi-question **105/105** (93 answerable + 12 guards; 65 compound, 148 parts);
-  question diversity **121/121** (114 answerable + 7 guards).
-- During the long regression runs the existing AI-gateway hourly token quota
-  (200,000 estimated tokens per vendor/outlet/user per UTC hour) was exhausted
-  while the planner still called `AiGateway`. That proved the fallback path
-  (planner returns not-applicable, legacy routing answers), but it also blocked
-  active-agent coverage. The planner was then moved to the OpenRouter routing
-  channel shared with `FastIntentRouter`, avoiding the gateway quota. The final
-  full runs and verification snapshot must be read against that build.
+- Final deployed code `6e9d9abe` in a clean exact-commit worktree (`mvn -q test`):
+  **307 suites, 1870 tests, 0 failures, 0 errors, 4 skipped**.
+- Query-agent acceptance at `6e9d9abe` with the OpenRouter planner active:
+  **17/17 cases, 18/18 checks PASS**. The same 17 cases on the earlier flag-off
+  build (`3c5ffee4`) were 10/17 cases, 10/18 checks — the failures were exactly
+  the supported→unsupported, wrong-dimension and missing-period boundaries.
+- Existing accuracy/language suite at final code `6e9d9abe`: **25/25 cases,
+  60/60 checks PASS**.
+- Full multi-question live regression at final code `6e9d9abe`: **105/105**
+  (93 answerable + 12 guards; 65 compound, 148 parts PASS). Median compound
+  end-to-end 1.4s, p95 4.0s, max 5.3s; 35 parts used the new query-agent path.
+- Full SKR question-diversity regression using the same final code path:
+  the `286173a5` run was **121/121** (114 answerable + 7 guards), with all five
+  supported-agent groups intact. On `6e9d9abe` the full run was 114/114
+  answers semantically correct and 7/7 guards, but one per-request latency
+  check (`stock-value-zh-cash`) measured 6.62s against the suite's older 5s
+  per-request budget. Two immediate retries passed in 2.06s and 2.17s; aggregate
+  p95 for that full run was 2.83s. This is recorded as a tail-latency observation,
+  not hidden by changing the budget.
+- The original failure class was the local AI-gateway hourly token quota
+  (200,000 estimated tokens per vendor/outlet/user per UTC hour). While the
+  planner called `AiGateway`, long full-suite runs exhausted it; the planner then
+  returned not-applicable and the legacy routing answered (safe fallback, but no
+  active-agent coverage). The planner now uses the OpenRouter routing channel
+  shared with `FastIntentRouter` and the configured `AI_INTENT_ROUTER_MODEL`
+  (`qwen/qwen4-35b-a3b`); it no longer consumes the AI-gateway quota. The final
+  runs above exercised that build with the planner active.
 
 Evidence is written only under ignored `.local/query-agent-eval/` and the
 deployed `/api/public/version` runtime identity is checked separately.
