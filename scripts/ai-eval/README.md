@@ -3,6 +3,22 @@
 This directory contains the read-only evaluation harness for the POS assistant.
 It is deliberately separate from command execution tests.
 
+## Telegram Mini App AI contract
+
+`evaluate-telegram-mini-app-ai.mjs` is the live acceptance for the AI features
+in the Telegram Mini App QA handover: config/metrics/daily brief, assistant
+surface and settings fields, multi-turn continuity, history and report
+restoration, capability cards, transcription and validation errors. It uses
+only `ORITHOS_TG_USERNAME` / `ORITHOS_TG_PASSWORD` from the process or an
+ignored `--env-file`, never commits credentials, and writes a per-check report.
+The coverage matrix, defect fixes and remaining manual Telegram checks are in
+[`docs/ai/TELEGRAM_MINI_APP_AI_TEST_COVERAGE.md`](../../docs/ai/TELEGRAM_MINI_APP_AI_TEST_COVERAGE.md).
+
+```powershell
+node scripts/ai-eval/evaluate-telegram-mini-app-ai.mjs `
+  --env-file=.local/tg-ai.env --output-dir=.local/ai-telegram-ai/run
+```
+
 ## Workflow
 
 ```text
