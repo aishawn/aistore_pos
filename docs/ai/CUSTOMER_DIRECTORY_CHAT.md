@@ -246,3 +246,26 @@ has/missing 邮箱/手机号、指定客户完整资料、总数、关联覆盖�
   `npm --prefix pos-ui run typecheck` 通过；UI 偏好/路由 12 个单测通过。
   `ApiDocumentationTest` 的唯一失败来自工作区未跟踪的并发 `ReplenishmentDecisionShadowController`
   未登记文档 tag，与本提交无关，未纳入提交。
+
+### 第二阶段扩展验证（2026-12-26 凌晨）
+
+- 分阶段提交并推送：安全网 `8e01107b`、商品维度+购买明细 `0788c8d0`、
+  客户指标+条件筛选 `80df0a1e`、付款/变更历史 `4e2daa60`、安全补强与文档
+  `df474d25`。在 `df474d25` 部署完成后，SKR 前后端的 `commit` 均为该 SHA。
+- 新增可复跑只读验收脚本
+  `scripts/ai-eval/evaluate-customer-directory-expansion.mjs`；本次实际运行
+  **18/18 PASS**，覆盖：按商品查客户、商品维度客户排行、逐笔购买明细、付款记录、
+  客户变更历史（空台账）、客户平均消费/复购率/购买频率、欠款阈值与计数、
+  90 天未购买、本月新增、营销订阅、积分流水限制、复合/未支持条件的安全澄清、
+  中文问题在 `responseLanguage=en` 时仍中文。报告只含状态/长度/detail 布尔值，
+  已检查没有手机号或邮箱模式；结果见
+  `.local/customer-info-20261225/expansion-report/report.json`（ignored）。
+- 实时只读 SQL 探针（临时测试，不提交）验证了：商品范围解析（Peroni 12 个商品，
+  啤酒分类 BEER/Craft beer 596 个商品）、商品客户购买排行、逐笔历史、
+  客户价值汇总（21 位客户/11 位购买客户/266 笔未退款已关联销售/A$4,866.11/7 位复购）、
+  欠款 > A$100 3 位、近 90 天未购买 10 位、从未购买 10 位、营销订阅 21 位、
+  Loyalty Customer Group 1 位、本月新增/本月生日/积分>1 为 0 位，以及付款/变更 SQL。
+- 本地全量后端测试：`Tests run: 1967, Failures: 1, Errors: 0, Skipped: 4`；唯一失败仍是
+  工作区未跟踪的并行 `ReplenishmentDecisionShadowController` 的
+  `ApiDocumentationTest` 文档 tag，与本轮提交无关；本轮新增的客户相关测试全部通过。
+  UI 本轮无改动，前一轮 `npm run typecheck` 与 12 个 UI 单测继续通过。

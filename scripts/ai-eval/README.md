@@ -10,6 +10,11 @@ value is present, but the report records only booleans/lengths, never the
 returned phone numbers or email addresses. See
 [`docs/ai/CUSTOMER_DIRECTORY_CHAT.md`](../../docs/ai/CUSTOMER_DIRECTORY_CHAT.md).
 
+`evaluate-customer-directory-expansion.mjs` is the follow-up live acceptance for
+product-scoped customers, itemised purchase/payment/revision history, customer
+value metrics, single-condition filters and fail-closed condition guards. It
+also avoids persisting customer names/contact values in its report.
+
 ## Telegram Mini App AI contract
 
 `evaluate-telegram-mini-app-ai.mjs` is the live acceptance for the AI features
