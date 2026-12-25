@@ -219,4 +219,24 @@ class ReportAdhocRouterTest {
         assertEquals("report_adhoc", ReportAdhocRouter.maybeOverride("Which products are most profitable?", "unknown"));
         assertEquals("report_sales", ReportAdhocRouter.maybeOverride("昨天毛利多少？", "unknown"));
     }
+
+    @Test
+    void mixedUnitAndCategoryChoiceComparisonsAreClarifiedInsteadOfGuessed() {
+        for (String question : new String[]{
+                "昨天销量和营业额哪个更高？",
+                "昨天红酒和啤酒哪个卖得更好？",
+                "Which sold more yesterday, red wine or beer?",
+                "Which had higher sales yesterday, red wine or beer?"
+        }) {
+            assertTrue(ReportAdhocRouter.isUnsupportedComparison(question), question);
+        }
+        for (String question : new String[]{
+                "昨天销量和营业额分别是多少？",
+                "昨天和前天的营业额分别是多少？",
+                "昨天哪个品类的销量最高？",
+                "昨天销量最高的商品是哪个？"
+        }) {
+            assertFalse(ReportAdhocRouter.isUnsupportedComparison(question), question);
+        }
+    }
 }

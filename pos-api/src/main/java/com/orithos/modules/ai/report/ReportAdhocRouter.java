@@ -98,6 +98,22 @@ public final class ReportAdhocRouter {
             "(?is).*(?:利润|毛利|profit|margin).*(?:最高|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|highest|most profitable).*"
                     + "|.*(?:利润最高|毛利最高|最赚钱|利润排名|毛利排名|which products?.*(?:most profitable|highest profit)).*"
     );
+    /**
+     * "A and B — which is higher/better?" asks for a comparison the native templates do not
+     * calculate. Do not let a metric token ("sales"/"销量") route it to one side's report.
+     */
+    private static final Pattern AMBIGUOUS_CHOICE_COMPARISON = Pattern.compile(
+            "(?is)(?:和|与|跟|还是|以及|对比|相比|\\bvs\\.?\\b).{0,32}"
+                    + "(?:哪个|哪一种|哪一款|哪一个|哪类|谁).{0,12}"
+                    + "(?:更高|更多|更好|更畅销|更热卖|更受欢迎|卖得更好|卖得更多|销量更高|营收更高|销售额更高)"
+                    + "|(?:哪个|哪一种|哪一款|哪一个|哪类|谁).{0,12}"
+                    + "(?:更高|更多|更好|更畅销|更热卖|更受欢迎|卖得更好|卖得更多|销量更高|营收更高|销售额更高)"
+                    + ".{0,24}(?:还是|或|\\bor\\b)"
+                    + "|(?i)\\bwhich\\b.{0,60}\\b(?:higher|better|more popular|outsell\\w*|sold more|sells more)\\b"
+                    + ".{0,60}\\bor\\b"
+                    + "|(?i)\\bwhich\\b.{0,60}\\bor\\b.{0,60}"
+                    + "\\b(?:higher|better|more popular|outsell\\w*|sold more|sells more)\\b"
+    );
     static final Pattern DEAD_STOCK_COLLOQUIAL = Pattern.compile(
             "(?is)(?!.*卖得最好)(?!.*卖得好)(?!.*sold most).*(?:"
                     + "最近(?:一段时间|这段时间)?(?:哪款|哪一款|哪些|什么).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销|"
@@ -182,6 +198,15 @@ public final class ReportAdhocRouter {
             return false;
         }
         return ADHOC.matcher(q).find();
+    }
+
+    /**
+     * Mixed-unit, mixed-category and "A or B — which is better?" questions are not answerable
+     * by choosing one native template. The caller returns a short clarification immediately.
+     */
+    public static boolean isUnsupportedComparison(String question) {
+        return question != null && !question.isBlank()
+                && AMBIGUOUS_CHOICE_COMPARISON.matcher(question.trim()).find();
     }
 
     public static boolean isRawSqlStatement(String question) {

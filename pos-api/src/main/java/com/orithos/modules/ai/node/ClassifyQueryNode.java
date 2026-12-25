@@ -186,6 +186,19 @@ public class ClassifyQueryNode implements NodeAction {
                     "This custom report is not available yet.",
                     Map.of(), "", "", "", "");
         }
+        // A comparison between different units/categories must not be routed to one side's
+        // report or to a wine/sommelier workflow. Answer with the concrete limit instead.
+        if (ReportAdhocRouter.isUnsupportedComparison(question)) {
+            log.info("Ambiguous choice comparison clarified before report/workflow routing");
+            Map<String, Object> clarified = shortcutResult(
+                    "qa",
+                    isChinese(question)
+                            ? "这个比较不能直接给出可靠答案：销量按件数、营业额按金额，单位不同；品类之间也要先明确按销量还是销售额。请分别问这两个指标，或说明同一个指标后再比较。"
+                            : "I cannot rank these directly because units sold and sales value use different measures, and category comparisons need one chosen metric. Ask for each measure separately, or name the same metric for both sides.",
+                    Map.of(), "", "", "", "");
+            clarified.put("fast_path_id", "comparison_clarification");
+            return clarified;
+        }
         if (hasExplicitStoreQualifier(question)
                 && isExplicitlyQualifiedForAnotherStore(question, optionalString(state, "store_context"),
                 optionalString(state, "store_subdomain"))) {
