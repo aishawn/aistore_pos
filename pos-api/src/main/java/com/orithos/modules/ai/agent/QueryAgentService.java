@@ -41,6 +41,9 @@ public class QueryAgentService {
                     + "|\\btop\\s*\\d+"
                     + "|\\b(?:\\d+|[一二两三四五六七八九十]+)\\s+(?:products?|items?|skus?)"
                     + "|(?:\\d+|[一二两三四五六七八九十]+)\\s*(?:个|款|件|名)\\s*(?:商品|产品|单品|products?|items?))");
+    private static final Pattern PRODUCT_PROFIT_RANKING = Pattern.compile(
+            "(?is).*(?:赚(?:的|到)?钱|挣钱|赚钱|利润|毛利|profit|margin).{0,20}(?:最多|最高|最大|最好|排名|排行|top|highest|most).*"
+                    + "|.*(?:最多|最高|最赚钱|最盈利).{0,16}(?:赚(?:的|到)?钱|利润|毛利|profit|margin).*");
     private static final Pattern SINGULAR_TOP_QUESTION = Pattern.compile(
             "(?is).*(?:\\b(?:which|what)\\s+(?:was|is|were|are)?\\s*(?:the\\s+)?"
                     + "(?:top|best|best[- ]selling|number[- ]?one|no\\.?\\s*1|hottest|most\\s+popular)\\s+"
@@ -153,6 +156,10 @@ public class QueryAgentService {
         if (remainingMs < 100) {
             return unavailable(question, "TIME_BUDGET");
         }
+        if (PRODUCT_PROFIT_RANKING.matcher(question).find()) {
+            return QueryAgentOutcome.unsupported(
+                    unsupportedMessage(question, "PROFIT_RANKING_UNSUPPORTED"), "PROFIT_RANKING_UNSUPPORTED");
+        }
 
         Optional<QueryAgentDecision> proposal;
         try {
@@ -221,8 +228,15 @@ public class QueryAgentService {
         if ("clarify".equals(action)) {
             String missing = normalizeMissing(decision.missing());
             QueryAgentPlanValidator.Validation partial = validator.validate(decision);
+            String tentative = tentativeIntent(decision, lastIntent, candidateIntent);
+            if ("time".equals(missing) && "report_dead_stock".equals(tentative)) {
+                // Dead-stock has a documented default lookback of 30 days.
+                // Asking for a period here is not needed and made identical
+                // wording alternate between an answer and a clarification.
+                return QueryAgentOutcome.plan("report_dead_stock", partial.slots());
+            }
             return QueryAgentOutcome.clarify(clarificationMessage(question, missing), missing,
-                    tentativeIntent(decision, lastIntent, candidateIntent), partial.slots());
+                    tentative, partial.slots());
         }
         if ("unsupported".equals(action)) {
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, "CAPABILITY_NOT_REGISTERED"),
@@ -310,6 +324,11 @@ public class QueryAgentService {
             return chinese
                     ? "目前没有按当前库存件数给商品排行的报表，也不会把全店库存概况当作库存排行。可以查具体商品的库存、全店库存概况、库存资金占用或滞销商品。"
                     : "There is no report that ranks products by current stock quantity, and I will not substitute the storewide stock summary. You can check a specific product, the storewide summary, inventory value, or dead stock.";
+        }
+        if ("PROFIT_RANKING_UNSUPPORTED".equals(reasonCode)) {
+            return chinese
+                    ? "目前没有单品利润或毛利的排行能力，不会把销售额或销量当作“赚的钱”来回答。可以查全店销售与已审计毛利，或查看商品销售额/销量排行。"
+                    : "There is no product-level profit or margin ranking, and I will not treat revenue or units as earnings. You can ask for the storewide sales and gross-profit summary, or product revenue/unit rankings.";
         }
         return chinese
                 ? "这个分析目前不在受支持的只读报表能力中，我不会改用其他指标或排行榜来代替。可以继续查销售额、销量、平均客单价、商品排行、库存或滞销。"

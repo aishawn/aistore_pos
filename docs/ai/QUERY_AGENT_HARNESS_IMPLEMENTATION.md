@@ -468,6 +468,26 @@ includes gross profit); product-level profit ranking remains unsupported.
 The question map and accepted/refused phrasing categories are recorded in
 `docs/ai/QUERY_AGENT_QUESTION_PLAYBOOK.md`.
 
-Verification after these changes: **321 suites / 1977 tests / 0 failures /
+The first post-deploy Web pass exposed four consistency gaps that unit tests on
+individual paths did not catch; these were then closed in the same slice:
+
+- a pending typed clarification now consults the planner before deterministic
+  workflow routing. "那只看葡萄酒" after a revenue-ranking clarification stays
+  a category filter for the pending plan instead of opening the wine
+  recommendation workflow;
+- a model clarification asking for time on `report_dead_stock` is normalized
+  to its documented 30-day default plan, so semantically identical dead-stock
+  wording no longer alternates between an answer and a clarification;
+- colloquial product-profit wording such as "哪款商品赚的钱最多" is rejected
+  before the planner can map it to revenue or units;
+- `Did beer outsell wine on …?` is recognized as an unsupported comparison
+  before the wine workflow can consume the word `wine`.
+
+The evidence outcome mapping also recognizes existing deterministic guard fast
+paths (`unsupported_*` → unsupported, comparison/reference/pack clarifications
+→ needs_clarification, historical-stock unavailability → unavailable), so the
+envelope does not label those explicit outcomes as `not_applicable`.
+
+Verification after these changes: **321 suites / 1981 tests / 0 failures /
 0 errors / 4 skipped** in the merged snapshot, and the frontend TypeScript
 `tsc --noEmit` check passed.

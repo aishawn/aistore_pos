@@ -173,10 +173,17 @@ public record QueryAgentEvidence(
     }
 
     private static String outcome(String intent, String fastPathId, String dataStatus) {
-        if ("query_agent_clarify".equals(fastPathId)) return "needs_clarification";
+        if ("query_agent_clarify".equals(fastPathId)
+                || "comparison_clarification".equals(fastPathId)
+                || "reference_clarification".equals(fastPathId)
+                || "product_reference_clarification".equals(fastPathId)
+                || "pack_quantity_clarification".equals(fastPathId)
+                || "customer_directory_clarify".equals(fastPathId)) return "needs_clarification";
         if ("query_agent_unsupported".equals(fastPathId) || "report_plan_rejected".equals(fastPathId)
+                || fastPathId.startsWith("unsupported_")
                 || "report_adhoc".equals(intent)) return "unsupported";
         if ("query_agent_unavailable".equals(fastPathId) || "compound_part_unavailable".equals(fastPathId)
+                || "historical_stock_unavailable".equals(fastPathId)
                 || "unavailable".equalsIgnoreCase(dataStatus)) {
             return "unavailable";
         }

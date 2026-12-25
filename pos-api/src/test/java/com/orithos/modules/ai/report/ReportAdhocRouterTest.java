@@ -248,7 +248,9 @@ class ReportAdhocRouterTest {
                 "昨天销量比前天多了多少？",
                 "昨天营业额和今天营业额相比怎么样？",
                 "Which sold more yesterday, red wine or beer?",
-                "Which had higher sales yesterday, red wine or beer?"
+                "Which had higher sales yesterday, red wine or beer?",
+                "Did beer outsell wine on 2026-12-24?",
+                "Did we sell more beer than wine yesterday?"
         }) {
             assertTrue(ReportAdhocRouter.isUnsupportedComparison(question), question);
         }

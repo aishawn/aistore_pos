@@ -309,6 +309,24 @@ public class ClassifyQueryNode implements NodeAction {
         Map<String, String> lastSlots = optionalStringMap(state, "last_slots");
         QueryAgentPendingState pendingState = state.value("query_agent_pending", QueryAgentPendingState.class)
                 .orElse(null);
+        if (pendingState != null && !pendingState.isExpired(System.currentTimeMillis())
+                && pendingState.capability().equals(lastIntent)
+                && queryAgentService != null && queryAgentService.isActive(tenantContext(state))
+                && !queryAgentService.isShadow()) {
+            // A short answer such as "那只看葡萄酒" is a slot continuation, not
+            // a new wine-recommendation workflow. Let the bounded planner consume
+            // the typed pending filters before deterministic workflow routing
+            // can steal words like 葡萄酒. NOT_APPLICABLE still falls through.
+            QueryAgentOutcome continuation = queryAgentService.evaluate(
+                    question, lastIntent, pendingState.legacySlots(), tenantContext(state),
+                    requestStartedNanos, lastIntent);
+            Map<String, Object> continuationResult = queryAgentResult(continuation, question);
+            if (continuationResult != null) {
+                log.info("Pending clarification follow-up handled before workflow routing outcome={}",
+                        continuation.status());
+                return continuationResult;
+            }
+        }
         String conversationHistory = optionalString(state, "conversation_history");
         CustomerQuestionScope.Kind customerScope = CustomerQuestionScope.classify(question);
         if (customerScope == CustomerQuestionScope.Kind.CONTACT_DETAILS) {

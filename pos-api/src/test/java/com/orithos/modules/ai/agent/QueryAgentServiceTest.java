@@ -270,6 +270,29 @@ class QueryAgentServiceTest {
     }
 
     @Test
+    void deadStockUsesItsDocumentedDefaultInsteadOfAskingForAPeriod() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("clarify", "report_dead_stock", null, null,
+                        null, null, null, null, "time")));
+
+        QueryAgentOutcome outcome = service.evaluate("店里有哪些压了很久卖不动的货？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
+        assertEquals("report_dead_stock", outcome.intent());
+        assertTrue(outcome.slots().isEmpty(), "the report resolver supplies its documented 30-day default");
+    }
+
+    @Test
+    void colloquialProductProfitRankingIsRejectedBeforeThePlannerTurnsItIntoRevenue() {
+        QueryAgentOutcome outcome = service.evaluate("2026-12-24 哪款商品赚的钱最多？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, outcome.status());
+        assertEquals("PROFIT_RANKING_UNSUPPORTED", outcome.reasonCode());
+        assertTrue(outcome.message().contains("不会把销售额或销量"));
+        verify(planner, never()).plan(anyString(), any(), any(), any(), anyLong());
+    }
+
+    @Test
     void singularTopQuestionIsNotWidenedToTenByAModelLimitHint() {
         when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_top_product", "2026-12-24", "2026-12-24",

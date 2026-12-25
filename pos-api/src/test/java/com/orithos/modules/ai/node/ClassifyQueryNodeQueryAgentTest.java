@@ -3,6 +3,7 @@ package com.orithos.modules.ai.node;
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.orithos.modules.ai.AiProperties;
 import com.orithos.modules.ai.agent.QueryAgentOutcome;
+import com.orithos.modules.ai.agent.QueryAgentPendingState;
 import com.orithos.modules.ai.agent.QueryAgentService;
 import com.orithos.modules.ai.configstore.AiIntent;
 import com.orithos.modules.ai.configstore.IntentConfigService;
@@ -122,6 +123,33 @@ class ClassifyQueryNodeQueryAgentTest {
         assertEquals("query_agent_clarify", result.get("fast_path_id"));
         assertEquals("report_top_product_revenue", result.get("continuity_intent"));
         assertEquals(Map.of("limit", "5", "pending_clarification", "time"), result.get("slots"));
+    }
+
+    @Test
+    void pendingClarificationFilterGoesToThePlannerBeforeWineWorkflowCanStealIt() {
+        Harness h = new Harness();
+        String question = "那只看葡萄酒";
+        long now = System.currentTimeMillis();
+        QueryAgentPendingState pending = new QueryAgentPendingState(1, "report_top_product_revenue",
+                "time", Map.of("limit", "5"), now, now + 600_000);
+        OverAllState state = state(question);
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_top_product_revenue"));
+        when(state.value("query_agent_pending", QueryAgentPendingState.class))
+                .thenReturn(Optional.of(pending));
+        when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(question), eq("report_top_product_revenue"), any(),
+                any(AiTenantContext.class), anyLong(), eq("report_top_product_revenue")))
+                .thenReturn(QueryAgentOutcome.clarify("要查哪个时间段？", "time",
+                        "report_top_product_revenue", Map.of("limit", "5", "category", "葡萄酒")));
+
+        Map<String, Object> result = h.node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("query_agent_clarify", result.get("fast_path_id"));
+        assertEquals("report_top_product_revenue", result.get("continuity_intent"));
+        assertEquals(Map.of("limit", "5", "category", "葡萄酒", "pending_clarification", "time"),
+                result.get("slots"));
+        verifyNoInteractions(h.fast, h.chatClient, h.gateway);
     }
 
     @Test

@@ -166,6 +166,7 @@ public final class ReportAdhocRouter {
                     + "\\b(?:higher|better|more popular|outsell\\w*|sold more|sells more)\\b"
                     + "|(?i)\\b(?:which|who)\\b.{0,50}\\b(?:higher|better|more|lower|less|bigger|greater|outsell\\w*|sold more|sells more)\\b"
                     + "|(?i)\\b(?:higher|better|greater|lower|less|more profitable)\\s+than\\b"
+                    + "|(?i)\\b(?:did|do|does|would|will|has|have)\\b.{0,60}\\b(?:outsell\\w*|outperform\\w*|sell\\s+more|sold\\s+more|sell\\s+better|sold\\s+better|beat)\\b"
     );
     private static final Pattern UNRESOLVED_CROSS_RESULT_REFERENCE = Pattern.compile(
             "(?is)(?:它们|他们|她们|它的?|其(?:销售额|销量|营业额|库存|毛利|利润|客单价)|"

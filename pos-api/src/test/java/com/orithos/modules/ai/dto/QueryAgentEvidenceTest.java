@@ -66,6 +66,21 @@ class QueryAgentEvidenceTest {
     }
 
     @Test
+    void deterministicGuardFastPathsCarryTheirRealOutcome() {
+        assertEquals("unsupported", QueryAgentEvidence.from(
+                result("scope_unavailable", "unsupported_brand_ranking", null, "scope_unavailable")).outcome());
+        assertEquals("needs_clarification", QueryAgentEvidence.from(
+                result("qa", "comparison_clarification", null, "qa")).outcome());
+        assertEquals("needs_clarification", QueryAgentEvidence.from(
+                result("qa", "pack_quantity_clarification", null, "qa")).outcome());
+        assertEquals("needs_clarification", QueryAgentEvidence.from(
+                result("qa", "customer_directory_clarify", null, "customer_directory_clarify")).outcome());
+        assertEquals("unavailable", QueryAgentEvidence.from(
+                result("stock_history_unavailable", "historical_stock_unavailable", null,
+                        "stock_history_unavailable")).outcome());
+    }
+
+    @Test
     void compoundResponseAggregatesCompletePerPartCoverageWithoutHidingMixedOutcomes() {
         QueryAgentEvidence first = reportSalesEvidence(1);
         QueryAgentEvidence second = reportSalesEvidence(2);
