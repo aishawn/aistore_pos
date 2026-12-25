@@ -220,6 +220,14 @@ async function runCase(page, caseDef, record, slug) {
       await retry.click();
       outcome = await waitForTurn(page, caseDef, Date.now());
       outcome.retried = true;
+    } else if (caseDef.heroButton
+      && await page.getByRole("heading", { name: /Hello.*Orithos AI/i }).isVisible().catch(() => false)) {
+      await dismissVersionRefreshBanner(page);
+      const hero = page.getByRole("button", { name: new RegExp(caseDef.heroButton, "i") }).first();
+      await hero.scrollIntoViewIfNeeded();
+      await hero.click();
+      outcome = await waitForTurn(page, caseDef, Date.now());
+      outcome.retried = true;
     }
   }
   record({
