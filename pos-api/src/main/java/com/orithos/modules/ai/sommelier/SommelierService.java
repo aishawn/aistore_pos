@@ -85,7 +85,7 @@ public class SommelierService {
         List<WineMatcher.ScoredWine> scored = matcher.match(wines, profile);
         boolean knowledgeBased = false;
         int verifiedProfileCount = 0;
-        if (wineKnowledgeClient != null && wineKnowledgeClient.enabled() && tenant != null) {
+        if (wineKnowledgeClient != null && wineKnowledgeClient.recommendationRankingEnabled() && tenant != null) {
             try {
                 List<WineCandidate> eligible = knowledgeCandidates(wines, profile);
                 if (!eligible.isEmpty()) {
@@ -152,7 +152,8 @@ public class SommelierService {
     private List<WineCandidate> knowledgeCandidates(List<WineCandidate> wines, CustomerWineProfile profile) {
         return wines.stream().filter(WineCandidate::inStock).filter(wine -> {
             BigDecimal price = wine.effectivePrice();
-            return (profile.budgetMin() == null || price.compareTo(profile.budgetMin()) >= 0)
+            return price != null && price.compareTo(BigDecimal.ZERO) > 0
+                    && (profile.budgetMin() == null || price.compareTo(profile.budgetMin()) >= 0)
                     && (profile.budgetMax() == null || price.compareTo(profile.budgetMax()) <= 0);
         }).filter(wine -> WineMatcher.abvAllowed(wine, profile)).toList();
     }

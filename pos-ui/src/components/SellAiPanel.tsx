@@ -1,6 +1,13 @@
 "use client";
 
-import { assistantRequestTimeoutMs, assistantTimeoutMessage, operationsPreviewIntent, prefetchOperationsPreviewSnapshots, readOperationsPreview } from "@/lib/assistant-operations-preview";
+import {
+  assistantRequestTimeoutMs,
+  assistantThinkingProgressHint,
+  assistantTimeoutMessage,
+  operationsPreviewIntent,
+  prefetchOperationsPreviewSnapshots,
+  readOperationsPreview,
+} from "@/lib/assistant-operations-preview";
 import { clearOperationsPreviewSnapshots } from "@/lib/assistant-operations-snapshot-cache";
 import { fallbackHrefForQuickAction, questionForQuickAction, shortcutForQuickAction, WORKSPACE_HERO_SHORTCUTS } from "@/lib/assistant-shortcuts";
 import { EXPIRY_REVIEW_HREF, expiryReviewDateTypeForQuestion, expiryReviewStatusForQuestion, looksLikeAssistantWriteCommand } from "@/lib/assistant-command-routing";
@@ -386,6 +393,17 @@ function greetingText(enabled: boolean | null): string {
 function isStockGreeting(text: string): boolean {
   return text === ENABLED_GREETING || text === DISABLED_GREETING;
 }
+
+function isStockCatalogueMiss(intent?: string, answer?: string): boolean {
+  return intent === "report_stock"
+    && /no matching stock found|没有找到匹配库存/i.test(answer ?? "");
+}
+
+const STOCK_MISS_RECOVERY_LINKS: ChatCta[] = [
+  { label: "Open products", href: "/products" },
+  { label: "Open stock list", href: "/stock/list" },
+  { label: "Open replenishment", href: "/stock/replenishment" },
+];
 
 function aiFailureMessage(error: unknown, mode: "chat" | "voice"): string {
   if (error instanceof ApiError && error.status === 401) {
@@ -1171,13 +1189,14 @@ export function SellAiPanel({
     // eslint-disable-next-line react-hooks/purity
     const startedAt = performance.now();
     const hintTimers: number[] = [
-      window.setTimeout(() => setThinkingHint("Still working on your question…"), 3000),
-      window.setTimeout(
-        () => setThinkingHint(operationsPreviewIntent(text) === "replenishment"
-          ? "Reading the full store catalogue and sales history. This can take up to two minutes…"
-          : "This is taking longer than usual — hang tight…"),
-        8000,
-      ),
+      window.setTimeout(() => {
+        const hint = assistantThinkingProgressHint(text, 3000);
+        if (hint) setThinkingHint(hint);
+      }, 3000),
+      window.setTimeout(() => {
+        const hint = assistantThinkingProgressHint(text, 8000);
+        if (hint) setThinkingHint(hint);
+      }, 8000),
     ];
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     requestControllerRef.current = controller;
@@ -1214,15 +1233,20 @@ export function SellAiPanel({
             ? { label: labelForHref(deferredHref), href: deferredHref }
             : null;
           // Dead-end ad-hoc / empty entity answers get soft recovery chips (not 3 primary CTAs).
-          const recoveryLinks: ChatCta[] =
-            !deferredHref &&
-            (result.intent === "report_adhoc" || isTechnicalIntentLabel(result.answer || ""))
-              ? [
+          const stockMiss = isStockCatalogueMiss(result.intent, result.answer);
+          const recoveryLinks: ChatCta[] = !deferredHref && (
+            result.intent === "report_adhoc"
+            || isTechnicalIntentLabel(result.answer || "")
+            || stockMiss
+          )
+            ? stockMiss
+              ? STOCK_MISS_RECOVERY_LINKS
+              : [
                   { label: "Open products", href: "/products" },
                   { label: "Open stock list", href: "/stock/list" },
                   { label: "Open replenishment", href: "/stock/replenishment" },
                 ]
-              : [];
+            : [];
           appendReply({
               role: "assistant",
               text: result.clarificationRequired && result.clarifyingQuestion
@@ -1232,10 +1256,12 @@ export function SellAiPanel({
               table: result.table ?? null,
               reportId: result.reportId ?? null,
               cards: result.cards ?? null,
-              retryQuestion: retryQuestionForAssistantCards(result.cards, text) ?? null,
+              retryQuestion: retryQuestionForAssistantCards(result.cards, text)
+                ?? (stockMiss ? text : null),
               ...assistantProvenanceFields(result),
               requestedDateRange: requestedSalesDateRange(result.intent, result.slots),
-              suggestedFollowUps: result.suggestedFollowUps ?? null,
+              suggestedFollowUps: result.suggestedFollowUps
+                ?? (stockMiss ? ["What should I restock?", "Today's sales"] : null),
               clarificationRequired: result.clarificationRequired === true,
               clarifyingQuestion: result.clarifyingQuestion ?? null,
               requiresConfirmation: result.requiresConfirmation === true,

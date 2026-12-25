@@ -7,6 +7,7 @@ import {
 } from "./assistant-operations-snapshot-cache.ts";
 import {
   assistantRequestTimeoutMs,
+  assistantThinkingProgressHint,
   assistantTimeoutMessage,
   operationsPreviewIntent,
   prefetchOperationsPreviewSnapshots,
@@ -28,6 +29,21 @@ test("complete replenishment reads have a bounded independent budget and actiona
   assert.match(assistantTimeoutMessage(question), /No quantities were generated/);
   assert.match(assistantTimeoutMessage(question), /Open Replenishment/);
   assert.doesNotMatch(assistantTimeoutMessage(question), /shorter question|Today's sales/);
+});
+
+test("assistantThinkingProgressHint covers wine and replenishment waits", () => {
+  assert.match(
+    assistantThinkingProgressHint("Recommend a red wine under $30", 3000) ?? "",
+    /Matching wines/i,
+  );
+  assert.match(
+    assistantThinkingProgressHint("Recommend a red wine under $30", 8000) ?? "",
+    /in-stock wines/i,
+  );
+  assert.match(
+    assistantThinkingProgressHint(question, 8000) ?? "",
+    /two minutes/i,
+  );
 });
 function mockFetch(payload: unknown, status = 200): typeof fetch {
   return async (_url, init) => {

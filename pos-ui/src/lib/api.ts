@@ -1218,12 +1218,12 @@ export function fetchProfitLeaks(days = 28): Promise<ProfitLeakReport> {
   return api.get<ProfitLeakReport>("/api/reports/profit-leaks", { days });
 }
 
-export function askAssistant(
+async function assistantPostOnce(
   question: string,
-  threadId?: string | null,
-  signal?: AbortSignal,
-  surface?: string | null,
-  preferences?: AssistantPreferences,
+  threadId: string | null | undefined,
+  signal: AbortSignal | undefined,
+  surface: string | null | undefined,
+  preferences: AssistantPreferences | undefined,
 ): Promise<AssistantResponse> {
   return api.post<AssistantResponse>(
     "/api/ai/assistant",
@@ -1236,6 +1236,29 @@ export function askAssistant(
     },
     { signal },
   );
+}
+
+function assistantTransientFailure(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return error.status === 502 || error.status === 503 || error.status === 504 || error.code === 50200;
+  }
+  return error instanceof TypeError;
+}
+
+export function askAssistant(
+  question: string,
+  threadId?: string | null,
+  signal?: AbortSignal,
+  surface?: string | null,
+  preferences?: AssistantPreferences,
+): Promise<AssistantResponse> {
+  const payload = { question, threadId, surface, preferences };
+  return assistantPostOnce(payload.question, payload.threadId, signal, payload.surface, payload.preferences)
+    .catch(async (error) => {
+      if (signal?.aborted || !assistantTransientFailure(error)) throw error;
+      await waitForTransientRetry(1200, signal);
+      return assistantPostOnce(payload.question, payload.threadId, signal, payload.surface, payload.preferences);
+    });
 }
 
 export interface AiManagerDailyBrief {

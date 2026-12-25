@@ -20,6 +20,29 @@ export function assistantRequestTimeoutMs(question: string): number {
   return 90_000;
 }
 
+const WINE_QUESTION_RE =
+  /\b(wine|sommelier|shiraz|cabernet|sauvignon|riesling|pinot|chardonnay|merlot|prosecco|champagne)\b|under \$\d+/i;
+
+/** Progress copy while the assistant thread is busy (ms is wall time since send). */
+export function assistantThinkingProgressHint(question: string, elapsedMs: number): string | null {
+  const intent = operationsPreviewIntent(question);
+  const wineAsk = WINE_QUESTION_RE.test(question);
+  if (elapsedMs >= 8000) {
+    if (intent === "replenishment") {
+      return "Reading the full store catalogue and sales history. This can take up to two minutes…";
+    }
+    if (wineAsk) {
+      return "Finding in-stock wines that match your budget — usually a few seconds more…";
+    }
+    return "This is taking longer than usual — hang tight…";
+  }
+  if (elapsedMs >= 3000) {
+    if (wineAsk) return "Matching wines from your store catalogue…";
+    return "Still working on your question…";
+  }
+  return null;
+}
+
 export function assistantTimeoutMessage(question: string): string {
   const intent = operationsPreviewIntent(question);
   if (intent === "replenishment") {

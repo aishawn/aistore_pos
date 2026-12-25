@@ -13,6 +13,17 @@ class WineMatcherTest {
     private final WineMatcher matcher = new WineMatcher();
 
     @Test
+    void hardFilterDropsZeroPricedInStockWines() {
+        WineCandidate freeWine = wine(90, "Priced at zero", "red", "0.00", 6);
+        WineCandidate priced = wine(91, "Priced Shiraz", "red", "18.00", 4);
+        CustomerWineProfile profile = new CustomerWineProfile(
+                "red", new BigDecimal("10"), new BigDecimal("30"),
+                0.5, 0.5, null, null, null, List.of(), "dinner");
+        List<WineMatcher.ScoredWine> matches = matcher.match(List.of(freeWine, priced), profile);
+        assertEquals(List.of(91L), matches.stream().map(s -> s.wine().productId()).toList());
+    }
+
+    @Test
     void hardFilterDropsOutOfStockAndWrongType() {
         WineCandidate oos = wine(1, "OOS Shiraz", "red", "18.00", 0);
         WineCandidate white = wine(2, "House Chardonnay", "white", "18.00", 6);

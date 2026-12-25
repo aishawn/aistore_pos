@@ -153,6 +153,10 @@ public final class WineMatcher {
         for (WineCandidate wine : inventory) {
             if (wine == null || wine.productId() == null) continue;
             if (requireStock && !wine.inStock()) continue;
+            BigDecimal sellablePrice = wine.effectivePrice();
+            if (requireStock && (sellablePrice == null || sellablePrice.compareTo(BigDecimal.ZERO) <= 0)) {
+                continue;
+            }
             if (profile.hasTypeFilter()) {
                 String type = wine.profile() != null ? wine.profile().wineType() : null;
                 if (type == null || !compatibleType(profile.wineType(), type)) continue;
