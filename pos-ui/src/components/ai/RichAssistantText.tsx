@@ -8,6 +8,7 @@ import {
   type MarkdownBlock,
   type MarkdownInline,
 } from "@/lib/assistant-rich-text";
+import { formatAssistantReportTableCell } from "@/lib/assistant-provenance";
 import { cn } from "@/lib/utils";
 
 function InlineNodes({ nodes }: { nodes: MarkdownInline[] }) {
@@ -124,9 +125,11 @@ function RichCodeBlock({ code, language, chinese }: { code: string; language: st
 function RichBlock({
   block,
   chinese,
+  timeZone,
 }: {
   block: MarkdownBlock;
   chinese: boolean;
+  timeZone?: string | null;
 }) {
   if (block.type === "paragraph") {
     return (
@@ -156,7 +159,7 @@ function RichBlock({
       <blockquote className="rounded-r-xl border-l-[3px] border-[var(--ai-accent,var(--oh-primary))] bg-[var(--ai-accent-soft,var(--oh-orange-light))] px-3.5 py-2.5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
         <div className="space-y-2">
           {block.blocks.map((child, index) => (
-            <RichBlock key={index} block={child} chinese={chinese} />
+            <RichBlock key={index} block={child} chinese={chinese} timeZone={timeZone} />
           ))}
         </div>
       </blockquote>
@@ -212,7 +215,7 @@ function RichBlock({
                   style={{ textAlign: block.align[index] ?? "left" }}
                   className="whitespace-nowrap border-b border-[var(--ai-line,var(--oh-border))] px-3 py-2 font-semibold text-[var(--ai-ink-strong,var(--oh-text))]"
                 >
-                  <InlineNodes nodes={parseInlineMarkdown(cell)} />
+                  <InlineNodes nodes={parseInlineMarkdown(formatAssistantReportTableCell(cell, chinese, timeZone))} />
                 </th>
               ))}
             </tr>
@@ -226,7 +229,7 @@ function RichBlock({
                     style={{ textAlign: block.align[cellIndex] ?? "left" }}
                     className="px-3 py-2 align-top text-[var(--ai-ink,var(--oh-text))]"
                   >
-                    <InlineNodes nodes={parseInlineMarkdown(row[cellIndex] ?? "")} />
+                    <InlineNodes nodes={parseInlineMarkdown(formatAssistantReportTableCell(row[cellIndex] ?? "", chinese, timeZone))} />
                   </td>
                 ))}
               </tr>
@@ -247,10 +250,12 @@ export function RichAssistantText({
   text,
   className,
   chinese,
+  timeZone,
 }: {
   text: string;
   className?: string;
   chinese?: boolean;
+  timeZone?: string | null;
 }) {
   const blocks = useMemo(() => parseAssistantMarkdown(text), [text]);
   const isChinese = chinese ?? /[\u3400-\u9fff]/.test(text);
@@ -265,7 +270,7 @@ export function RichAssistantText({
     >
       {blocks.map((block, index) => (
         <div key={index} className="mt-3.5 first:mt-0">
-          <RichBlock block={block} chinese={isChinese} />
+          <RichBlock block={block} chinese={isChinese} timeZone={timeZone} />
         </div>
       ))}
     </div>

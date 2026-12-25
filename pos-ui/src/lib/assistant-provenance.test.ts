@@ -11,6 +11,7 @@ import {
   assistantReportDateRange,
   assistantStoreScopeLabel,
   formatAssistantDataAsOf,
+  formatAssistantReportTableCell,
   latestReportDataDate,
   requestedSalesDateRange,
   returnedReportDateRange,
@@ -187,6 +188,29 @@ test("states when the backend does not provide a trusted data timestamp", () => 
   assert.equal(assistantDataTimestampLabel(null, true), "数据时间未提供");
   assert.equal(assistantDataTimestampLabel(undefined, false), "Data timestamp unavailable");
   assert.equal(assistantDataTimestampLabel("2026-11-02", true), "2026-11-02");
+});
+
+test("renders report table timestamps in the store timezone instead of raw ISO", () => {
+  assert.equal(
+    formatAssistantReportTableCell("2026-12-24T18:55:17Z", true, "Australia/Melbourne"),
+    "2026年12月25日 05:55",
+  );
+  assert.equal(
+    formatAssistantReportTableCell("2026-12-24T18:55:17Z", false, "Australia/Melbourne"),
+    "25 Dec 2026, 5:55 am",
+  );
+  assert.equal(
+    formatAssistantReportTableCell("**2026-12-24T18:55:17Z**", true, "Australia/Melbourne"),
+    "**2026年12月25日 05:55**",
+  );
+});
+
+test("report table cell formatting leaves other values and unknown timezones untouched", () => {
+  assert.equal(formatAssistantReportTableCell("2026-12-24", true, "Australia/Melbourne"), "2026-12-24");
+  assert.equal(formatAssistantReportTableCell("2026-12-24T18:55:17Z", true, null), "2026-12-24T18:55:17Z");
+  assert.equal(formatAssistantReportTableCell(407, true, "Australia/Melbourne"), "407");
+  assert.equal(formatAssistantReportTableCell(1215.68, true, "Australia/Melbourne"), "1215.68");
+  assert.equal(formatAssistantReportTableCell(null, true, "Australia/Melbourne"), "");
 });
 
 test("hides internal assistant cache markers from data source labels", () => {

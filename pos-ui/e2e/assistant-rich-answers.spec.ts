@@ -46,6 +46,32 @@ const salesReport = answer("report_sales", "2026-12-24营业额 AUD 8413.62，�
   dataAsOf: "2026-12-24T22:40:41.472684+11:00",
 });
 
+const topProductResponse = answer("report_top_product", [
+  "2026-12-01 至 2026-12-25单品销量排名（按售出件数，前 1 名）：",
+  "1. CARLTON DRAUGHT CAN 375ML：售出 407 件，销售额 AUD 1215.68",
+  "数据来源：Orithos POS 已完成销售记录；按销量排序，销售额含 GST。",
+].join("\n"), {
+  table: {
+    columns: ["id", "name", "units_sold", "sales_amount", "last_sold_at", "dataAsOf", "reportDataStatus"],
+    rows: [{
+      id: 1395,
+      name: "CARLTON DRAUGHT CAN 375ML",
+      units_sold: 407,
+      sales_amount: 1215.68,
+      last_sold_at: "2026-12-24T18:55:17Z",
+      dataAsOf: "2026-12-24T18:55:17Z",
+      reportDataStatus: "available",
+    }],
+  },
+  dataSource: "orithos_ledger",
+  storeScope: "current_authenticated_store",
+  reportPeriodFrom: "2026-12-01",
+  reportPeriodTo: "2026-12-25",
+  reportTimeZone: "Australia/Melbourne",
+  reportDataStatus: "available",
+  dataAsOf: "2026-12-24T18:55:17Z",
+});
+
 const pricingResponse = answer("navigate", "以下价格需要复核（目标净毛利约 30%）：", {
   ui: { route: "/stock/price-suggestions", action: "navigate" },
   cards: [{
@@ -112,6 +138,7 @@ const markdownReply = answer("unknown", [
   "| :--- | ---: | ---: |",
   "| 销售额 | A$19,594.81 | +6.2% |",
   "| 毛利 | A$2,846.49 | +4.1% |",
+  "| 数据截至 | 2026-12-24T18:55:17Z | — |",
   "",
   "![门店经营周报示意](/images/ai-report-entry.png)",
   "",
@@ -121,12 +148,13 @@ const markdownReply = answer("unknown", [
   "SELECT category, SUM(net_sales) AS sales",
   "FROM sales GROUP BY category;",
   "```",
-].join("\n"), { source: "llm" });
+].join("\n"), { source: "llm", reportTimeZone: "Australia/Melbourne" });
 
 const unsafeMarkdown = answer("unknown", "## <b>不是HTML</b>\n\n[危险链接](javascript:alert(1)) <img src=x onerror=window.__xss=1> **未闭合", { source: "llm" });
 
 const responses: Record<string, unknown> = {
   "昨天卖了多少钱": salesReport,
+  "这个月哪个卖最好？": topProductResponse,
   "哪些价格需要复核": pricingResponse,
   "推荐一款红葡萄酒": wineResponse,
   "门店有多少商品": productCountResponse,
@@ -264,6 +292,28 @@ test("report_sales becomes a snapshot with gross profit and no duplicate raw tab
   await saveEvidence(page, "brief-sales-report.png");
 });
 
+test("ranked-product tables drop repeated provenance and localize remaining timestamps", async ({ page }) => {
+  await mockAssistant(page);
+  const message = await ask(
+    page,
+    "这个月哪个卖最好？",
+    '[data-assistant-message-index]:has(table[aria-label="Assistant result table"])',
+  );
+  const table = message.locator('table[aria-label="Assistant result table"]');
+  await expect(table).toBeVisible();
+  await expect(table).toContainText("CARLTON DRAUGHT CAN 375ML");
+  await expect(table).toContainText("407");
+  await expect(table).toContainText("1215.68");
+  await expect(table.getByRole("columnheader", { name: "Data as of", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("columnheader", { name: "Data status", exact: true })).toHaveCount(0);
+  await expect(table.getByRole("columnheader", { name: "Last Sold At", exact: true })).toBeVisible();
+  await expect(table).toContainText("2026年12月25日 05:55");
+  await expect(message).not.toContainText("2026-12-24T18:55:17Z");
+  await expect(message).toContainText("数据时间：2026年12月25日 05:55");
+  await expect(message).toContainText("时区：墨尔本时间");
+  await saveEvidence(page, "top-product-table-formatted-time.png");
+});
+
 test("price review card shows margin target, price movement and guardrail", async ({ page }) => {
   await mockAssistant(page);
   const brief = await ask(page, "哪些价格需要复核", '[data-assistant-brief="pricing"]');
@@ -316,6 +366,8 @@ test("free-form answers fall back to rich Markdown with lists, tables, images an
   await expect(rich.locator("li")).toHaveCount(3);
   await expect(rich.getByRole("table")).toContainText("A$19,594.81");
   await expect(rich.getByRole("table")).toContainText("+4.1%");
+  await expect(rich.getByRole("table")).toContainText("2026年12月25日 05:55");
+  await expect(rich.getByRole("table")).not.toContainText("2026-12-24T18:55:17Z");
   await expect(rich.getByRole("link", { name: "完整销售报表" })).toHaveAttribute("href", "/reports/dashboard");
   await expect(rich.getByRole("img", { name: "门店经营周报示意" })).toBeVisible();
   await expect(rich.locator("pre code")).toContainText("SELECT category");

@@ -47,7 +47,7 @@ import { entityActionPage, isReadOnlyEntityOperation } from "@/lib/ai-entity-rou
 import { assistantCardCtaLabel, assistantCardTitle, assistantSaleActionHref, normalizeAssistantHref, resolveAssistantCardCta } from "@/lib/assistant-card-cta";
 import { assistantCardMetadataValue, messageMetadataAppliesToCards, restoredAssistantCardFields, retryQuestionForAssistantCards } from "@/lib/assistant-chat-history";
 import { assistantAbortOutcome, type AssistantAbortReason } from "@/lib/assistant-request-state";
-import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, requestedSalesDateRange } from "@/lib/assistant-provenance";
+import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, formatAssistantReportTableCell, requestedSalesDateRange } from "@/lib/assistant-provenance";
 import { parseReplenishmentBrief, replenishmentTimeZoneLabel } from "@/lib/assistant-replenishment";
 import { parsePricingBrief, parseProductCountBrief, parseRecommendationBrief, parseSalesBrief, parseSalesReportBrief } from "@/lib/assistant-briefs";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
@@ -62,7 +62,12 @@ const FLOAT_SHADOW =
   "0 4px 24px rgba(37, 99, 235, 0.10), 0 1px 4px rgba(15, 23, 42, 0.06)";
 const FLOAT_POS_KEY = "orithos-ai-float-anchor";
 const DRAG_THRESHOLD_PX = 6;
-const SALES_TABLE_METADATA_COLUMNS = new Set(["reportDataStatus", "costAvailable", "dataAsOf", "dataSource"]);
+/**
+ * Provenance metadata is already shown once underneath the answer. Keep these
+ * machine-oriented columns out of every assistant result table, not only sales:
+ * repeating a raw `dataAsOf` in each row duplicates the formatted footer time.
+ */
+const REPORT_TABLE_METADATA_COLUMNS = new Set(["reportDataStatus", "costAvailable", "dataAsOf", "dataSource"]);
 
 type FloatAnchor = { x: number; y: number };
 
@@ -2151,9 +2156,7 @@ function DialogueView({
         {messages.map((msg, i) => {
           const links = messageLinks(msg);
           const cards = msg.cards ?? [];
-          const tableColumns = msg.table?.columns.filter((col) =>
-            msg.diagnostics?.intent !== "report_sales" || !SALES_TABLE_METADATA_COLUMNS.has(col),
-          ) ?? [];
+          const tableColumns = msg.table?.columns.filter((col) => !REPORT_TABLE_METADATA_COLUMNS.has(col)) ?? [];
           const cardCtas = cards.map(resolveAssistantCardCta);
           const cardRoutes = new Set(cardCtas.flatMap((cta) => cta ? [cta.href] : []));
           const fallbackLinks = links.filter((link) => !cardRoutes.has(link.href));
@@ -2402,6 +2405,7 @@ function DialogueView({
                       <RichAssistantText
                         text={card.summary}
                         chinese={chineseCard}
+                        timeZone={cardTimeZone}
                         className="mt-2 text-[13px] leading-[1.65] text-[var(--ai-ink-soft,var(--oh-text-secondary))]"
                       />
                     ) : null}
@@ -2418,6 +2422,7 @@ function DialogueView({
                             <RichAssistantText
                               text={String(item.label ?? item.name ?? item.title ?? "")}
                               chinese={chineseCard}
+                              timeZone={cardTimeZone}
                               className="min-w-0 flex-1 text-[13px] leading-[1.65] text-[var(--ai-ink-soft,var(--oh-text-secondary))]"
                             />
                           </li>
@@ -2501,7 +2506,7 @@ function DialogueView({
             ) : (
               <>
                 {msg.role === "assistant"
-                  ? <RichAssistantText text={msg.text} chinese={chineseMessage} />
+                  ? <RichAssistantText text={msg.text} chinese={chineseMessage} timeZone={msg.reportTimeZone} />
                   : msg.text}
                 {msg.role === "assistant" && msg.retryQuestion ? (
                   <button
@@ -2542,7 +2547,7 @@ function DialogueView({
                       <tr key={ri} className="[&:not(:last-child)]:border-b [&:not(:last-child)]:border-[var(--ai-line,var(--oh-border))]">
                         {tableColumns.map((col) => (
                           <td key={col} className="px-3 py-2 align-top text-[var(--ai-ink,var(--oh-text))]">
-                            {row[col] == null ? "" : String(row[col])}
+                            {formatAssistantReportTableCell(row[col], chineseMessage, msg.reportTimeZone)}
                           </td>
                         ))}
                       </tr>

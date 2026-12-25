@@ -220,6 +220,26 @@ export function assistantDataTimestampLabel(
     : chinese ? "数据时间未提供" : "Data timestamp unavailable";
 }
 
+const REPORT_TABLE_TIMESTAMP =
+  /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})/g;
+
+/**
+ * Display text for an assistant report-table cell. ISO timestamps inside a cell are
+ * rendered in the report's store timezone, matching the provenance footer. When the
+ * report timezone is unavailable, keep the raw value rather than guessing from the
+ * browser timezone. Dates without a time-of-day component are left unchanged.
+ */
+export function formatAssistantReportTableCell(
+  value: unknown,
+  chinese: boolean,
+  timeZone?: string | null,
+): string {
+  if (value == null) return "";
+  if (typeof value !== "string" || !timeZone) return String(value);
+  return value.replace(REPORT_TABLE_TIMESTAMP, (timestamp) =>
+    formatAssistantDataAsOf(timestamp, timeZone, chinese ? "zh-CN" : "en-AU"));
+}
+
 const INTERNAL_DATA_SOURCES = new Set([
   "session_warm_cache",
   "stale_card_cache",
