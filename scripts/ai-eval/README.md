@@ -11,6 +11,9 @@ surface and settings fields, multi-turn continuity, history and report
 restoration, capability cards, transcription and validation errors. It uses
 only `ORITHOS_TG_USERNAME` / `ORITHOS_TG_PASSWORD` from the process or an
 ignored `--env-file`, never commits credentials, and writes a per-check report.
+The report's `latency.samples` and `latency.allRequests` record client wall-clock
+time for each authenticated `tg_mini_app` assistant request through the full JSON
+response (not transcription or other setup calls).
 The coverage matrix, defect fixes and remaining manual Telegram checks are in
 [`docs/ai/TELEGRAM_MINI_APP_AI_TEST_COVERAGE.md`](../../docs/ai/TELEGRAM_MINI_APP_AI_TEST_COVERAGE.md).
 
@@ -449,4 +452,9 @@ node scripts/ai-eval/evaluate-assistant-accuracy-language.mjs \
 It uses `ORITHOS_SKR_USER` / `ORITHOS_SKR_PASS` from the supplied environment
 file and defaults to `https://skr.orithos.com.au`. It only sends read-only AI
 questions. The report is written outside the repository when `--output-dir`
-points there; no credentials or tokens are included.
+points there; no credentials or tokens are included. `summary.latency` records
+client wall-clock time from immediately before `POST /api/ai/assistant` through
+the complete JSON response: setup timings, warm `/api/auth/me` controls, P50/P90/
+P95/P99/max by response class and group, and each request sample. It measures
+the authenticated online request including network and gateway time, not browser
+rendering, login, speech transcription or model time-to-first-token.

@@ -44,6 +44,8 @@ const runId = `tg-ai-${Date.now().toString(36)}-${crypto.randomBytes(2).toString
 let token = null;
 const results = [];
 const state = {};
+const assistantLatencySamples = [];
+let activeCaseId = null;
 const version = await fetch(`${base}/api/public/version`, { signal: AbortSignal.timeout(20000) })
   .then((response) => response.json()).catch(() => ({}));
 
@@ -100,6 +102,7 @@ function isTransientProviderStatus(payload) {
 async function runCase(id, meta, fn) {
   const checks = [];
   const started = performance.now();
+  activeCaseId = id;
   try {
     const outcome = await fn(checks);
     const skipped = outcome?.skip ?? null;
@@ -142,11 +145,27 @@ let continuity = null;
 let restockReply = null;
 
 async function ask(question, threadId, language = "auto", length = "standard", timeout = 60000) {
+  const startedAt = new Date().toISOString();
   const response = await api("/api/ai/assistant", {
     method: "POST", timeout,
     body: { question, threadId, surface: "tg_mini_app", responseLanguage: language, responseLength: length },
   });
-  return { ...response, data: response.payload?.code === 0 ? response.payload.data : null, question };
+  const data = response.payload?.code === 0 ? response.payload.data : null;
+  assistantLatencySamples.push({
+    seq: assistantLatencySamples.length + 1,
+    caseId: activeCaseId,
+    startedAt,
+    elapsedMs: response.ms,
+    httpStatus: response.status,
+    code: response.payload?.code ?? null,
+    intent: data?.intent ?? null,
+    fastPathId: data?.fastPathId ?? null,
+    source: data?.source ?? null,
+    llmFallback: data?.llmFallback ?? null,
+    answerChars: String(data?.answer ?? "").length,
+    tableRows: Array.isArray(data?.table?.rows) ? data.table.rows.length : 0,
+  });
+  return { ...response, data, question };
 }
 const nativeCache = new Map();
 async function nativeOverview(from, to) {
@@ -644,6 +663,26 @@ const counts = results.reduce((out, row) => {
   out.failedChecks += row.checks.filter((check) => !check.ok).length;
   return out;
 }, { PASS: 0, FAIL: 0, SKIP: 0, checks: 0, failedChecks: 0 });
+function percentile(sorted, fraction) {
+  if (!sorted.length) return null;
+  return sorted[Math.max(0, Math.ceil(sorted.length * fraction) - 1)];
+}
+function summarizeLatency(samples) {
+  const sorted = samples.map((sample) => sample.elapsedMs).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  return {
+    count: sorted.length,
+    minMs: sorted[0],
+    meanMs: Math.round((sorted.reduce((total, value) => total + value, 0) / sorted.length) * 10) / 10,
+    p50Ms: percentile(sorted, 0.50),
+    p90Ms: percentile(sorted, 0.90),
+    p95Ms: percentile(sorted, 0.95),
+    p99Ms: percentile(sorted, 0.99),
+    maxMs: sorted.at(-1),
+    over5s: sorted.filter((value) => value > 5000).length,
+    over10s: sorted.filter((value) => value > 10000).length,
+  };
+}
 const report = {
   generatedAt: new Date().toISOString(),
   runId,
@@ -658,6 +697,11 @@ const report = {
     transcriptionAvailable: config?.transcriptionAvailable ?? null,
   },
   summary: counts,
+  latency: {
+    methodology: "Client wall clock from immediately before POST /api/ai/assistant through the complete JSON response; authenticated sequential tg_mini_app requests, no retries.",
+    allRequests: summarizeLatency(assistantLatencySamples),
+    samples: assistantLatencySamples,
+  },
   results,
 };
 fs.mkdirSync(outputDir, { recursive: true });

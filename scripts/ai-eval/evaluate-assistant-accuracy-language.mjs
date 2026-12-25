@@ -37,6 +37,8 @@ const outputDir = path.resolve(arg("output-dir", ".local/ai-accuracy-language/ru
 let token = null;
 const results = [];
 const state = {};
+const latencySamples = [];
+let activeCase = null;
 const hasCjk = (value) => /[\u3400-\u9fff]/.test(String(value ?? ""));
 const isText = (value) => typeof value === "string" && value.trim().length > 0;
 const near = (left, right, slack = 0.011) => Number.isFinite(Number(left)) && Number.isFinite(Number(right))
@@ -45,6 +47,7 @@ const sumColumn = (table, key) => Number((table?.rows ?? []).reduce((total, row)
 const add = (checks, name, ok, detail) => checks.push({ name, ok: Boolean(ok), ...(detail === undefined ? {} : { detail }) });
 
 async function api(pathname, { method = "GET", body, timeout = 80000 } = {}) {
+  const started = performance.now();
   const response = await fetch(base + pathname, {
     method,
     headers: {
@@ -59,9 +62,11 @@ async function api(pathname, { method = "GET", body, timeout = 80000 } = {}) {
   const text = await response.text();
   let payload = null;
   try { payload = JSON.parse(text); } catch {}
-  return { status: response.status, payload, textLength: text.length };
+  return { status: response.status, payload, textLength: text.length,
+    elapsedMs: Math.round(performance.now() - started) };
 }
 async function ask(question, { threadId, language = "zh", length = "standard" } = {}) {
+  const startedAt = new Date().toISOString();
   const response = await api("/api/ai/assistant", {
     method: "POST",
     body: {
@@ -69,10 +74,27 @@ async function ask(question, { threadId, language = "zh", length = "standard" } 
       responseLanguage: language, responseLength: length,
     },
   });
-  return { ...response, data: response.payload?.code === 0 ? response.payload.data : null, question };
+  const data = response.payload?.code === 0 ? response.payload.data : null;
+  latencySamples.push({
+    seq: latencySamples.length + 1,
+    caseId: activeCase?.id ?? null,
+    group: activeCase?.group ?? null,
+    startedAt,
+    elapsedMs: response.elapsedMs,
+    httpStatus: response.status,
+    code: response.payload?.code ?? null,
+    intent: data?.intent ?? null,
+    fastPathId: data?.fastPathId ?? null,
+    source: data?.source ?? null,
+    llmFallback: data?.llmFallback ?? null,
+    answerChars: String(data?.answer ?? "").length,
+    tableRows: Array.isArray(data?.table?.rows) ? data.table.rows.length : 0,
+  });
+  return { ...response, data, question };
 }
 async function runCase(id, meta, fn) {
   const checks = [];
+  activeCase = { id, group: meta.group };
   try {
     await fn(checks);
     const ok = checks.length > 0 && checks.every((check) => check.ok);
@@ -84,7 +106,48 @@ async function runCase(id, meta, fn) {
     const row = { id, ...meta, status: "FAIL", checks: [...checks, { name: "case_execution", ok: false, detail: error?.message ?? String(error) }] };
     results.push(row);
     console.log(`FAIL ${id} execution=${error?.message ?? String(error)}`);
+  } finally {
+    activeCase = null;
   }
+}
+
+function percentile(sorted, fraction) {
+  if (!sorted.length) return null;
+  return sorted[Math.max(0, Math.ceil(sorted.length * fraction) - 1)];
+}
+function summarizeLatency(samples) {
+  const sorted = samples.map((sample) => sample.elapsedMs).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  return {
+    count: sorted.length,
+    minMs: sorted[0],
+    meanMs: Math.round((sorted.reduce((total, value) => total + value, 0) / sorted.length) * 10) / 10,
+    p50Ms: percentile(sorted, 0.50),
+    p90Ms: percentile(sorted, 0.90),
+    p95Ms: percentile(sorted, 0.95),
+    p99Ms: percentile(sorted, 0.99),
+    maxMs: sorted.at(-1),
+    over5s: sorted.filter((value) => value > 5000).length,
+    over10s: sorted.filter((value) => value > 10000).length,
+  };
+}
+function latencyClass(sample) {
+  if (sample.intent === "customer_insight_unavailable" || sample.intent === "scope_unavailable") return "deterministic_guardrail";
+  if (sample.intent === "navigate" || sample.intent === "search_customer") return "navigation";
+  if (String(sample.intent ?? "").startsWith("report_")) return "ledger_report";
+  if (sample.intent === "qa" && sample.fastPathId === "product_reference_clarification") return "clarification";
+  if (sample.fastPathId === "restricted_request") return "deterministic_guardrail";
+  if (sample.intent === "qa") return "help";
+  return "other";
+}
+function summarizeLatencyBy(samples, keyOf) {
+  const buckets = new Map();
+  for (const sample of samples) {
+    const key = keyOf(sample) ?? "unclassified";
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(sample);
+  }
+  return Object.fromEntries([...buckets.entries()].map(([key, rows]) => [key, summarizeLatency(rows)]));
 }
 
 const login = await api("/api/auth/token", { method: "POST", body: { username, password } });
@@ -94,6 +157,10 @@ if (login.status !== 200 || login.payload?.code !== 0 || !token) {
 }
 const version = await api("/api/public/version");
 const me = await api("/api/auth/me");
+const warmControlSamples = [];
+for (let index = 0; index < 3; index += 1) {
+  warmControlSamples.push((await api("/api/auth/me")).elapsedMs);
+}
 
 await runCase("ACC-AUTH-01", { group: "setup" }, async (checks) => {
   add(checks, "authenticated SKR store actor", me.status === 200 && me.payload?.code === 0
@@ -357,8 +424,17 @@ await runCase("ACC-CUSTOMER-03", { group: "customer-semantics" }, async (checks)
 const passed = results.filter((row) => row.status === "PASS").length;
 const checks = results.reduce((total, row) => total + row.checks.length, 0);
 const passedChecks = results.reduce((total, row) => total + row.checks.filter((check) => check.ok).length, 0);
-const summary = { generatedAt: new Date().toISOString(), base, version: version.payload, actor: { vendorId: me.payload?.data?.vendorId, outletId: me.payload?.data?.outletId, isAdmin: me.payload?.data?.isAdmin }, cases: results.length, passed, checks, passedChecks };
+const latency = {
+  methodology: "Client wall clock from immediately before POST /api/ai/assistant through the complete JSON response; authenticated warm sequential run, no retries.",
+  setupMs: { login: login.elapsedMs, publicVersion: version.elapsedMs, authMe: me.elapsedMs, warmAuthMe: warmControlSamples },
+  allRequests: summarizeLatency(latencySamples),
+  excludingFirstRequest: summarizeLatency(latencySamples.slice(1)),
+  byClass: summarizeLatencyBy(latencySamples, latencyClass),
+  byGroup: summarizeLatencyBy(latencySamples, (sample) => sample.group),
+  samples: latencySamples,
+};
+const summary = { generatedAt: new Date().toISOString(), base, version: version.payload, actor: { vendorId: me.payload?.data?.vendorId, outletId: me.payload?.data?.outletId, isAdmin: me.payload?.data?.isAdmin }, cases: results.length, passed, checks, passedChecks, latency };
 fs.mkdirSync(outputDir, { recursive: true });
 fs.writeFileSync(path.join(outputDir, "report.json"), JSON.stringify({ summary, results }, null, 2));
-console.log(JSON.stringify(summary));
+console.log(JSON.stringify({ ...summary, latency: { ...latency, samples: undefined } }));
 if (passed !== results.length) process.exitCode = 1;
