@@ -276,10 +276,15 @@ class ReportPeriodResolverTest {
         Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
         ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
 
-        for (String phrase : List.of("昨晚营业额", "昨日销量")) {
+        for (String phrase : List.of("昨晚营业额", "昨日销量", "昨儿营业额", "昨儿个销量")) {
             ReportPeriodResolver.Window w = fixed.resolve(Map.of(), phrase);
             assertEquals(LocalDate.of(2026, 12, 24), w.from().toLocalDate(), phrase);
             assertEquals(LocalDate.of(2026, 12, 25), w.toExclusive().toLocalDate(), phrase);
+        }
+        for (String phrase : List.of("前儿营业额", "前儿个销量")) {
+            ReportPeriodResolver.Window w = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 23), w.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 24), w.toExclusive().toLocalDate(), phrase);
         }
         ReportPeriodResolver.Window bigBefore = fixed.resolve(Map.of(), "大前天营业额");
         assertEquals(LocalDate.of(2026, 12, 22), bigBefore.from().toLocalDate());

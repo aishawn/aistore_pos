@@ -106,14 +106,19 @@ public final class ReportAdhocRouter {
     private static final Pattern AMBIGUOUS_CHOICE_COMPARISON = Pattern.compile(
             "(?is)(?:和|与|跟|还是|以及|对比|相比|\\bvs\\.?\\b).{0,32}"
                     + "(?:哪个|哪一种|哪一款|哪一个|哪类|谁).{0,12}"
-                    + "(?:更高|更多|更好|更畅销|更热卖|更受欢迎|卖得更好|卖得更多|销量更高|营收更高|销售额更高)"
+                    + "(?:(?:更|最)?(?:高|多|好|低|少)|畅销|热卖|受欢迎|卖得更好|卖得更多|销量更高|营收更高|销售额更高)"
                     + "|(?:哪个|哪一种|哪一款|哪一个|哪类|谁).{0,12}"
-                    + "(?:更高|更多|更好|更畅销|更热卖|更受欢迎|卖得更好|卖得更多|销量更高|营收更高|销售额更高)"
+                    + "(?:(?:更|最)?(?:高|多|好|低|少)|畅销|热卖|受欢迎|卖得更好|卖得更多|销量更高|营收更高|销售额更高)"
                     + ".{0,24}(?:还是|或|\\bor\\b)"
+                    + "|(?:和|与|跟).{0,32}(?:相比|对比|比较).{0,16}(?:怎么样|如何|哪个|谁|高|多|好|差)"
+                    + "|(?:销量|销售额|营业额|利润|毛利|客单价|件数|成交|订单|库存).{0,18}比.{0,18}"
+                    + "(?:更高|更多|更好|更?高|更?多|更?好|更低|更少|增长|下降|高多少|多多少|贵|便宜)"
                     + "|(?i)\\bwhich\\b.{0,60}\\b(?:higher|better|more popular|outsell\\w*|sold more|sells more)\\b"
                     + ".{0,60}\\bor\\b"
                     + "|(?i)\\bwhich\\b.{0,60}\\bor\\b.{0,60}"
                     + "\\b(?:higher|better|more popular|outsell\\w*|sold more|sells more)\\b"
+                    + "|(?i)\\b(?:which|who)\\b.{0,50}\\b(?:higher|better|more|lower|less|bigger|greater|outsell\\w*|sold more|sells more)\\b"
+                    + "|(?i)\\b(?:higher|better|greater|lower|less|more profitable)\\s+than\\b"
     );
     static final Pattern DEAD_STOCK_COLLOQUIAL = Pattern.compile(
             "(?is)(?!.*卖得最好)(?!.*卖得好)(?!.*sold most).*(?:"

@@ -193,8 +193,8 @@ public class ClassifyQueryNode implements NodeAction {
             Map<String, Object> clarified = shortcutResult(
                     "qa",
                     isChinese(question)
-                            ? "这个比较不能直接给出可靠答案：销量按件数、营业额按金额，单位不同；品类之间也要先明确按销量还是销售额。请分别问这两个指标，或说明同一个指标后再比较。"
-                            : "I cannot rank these directly because units sold and sales value use different measures, and category comparisons need one chosen metric. Ask for each measure separately, or name the same metric for both sides.",
+                            ? "这个比较需要先统一指标和口径，我不能把不同指标或不同时间的数字直接比高低。请分别问每个指标或日期，或明确要比较的同一指标，例如两天的营业额。"
+                            : "I cannot compare these directly until the metric and time frame match. Ask for each measure or date separately, or name one shared metric to compare, such as revenue for the two dates.",
                     Map.of(), "", "", "", "");
             clarified.put("fast_path_id", "comparison_clarification");
             return clarified;

@@ -226,6 +226,12 @@ class ReportAdhocRouterTest {
         for (String question : new String[]{
                 "昨天销量和营业额哪个更高？",
                 "昨天红酒和啤酒哪个卖得更好？",
+                "昨天销量和营业额哪个高？",
+                "昨天和今天营业额哪个高？",
+                "昨天和前天的营业额哪个高？",
+                "昨天销量和利润哪个高？",
+                "昨天销量比前天多了多少？",
+                "昨天营业额和今天营业额相比怎么样？",
                 "Which sold more yesterday, red wine or beer?",
                 "Which had higher sales yesterday, red wine or beer?"
         }) {
@@ -235,7 +241,8 @@ class ReportAdhocRouterTest {
                 "昨天销量和营业额分别是多少？",
                 "昨天和前天的营业额分别是多少？",
                 "昨天哪个品类的销量最高？",
-                "昨天销量最高的商品是哪个？"
+                "昨天销量最高的商品是哪个？",
+                "昨天营业额和毛利分别是多少？"
         }) {
             assertFalse(ReportAdhocRouter.isUnsupportedComparison(question), question);
         }

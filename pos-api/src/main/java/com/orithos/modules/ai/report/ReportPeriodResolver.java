@@ -156,11 +156,11 @@ public class ReportPeriodResolver {
             LocalDate d = today.minusDays(3);
             return new Window(d.atStartOfDay(), d.plusDays(1).atStartOfDay(), 1);
         }
-        if (contains(q, "前天", "day before yesterday")) {
+        if (contains(q, "前儿", "前儿个", "前天", "day before yesterday")) {
             LocalDate d = today.minusDays(2);
             return new Window(d.atStartOfDay(), d.plusDays(1).atStartOfDay(), 1);
         }
-        if (contains(q, "昨天", "昨日", "昨晚", "昨夜", "yesterday", "last night")) {
+        if (contains(q, "昨儿", "昨儿个", "昨天", "昨日", "昨晚", "昨夜", "yesterday", "last night")) {
             LocalDate d = today.minusDays(1);
             return new Window(d.atStartOfDay(), today.atStartOfDay(), 1);
         }
