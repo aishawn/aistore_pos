@@ -144,7 +144,18 @@ had the highest sales revenue on 2026-12-24?") now reach
 storewide `report_sales` fast path. The fix has routing and live read-only
 regression coverage.
 
-Current clean-worktree suite after the gate change: 309 suites / 1885 tests /
+The gate now also enforces an execution-slot allowlist. `CapabilityRegistry`
+derives it from the capability's declared planner slots plus the small set of
+server-side product/focus aliases the deterministic normalisers use. Unknown
+keys are rejected instead of being silently dropped (which would answer a
+different question); the rejection carries a `report_plan_error` diagnostic.
+Read-only live acceptance on a date with completed sales passed 16/17 cases
+and 17/18 checks: the only failure was a test expectation that `前天销售额是多少` uses the old
+deterministic path, while the new path correctly answered `report_sales`
+through the Query Agent. Agent stock, ranking and named-product paths all
+survived the stricter gate.
+
+Current clean-worktree suite after the gate change: 309 suites / 1887 tests /
 0 failures / 0 errors / 4 skipped.
 
 ## Configuration and evaluation
