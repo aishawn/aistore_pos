@@ -28,7 +28,10 @@ public class CapabilityRegistry {
      * deterministic shortcut has selected a capability.
      */
     private static final Set<String> COMMON_EXECUTION_SLOTS =
-            Set.of("from", "to", "days", "focus_product_name", "focus_product_id", "focus_product_units");
+            Set.of("from", "to", "days", "focus_product_name", "focus_product_id", "focus_product_units",
+                    // Internal continuity marker only ever written by the agent
+                    // adapter after a clarification; never accepted from a model plan.
+                    "pending_clarification");
     /**
      * Aliases produced by the deterministic follow-up normalisers. Planner
      * output is intentionally narrower; these fields exist so deterministic

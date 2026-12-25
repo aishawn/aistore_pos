@@ -686,8 +686,13 @@ public class ClassifyQueryNode implements NodeAction {
             planned.put("llm_fallback", true);
             return planned;
         }
+        Map<String, String> pendingSlots = new java.util.LinkedHashMap<>();
+        if (outcome.status() == QueryAgentOutcome.Status.CLARIFY) {
+            pendingSlots.putAll(outcome.slots());
+            pendingSlots.put("pending_clarification", outcome.reasonCode());
+        }
         Map<String, Object> guarded = shortcutResult(
-                "qa", outcome.message(), Map.of(), "", "", "", "");
+                "qa", outcome.message(), pendingSlots, "", "", "", "");
         guarded.put("fast_path_id", switch (outcome.status()) {
             case CLARIFY -> "query_agent_clarify";
             case UNSUPPORTED -> "query_agent_unsupported";

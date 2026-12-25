@@ -81,6 +81,9 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                沿用上一轮的指标、时间、数量和未改动的过滤，只修改用户明确改变的部分；最终必须输出
                合并后的完整 slots。不要因为最新短语本身没写时间就 clarify。
                用户明确改了指标时才切换 capability（如“按销售额呢”从 report_top_product 切到 report_top_product_revenue）。
+               如果上下文带有 pending_clarification=product 且最新只回复一个商品名或 SKU，把该名称填入 query，
+               沿用上一轮 capability；如果 pending_clarification=time 且最新给出了时间，沿用上一轮的指标、
+                过滤和 limit，只补时间。不要把这种一问一答拆成无关的新问题。
             9. 词义规则：
                - 商品排行里单独的 “sales” 不等于销售额指标；没有 revenue/value/销售额/金额/营收 等明确金额词时，
                  “sales highest product” 按销量排行 report_top_product，不选 report_top_product_revenue。
@@ -97,7 +100,8 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
     private static final String LAST_STATE_NOTE =
             "上一轮已校验的报告上下文（只有最新问题明显是在追问时才可沿用；新问题不要继承）：%s\n\n";
     private static final java.util.Set<String> SAFE_LAST_SLOT_KEYS = java.util.Set.of(
-            "from", "to", "days", "category", "query", "product_name", "limit", "product_id"
+            "from", "to", "days", "category", "query", "product_name", "limit", "product_id",
+            "pending_clarification"
     );
 
     private final FastIntentProperties properties;

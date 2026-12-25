@@ -113,14 +113,14 @@ class ClassifyQueryNodeQueryAgentTest {
         when(h.agent.isActive(any())).thenReturn(true);
         when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong()))
                 .thenReturn(QueryAgentOutcome.clarify("要查哪个时间段？", "time",
-                        "report_top_product_revenue"));
+                        "report_top_product_revenue", Map.of("limit", "5")));
 
         Map<String, Object> result = h.node.apply(state(question));
 
         assertEquals("qa", result.get("intent"));
         assertEquals("query_agent_clarify", result.get("fast_path_id"));
         assertEquals("report_top_product_revenue", result.get("continuity_intent"));
-        assertEquals(Map.of(), result.get("slots"));
+        assertEquals(Map.of("limit", "5", "pending_clarification", "time"), result.get("slots"));
     }
 
     @Test

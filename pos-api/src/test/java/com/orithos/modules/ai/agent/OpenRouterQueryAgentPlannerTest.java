@@ -84,6 +84,20 @@ class OpenRouterQueryAgentPlannerTest {
     }
 
     @Test
+    void pendingClarificationAndValidatedLimitArePartOfTheResumeContext() {
+        OpenRouterQueryAgentPlanner planner = new OpenRouterQueryAgentPlanner(
+                properties("https://openrouter.ai/api", "qwen/qwen4-35b-a3b"),
+                new CapabilityRegistry(), JSON);
+
+        String prompt = planner.prompt("前天", "report_top_product_revenue",
+                Map.of("limit", "5", "pending_clarification", "time"));
+
+        assertTrue(prompt.contains("\"capability\":\"report_top_product_revenue\""));
+        assertTrue(prompt.contains("\"limit\":\"5\""));
+        assertTrue(prompt.contains("\"pending_clarification\":\"time\""));
+    }
+
+    @Test
     void sendsStrictStructuredRequestToConfiguredOpenRouterModelAndParsesPlan() throws Exception {
         AtomicReference<String> requestBody = new AtomicReference<>();
         AtomicReference<String> authorization = new AtomicReference<>();

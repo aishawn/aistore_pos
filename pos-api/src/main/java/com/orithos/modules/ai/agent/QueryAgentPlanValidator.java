@@ -122,7 +122,11 @@ public class QueryAgentPlanValidator {
         for (String required : definition.requiredSlots()) {
             String value = slots.get(required);
             if (value == null || value.isBlank()) {
-                return Validation.clarify(missingKind(required));
+                // Preserve the other fields the model already supplied and we
+                // validated. They are not executable until the missing field
+                // is filled, but are needed to resume the question faithfully.
+                return new Validation(false, definition.id(), slots,
+                        missingKind(required), "", definition.requiresPeriod());
             }
         }
 

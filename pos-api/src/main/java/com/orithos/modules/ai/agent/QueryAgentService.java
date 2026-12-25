@@ -140,21 +140,22 @@ public class QueryAgentService {
                     // "no sales today" answer to a different question. Enforce the
                     // capability metadata here, after the model, not only in a prompt.
                     return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time",
-                            validation.capability());
+                            validation.capability(), effectiveSlots);
                 }
                 return QueryAgentOutcome.plan(validation.capability(), effectiveSlots);
             }
             if (!validation.missing().isBlank()) {
                 return QueryAgentOutcome.clarify(clarificationMessage(question, validation.missing()),
-                        validation.missing(), tentativeIntent(decision, lastIntent));
+                        validation.missing(), tentativeIntent(decision, lastIntent), validation.slots());
             }
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, validation.reasonCode()),
                     validation.reasonCode());
         }
         if ("clarify".equals(action)) {
             String missing = normalizeMissing(decision.missing());
+            QueryAgentPlanValidator.Validation partial = validator.validate(decision);
             return QueryAgentOutcome.clarify(clarificationMessage(question, missing), missing,
-                    tentativeIntent(decision, lastIntent));
+                    tentativeIntent(decision, lastIntent), partial.slots());
         }
         if ("unsupported".equals(action)) {
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, "CAPABILITY_NOT_REGISTERED"),

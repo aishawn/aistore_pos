@@ -146,7 +146,8 @@ class QueryAgentServiceTest {
         assertEquals("time", outcome.reasonCode());
         assertEquals("report_top_product_revenue", outcome.intent());
         assertTrue(outcome.message().contains("时间段"));
-        assertTrue(outcome.slots().isEmpty());
+        assertEquals(Map.of("limit", "5"), outcome.slots(),
+                "the validated limit survives a clarification so '前天' does not widen ten rows");
 
         QueryAgentOutcome explicit = service.evaluate("昨天按销售额排前五的商品是什么？", "", Map.of(), tenant);
         assertEquals(QueryAgentOutcome.Status.PLAN, explicit.status());

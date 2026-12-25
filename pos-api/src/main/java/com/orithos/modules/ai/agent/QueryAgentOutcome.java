@@ -34,8 +34,18 @@ public record QueryAgentOutcome(
      * period / product?" is not treated as an unrelated first question.
      */
     public static QueryAgentOutcome clarify(String message, String missing, String tentativeIntent) {
+        return clarify(message, missing, tentativeIntent, Map.of());
+    }
+
+    /**
+     * Keep the already validated part of a tentative plan (for example
+     * limit=5) so a one-word answer to the clarification does not lose it.
+     */
+    public static QueryAgentOutcome clarify(String message, String missing, String tentativeIntent,
+                                             Map<String, String> tentativeSlots) {
         return new QueryAgentOutcome(Status.CLARIFY,
-                tentativeIntent == null ? "" : tentativeIntent, Map.of(), message, missing);
+                tentativeIntent == null ? "" : tentativeIntent,
+                tentativeSlots == null ? Map.of() : tentativeSlots, message, missing);
     }
 
     public static QueryAgentOutcome unsupported(String message, String reasonCode) {
