@@ -1,5 +1,10 @@
 # Assistant multi-question turns
 
+> This is the initial 22-case delivery and architecture record. The follow-up
+> [wording coverage inventory](ASSISTANT_MULTI_QUESTION_WORDINGS.md) expands the
+> live suite to 75 cases/store, lists the supported spoken/Traditional/English
+> variants and records the final `f79a72e4` measurements.
+
 ## Problem and observed behaviour
 
 A single user turn can contain several requests, for example:
@@ -189,7 +194,7 @@ python scripts/ai-eval/reconcile-assistant-multi-question.py \
   --env-file=.env --output=.local/ai-multi-question/run/reconciliation.json
 ```
 
-## Deployed verification
+## Initial deployed verification (superseded by the expanded pass)
 
 Functional code commit: `d73aea05`. It contains the initial implementation
 `7fb2d487`, comparison guard `0aebab88`, coordinated-clause fixes `ba9a58f3`, and
