@@ -158,6 +158,42 @@ survived the stricter gate.
 Current clean-worktree suite after the gate change: 309 suites / 1887 tests /
 0 failures / 0 errors / 4 skipped.
 
+### Clarification continuity (continued, 2026-12-25)
+
+A model clarification used to end as a generic `qa` turn: `last_intent` became
+`qa` and the next one-word answer ("前天", "Peroni") had no context. The first
+attempt at preserving it exposed an existing graph-state bug: `continuity_intent`
+was written by a node but was not declared in `PosAssistantGraphConfig`'s key
+strategy map, so the checkpoint silently dropped it. The key is now declared
+(with `report_plan_error`), and the response-slot state keeps:
+
+- the tentative registered capability (`report_top_product_revenue` or
+  `report_stock`, never an unregistered model string);
+- the already validated partial fields (for example `limit=5`);
+- a server-written `pending_clarification` marker (`time` / `product`).
+
+The planner prompt treats `pending_clarification=product|time` as a direct
+answer to the previous question rather than a new topic. The pending marker is
+server-generated and is included in the execution allowlist only so a
+deterministic follow-up can carry it until slot filling removes it.
+
+The model often asks for the period via `decision=clarify` without repeating an
+explicit ranking limit. The service now also derives that limit from the
+original question (`ReportQuestionSlots.topProductLimit`) before saving the
+pending slots. Without this, "按销售额排前五" followed by "前天" would silently
+run the default top-10 report.
+
+Live read-only verification after deployment:
+"按销售额排前五的商品是什么？" → `query_agent_clarify` asks for the period; the
+same thread reply "前天" → `report_top_product_revenue`, 5 rows, period
+2026-12-24. The stock-clarification wording is currently also affected by a
+concurrent guided-action/customer change, so that specific live path still
+needs an end-to-end recheck after the concurrent work settles.
+
+Final merged-tree suite: 312 suites / 1905 tests / 0 failures / 0 errors /
+4 skipped. This tree includes the concurrent customer-directory change that
+landed on main while this slice was being verified.
+
 ## Configuration and evaluation
 
 ```powershell
