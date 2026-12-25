@@ -105,6 +105,7 @@ public final class ReportAdhocRouter {
                     + "which products? sold (?:the )?(?:best|most)|which product sold (?:best|most)|"
                     + "what (?:product|item|products) sold (?:best|most)|what (?:were |are )?the top\\s*\\d+\\s+sellers?|"
                     + "what did we sell most|what sold (?:the )?best|what(?:'s| is)? selling best|what sells best|top[- ]selling products?"
+                    + "|(?:flew|fly|flying)\\s+off\\s+(?:the\\s+)?shelves"
                     + ").*"
     );
     /**

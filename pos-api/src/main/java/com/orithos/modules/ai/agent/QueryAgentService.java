@@ -49,7 +49,7 @@ public class QueryAgentService {
                     + "(?:top|best|best[- ]selling|number[- ]?one|no\\.?\\s*1|hottest|most\\s+popular)\\s+"
                     + "(?:product|item|sku|seller)\\b(?!s)"
                     + "|\\b(?:best[- ]?seller|top seller|number one seller|the top product)\\b"
-                    + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢|火|旺|火爆|走量|跑量)|销冠|銷冠|冠军|冠軍)).*");
+                    + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢|火|旺|火爆|走量|跑量)|卖爆|卖疯|抢疯|销冠|銷冠|冠军|冠軍)).*");
     private static final java.util.Set<String> TOP_RANKING_CAPABILITIES =
             java.util.Set.of("report_top_product", "report_top_product_revenue");
 

@@ -508,6 +508,12 @@ individual paths did not catch; these were then closed in the same slice:
   capability has its own default window), the service now executes that
   validated plan and lets the existing period resolver bind it instead of
   asking the user for a time they already gave.
+- one pass mapped the idiom `Which beers flew off the shelves on 2026-12-24?`
+  to total quantity instead of a product ranking. That English idiom now takes
+  the deterministic product-ranking route. Colloquial Chinese `卖爆/卖疯/抢疯`
+  remains on the bounded planner path (so existing agent-routing coverage is
+  preserved), and when it selects a product ranking the singular `哪款…卖爆了`
+  wording carries the one-row limit.
 
 The evidence outcome mapping also recognizes existing deterministic guard fast
 paths (`unsupported_*` → unsupported, comparison/reference/pack clarifications
