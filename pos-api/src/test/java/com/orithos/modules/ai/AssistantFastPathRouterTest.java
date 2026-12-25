@@ -104,6 +104,30 @@ class AssistantFastPathRouterTest {
         assertTrue(modalMay == null || !"report_sales".equals(modalMay.intent()));
     }
 
+    @Test
+    void salesShortcutDoesNotStealRevenueRankingsUsingTurnoverOrChineseBusinessVolume() {
+        for (String question : new String[]{
+                "Rank the top 3 products by turnover on 2026-12-24.",
+                "2026-12-24 按营业额给商品排个前三名",
+                "前天按营业额给商品排个前三名",
+                "昨天哪些商品的营业额最高？"
+        }) {
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+            assertTrue(match == null || !"report_sales".equals(match.intent()), question);
+            assertEquals("report_top_product_revenue",
+                    ReportAdhocRouter.maybeOverride(question, "unknown"), question);
+        }
+    }
+
+    @Test
+    void stockAvailabilityPhrasesAreNotSentAsPartOfTheProductName() {
+        AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(
+                "Do we have any Peroni left in stock right now?");
+        assertNotNull(match);
+        assertEquals("report_stock", match.intent());
+        assertEquals("Peroni", match.slots().get("query"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "昨天销售额如何？",

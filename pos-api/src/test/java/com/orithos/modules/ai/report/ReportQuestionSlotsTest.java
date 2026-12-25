@@ -30,6 +30,8 @@ class ReportQuestionSlotsTest {
         assertEquals(25, ReportQuestionSlots.topProductLimit("the twenty-five best-selling items"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天店里最畅销的酒是什么？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天哪款啤酒最受欢迎？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("2026-12-24 卖得最火的啤酒是哪款？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天最走量的单品是什么？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天销量冠军是哪个？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("What was the top-selling beer yesterday?"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天哪款红酒销售额最高？"));

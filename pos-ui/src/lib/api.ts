@@ -1035,6 +1035,29 @@ export interface AssistantCard {
   actionableItemCount?: number | null;
 }
 
+export interface QueryAgentEvidenceCoverage {
+  complete: boolean;
+  dataStatus: string;
+  warnings: string[];
+}
+
+/** Machine-readable evidence for an assistant result or one compound clause. */
+export interface QueryAgentEvidence {
+  schemaVersion: string;
+  outcome: "answered" | "needs_clarification" | "unsupported" | "unavailable" | "denied" | "not_applicable" | string;
+  capability?: string | null;
+  fastPathId?: string | null;
+  reportId?: number | null;
+  periodFrom?: string | null;
+  periodTo?: string | null;
+  timeZone?: string | null;
+  dataAsOf?: string | null;
+  dataSource?: string | null;
+  storeScope?: string | null;
+  rowCount?: number | null;
+  coverage?: QueryAgentEvidenceCoverage | null;
+}
+
 /** One independently answered clause of a compound user message. */
 export interface AssistantAnswerPart {
   index: number;
@@ -1057,6 +1080,8 @@ export interface AssistantAnswerPart {
   reportPeriodTo?: string | null;
   reportTimeZone?: string | null;
   reportDataStatus?: string | null;
+  /** Evidence for this clause; a compound response may have a different outcome per clause. */
+  evidence?: QueryAgentEvidence | null;
 }
 
 export interface AssistantResponse {
@@ -1089,6 +1114,8 @@ export interface AssistantResponse {
   actionPreview?: Record<string, unknown> | null;
   /** Present when one message contained multiple independently answered questions. */
   parts?: AssistantAnswerPart[] | null;
+  /** Additive evidence/coverage for the top-level result (aggregate for compound messages). */
+  evidence?: QueryAgentEvidence | null;
 }
 
 export interface AiReportSnapshot {

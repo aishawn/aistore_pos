@@ -74,6 +74,18 @@ class AssistantQuestionDecomposerTest {
     }
 
     @Test
+    void doesNotSplitAtAConjunctionThatJoinsAnAvailabilityCondition() {
+        for (String question : List.of(
+                "哪些啤酒最近 60 天一瓶都没卖出去，但还有库存？",
+                "哪些啤酒最近60天没卖出去但是还有库存？",
+                "哪些啤酒最近 60 天一瓶都没卖出去，但还有库存")) {
+            var plan = AssistantQuestionDecomposer.plan(question);
+            assertFalse(plan.compound(), question);
+            assertEquals(question.replaceAll("[?？]+$", ""), plan.questions().getFirst(), question);
+        }
+    }
+
+    @Test
     void expandsEnglishSharedTimeFrameAndNormalizesRelativeSecondDay() {
         var plan = AssistantQuestionDecomposer.plan("How much did we make yesterday and the day before?");
 

@@ -963,6 +963,16 @@ public final class AssistantFastPathRouter {
         String query = cleanQuery(value);
         if (query == null) return null;
         query = query.replaceFirst("(?i)^(?:demo|skr)\\s*(?:店|门店)(?:的)?\\s*", "").trim();
+        // The broad "do we have <thing>" pattern also accepts a trailing
+        // availability phrase. Never send "Peroni left in stock right now" to
+        // the product-name lookup as if that were the product's name.
+        for (int pass = 0; pass < 3; pass++) {
+            String before = query;
+            query = query.replaceFirst("(?i)\\s+(?:right now|currently|at present|at the moment)[?.!]*$", "").trim();
+            query = query.replaceFirst("(?i)\\s+(?:in stock|on hand|available)[?.!]*$", "").trim();
+            query = query.replaceFirst("(?i)\\s+(?:left|remaining)[?.!]*$", "").trim();
+            if (query.equals(before)) break;
+        }
         if (query.isEmpty()) return null;
         var vbCanAlias = VB_CAN_STOCK_ALIAS.matcher(query);
         if (vbCanAlias.matches()) return "VB CAN" + vbCanAlias.group(1);

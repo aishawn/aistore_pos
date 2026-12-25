@@ -61,6 +61,54 @@ class QueryAgentEvidenceTest {
                 result("qa", "query_agent_unsupported", null, "qa")).outcome());
         assertEquals("unavailable", QueryAgentEvidence.from(
                 result("report_sales", "query_agent_unavailable", "unavailable", "report_sales")).outcome());
+        assertEquals("unavailable", QueryAgentEvidence.unavailablePart().outcome());
+        assertEquals("compound_part_unavailable", QueryAgentEvidence.unavailablePart().fastPathId());
+    }
+
+    @Test
+    void compoundResponseAggregatesCompletePerPartCoverageWithoutHidingMixedOutcomes() {
+        QueryAgentEvidence first = reportSalesEvidence(1);
+        QueryAgentEvidence second = reportSalesEvidence(2);
+        AssistantResult complete = compound(List.of(part(1, first), part(2, second)));
+
+        QueryAgentEvidence aggregate = QueryAgentEvidence.from(complete);
+
+        assertEquals("answered", aggregate.outcome());
+        assertEquals("compound_questions", aggregate.fastPathId());
+        assertNull(aggregate.capability());
+        assertNull(aggregate.reportId());
+        assertEquals(3, aggregate.rowCount());
+        assertTrue(aggregate.coverage().complete());
+        assertTrue(aggregate.coverage().warnings().isEmpty());
+        assertEquals("answered", part(1, first).evidence().outcome());
+
+        QueryAgentEvidence unsupported = new QueryAgentEvidence("tool-result.v1", "unsupported",
+                null, "query_agent_unsupported", null, null, null, null, null, null,
+                null, null, null);
+        AssistantResult mixed = compound(List.of(part(1, first), part(2, unsupported)));
+        QueryAgentEvidence partial = QueryAgentEvidence.from(mixed);
+        assertEquals("answered", partial.outcome());
+        assertFalse(partial.coverage().complete());
+        assertEquals("incomplete", partial.coverage().dataStatus());
+        assertEquals(List.of("PART_2_UNSUPPORTED"), partial.coverage().warnings());
+        assertEquals(1, partial.rowCount());
+    }
+
+    @Test
+    void compoundWithNoAnsweredClauseIsNotReportedAsAnsweredOrCovered() {
+        QueryAgentEvidence unsupported = new QueryAgentEvidence("tool-result.v1", "unsupported",
+                null, "query_agent_unsupported", null, null, null, null, null, null,
+                null, null, null);
+        QueryAgentEvidence clarify = new QueryAgentEvidence("tool-result.v1", "needs_clarification",
+                "report_stock", "query_agent_clarify", null, null, null, null, null, null,
+                null, null, null);
+        AssistantResult mixed = compound(List.of(part(1, unsupported), part(2, clarify)));
+
+        QueryAgentEvidence aggregate = QueryAgentEvidence.from(mixed);
+
+        assertEquals("needs_clarification", aggregate.outcome());
+        assertNull(aggregate.coverage());
+        assertNull(aggregate.rowCount());
     }
 
     private static AssistantResult result(String intent, String fastPath, String dataStatus, String continuation) {
@@ -70,5 +118,26 @@ class QueryAgentEvidenceTest {
                 List.of(), List.of(), fastPath, "deterministic", false, "2026-12-25T00:00:00Z",
                 "native_report", "current_authenticated_store", "2026-12-24", "2026-12-24",
                 "Australia/Melbourne", dataStatus, List.of(), continuation);
+    }
+
+    private static QueryAgentEvidence reportSalesEvidence(int rows) {
+        return new QueryAgentEvidence("tool-result.v1", "answered", "report_sales", "query_agent",
+                77L, "2026-12-24", "2026-12-24", "Australia/Melbourne", "2026-12-25T00:00:00Z",
+                "native_report", "current_authenticated_store", rows,
+                new QueryAgentEvidence.Coverage(true, "available", List.of()));
+    }
+
+    private static AssistantAnswerPart part(int index, QueryAgentEvidence evidence) {
+        return new AssistantAnswerPart(index, "clause " + index, evidence.capability(), "summary",
+                "answer", Map.of(), List.of(), evidence.reportId(), null, evidence.fastPathId(),
+                "deterministic", false, false, evidence.dataAsOf(), evidence.dataSource(),
+                evidence.storeScope(), evidence.periodFrom(), evidence.periodTo(), evidence.timeZone(),
+                "available", evidence);
+    }
+
+    private static AssistantResult compound(List<AssistantAnswerPart> parts) {
+        return new AssistantResult("thread", "compound", "summary", "answer", Map.of(), null, null,
+                null, List.of(), List.of(), "compound_questions", "compound", false, null, null,
+                null, null, null, null, "incomplete", parts, null);
     }
 }

@@ -25,7 +25,7 @@ public final class ReportAdhocRouter {
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern SALES_METRIC = Pattern.compile(
-            "销售额|营业额|收入|sales|revenue|takings|profit|gross profit|毛利|利润|margin",
+            "销售额|营业额|收入|sales|revenue|takings|turnover|profit|gross profit|毛利|利润|margin",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern AVERAGE_TICKET = Pattern.compile(
@@ -40,18 +40,37 @@ public final class ReportAdhocRouter {
                     + "(?:当前|现在|目前)?(?:库存|存货)(?:一共|总共|合计|总计)?(?:有|共有)?多少(?:件|个|单位)?).*",
             Pattern.CASE_INSENSITIVE
     );
+    /**
+     * "Which products have the most stock?" asks for a stock-quantity ranking
+     * that no native report owns. It must not inherit the store-wide stock
+     * summary just because both sentences mention 库存数量 / inventory quantity.
+     */
+    private static final Pattern STOCK_QUANTITY_RANKING = Pattern.compile(
+            "(?is).*(?:(?:库存|存货|stock|inventory).*(?:最多|最高|最大|排名|排行|前\\s*\\d+|top\\s*\\d+|highest|most|largest|ranking)"
+                    + "|(?:最多|最高|最大|排名|排行|top\\s*\\d+|highest|most|largest|ranking).*(?:库存|存货|stock|inventory)).*");
+    private static final Pattern STOCK_VALUE_CONTEXT = Pattern.compile(
+            "(?i)资金|现金|金额|成本|价值|value|cash|capital|cost");
+    /** Period vocabulary used only to avoid an early revenue-ranking shortcut when time is missing. */
+    private static final Pattern REPORT_PERIOD_HINT = Pattern.compile(
+            "(?i)(?:今天|今日|昨天|昨日|前天|大前天|明天|后天|今晚|本周|这周|本星期|这个星期|上周|上星期|本月|这个月|这月|上个月|上月|今年|去年|最近|近期|过去"
+                    + "|\\d{4}\\s*[-/.年]\\s*\\d{1,2}|\\d{1,2}\\s*月\\s*\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4}"
+                    + "|(?:\\d+|[一二两三四五六七八九十]+)\\s*(?:天|日|周|星期|个月|月)(?:前|内|里)?"
+                    + "|\\b(?:today|yesterday|tomorrow|tonight|this\\s+(?:week|month|year|morning|afternoon)"
+                    + "|last\\s+(?:night|week|month|year)|past\\s+\\d+\\s+days?"
+                    + "|(?:last|past|previous)\\s+(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|thirty)\\s+(?:days?|weeks?|months?)"
+                    + "|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b)");
 
     private static final Pattern SALES_COMPARISON = Pattern.compile(
             "(?is).*(?:对比|比较|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b).*"
-                    + "(?:销售额|营业额|收入|sales|revenue|takings|profit|gross profit|毛利|利润).*"
-                    + "|.*(?:销售额|营业额|收入|sales|revenue|takings|profit|gross profit|毛利|利润).*"
+                    + "(?:销售额|营业额|收入|sales|revenue|takings|turnover|profit|gross profit|毛利|利润).*"
+                    + "|.*(?:销售额|营业额|收入|sales|revenue|takings|turnover|profit|gross profit|毛利|利润).*"
                     + "(?:对比|比较|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b).*",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern MIXED_METRICS = Pattern.compile(
-            "(?is).*(?:sales|revenue|takings|销售额|营业额|收入|profit|gross profit|毛利|利润).*"
+            "(?is).*(?:sales|revenue|takings|turnover|销售额|营业额|收入|profit|gross profit|毛利|利润).*"
                     + "(?:units|quantity|销量|件数|库存|stock).*|.*(?:units|quantity|销量|件数|库存|stock).*"
-                    + "(?:sales|revenue|takings|销售额|营业额|收入|profit|gross profit|毛利|利润).*"
+                    + "(?:sales|revenue|takings|turnover|销售额|营业额|收入|profit|gross profit|毛利|利润).*"
     );
     private static final Pattern TOP_CATEGORY_SALES = Pattern.compile(
             "(?is).*(?:哪类|哪一类|哪个品类|哪些品类|which\s+(?:product\s+)?categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)|top[- ]selling\s+categor(?:y|ies)|best[- ]selling\s+categor(?:y|ies)|categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)).*"
@@ -96,18 +115,18 @@ public final class ReportAdhocRouter {
     private static final Pattern TOP_PRODUCT_REVENUE = Pattern.compile(
             "(?is)(?!.*(?:利润|毛利|profit|margin|员工|收银员|店员|staff|employee|cashier))"
             + "(?!.*(?:哪家|哪个|哪间).{0,4}(?:门店|分店|店铺)).*"
-            + "(?:(?:销售额|销售收入|营业收入|营收|revenue).{0,20}(?:最高|最多|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|best|highest)"
+            + "(?:(?:销售额|销售收入|营业收入|营收|营业额|revenue|turnover|takings).{0,20}(?:最高|最多|最大|排行|排名|前\\s*(?:\\d+|[〇零一二两三四五六七八九十百]+)|top\\s*\\d+|best|highest)"
             // “销售额最高的品类” asks for a category aggregate, not a product
             // aggregate. There is no category-revenue template yet; do not let
             // the optional product noun below turn it into a product ranking.
             + "(?!\\s*的?\\s*(?:品类|类别|类目|分类|category|segment))"
             + ".{0,24}(?:商品|产品|单品|货|酒|啤酒|红酒|零食|饮料|products?|items?|skus?)?"
-                    + "|(?:哪款|哪个|哪些|什么).{0,10}(?:商品|产品|单品|货|酒|产品).{0,20}(?:销售额|营业收入|营收|revenue).{0,8}(?:最高|最多|最大|排行|排名)"
-                    + "|(?:top|best|highest|most).{0,24}(?:products?|items?|skus?).{0,20}(?:sales|revenue)"
+                    + "|(?:哪款|哪个|哪些|什么).{0,10}(?:商品|产品|单品|货|酒|产品).{0,20}(?:销售额|营业收入|营收|营业额|revenue|turnover|takings).{0,8}(?:最高|最多|最大|排行|排名)"
+                    + "|(?:top|best|highest|most).{0,24}(?:products?|items?|skus?).{0,20}(?:sales|revenue|turnover|takings)"
                     + "|(?:which|what)\\s+(?:(?:the\\s+)?(?:top\\s*)?(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\\s+)?"
-                    + "(?:products?|items?|skus?).{0,40}(?:highest|most|top|best).{0,20}(?:sales|revenue)"
-                    + "|(?:highest|most|top).{0,12}(?:sales|revenue).{0,20}(?:products?|items?|skus?)"
-                    + "|(?:sales|revenue).{0,12}(?:top|best|highest|ranking)).*"
+                    + "(?:products?|items?|skus?).{0,40}(?:highest|most|top|best).{0,20}(?:sales|revenue|turnover|takings)"
+                    + "|(?:highest|most|top).{0,12}(?:sales|revenue|turnover|takings).{0,20}(?:products?|items?|skus?)"
+                    + "|(?:sales|revenue|turnover|takings).{0,12}(?:top|best|highest|ranking)).*"
     );
     private static final Pattern PRODUCT_PROFIT_RANKING = Pattern.compile(
             "(?is).*(?:利润|毛利|profit|margin).*(?:最高|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|highest|most profitable).*"
@@ -120,13 +139,13 @@ public final class ReportAdhocRouter {
      */
     private static final Pattern TRAILING_REVENUE_QUALIFIER = Pattern.compile(
             "(?is)^.*?(?:(?:最畅销|最热卖|最受欢迎).{0,8}(?:商品|产品|货|酒).{0,10}"
-                    + "(?:按|以|by)\\s*(?:销售额|销售收入|营收|revenue|sales(?:\\s+value)?)(?:来)?(?:排序|计算|算|看|排名)?[?.!。！？]*$"
+                    + "(?:按|以|by)\\s*(?:销售额|销售收入|营收|营业额|revenue|turnover|takings|sales(?:\\s+value)?)(?:来)?(?:排序|计算|算|看|排名)?[?.!。！？]*$"
                     + "|(?:哪个|哪款|哪一(?:款)?|什么).{0,10}(?:商品|产品|货|酒)"
                     + ".{0,24}(?:卖得最好|卖得最多|卖得好|最畅销|最热卖|最受欢迎|销量最高|卖最多)"
-                    + ".{0,8}(?:按|以|by)\\s*(?:销售额|销售收入|营收|revenue|sales(?:\\s+value)?)"
+                    + ".{0,8}(?:按|以|by)\\s*(?:销售额|销售收入|营收|营业额|revenue|turnover|takings|sales(?:\\s+value)?)"
                     + "(?:来)?(?:排序|计算|算|看|排名)?[?.!。！？]*$)"
                     + "|^.*?\\b(?:which|what)\\s+(?:product|item).{0,24}\\b(?:sold|sells?)\\s+(?:the\\s+)?(?:most|best)\\b"
-                    + ".{0,30}\\b(?:by|in terms of)\\s+(?:sales|revenue)(?:\\s+value)?\\s*[?.!]*$");
+                    + ".{0,30}\\b(?:by|in terms of)\\s+(?:sales|revenue|turnover|takings)(?:\\s+value)?\\s*[?.!]*$");
     /**
      * "A and B — which is higher/better?" asks for a comparison the native templates do not
      * calculate. Do not let a metric token ("sales"/"销量") route it to one side's report.
@@ -230,7 +249,7 @@ public final class ReportAdhocRouter {
         if (TICKET_COUNT.matcher(q).find()) {
             return false;
         }
-        if (STOCK_SUMMARY.matcher(q).matches()) return false;
+        if (STOCK_SUMMARY.matcher(q).matches() && !isStockQuantityRanking(question)) return false;
         if (isRawSqlStatement(question)) {
             return true;
         }
@@ -313,7 +332,13 @@ public final class ReportAdhocRouter {
         }
         if (isProductRevenueRanking(question) && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {
-            return "report_top_product_revenue";
+            // A missing period must go through the classifier/query-agent
+            // clarification gate, not this deterministic shortcut. A caller
+            // that already has a classified intent is reviewing legacy output
+            // and may keep the revenue route.
+            if (intent != null || REPORT_PERIOD_HINT.matcher(question).find()) {
+                return "report_top_product_revenue";
+            }
         }
         if (DEAD_STOCK_COLLOQUIAL.matcher(q).matches() && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {
@@ -323,7 +348,7 @@ public final class ReportAdhocRouter {
                 && !isRawSqlStatement(question) && !containsSqlMutation(question) && canOverride(intent)) {
             return "report_top_product";
         }
-        if (STOCK_SUMMARY.matcher(q).matches() && canOverride(intent)) {
+        if (STOCK_SUMMARY.matcher(q).matches() && !isStockQuantityRanking(question) && canOverride(intent)) {
             return "report_stock_summary";
         }
         if (SALES_COMPARISON.matcher(q).matches() && !MIXED_METRICS.matcher(q).matches()
@@ -352,6 +377,17 @@ public final class ReportAdhocRouter {
 
     public static boolean asksForTicketCount(String question) {
         return question != null && TICKET_COUNT.matcher(question).find();
+    }
+
+    /**
+     * True for an unsupported ranking of products by on-hand stock quantity.
+     * Stock-value ranking is a different, supported report and is excluded by
+     * the value/cost vocabulary check.
+     */
+    public static boolean isStockQuantityRanking(String question) {
+        return question != null && !question.isBlank()
+                && STOCK_QUANTITY_RANKING.matcher(question).find()
+                && !STOCK_VALUE_CONTEXT.matcher(question).find();
     }
 
     /** Include completed-sale transaction counts when the user asks for sales/profit and 笔数 in one answer. */

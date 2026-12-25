@@ -11,6 +11,7 @@ import com.orithos.modules.ai.context.StoreContextPackAssembler;
 import com.orithos.modules.ai.dto.AssistantAnswerPart;
 import com.orithos.modules.ai.dto.AssistantCard;
 import com.orithos.modules.ai.dto.AssistantCardCta;
+import com.orithos.modules.ai.dto.QueryAgentEvidence;
 import com.orithos.modules.ai.dto.ReportTable;
 import com.orithos.modules.ai.dto.UiAction;
 import com.orithos.modules.ai.report.AiReportSnapshotService;
@@ -299,13 +300,13 @@ public class PosAssistantGraphService {
         );
     }
 
-    private static AssistantAnswerPart partFrom(int index, String question, AssistantResult result) {
+    static AssistantAnswerPart partFrom(int index, String question, AssistantResult result) {
         return new AssistantAnswerPart(index, question, result.intent(), result.intentSummary(),
                 result.answer(), result.slots(), result.cards(), result.reportId(), result.table(),
                 result.fastPathId(), result.source(), result.llmFallback(), false,
                 result.dataAsOf(), result.dataSource(), result.storeScope(),
                 result.reportPeriodFrom(), result.reportPeriodTo(), result.reportTimeZone(),
-                result.reportDataStatus());
+                result.reportDataStatus(), QueryAgentEvidence.from(result));
     }
 
     private static AssistantAnswerPart failedPart(int index, String question, boolean chinese) {
@@ -314,7 +315,8 @@ public class PosAssistantGraphService {
                 chinese ? "这个问题暂时无法查询，请稍后单独重试。"
                         : "This question could not be answered right now. Please try it separately in a moment.",
                 Map.of(), List.of(), null, null, "compound_part_unavailable", "unavailable",
-                false, true, null, null, null, null, null, null, "unavailable");
+                false, true, null, null, null, null, null, null, "unavailable",
+                QueryAgentEvidence.unavailablePart());
     }
 
     static String combineAnswers(List<AssistantAnswerPart> parts, boolean truncated, boolean chinese) {

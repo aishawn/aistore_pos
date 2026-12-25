@@ -180,6 +180,14 @@ public final class AssistantQuestionDecomposer {
                     + "订单(?:数|量)?|成交(?:多少笔|几笔|单数|笔数)?|交易(?:数|笔数)?|"
                     + "卖(?:了|出|掉|得|的).*?|最畅销|最热卖|最受欢迎|哪款|哪个|哪类|哪种|哪些|谁|什么|"
                     + "还有|另外|同时|顺便|然后|一共|总共|合计)");
+    /**
+     * A clause that ends in a conjunction is only half of a sentence (for
+     * example "…没卖出去，但" + "还有库存"). Splitting there loses the
+     * contrast and can turn the second half into an unrelated navigation
+     * request.
+     */
+    private static final Pattern DANGLING_CONJUNCTION = Pattern.compile(
+            "(?is)(?:以及|并且|而且|同时|但(?:是)?|不过|可是|然而|而|还有|或者|或|和|与|跟|\\b(?:and|but|or|yet|while|although|though)\\b)\\s*$");
     private static final Pattern CJK = Pattern.compile("[\\u3400-\\u9fff]");
     private static final Pattern WHITESPACE = Pattern.compile("[\\u3000\\s]+");
 
@@ -394,10 +402,16 @@ public final class AssistantQuestionDecomposer {
                 break;
             }
             String before = segment.substring(cursor, boundary).trim();
+            int connectorEnd = connectorEnd(segment, boundary);
+            if (connectorEnd > boundary && DANGLING_CONJUNCTION.matcher(cleanClause(before)).find()) {
+                // "没卖出去，但还有库存" is one availability condition. The
+                // additive-looking "还有" after 但 is not a new question.
+                searchFrom = connectorEnd;
+                continue;
+            }
             if (!before.isBlank()) {
                 parts.add(before);
             }
-            int connectorEnd = connectorEnd(segment, boundary);
             if (connectorEnd <= boundary) {
                 break;
             }
@@ -537,7 +551,8 @@ public final class AssistantQuestionDecomposer {
                 continue;
             }
             String left = cleanClause(segment.substring(start, i));
-            if (left.isBlank() || !looksAnalytical(left) || !SPOKEN_QUESTION_END.matcher(left).find()) {
+            if (left.isBlank() || DANGLING_CONJUNCTION.matcher(left).find()
+                    || !looksAnalytical(left) || !SPOKEN_QUESTION_END.matcher(left).find()) {
                 continue;
             }
             String right = cleanClause(segment.substring(i));

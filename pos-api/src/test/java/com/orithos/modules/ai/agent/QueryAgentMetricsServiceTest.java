@@ -6,6 +6,7 @@ import org.springframework.data.redis.core.HashOperations;
 import org.springframework.data.redis.core.ListOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -20,6 +21,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -83,6 +85,8 @@ class QueryAgentMetricsServiceTest {
         stored.put("plannerLatencyMsSum", "500");
         stored.put("promptTokens", "1000");
         stored.put("completionTokens", "80");
+        stored.put("plannerCostNanousd", "312000");
+        stored.put("costedPlannerCalls", "1");
         when(hash.entries(key)).thenReturn(stored);
         when(list.range(latencyKey, 0, -1)).thenReturn(List.of("100", "200", "300", "400", "500"));
 
@@ -100,6 +104,11 @@ class QueryAgentMetricsServiceTest {
         assertEquals(1000, response.promptTokens());
         assertEquals(80, response.completionTokens());
         assertEquals(250.0, response.averagePlannerLatencyMs());
+        assertEquals(0, new BigDecimal("0.000312").compareTo(response.providerReportedCostUsd()));
+        assertEquals(1, response.costedPlannerCalls());
+        assertEquals(0, new BigDecimal("0.000312").compareTo(
+                response.daily().getFirst().providerReportedCostUsd()));
+        assertEquals(1, response.daily().getFirst().costedPlannerCalls());
         assertEquals(Map.of("PLAN", 1L, "CLARIFY", 1L), response.daily().getFirst().outcomes());
         assertEquals(2L, response.daily().getFirst().capabilities().get("report_sales"));
         assertEquals(1L, response.daily().getFirst().reasons().get("time"));
@@ -119,6 +128,45 @@ class QueryAgentMetricsServiceTest {
         verify(hash).increment(key, "plannerLatencyMsSum", 482L);
         verify(hash).increment(key, "promptTokens", 1742L);
         verify(hash).increment(key, "completionTokens", 40L);
+        verify(hash, never()).increment(eq(key), eq("plannerCostNanousd"), anyLong());
+        verify(hash, never()).increment(eq(key), eq("costedPlannerCalls"), anyLong());
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void recordsProviderReportedGenerationCostInExactNanodollars() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        HashOperations hash = mock(HashOperations.class);
+        doReturn(hash).when(redis).opsForHash();
+        String key = "ai:query-agent:stats:55:" + LocalDate.now(ZoneOffset.UTC);
+
+        new QueryAgentMetricsService(redis).recordPlannerUsage(
+                TENANT, 1742, 40, 482, new BigDecimal("0.000123456"));
+
+        verify(hash).increment(key, "plannerCostNanousd", 123456L);
+        verify(hash).increment(key, "costedPlannerCalls", 1L);
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void negativeMalformedCostDoesNotBecomeARefundOrFabricatedZero() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        HashOperations hash = mock(HashOperations.class);
+        doReturn(hash).when(redis).opsForHash();
+        String key = "ai:query-agent:stats:55:" + LocalDate.now(ZoneOffset.UTC);
+
+        new QueryAgentMetricsService(redis).recordPlannerUsage(
+                TENANT, 1742, 40, 482, new BigDecimal("-0.01"));
+
+        verify(hash, never()).increment(eq(key), eq("plannerCostNanousd"), anyLong());
+        verify(hash, never()).increment(eq(key), eq("costedPlannerCalls"), anyLong());
+    }
+
+    @Test
+    void costStaysNullWhenNoProviderChargeWasRecorded() {
+        assertEquals(null, QueryAgentMetricsService.providerReportedCostUsd(0, 0));
+        assertEquals(0, new BigDecimal("0.000000312").compareTo(
+                QueryAgentMetricsService.providerReportedCostUsd(312, 1)));
     }
 
     @Test

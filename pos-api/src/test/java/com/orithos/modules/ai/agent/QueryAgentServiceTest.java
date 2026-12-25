@@ -233,6 +233,43 @@ class QueryAgentServiceTest {
     }
 
     @Test
+    void explicitStockValueLimitIsRejectedInsteadOfSilentlyShowingTheFixedTopEight() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_stock_value", null, null,
+                        null, null, null, null, null)));
+
+        QueryAgentOutcome limited = service.evaluate("库存资金占用前五的商品是哪几个？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, limited.status());
+        assertEquals("LIMIT_NOT_SUPPORTED", limited.reasonCode());
+        assertTrue(limited.message().contains("固定展示前 8"));
+        assertTrue(limited.slots().isEmpty());
+
+        QueryAgentOutcome fixed = service.evaluate("库存资金占用最高的商品有哪些？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.PLAN, fixed.status());
+        assertEquals("report_stock_value", fixed.intent());
+    }
+
+    @Test
+    void stockQuantityRankingIsNotAnsweredWithTheStorewideStockSummary() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_stock_summary", null, null,
+                        null, null, null, null, null)));
+
+        QueryAgentOutcome ranking = service.evaluate(
+                "现在库存数量最多的 10 个商品是什么？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, ranking.status());
+        assertEquals("UNSUPPORTED_STOCK_RANKING", ranking.reasonCode());
+        assertTrue(ranking.message().contains("库存排行"));
+        assertTrue(ranking.slots().isEmpty());
+
+        QueryAgentOutcome summary = service.evaluate("现在库存一共有多少件？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.PLAN, summary.status());
+        assertEquals("report_stock_summary", summary.intent());
+    }
+
+    @Test
     void singularTopQuestionIsNotWidenedToTenByAModelLimitHint() {
         when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_top_product", "2026-12-24", "2026-12-24",
@@ -243,6 +280,11 @@ class QueryAgentServiceTest {
         assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
         assertEquals("report_top_product", outcome.intent());
         assertEquals("1", outcome.slots().get("limit"));
+
+        QueryAgentOutcome colloquial = service.evaluate(
+                "2026-12-24 哪款啤酒卖得最火？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.PLAN, colloquial.status());
+        assertEquals("1", colloquial.slots().get("limit"));
     }
 
     @Test

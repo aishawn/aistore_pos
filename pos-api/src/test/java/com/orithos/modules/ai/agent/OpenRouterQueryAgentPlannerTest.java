@@ -7,6 +7,7 @@ import com.orithos.modules.ai.routing.FastIntentProperties;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -17,6 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -246,5 +248,16 @@ class OpenRouterQueryAgentPlannerTest {
 
         assertEquals("TIME_BUDGET", exhausted.reasonCode());
         verifyNoInteractions(budget);
+    }
+
+    @Test
+    void readsOnlyActualNonNegativeProviderCostWithoutGuessingFromPrices() throws Exception {
+        assertEquals(0, new BigDecimal("0.000123456").compareTo(
+                OpenRouterQueryAgentPlanner.reportedCostUsd(JSON.readTree("{\"cost\":0.000123456}"))));
+        assertEquals(0, BigDecimal.ZERO.compareTo(
+                OpenRouterQueryAgentPlanner.reportedCostUsd(JSON.readTree("{\"cost\":0}"))));
+        assertNull(OpenRouterQueryAgentPlanner.reportedCostUsd(JSON.readTree("{}")));
+        assertNull(OpenRouterQueryAgentPlanner.reportedCostUsd(JSON.readTree("{\"cost\":-0.1}")));
+        assertNull(OpenRouterQueryAgentPlanner.reportedCostUsd(JSON.readTree("{\"cost\":\"0.1\"}")));
     }
 }

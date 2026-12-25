@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ReportAdhocRouterTest {
@@ -296,5 +297,48 @@ class ReportAdhocRouterTest {
         }
         assertFalse(ReportAdhocRouter.hasTrailingRevenueQualifier("昨天哪个商品卖得最好？"));
         assertFalse(ReportAdhocRouter.hasTrailingRevenueQualifier("昨天哪个商品卖得最好？另外昨天营业额多少？"));
+    }
+
+    @Test
+    void turnoverAndChineseBusinessVolumeAreSalesValueInProductRankings() {
+        for (String question : new String[]{
+                "Rank the top 3 products by turnover on 2026-12-24.",
+                "Top 5 products by takings yesterday",
+                "2026-12-24 按营业额给商品排个前三名",
+                "昨天哪些商品的营业额最高？",
+                "昨天哪些商品的营业收入最多？"
+        }) {
+            assertTrue(ReportAdhocRouter.isProductRevenueRanking(question), question);
+            assertEquals("report_top_product_revenue",
+                    ReportAdhocRouter.maybeOverride(question, "unknown"), question);
+        }
+        assertFalse(ReportAdhocRouter.isProductRevenueRanking("What was our turnover yesterday?"));
+        assertFalse(ReportAdhocRouter.isProductRevenueRanking("这个月营业额是多少？"));
+        assertNull(ReportAdhocRouter.maybeOverride("按销售额排前五的商品是什么？", null),
+                "missing period must reach the query-agent clarification gate");
+        assertNull(ReportAdhocRouter.maybeOverride("哪些商品的营业额最高？", null),
+                "missing period must not invoke the deterministic revenue shortcut");
+    }
+
+    @Test
+    void stockQuantityRankingDoesNotInheritTheStorewideStockSummary() {
+        for (String question : new String[]{
+                "现在库存数量最多的 10 个商品是什么？",
+                "哪些商品库存件数最高？",
+                "Which products have the most stock on hand?"
+        }) {
+            assertTrue(ReportAdhocRouter.isStockQuantityRanking(question), question);
+            assertFalse("report_stock_summary".equals(
+                    ReportAdhocRouter.maybeOverride(question, "unknown")), question);
+        }
+        for (String question : new String[]{
+                "现在库存资金占用最高的商品有哪些？",
+                "库存一共有多少件？",
+                "How many units are in stock altogether?"
+        }) {
+            assertFalse(ReportAdhocRouter.isStockQuantityRanking(question), question);
+        }
+        assertEquals("report_stock_summary",
+                ReportAdhocRouter.maybeOverride("现在库存数量一共有多少件？", "unknown"));
     }
 }

@@ -49,8 +49,26 @@ public record AssistantAnswerPart(
         @Schema(description = "Timezone used by this clause's report period.")
         String reportTimeZone,
         @Schema(description = "Data status for this clause.")
-        String reportDataStatus
+        String reportDataStatus,
+        @Schema(description = "Structured evidence/coverage envelope for this clause.")
+        QueryAgentEvidence evidence
 ) {
+    /**
+     * Compatibility constructor for callers that do not populate the additive
+     * per-clause evidence envelope.
+     */
+    public AssistantAnswerPart(
+            int index, String question, String intent, String intentSummary, String answer,
+            Map<String, String> slots, List<AssistantCard> cards, Long reportId,
+            ReportTable table, String fastPathId, String source, boolean llmFallback,
+            boolean failed, String dataAsOf, String dataSource, String storeScope,
+            String reportPeriodFrom, String reportPeriodTo, String reportTimeZone,
+            String reportDataStatus) {
+        this(index, question, intent, intentSummary, answer, slots, cards, reportId, table,
+                fastPathId, source, llmFallback, failed, dataAsOf, dataSource, storeScope,
+                reportPeriodFrom, reportPeriodTo, reportTimeZone, reportDataStatus, null);
+    }
+
     public AssistantAnswerPart {
         slots = slots == null ? Map.of() : Map.copyOf(slots);
         cards = cards == null ? List.of() : List.copyOf(cards);

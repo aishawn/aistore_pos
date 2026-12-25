@@ -393,3 +393,81 @@ Key files:
 
 Evidence is written only under ignored `.local/query-agent-eval/` and the
 deployed `/api/public/version` runtime identity is checked separately.
+
+### Per-part evidence, provider-reported cost, and natural-phrasing fixes (continued, 2026-12-26)
+
+#### Per-clause evidence envelope
+
+Compound responses now carry one `tool-result.v1` evidence envelope on each
+`parts[i].evidence`, using the same structure as a single-question response.
+A clause that fails in isolation has `outcome=unavailable` and
+`fastPathId=compound_part_unavailable`.
+
+The top-level compound `evidence` is a coarse aggregate and does not replace
+the per-clause data:
+
+- `outcome=answered` means at least one clause answered; when no clause
+  answered, the first applicable outcome in the order `needs_clarification`,
+  `unavailable`, `unsupported`, `denied`, `not_applicable` is used.
+- `capability` and `reportId` stay null because a compound answer may span
+  different reports. `rowCount` is the sum of known answered-clause row counts.
+- Top-level `coverage` exists only when at least one clause answered. It is
+  complete only when every clause answered with complete per-clause coverage;
+  otherwise it is `incomplete` with stable warnings such as
+  `PART_2_UNSUPPORTED`, `PART_2_NEEDS_CLARIFICATION`, or
+  `PART_1_REPORT_DATA_INCOMPLETE`.
+
+`AssistantAnswerPart` keeps its previous constructor for compatibility. The
+TypeScript `AssistantAnswerPart`, `AssistantResponse` and new
+`QueryAgentEvidence` interfaces mirror the additive JSON fields.
+
+#### Provider-reported cost
+
+The planner reads OpenRouter's actual `usage.cost` from the same response that
+provides token usage. No model price is hard-coded. Costs are accumulated in
+integer nanodollars in the existing Redis hash and surfaced as
+`providerReportedCostUsd` and `costedPlannerCalls` in both the window and daily
+metrics. A missing/negative/malformed cost is `null`/uncounted, never a
+guessed price or fabricated zero. This is the charge reported for successful
+planner calls only; it is not an invoice and does not cover failed upstream
+attempts that did not return usage.
+
+#### Web-discovered wording gaps fixed
+
+A Web UI regression on 2026-12-26 exercised 44 independent natural questions
+plus follow-up sequences before the fixes. The failed or misleading cases and
+their bounded fixes were:
+
+- sales-value ranking synonyms: `turnover`, `takings`, `营业额` were missing
+  from the product-revenue route, so some were answered as unit rankings or a
+  storewide sales total. They now route to `report_top_product_revenue` only
+  when a period is present; a missing period still reaches clarification
+  rather than defaulting to today.
+- Chinese numerals in revenue rankings (`营业额前三名`) are now recognized.
+- `哪款…卖得最火` / `最走量` now resolve to one top result, just like the
+  existing `最畅销` / `best-selling` synonyms.
+- `Peroni left in stock right now` was sent as the literal product name by the
+  stock fast path, producing "No matching stock found". Availability/time
+  tails are stripped before lookup, so the lookup uses `Peroni`.
+- "哪些啤酒最近 60 天没卖出去，但还有库存" was split into two questions at
+  the additive connector inside the contrast ("但 + 还有"). A clause ending in
+  a conjunction is no longer treated as a complete split point.
+- category-filtered quantity answers called the category a single product
+  (`商品「beer」`). The renderer now says `「beer」类商品` / `products in the
+  "beer" category`, while still naming a real product as before.
+- a request for a custom stock-value count (`库存资金占用前五`) was answered
+  with the fixed top eight. It is now refused with
+  `LIMIT_NOT_SUPPORTED` and directed to the fixed report wording.
+- an unsupported stock-quantity ranking (`库存数量最多的 10 个商品`) was
+  mistaken for the storewide stock summary. It now reaches the query agent and
+  is refused with `UNSUPPORTED_STOCK_RANKING`, not replaced by a different
+  metric.
+
+Storewide gross profit in `report_sales` remains supported (the sales answer
+includes gross profit); product-level profit ranking remains unsupported.
+The question map and accepted/refused phrasing categories are recorded in
+`docs/ai/QUERY_AGENT_QUESTION_PLAYBOOK.md`.
+
+Verification after these changes: **321 suites / 1977 tests / 0 failures /
+0 errors / 4 skipped** in the merged snapshot, and the frontend TypeScript
+`tsc --noEmit` check passed.

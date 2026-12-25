@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -91,7 +92,7 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                - “How many transactions/orders/tickets?”（有期间上下文时）选 report_aov。
                - “bottles/cans/cases/packs/units/件/瓶/罐/盒”是计数单位，不是商品名称；
                  例如 “How many bottles of wine did we sell yesterday?” → report_qty，category=wine，query=null。
-               - 单数第一名的说法（“最搶手”“最畅销”“卖得最好”“which product sold best”“best seller”）→
+               - 单数第一名的说法（“最搶手”“最畅销”“卖得最好”“最火”“最走量”“which product sold best”“best seller”）→
                  limit="1"；用户明确说“前五/前 10/top 5/five”才填该数字；未说数量且不是单数最好时 limit=null。
                - “库存值”“库存价值”“库存资金占用”“inventory value” → report_stock_value；
                  其中“前 N 个库存值”不代表支持自定义 N（该报表固定最多 8 个）。
@@ -209,11 +210,12 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
             JsonNode usage = objectMapper.readTree(response.body()).path("usage");
             int promptTokens = usage.path("prompt_tokens").asInt(-1);
             int completionTokens = usage.path("completion_tokens").asInt(-1);
+            BigDecimal costUsd = reportedCostUsd(usage);
             long latencyMs = elapsedMs(startedNanos);
-            log.info("Query agent planner outcome=ok latencyMs={} promptTokens={} completionTokens={} vendorId={} outletId={}",
-                    latencyMs, promptTokens, completionTokens, tenant.vendorId(), tenant.outletId());
+            log.info("Query agent planner outcome=ok latencyMs={} promptTokens={} completionTokens={} providerCostUsd={} vendorId={} outletId={}",
+                    latencyMs, promptTokens, completionTokens, costUsd, tenant.vendorId(), tenant.outletId());
             if (metrics != null) {
-                metrics.recordPlannerUsage(tenant, promptTokens, completionTokens, latencyMs);
+                metrics.recordPlannerUsage(tenant, promptTokens, completionTokens, latencyMs, costUsd);
             }
             return decision;
         } catch (InterruptedException interrupted) {
@@ -308,6 +310,18 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
         } catch (Exception malformed) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * OpenRouter includes the actual charge for this generation in usage.cost.
+     * Missing or malformed values stay unknown; they never become a guessed USD
+     * amount from hard-coded model prices.
+     */
+    static BigDecimal reportedCostUsd(JsonNode usage) {
+        JsonNode value = usage == null ? null : usage.get("cost");
+        if (value == null || !value.isNumber()) return null;
+        BigDecimal cost = value.decimalValue();
+        return cost.signum() < 0 ? null : cost;
     }
 
     private static String textParts(JsonNode contentNode) {

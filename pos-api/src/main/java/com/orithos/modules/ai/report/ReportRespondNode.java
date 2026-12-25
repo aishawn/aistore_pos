@@ -152,7 +152,7 @@ public class ReportRespondNode implements NodeAction {
                     slots.get("category"));
             case "report_stock_value" -> formatStockValue(rows, chinese);
             case "report_qty" -> formatQuantitySeries(
-                    rows, from, to, firstNonBlank(slots.get("product_name"), slots.get("category")), chinese);
+                    rows, from, to, slots.get("product_name"), slots.get("category"), chinese);
             case "report_top_category" -> formatTopCategories(rows, from, to, chinese);
             case "report_top_product" -> formatTopProducts(rows, from, to, slots, chinese, question);
             case "report_top_product_revenue" ->
@@ -382,7 +382,7 @@ public class ReportRespondNode implements NodeAction {
     }
 
     private String formatQuantitySeries(List<Map<String, Object>> rows, String from, String to,
-                                        String productName, boolean chinese) {
+                                        String productName, String category, boolean chinese) {
         BigDecimal total = BigDecimal.ZERO;
         for (Map<String, Object> row : rows) {
             total = total.add(ReportQueryService.toDecimal(row.get("qty")));
@@ -394,6 +394,17 @@ public class ReportRespondNode implements NodeAction {
                             + total.stripTrailingZeros().toPlainString() + " 件（"
                             + days + " 个有销售记录的日期）。数据来源：Orithos POS 报表。"
                     : "Product \"" + productName + "\" sold "
+                            + total.stripTrailingZeros().toPlainString() + " units for "
+                            + rangeText(from, to) + " (" + days + (days == 1
+                            ? " day with sales). Source: Orithos POS report."
+                            : " days with sales). Source: Orithos POS report.");
+        }
+        if (category != null && !category.isBlank()) {
+            return chinese
+                    ? rangeText(from, to, true) + "「" + category + "」类商品售出 "
+                            + total.stripTrailingZeros().toPlainString() + " 件（"
+                            + days + " 个有销售记录的日期）。数据来源：Orithos POS 报表。"
+                    : "Products in the \"" + category + "\" category sold "
                             + total.stripTrailingZeros().toPlainString() + " units for "
                             + rangeText(from, to) + " (" + days + (days == 1
                             ? " day with sales). Source: Orithos POS report."

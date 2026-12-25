@@ -2,6 +2,7 @@ package com.orithos.modules.ai.agent;
 
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.gateway.AiTenantContext;
+import com.orithos.modules.ai.report.ReportAdhocRouter;
 import com.orithos.modules.ai.report.ReportQuestionSlots;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,12 +32,21 @@ public class QueryAgentService {
     private static final Pattern OUT_OF_STOCK_COUNT = Pattern.compile(
             "(?is).*(?:没库存|没有库存|零库存|无库存|缺货(?:商品|的)?|售罄"
                     + "|out\\s+of\\s+stock|zero\\s+stock|no\\s+stock|stock\\s*out|stockout).*");
+    private static final Pattern STOCK_VALUE_TERM = Pattern.compile(
+            "(?is)(?:库存|存货).{0,12}(?:资金占用|占用资金|成本价值|价值|金额|值)"
+                    + "|\\b(?:inventory|stock)\\s+(?:value|cash|capital)\\b"
+                    + "|\\bcash\\s+tied\\s+up\\s+in\\s+(?:inventory|stock)\\b");
+    private static final Pattern EXPLICIT_STOCK_LIMIT = Pattern.compile(
+            "(?is)(?:前\\s*(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:\\s*(?:名|个|款|件|位))?"
+                    + "|\\btop\\s*\\d+"
+                    + "|\\b(?:\\d+|[一二两三四五六七八九十]+)\\s+(?:products?|items?|skus?)"
+                    + "|(?:\\d+|[一二两三四五六七八九十]+)\\s*(?:个|款|件|名)\\s*(?:商品|产品|单品|products?|items?))");
     private static final Pattern SINGULAR_TOP_QUESTION = Pattern.compile(
             "(?is).*(?:\\b(?:which|what)\\s+(?:was|is|were|are)?\\s*(?:the\\s+)?"
                     + "(?:top|best|best[- ]selling|number[- ]?one|no\\.?\\s*1|hottest|most\\s+popular)\\s+"
                     + "(?:product|item|sku|seller)\\b(?!s)"
                     + "|\\b(?:best[- ]?seller|top seller|number one seller|the top product)\\b"
-                    + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢)|销冠|銷冠|冠军|冠軍)).*");
+                    + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢|火|旺|火爆|走量|跑量)|销冠|銷冠|冠军|冠軍)).*");
     private static final java.util.Set<String> TOP_RANKING_CAPABILITIES =
             java.util.Set.of("report_top_product", "report_top_product_revenue");
 
@@ -171,6 +181,16 @@ public class QueryAgentService {
                     return QueryAgentOutcome.unsupported(
                             unsupportedMessage(question, "UNSUPPORTED_METRIC"), "UNSUPPORTED_METRIC");
                 }
+                if ("report_stock_summary".equals(validation.capability())
+                        && ReportAdhocRouter.isStockQuantityRanking(question)) {
+                    return QueryAgentOutcome.unsupported(
+                            unsupportedMessage(question, "UNSUPPORTED_STOCK_RANKING"), "UNSUPPORTED_STOCK_RANKING");
+                }
+                if ("report_stock_value".equals(validation.capability())
+                        && asksForStockValueLimit(question)) {
+                    return QueryAgentOutcome.unsupported(
+                            unsupportedMessage(question, "LIMIT_NOT_SUPPORTED"), "LIMIT_NOT_SUPPORTED");
+                }
                 Map<String, String> effectiveSlots = countUnitIsNotAProduct(
                         validation, question);
                 if (TOP_RANKING_CAPABILITIES.contains(validation.capability())
@@ -269,12 +289,27 @@ public class QueryAgentService {
         return Map.copyOf(slots);
     }
 
+    private static boolean asksForStockValueLimit(String question) {
+        return question != null && STOCK_VALUE_TERM.matcher(question).find()
+                && EXPLICIT_STOCK_LIMIT.matcher(question).find();
+    }
+
     static String unsupportedMessage(String question, String reasonCode) {
         boolean chinese = AssistantResponseLanguage.isChinese(question);
         if ("FILTER_NOT_SUPPORTED".equals(reasonCode)) {
             return chinese
                     ? "这个报表不支持你提到的筛选条件；我不会去掉条件后用其他范围的数据回答。请换一个查询条件或查看对应报表。"
                     : "That report does not support the filter you asked for. I will not remove the filter and answer with a different scope; try another query or open the relevant report.";
+        }
+        if ("LIMIT_NOT_SUPPORTED".equals(reasonCode)) {
+            return chinese
+                    ? "库存资金占用报表固定展示前 8 个商品，不支持自定义前几名。可以问“库存资金占用最高的商品有哪些”查看固定的前 8 个结果。"
+                    : "The inventory cash-usage report always shows the top eight products and does not accept a custom limit. Ask which products tie up the most inventory cash to see the fixed top eight.";
+        }
+        if ("UNSUPPORTED_STOCK_RANKING".equals(reasonCode)) {
+            return chinese
+                    ? "目前没有按当前库存件数给商品排行的报表，也不会把全店库存概况当作库存排行。可以查具体商品的库存、全店库存概况、库存资金占用或滞销商品。"
+                    : "There is no report that ranks products by current stock quantity, and I will not substitute the storewide stock summary. You can check a specific product, the storewide summary, inventory value, or dead stock.";
         }
         return chinese
                 ? "这个分析目前不在受支持的只读报表能力中，我不会改用其他指标或排行榜来代替。可以继续查销售额、销量、平均客单价、商品排行、库存或滞销。"

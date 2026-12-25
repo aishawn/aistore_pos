@@ -348,6 +348,34 @@ class ReportRespondNodeTest {
     }
 
     @Test
+    void categoryQuantitySummaryNamesTheCategoryScopeInsteadOfCallingItAProduct() {
+        OverAllState state = state("", List.of(Map.of("date", "2026-12-24", "qty", 852)),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("2026-12-24 啤酒一共卖了多少瓶？"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-24", "to", "2026-12-24", "category", "beer")));
+
+        assertEquals("2026-12-24「beer」类商品售出 852 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
+    void englishCategoryQuantitySummaryUsesCategoryWording() {
+        OverAllState state = state("", List.of(Map.of("date", "2026-12-24", "qty", 852)),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+        when(state.value("question", String.class)).thenReturn(Optional.of(
+                "How many cans of beer did we sell on 2026-12-24?"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-24", "to", "2026-12-24", "category", "beer")));
+
+        assertEquals("Products in the \"beer\" category sold 852 units for 2026-12-24 "
+                        + "(1 day with sales). Source: Orithos POS report.",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
     void missingProductSalesDetailIsNotReportedAsZeroOrMissingProduct() {
         OverAllState state = state("", List.of(), "2026-12-03", "2026-12-03");
         when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));

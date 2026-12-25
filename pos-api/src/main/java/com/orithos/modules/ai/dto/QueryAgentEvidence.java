@@ -9,9 +9,16 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Additive, machine-readable evidence envelope for a single assistant result.
+ * Additive, machine-readable evidence envelope for an assistant result.
  * It describes what produced the answer and how complete the underlying data
  * is; it does not contain a new copy of the numeric table or any private data.
+ *
+ * <p>Single-question responses describe their one tool result. A compound
+ * response carries one envelope per {@code parts[i].evidence}; its top-level
+ * envelope is a coarse aggregate: {@code answered} means at least one clause
+ * answered, and its coverage is complete only when every clause answered
+ * completely. Callers that need the precise per-clause outcome must inspect
+ * the parts.</p>
  */
 public record QueryAgentEvidence(
         @Schema(description = "Version of this evidence envelope.", example = "tool-result.v1")
@@ -51,6 +58,9 @@ public record QueryAgentEvidence(
     public static QueryAgentEvidence from(PosAssistantGraphService.AssistantResult result) {
         String intent = result.intent() == null ? "" : result.intent().trim();
         String fastPath = result.fastPathId() == null ? "" : result.fastPathId().trim();
+        if ("compound_questions".equals(fastPath) && result.parts() != null && !result.parts().isEmpty()) {
+            return fromCompound(result, fastPath);
+        }
         String continuation = result.continuityIntent() == null ? "" : result.continuityIntent().trim();
         String capability = isReportCapability(intent) ? intent
                 : (isReportCapability(continuation) ? continuation : null);
@@ -72,11 +82,102 @@ public record QueryAgentEvidence(
                 emptyToNull(result.dataSource()), emptyToNull(result.storeScope()), rows, coverage);
     }
 
+    /** Evidence for a compound clause whose isolated execution failed. */
+    public static QueryAgentEvidence unavailablePart() {
+        return new QueryAgentEvidence(SCHEMA_VERSION, "unavailable", null, "compound_part_unavailable",
+                null, null, null, null, null, null, null, null, null);
+    }
+
+    /**
+     * Coarse aggregate for a compound response. Per-part envelopes remain the
+     * source of truth; this lets a consumer distinguish a fully complete
+     * multi-question answer from a partial one without reading every part.
+     */
+    private static QueryAgentEvidence fromCompound(PosAssistantGraphService.AssistantResult result, String fastPath) {
+        List<AssistantAnswerPart> parts = result.parts();
+        List<String> partOutcomes = parts.stream().map(QueryAgentEvidence::outcomeOf).toList();
+        int answered = (int) partOutcomes.stream().filter("answered"::equals).count();
+        String outcome;
+        if (answered > 0) {
+            outcome = "answered";
+        } else if (partOutcomes.contains("needs_clarification")) {
+            outcome = "needs_clarification";
+        } else if (partOutcomes.contains("unavailable")) {
+            outcome = "unavailable";
+        } else if (partOutcomes.contains("unsupported")) {
+            outcome = "unsupported";
+        } else if (partOutcomes.contains("denied")) {
+            outcome = "denied";
+        } else {
+            outcome = "not_applicable";
+        }
+
+        Coverage coverage = null;
+        Integer rowCount = null;
+        if (answered > 0) {
+            boolean complete = answered == parts.size();
+            List<String> warnings = new ArrayList<>();
+            int rows = 0;
+            boolean anyRowCountKnown = false;
+            for (int i = 0; i < parts.size(); i++) {
+                QueryAgentEvidence partEvidence = parts.get(i).evidence();
+                String partOutcome = partOutcomes.get(i);
+                String prefix = "PART_" + (i + 1) + "_";
+                if ("answered".equals(partOutcome)) {
+                    if (partEvidence == null) {
+                        complete = false;
+                        warnings.add(prefix + "EVIDENCE_MISSING");
+                    } else {
+                        if (partEvidence.coverage() == null) {
+                            complete = false;
+                            warnings.add(prefix + "COVERAGE_MISSING");
+                        } else if (!partEvidence.coverage().complete()) {
+                            complete = false;
+                            for (String warning : partEvidence.coverage().warnings()) {
+                                warnings.add(prefix + warning);
+                            }
+                        }
+                        if (partEvidence.rowCount() == null) {
+                            complete = false;
+                            warnings.add(prefix + "ROW_COUNT_MISSING");
+                        } else {
+                            rows += partEvidence.rowCount();
+                            anyRowCountKnown = true;
+                        }
+                    }
+                } else {
+                    complete = false;
+                    warnings.add(prefix + partOutcome.toUpperCase(Locale.ROOT));
+                }
+            }
+            coverage = new Coverage(complete, complete ? "available" : "incomplete", warnings);
+            rowCount = anyRowCountKnown ? rows : null;
+        }
+
+        // A compound response spans at least two clause results, so there is no
+        // single report id or capability to attribute to the top-level envelope.
+        return new QueryAgentEvidence(SCHEMA_VERSION, outcome, null, fastPath, null,
+                emptyToNull(result.reportPeriodFrom()), emptyToNull(result.reportPeriodTo()),
+                emptyToNull(result.reportTimeZone()), emptyToNull(result.dataAsOf()),
+                emptyToNull(result.dataSource()), emptyToNull(result.storeScope()), rowCount, coverage);
+    }
+
+    private static String outcomeOf(AssistantAnswerPart part) {
+        QueryAgentEvidence evidence = part.evidence();
+        if (evidence != null && evidence.outcome() != null) {
+            return evidence.outcome();
+        }
+        if (part.failed()) return "unavailable";
+        return outcome(part.intent() == null ? "" : part.intent(),
+                part.fastPathId() == null ? "" : part.fastPathId(), part.reportDataStatus());
+    }
+
     private static String outcome(String intent, String fastPathId, String dataStatus) {
         if ("query_agent_clarify".equals(fastPathId)) return "needs_clarification";
         if ("query_agent_unsupported".equals(fastPathId) || "report_plan_rejected".equals(fastPathId)
                 || "report_adhoc".equals(intent)) return "unsupported";
-        if ("query_agent_unavailable".equals(fastPathId) || "unavailable".equalsIgnoreCase(dataStatus)) {
+        if ("query_agent_unavailable".equals(fastPathId) || "compound_part_unavailable".equals(fastPathId)
+                || "unavailable".equalsIgnoreCase(dataStatus)) {
             return "unavailable";
         }
         if ("query_agent".equals(fastPathId) || ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)) {

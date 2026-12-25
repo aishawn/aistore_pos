@@ -6,6 +6,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -28,6 +30,7 @@ public class QueryAgentMetricsService {
     private static final String PREFIX = "ai:query-agent:stats:";
     private static final String LATENCY_PREFIX = "ai:query-agent:latency:";
     private static final long MAX_LATENCY_SAMPLES = 5000;
+    private static final int NANOUS_DIGITS = 9;
 
     private final StringRedisTemplate redis;
 
@@ -62,6 +65,17 @@ public class QueryAgentMetricsService {
      */
     public void recordPlannerUsage(AiTenantContext tenant, int promptTokens, int completionTokens,
                                    long latencyMs) {
+        recordPlannerUsage(tenant, promptTokens, completionTokens, latencyMs, null);
+    }
+
+    /**
+     * Records the successful provider call plus the exact generation charge
+     * reported by OpenRouter, when present. Costs are stored as integer
+     * nanodollars so Redis counters stay exact; an unreported cost stays
+     * unknown rather than becoming zero.
+     */
+    public void recordPlannerUsage(AiTenantContext tenant, int promptTokens, int completionTokens,
+                                   long latencyMs, BigDecimal providerReportedCostUsd) {
         if (tenant == null) return;
         try {
             String key = key(tenant.vendorId(), LocalDate.now(ZoneOffset.UTC));
@@ -69,6 +83,11 @@ public class QueryAgentMetricsService {
             increment(key, "plannerLatencyMsSum", Math.max(0, latencyMs));
             if (promptTokens >= 0) increment(key, "promptTokens", promptTokens);
             if (completionTokens >= 0) increment(key, "completionTokens", completionTokens);
+            Long costNanousd = nanousd(providerReportedCostUsd);
+            if (costNanousd != null) {
+                increment(key, "plannerCostNanousd", costNanousd);
+                increment(key, "costedPlannerCalls", 1);
+            }
             redis.expire(key, RETENTION);
         } catch (RuntimeException unavailable) {
             log.warn("Query agent planner usage metrics skipped type={}", unavailable.getClass().getSimpleName());
@@ -89,6 +108,8 @@ public class QueryAgentMetricsService {
         long plannerLatencySum = 0;
         long promptTokens = 0;
         long completionTokens = 0;
+        long plannerCostNanousd = 0;
+        long costedPlannerCalls = 0;
         List<Integer> allLatencies = new ArrayList<>();
         for (int offset = days - 1; offset >= 0; offset--) {
             LocalDate date = today.minusDays(offset);
@@ -108,6 +129,8 @@ public class QueryAgentMetricsService {
             long dayPlannerLatency = number(raw.get("plannerLatencyMsSum"));
             long dayPromptTokens = number(raw.get("promptTokens"));
             long dayCompletionTokens = number(raw.get("completionTokens"));
+            long dayPlannerCostNanousd = number(raw.get("plannerCostNanousd"));
+            long dayCostedPlannerCalls = number(raw.get("costedPlannerCalls"));
             List<Integer> dayLatencies = latencies(vendorId, date);
             requests += dayRequests;
             planned += outcomes.getOrDefault("PLAN", 0L);
@@ -119,19 +142,25 @@ public class QueryAgentMetricsService {
             plannerLatencySum += dayPlannerLatency;
             promptTokens += dayPromptTokens;
             completionTokens += dayCompletionTokens;
+            plannerCostNanousd += dayPlannerCostNanousd;
+            costedPlannerCalls += dayCostedPlannerCalls;
             allLatencies.addAll(dayLatencies);
             daily.add(new DailyMetric(date.toString(), dayRequests,
                     dayRequests == 0 ? 0 : round((double) dayLatency / dayRequests),
                     percentile(dayLatencies, 0.50), percentile(dayLatencies, 0.95),
                     percentile(dayLatencies, 0.99), outcomes, reasons, capabilities,
-                    dayPlannerCalls, dayPromptTokens, dayCompletionTokens));
+                    dayPlannerCalls, dayPromptTokens, dayCompletionTokens,
+                    providerReportedCostUsd(dayPlannerCostNanousd, dayCostedPlannerCalls),
+                    dayCostedPlannerCalls));
         }
         Collections.sort(allLatencies);
         return new QueryAgentMetricsResponse(days, requests, planned, clarified, unsupported,
                 unavailable, requests == 0 ? 0 : round((double) latencySum / requests),
                 percentile(allLatencies, 0.50), percentile(allLatencies, 0.95),
                 percentile(allLatencies, 0.99), plannerCalls, promptTokens, completionTokens,
-                plannerCalls == 0 ? 0 : round((double) plannerLatencySum / plannerCalls), daily);
+                plannerCalls == 0 ? 0 : round((double) plannerLatencySum / plannerCalls),
+                providerReportedCostUsd(plannerCostNanousd, costedPlannerCalls),
+                costedPlannerCalls, daily);
     }
 
     private List<Integer> latencies(long vendorId, LocalDate date) {
@@ -188,6 +217,21 @@ public class QueryAgentMetricsService {
         return Math.round(value * 100.0) / 100.0;
     }
 
+    private static Long nanousd(BigDecimal usd) {
+        if (usd == null || usd.signum() < 0) return null;
+        try {
+            return usd.movePointRight(NANOUS_DIGITS).setScale(0, RoundingMode.HALF_UP).longValueExact();
+        } catch (ArithmeticException overflow) {
+            log.warn("Query agent provider cost skipped type=outOfRange");
+            return null;
+        }
+    }
+
+    static BigDecimal providerReportedCostUsd(long nanousd, long costedCalls) {
+        if (costedCalls == 0) return null;
+        return BigDecimal.valueOf(nanousd, NANOUS_DIGITS).stripTrailingZeros();
+    }
+
     private static String key(long vendorId, LocalDate date) {
         return PREFIX + vendorId + ":" + date;
     }
@@ -211,6 +255,8 @@ public class QueryAgentMetricsService {
             long promptTokens,
             long completionTokens,
             double averagePlannerLatencyMs,
+            BigDecimal providerReportedCostUsd,
+            long costedPlannerCalls,
             List<DailyMetric> daily) {}
 
     public record DailyMetric(
@@ -225,5 +271,7 @@ public class QueryAgentMetricsService {
             Map<String, Long> capabilities,
             long plannerCalls,
             long promptTokens,
-            long completionTokens) {}
+            long completionTokens,
+            BigDecimal providerReportedCostUsd,
+            long costedPlannerCalls) {}
 }
