@@ -85,6 +85,21 @@ class AssistantFastPathRouterTest {
     }
 
     @Test
+    void injectedDatesDoNotTurnProductRevenueRankingsIntoStorewideSales() {
+        for (String question : new String[]{
+                "2026-12-24 销售额最高的商品是什么",
+                "2026-12-24 销售额最高的五款商品是什么",
+                "on 2026-12-24 which product generated the highest revenue"
+        }) {
+            var match = AssistantFastPathRouter.maybeMatch(question);
+            assertTrue(match == null || !"report_sales".equals(match.intent()), question);
+        }
+        assertEquals("report_top_product_revenue",
+                com.orithos.modules.ai.report.ReportAdhocRouter.maybeOverride(
+                        "2026-12-24 销售额最高的商品是什么", null));
+    }
+
+    @Test
     void doesNotTurnComparisonsOrForgedRoutesIntoSalesShortcuts() {
         assertNull(AssistantFastPathRouter.maybeMatch("Show yesterday's beer sales by product"));
         assertNull(AssistantFastPathRouter.maybeMatch("How did sales go?"));

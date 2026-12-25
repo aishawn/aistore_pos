@@ -575,7 +575,8 @@ public final class AssistantFastPathRouter {
                     "",
                     "");
         }
-        if ((SALES_MARKER.matcher(normalized).find() || DATED_SALES_AMOUNT_QUESTION.matcher(normalized).find())
+        if (!com.orithos.modules.ai.report.ReportAdhocRouter.isProductRevenueRanking(question)
+                && (SALES_MARKER.matcher(normalized).find() || DATED_SALES_AMOUNT_QUESTION.matcher(normalized).find())
                 && DATE_TOKEN.matcher(normalized).find()) {
             return new Match(
                     "report_sales",

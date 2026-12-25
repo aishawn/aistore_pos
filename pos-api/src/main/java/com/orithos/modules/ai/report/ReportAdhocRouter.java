@@ -215,6 +215,12 @@ public final class ReportAdhocRouter {
                 && AMBIGUOUS_CHOICE_COMPARISON.matcher(question.trim()).find();
     }
 
+    /** True only for the product ranking by sales value, not a storewide revenue total. */
+    public static boolean isProductRevenueRanking(String question) {
+        return question != null && !question.isBlank()
+                && TOP_PRODUCT_REVENUE.matcher(question.trim().toLowerCase(Locale.ROOT)).matches();
+    }
+
     public static boolean isRawSqlStatement(String question) {
         if (question == null) return false;
         String trimmed = question.trim();
