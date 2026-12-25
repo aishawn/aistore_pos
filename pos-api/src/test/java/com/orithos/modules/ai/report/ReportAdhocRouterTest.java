@@ -197,7 +197,8 @@ class ReportAdhocRouterTest {
         for (String question : new String[]{
                 "昨天哪款红酒最畅销？", "昨天最畅销的威士忌是什么？",
                 "昨天哪款啤酒最受欢迎？", "Which product sold best yesterday?",
-                "Which wines are slow-moving recently?"
+                "Which wines are slow-moving recently?", "卖的最好的是哪一个？",
+                "昨天销量前三是谁？", "昨天销量前五有哪些？"
         }) {
             String expected = question.contains("slow-moving") ? "report_dead_stock" : "report_top_product";
             assertEquals(expected, ReportAdhocRouter.maybeOverride(question, "unknown"), question);
