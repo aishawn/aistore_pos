@@ -14,6 +14,7 @@ import com.orithos.modules.ai.dto.AssistantCardCta;
 import com.orithos.modules.ai.dto.ReportTable;
 import com.orithos.modules.ai.dto.UiAction;
 import com.orithos.modules.ai.report.AiReportSnapshotService;
+import com.orithos.modules.ai.report.ReportAdhocRouter;
 import com.orithos.modules.ai.report.ReportJsonCells;
 import com.orithos.modules.ai.report.TenantContext;
 import org.slf4j.Logger;
@@ -76,7 +77,12 @@ public class PosAssistantGraphService {
         String history = conversationMemory.formatHistory(effectiveThreadId);
         StoreContextPack pack = contextPackAssembler.assemble(
                 tenant, effectiveThreadId, FollowUpSupport.normalizeSurface(surface));
-        AssistantQuestionDecomposer.Plan plan = AssistantQuestionDecomposer.plan(question);
+        // A same-turn pronoun can refer to rows the previous clause would compute. Do not
+        // split it into an independent store-wide report; let the deterministic classifier
+        // ask for the concrete category/product instead.
+        AssistantQuestionDecomposer.Plan plan = ReportAdhocRouter.needsReferenceClarification(question)
+                ? new AssistantQuestionDecomposer.Plan(List.of(question.trim()), false)
+                : AssistantQuestionDecomposer.plan(question);
         if (!plan.compound()) {
             String singleQuestion = plan.questions().isEmpty() ? question : plan.questions().getFirst();
             return askSingle(singleQuestion, question, effectiveThreadId, tenant, history, pack, true,
