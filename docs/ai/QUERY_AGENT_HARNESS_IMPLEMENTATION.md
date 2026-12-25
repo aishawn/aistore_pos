@@ -194,6 +194,43 @@ Final merged-tree suite: 312 suites / 1905 tests / 0 failures / 0 errors /
 4 skipped. This tree includes the concurrent customer-directory change that
 landed on main while this slice was being verified.
 
+### Query-agent outcome metrics and clarification fallback (continued, 2026-12-25)
+
+The model is not reliable about filling `capability` when it chooses
+`decision=clarify`. The service now accepts the legacy semantic candidate that
+the agent is already reviewing as a server-controlled continuity fallback
+(priority: validated model capability → previous tentative intent → current
+legacy candidate). It remains non-executable until the normal plan validator
+accepts a query; it is only used to remember what the user was asking and to
+derive the explicit ranking limit from the original question.
+
+`QueryAgentMetricsService` adds durable, aggregate-only observability:
+
+- Redis hash `ai:query-agent:stats:<vendorId>:<UTC date>`, 30-day TTL;
+- counters for requests, latency sum, outcome (`PLAN` / `CLARIFY` /
+  `UNSUPPORTED` / `UNAVAILABLE`), reason code and capability;
+- never stores the question, planner payload or answer;
+- recording is best-effort and is skipped if Redis is unavailable, so metrics
+  cannot turn an answer into an error.
+
+Administrator-only `GET /api/ai/query-agent/metrics?days=N` is vendor-scoped
+(same session/admin boundary and default-vendor fallback as `/api/ai/metrics`)
+and returns daily outcome/reason/capability aggregates plus average latency.
+
+Live verification at 2026-12-25 UTC:
+- `按销售额排前五的商品是什么？` → CLARIFY(time), then same thread `前天` →
+  `report_top_product_revenue`, 5 rows, period 2026-12-24, reportId 24522;
+  the legacy candidate fallback made this deterministic even when the planner
+  omitted `capability`;
+- `How much stock is left?` → CLARIFY(product), same thread `Peroni` →
+  `query_agent → report_stock` with candidate rows (ambiguous name is not
+  collapsed to one invented match);
+- `/api/ai/query-agent/metrics?days=2` returned requests=5, PLAN=1, CLARIFY=4,
+  averageLatencyMs=2140, with reason/capability counters.
+
+Final suite for this slice: 313 suites / 1909 tests / 0 failures / 0 errors /
+4 skipped. Runtime code on SKR and Demo: `d38f3bab2aea51a71d977d4efb772eba03bede83`.
+
 ## Configuration and evaluation
 
 ```powershell
