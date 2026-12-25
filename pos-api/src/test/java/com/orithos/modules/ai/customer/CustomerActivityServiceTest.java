@@ -3,6 +3,9 @@ package com.orithos.modules.ai.customer;
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.CustomerMatch;
+import com.orithos.modules.ai.customer.CustomerActivityReader.CustomerValueSummary;
+import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomer;
+import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomerPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyer;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyerPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductScope;
@@ -19,6 +22,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
@@ -204,5 +208,96 @@ class CustomerActivityServiceTest {
                 "把客户张三的购买记录删除", tenant);
         assertTrue(answer.isEmpty());
         verifyNoInteractions(reader);
+    }
+
+    @Test
+    void customerValueSummaryExplainsBothDenominatorsAndCoverage() {
+        when(reader.summarizeCustomerValue(any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new CustomerValueSummary(21, 10, 20, 4, new BigDecimal("1000.00")));
+        when(directoryReader.linkage(VENDOR, OUTLET)).thenReturn(new SalesLinkage(163148, 267, 11));
+
+        CustomerActivityService.Answer answer = service.tryAnswer("每位客户平均消费多少？", tenant).orElseThrow();
+
+        assertEquals("customer_value_summary", answer.fastPathId());
+        assertTrue(answer.text().contains("门店客户总数：21 位"));
+        assertTrue(answer.text().contains("有购买记录的已关联客户：10 位"));
+        assertTrue(answer.text().contains("**平均每位购买客户消费：A$100.00**"));
+        assertTrue(answer.text().contains("平均每笔消费（已关联）：A$50.00"));
+        assertTrue(answer.text().contains("平均每位购买客户购买次数（购买频率）：2 笔"));
+        assertTrue(answer.text().contains("复购客户（购买 2 笔及以上）：4 位；复购率：40%"));
+        assertTrue(answer.text().contains("按全店客户数（含未购买）平均消费：A$47.62"));
+        assertTrue(answer.text().contains("163,148 笔已完成销售"));
+        assertTrue(answer.text().contains("纳入其中 20 笔未退款的已关联销售"));
+    }
+
+    @Test
+    void customerValueWithNoLinkedSalesSaysSoInsteadOfDividingByZero() {
+        when(reader.summarizeCustomerValue(any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new CustomerValueSummary(21, 0, 0, 0, BigDecimal.ZERO));
+        when(directoryReader.linkage(VENDOR, OUTLET)).thenReturn(new SalesLinkage(163148, 0, 0));
+
+        CustomerActivityService.Answer answer = service.tryAnswer("上个月复购率是多少？", tenant).orElseThrow();
+        assertTrue(answer.text().contains("暂时无法计算客户平均消费、复购率或购买频率"));
+        assertTrue(answer.text().contains("未关联客户的交易无法归属"));
+    }
+
+    @Test
+    void owingThresholdFilterReturnsOnlyFilteredRowsAndCountModeUsesTotal() {
+        FilteredCustomer row = new FilteredCustomer(4L, "张三", "0412000001", "z@example.com",
+                new BigDecimal("132.50"), BigDecimal.ZERO, null, "Loyalty Customer Group",
+                LocalDateTime.of(2026, 11, 10, 9, 0), LocalDate.of(2026, 12, 1), 2,
+                true, 3);
+        when(reader.findFilteredCustomers(any(), any(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new FilteredCustomerPage(List.of(row), 3));
+
+        CustomerActivityService.Answer list = service.tryAnswer("哪些客户欠款超过100？", tenant).orElseThrow();
+        assertEquals("customer_filter_list", list.fastPathId());
+        assertTrue(list.text().contains("当前欠款 > A$100.00"));
+        assertTrue(list.text().contains("| 客户 | 当前欠款 | 电话 | 邮箱 |"));
+        assertTrue(list.text().contains("| 张三 | A$132.50 | 0412000001 | z@example.com |"));
+        assertTrue(list.text().contains("共 3 位，以下显示前 1 位"));
+
+        ArgumentCaptor<CustomerFilterQuestion> captor = ArgumentCaptor.forClass(CustomerFilterQuestion.class);
+        verify(reader, org.mockito.Mockito.times(1)).findFilteredCustomers(
+                captor.capture(), any(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET));
+        assertEquals(CustomerFilterQuestion.Kind.OWING_ABOVE, captor.getValue().kind());
+        assertEquals(new BigDecimal("100"), captor.getValue().threshold());
+
+        CustomerActivityService.Answer count = service.tryAnswer("有多少客户欠款超过100？", tenant).orElseThrow();
+        assertEquals("customer_filter_count", count.fastPathId());
+        assertTrue(count.text().contains("客户共 3 位"));
+    }
+
+    @Test
+    void birthdayAndInactiveAndCreatedFiltersUseStoreDateAndRealFields() {
+        when(reader.findFilteredCustomers(any(), any(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new FilteredCustomerPage(List.of(new FilteredCustomer(
+                        5L, "李四", null, null, BigDecimal.ZERO, BigDecimal.ZERO,
+                        LocalDate.of(1990, 12, 2), null, null, null, 0, false, 1)), 1));
+
+        CustomerActivityService.Answer birthday = service.tryAnswer("哪些客户生日在本月？", tenant).orElseThrow();
+        assertTrue(birthday.text().contains("本月生日（12 月）"));
+        assertTrue(birthday.text().contains("| 李四 | 1990-12-02 | 未登记 | 未登记 |"));
+
+        when(reader.findFilteredCustomers(any(), any(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new FilteredCustomerPage(List.of(new FilteredCustomer(
+                        6L, "王五", "0400000000", null, BigDecimal.ZERO, BigDecimal.ZERO,
+                        null, null, null, null, 0, true, 1)), 1));
+        CustomerActivityService.Answer inactive = service.tryAnswer(
+                "最近90天没购买的客户有哪些？", tenant).orElseThrow();
+        assertTrue(inactive.text().contains("最近 90 天没有购买记录（含从未购买）"));
+        assertTrue(inactive.text().contains("| 王五 | 从未购买 | 0 | 0400000000 | 未登记 |"));
+
+        when(reader.findFilteredCustomers(any(), any(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new FilteredCustomerPage(List.of(), 0));
+        CustomerActivityService.Answer created = service.tryAnswer("本月新增客户有多少？", tenant).orElseThrow();
+        assertEquals("customer_filter_count", created.fastPathId());
+        assertTrue(created.text().contains("创建于 2026-12-01 至 2026-12-25"));
+        assertTrue(created.text().contains("客户共 0 位"));
+
+        ArgumentCaptor<DateRange> rangeCaptor = ArgumentCaptor.forClass(DateRange.class);
+        verify(reader, org.mockito.Mockito.times(3)).findFilteredCustomers(
+                any(), rangeCaptor.capture(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET));
+        assertEquals(new DateRange(LocalDate.of(2026, 12, 1), TODAY), rangeCaptor.getValue());
     }
 }

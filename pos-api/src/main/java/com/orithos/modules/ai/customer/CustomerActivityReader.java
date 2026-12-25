@@ -2,6 +2,7 @@ package com.orithos.modules.ai.customer;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
 
@@ -18,6 +19,14 @@ public interface CustomerActivityReader {
 
     PurchaseHistoryPage findPurchaseHistory(long customerId, CustomerDirectoryReader.DateRange range,
                                             ZoneId zone, long vendorId, long outletId, int limit);
+
+    CustomerValueSummary summarizeCustomerValue(CustomerDirectoryReader.DateRange range, ZoneId zone,
+                                                 long vendorId, long outletId);
+
+    FilteredCustomerPage findFilteredCustomers(CustomerFilterQuestion query,
+                                               CustomerDirectoryReader.DateRange createdRange,
+                                               LocalDate today, ZoneId zone,
+                                               long vendorId, long outletId);
 
     record ProductScope(List<Long> productIds, List<String> categoryNames, List<String> sampleProductNames,
                         int matchedProductCount, boolean tooBroad) {
@@ -51,4 +60,14 @@ public interface CustomerActivityReader {
                         BigDecimal quantity, BigDecimal lineTotal) {}
 
     record PurchaseHistoryPage(List<PurchaseLine> lines, long totalCount) {}
+
+    record CustomerValueSummary(long totalCustomers, long purchasingCustomers, long totalOrders,
+                                long repeatCustomers, BigDecimal totalSpend) {}
+
+    record FilteredCustomer(long id, String name, String phone, String email, BigDecimal owing,
+                            BigDecimal points, LocalDate birthday, String groupName,
+                            LocalDateTime createdAt, LocalDate lastPurchase, long orderCount,
+                            boolean allowMarketingEmails, long totalCount) {}
+
+    record FilteredCustomerPage(List<FilteredCustomer> rows, long totalCount) {}
 }

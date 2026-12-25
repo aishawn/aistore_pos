@@ -4,6 +4,9 @@ import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.WorkflowRouteRouter;
 import com.orithos.modules.ai.customer.CustomerActivityReader.CustomerMatch;
+import com.orithos.modules.ai.customer.CustomerActivityReader.CustomerValueSummary;
+import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomer;
+import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomerPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyer;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyerPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductScope;
@@ -23,6 +26,7 @@ import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -53,10 +57,13 @@ public class CustomerActivityService {
     public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
         if (question == null || question.isBlank()) return Optional.empty();
         if (WorkflowRouteRouter.hasWriteIntent(question)) return Optional.empty();
-        Optional<CustomerActivityQuestion> parsed = CustomerActivityQuestionParser.parse(question);
-        if (parsed.isEmpty()) return Optional.empty();
-        CustomerActivityQuestion query = parsed.get();
         boolean chinese = AssistantResponseLanguage.isChinese(question);
+        Optional<CustomerValueQuestion> valueQuestion = CustomerValueQuestionParser.parse(question);
+        Optional<CustomerFilterQuestion> filterQuestion = valueQuestion.isEmpty()
+                ? CustomerFilterQuestionParser.parse(question) : Optional.empty();
+        Optional<CustomerActivityQuestion> parsed = valueQuestion.isEmpty() && filterQuestion.isEmpty()
+                ? CustomerActivityQuestionParser.parse(question) : Optional.empty();
+        if (valueQuestion.isEmpty() && filterQuestion.isEmpty() && parsed.isEmpty()) return Optional.empty();
 
         if (tenant == null || tenant.requireOutletId() == null) {
             return Optional.of(new Answer(chinese ? "当前账号没有绑定门店，暂时无法查询客户购买记录。"
@@ -74,6 +81,13 @@ public class CustomerActivityService {
         try {
             ZoneId zone = timezone.zoneForVendor(tenant.vendorId());
             LocalDate today = timezone.today(tenant.vendorId());
+            if (valueQuestion.isPresent()) {
+                return Optional.of(answerCustomerValue(valueQuestion.get(), tenant, zone, today, outletId, chinese));
+            }
+            if (filterQuestion.isPresent()) {
+                return Optional.of(answerFilter(filterQuestion.get(), tenant, zone, today, outletId, chinese));
+            }
+            CustomerActivityQuestion query = parsed.get();
             DateRange range = CustomerDirectoryService.resolveRange(query.period(), today);
             return Optional.of(switch (query.kind()) {
                 case CUSTOMERS_BY_PRODUCT, TOP_BUYERS_BY_PRODUCT -> answerProductScope(
@@ -82,13 +96,187 @@ public class CustomerActivityService {
                         query, tenant, outletId, zone, range, chinese);
             });
         } catch (DataAccessException failure) {
-            log.warn("Customer activity query failed type={} kind={}",
-                    failure.getClass().getSimpleName(), query.kind());
+            log.warn("Customer activity query failed type={}",
+                    failure.getClass().getSimpleName());
             return Optional.of(new Answer(
                     chinese ? "客户购买信息暂时无法查询，请稍后重试。"
                             : "Customer purchase information is temporarily unavailable. Please try again shortly.",
                     "customer_activity_unavailable"));
         }
+    }
+
+    private Answer answerCustomerValue(CustomerValueQuestion query, TenantContext tenant, ZoneId zone,
+                                       LocalDate today, long outletId, boolean chinese) {
+        DateRange range = CustomerDirectoryService.resolveRange(query.period(), today);
+        CustomerValueSummary summary = reader.summarizeCustomerValue(
+                range, zone, tenant.vendorId(), outletId);
+        SalesLinkage linkage = directoryReader.linkage(tenant.vendorId(), outletId);
+        log.info("Customer value answered focus={} purchasingCustomers={} orders={} chinese={}",
+                query.focus(), summary.purchasingCustomers(), summary.totalOrders(), chinese);
+        if (summary.totalOrders() == 0 || summary.purchasingCustomers() == 0) {
+            return new Answer(chinese
+                    ? "统计范围：" + rangeLabel(range, true) + "。没有找到已关联客户账户的已完成、未退款销售，"
+                    + "因此暂时无法计算客户平均消费、复购率或购买频率。全店客户总数 " + grouped(summary.totalCustomers())
+                    + " 位；未关联客户的交易无法归属。"
+                    : "Period: " + rangeLabel(range, false)
+                    + ". There are no completed, non-refunded sales linked to customer accounts, so customer value "
+                    + "metrics cannot be calculated. The store has " + grouped(summary.totalCustomers())
+                    + " customers; unlinked sales cannot be attributed.",
+                    "customer_value_summary");
+        }
+        BigDecimal averageSpend = summary.totalSpend().divide(
+                BigDecimal.valueOf(summary.purchasingCustomers()), 2, RoundingMode.HALF_UP);
+        BigDecimal averageOrder = summary.totalSpend().divide(
+                BigDecimal.valueOf(summary.totalOrders()), 2, RoundingMode.HALF_UP);
+        BigDecimal frequency = BigDecimal.valueOf(summary.totalOrders()).divide(
+                BigDecimal.valueOf(summary.purchasingCustomers()), 2, RoundingMode.HALF_UP);
+        BigDecimal repeatRate = BigDecimal.valueOf(summary.repeatCustomers() * 100L).divide(
+                BigDecimal.valueOf(summary.purchasingCustomers()), 1, RoundingMode.HALF_UP);
+        BigDecimal storeWideAverage = summary.totalCustomers() <= 0 ? BigDecimal.ZERO
+                : summary.totalSpend().divide(BigDecimal.valueOf(summary.totalCustomers()), 2, RoundingMode.HALF_UP);
+
+        StringBuilder out = new StringBuilder();
+        if (chinese) {
+            out.append("统计范围：").append(rangeLabel(range, true)).append("。")
+                    .append("仅统计已关联客户账户、已完成且未退款的销售；未关联客户的交易无法归属。\n\n")
+                    .append("- 门店客户总数：").append(grouped(summary.totalCustomers())).append(" 位")
+                    .append("；有购买记录的已关联客户：").append(grouped(summary.purchasingCustomers())).append(" 位\n")
+                    .append("- 已关联销售额：").append(money(summary.totalSpend()))
+                    .append("；已完成购买：").append(grouped(summary.totalOrders())).append(" 笔\n")
+                    .append("- **平均每位购买客户消费：").append(money(averageSpend)).append("**\n")
+                    .append("- 平均每笔消费（已关联）：").append(money(averageOrder)).append("\n")
+                    .append("- 平均每位购买客户购买次数（购买频率）：").append(number(frequency)).append(" 笔\n")
+                    .append("- 复购客户（购买 2 笔及以上）：").append(grouped(summary.repeatCustomers()))
+                    .append(" 位；复购率：").append(number(repeatRate)).append("%\n")
+                    .append("- 按全店客户数（含未购买）平均消费：").append(money(storeWideAverage)).append("\n");
+        } else {
+            out.append("Period: ").append(rangeLabel(range, false))
+                    .append(". Only completed, non-refunded sales linked to customer accounts are counted; "
+                            + "unlinked sales cannot be attributed.\n\n")
+                    .append("- Customers in this store: ").append(grouped(summary.totalCustomers()))
+                    .append("; linked customers with purchases: ").append(grouped(summary.purchasingCustomers())).append("\n")
+                    .append("- Linked sales amount: ").append(money(summary.totalSpend()))
+                    .append("; completed linked sales: ").append(grouped(summary.totalOrders())).append("\n")
+                    .append("- **Average spend per purchasing customer: ").append(money(averageSpend)).append("**\n")
+                    .append("- Average linked sale value: ").append(money(averageOrder)).append("\n")
+                    .append("- Average purchases per purchasing customer: ").append(number(frequency)).append("\n")
+                    .append("- Repeat customers (2+ purchases): ").append(grouped(summary.repeatCustomers()))
+                    .append("; repeat purchase rate: ").append(number(repeatRate)).append("%\n")
+                    .append("- Average spend using all store customers (including non-buyers): ")
+                    .append(money(storeWideAverage)).append("\n");
+        }
+        out.append("\n").append(valueCoverageSentence(linkage, summary, chinese));
+        return new Answer(out.toString().trim(), "customer_value_summary");
+    }
+
+    private Answer answerFilter(CustomerFilterQuestion query, TenantContext tenant, ZoneId zone,
+                                LocalDate today, long outletId, boolean chinese) {
+        DateRange createdRange = null;
+        if (query.kind() == CustomerFilterQuestion.Kind.CREATED_IN_PERIOD) {
+            createdRange = CustomerDirectoryService.resolveRange(query.period(), today);
+            if (createdRange == null) {
+                createdRange = CustomerDirectoryService.resolveRange(
+                        new CustomerDirectoryQuestion.Period(CustomerDirectoryQuestion.PeriodKind.THIS_MONTH, 0), today);
+            }
+        }
+        FilteredCustomerPage page = reader.findFilteredCustomers(
+                query, createdRange, today, zone, tenant.vendorId(), outletId);
+        String label = filterLabel(query, createdRange, today, chinese);
+        log.info("Customer filter answered kind={} rows={} total={} chinese={}",
+                query.kind(), page.rows().size(), page.totalCount(), chinese);
+        if (query.countOnly()) {
+            return new Answer(chinese
+                    ? "当前门店符合条件（" + label + "）的客户共 " + grouped(page.totalCount()) + " 位。"
+                    : "There are " + grouped(page.totalCount()) + " customers in this store matching " + label + ".",
+                    "customer_filter_count");
+        }
+        if (page.totalCount() == 0) {
+            return new Answer(chinese
+                    ? "当前门店没有找到符合条件（" + label + "）的客户。"
+                    : "No customers in this store match " + label + ".",
+                    "customer_filter_list");
+        }
+        String listed = page.rows().size() < page.totalCount()
+                ? (chinese ? "，以下显示前 " + page.rows().size() + " 位"
+                : ", showing the first " + page.rows().size())
+                : "";
+        StringBuilder out = new StringBuilder(chinese
+                ? "当前门店符合条件（" + label + "）的客户共 " + grouped(page.totalCount()) + " 位" + listed + "。\n\n"
+                : "There are " + grouped(page.totalCount()) + " customers in this store matching " + label + listed + ".\n\n");
+        appendFilterTable(out, query.kind(), page.rows(), chinese);
+        return new Answer(out.toString().trim(), "customer_filter_list");
+    }
+
+    private static void appendFilterTable(StringBuilder out, CustomerFilterQuestion.Kind kind,
+                                          List<FilteredCustomer> rows, boolean chinese) {
+        List<String> headers = new ArrayList<>();
+        headers.add(chinese ? "客户" : "Customer");
+        switch (kind) {
+            case BIRTHDAY_THIS_MONTH, BIRTHDAY_NEXT_MONTH -> headers.add(chinese ? "生日" : "Birthday");
+            case OWING_ABOVE, OWING_BELOW -> headers.add(chinese ? "当前欠款" : "Current owing");
+            case POINTS_ABOVE, POINTS_BELOW -> headers.add(chinese ? "积分" : "Points");
+            case INACTIVE_DAYS, NEVER_PURCHASED -> {
+                headers.add(chinese ? "最近购买" : "Last purchase");
+                headers.add(chinese ? "购买笔数" : "Orders");
+            }
+            case CREATED_IN_PERIOD -> headers.add(chinese ? "创建时间" : "Created");
+            case GROUP_NAME -> headers.add(chinese ? "客户分组" : "Customer group");
+            case MARKETING_OPTED_IN -> headers.add(chinese ? "营销邮件" : "Marketing email");
+        }
+        headers.add(chinese ? "电话" : "Phone");
+        headers.add(chinese ? "邮箱" : "Email");
+        out.append("| ").append(String.join(" | ", headers)).append(" |\n| ")
+                .append(String.join(" | ", headers.stream().map(h -> "---").toList())).append(" |\n");
+        for (FilteredCustomer row : rows) {
+            List<String> cells = new ArrayList<>();
+            cells.add(cell(row.name()));
+            switch (kind) {
+                case BIRTHDAY_THIS_MONTH, BIRTHDAY_NEXT_MONTH ->
+                        cells.add(row.birthday() == null ? (chinese ? "未登记" : "Not recorded")
+                                : row.birthday().format(DATE));
+                case OWING_ABOVE, OWING_BELOW -> cells.add(money(row.owing()));
+                case POINTS_ABOVE, POINTS_BELOW -> cells.add(number(row.points()));
+                case INACTIVE_DAYS, NEVER_PURCHASED -> {
+                    cells.add(row.lastPurchase() == null ? (chinese ? "从未购买" : "Never purchased")
+                            : row.lastPurchase().format(DATE));
+                    cells.add(grouped(row.orderCount()));
+                }
+                case CREATED_IN_PERIOD -> cells.add(row.createdAt() == null ? (chinese ? "未登记" : "Not recorded")
+                        : row.createdAt().toLocalDate().format(DATE));
+                case GROUP_NAME -> cells.add(row.groupName() == null || row.groupName().isBlank()
+                        ? (chinese ? "未分组" : "No group") : row.groupName());
+                case MARKETING_OPTED_IN -> cells.add(chinese ? "已订阅" : "Subscribed");
+            }
+            cells.add(cell(row.phone() == null ? (chinese ? "未登记" : "Not recorded") : row.phone()));
+            cells.add(cell(row.email() == null ? (chinese ? "未登记" : "Not recorded") : row.email()));
+            out.append("| ").append(String.join(" | ", cells)).append(" |\n");
+        }
+    }
+
+    private static String filterLabel(CustomerFilterQuestion query, DateRange createdRange,
+                                      LocalDate today, boolean chinese) {
+        return switch (query.kind()) {
+            case BIRTHDAY_THIS_MONTH -> chinese
+                    ? "本月生日（" + today.getMonthValue() + " 月）" : "birthday this month";
+            case BIRTHDAY_NEXT_MONTH -> chinese
+                    ? "下月生日（" + today.plusMonths(1).getMonthValue() + " 月）" : "birthday next month";
+            case OWING_ABOVE -> (chinese ? "当前欠款 " : "current owing ") + (query.inclusive() ? "≥ " : "> ")
+                    + money(query.threshold());
+            case OWING_BELOW -> (chinese ? "当前欠款 " : "current owing ") + (query.inclusive() ? "≤ " : "< ")
+                    + money(query.threshold());
+            case POINTS_ABOVE -> (chinese ? "积分 " : "points ") + (query.inclusive() ? "≥ " : "> ")
+                    + number(query.threshold());
+            case POINTS_BELOW -> (chinese ? "积分 " : "points ") + (query.inclusive() ? "≤ " : "< ")
+                    + number(query.threshold());
+            case INACTIVE_DAYS -> chinese
+                    ? "最近 " + query.days() + " 天没有购买记录（含从未购买）"
+                    : "no purchase in the last " + query.days() + " days (including never purchased)";
+            case NEVER_PURCHASED -> chinese ? "从未购买" : "never purchased";
+            case CREATED_IN_PERIOD -> chinese
+                    ? "创建于 " + rangeLabel(createdRange, true) : "created " + rangeLabel(createdRange, false);
+            case GROUP_NAME -> (chinese ? "客户分组为 " : "customer group is ") + query.value();
+            case MARKETING_OPTED_IN -> chinese ? "已订阅营销邮件" : "subscribed to marketing email";
+        };
     }
 
     private Answer answerProductScope(CustomerActivityQuestion query, String question, TenantContext tenant,
@@ -266,6 +454,20 @@ public class CustomerActivityService {
                 : "The store has " + grouped(linkage.completedSales()) + " completed sales; "
                 + grouped(linkage.linkedSales()) + " are linked to customer accounts ("
                 + grouped(linkage.linkedCustomers()) + " customers). Results cover only these linked sales.";
+    }
+
+    private static String valueCoverageSentence(SalesLinkage linkage, CustomerValueSummary summary, boolean chinese) {
+        if (linkage == null || linkage.completedSales() <= 0) return "";
+        return chinese
+                ? "全店共 " + grouped(linkage.completedSales()) + " 笔已完成销售，其中 "
+                + grouped(linkage.linkedSales()) + " 笔关联了客户账户（" + grouped(linkage.linkedCustomers())
+                + " 位客户）；本指标纳入其中 " + grouped(summary.totalOrders())
+                + " 笔未退款的已关联销售，退款/负向记录与未关联交易不计入。"
+                : "The store has " + grouped(linkage.completedSales()) + " completed sales; "
+                + grouped(linkage.linkedSales()) + " are linked to customer accounts ("
+                + grouped(linkage.linkedCustomers()) + " customers). These metrics include "
+                + grouped(summary.totalOrders()) + " non-refunded linked sales; refund/negative and unlinked "
+                + "records are excluded.";
     }
 
     private static String rangeLabel(DateRange range, boolean chinese) {

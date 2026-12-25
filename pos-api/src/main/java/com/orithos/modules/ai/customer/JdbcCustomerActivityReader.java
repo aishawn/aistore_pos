@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
 import java.math.BigDecimal;
+import java.sql.Timestamp;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -12,6 +13,7 @@ import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** Bound-parameter SQL for product/customer activity reads. */
@@ -192,6 +194,171 @@ public class JdbcCustomerActivityReader implements CustomerActivityReader {
         return new PurchaseHistoryPage(mapped.stream().map(WindowedLine::line).toList(), total);
     }
 
+    @Override
+    public CustomerValueSummary summarizeCustomerValue(CustomerDirectoryReader.DateRange range, ZoneId zone,
+                                                        long vendorId, long outletId) {
+        StringBuilder sql = new StringBuilder("""
+                WITH linked AS (
+                    SELECT s.customer_id, COUNT(*) AS orders, COALESCE(SUM(s.total_price), 0) AS spend
+                    FROM sale s
+                    JOIN outlet o ON o.id = s.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
+                    WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.customer_id IS NOT NULL
+                      AND COALESCE(s.total_price, 0) >= 0 AND s.refund_reason IS NULL AND s.linked_sale_id IS NULL
+                """);
+        List<Object> args = new ArrayList<>();
+        args.add(vendorId);
+        args.add(outletId);
+        if (range != null) {
+            sql.append("""
+                      AND COALESCE(s.business_date, CAST(s.local_sold_at AS date),
+                                   CAST(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ? AS date))
+                          BETWEEN CAST(? AS date) AND CAST(? AS date)
+                    """);
+            args.add(zone.getId());
+            args.add(range.from());
+            args.add(range.to());
+        }
+        sql.append("""
+                    GROUP BY s.customer_id
+                )
+                SELECT COUNT(*) AS purchasing_customers,
+                       COALESCE(SUM(orders), 0) AS total_orders,
+                       COALESCE(SUM(spend), 0) AS total_spend,
+                       COUNT(*) FILTER (WHERE orders >= 2) AS repeat_customers
+                FROM linked
+                """);
+        Map<String, Object> row = jdbc.queryForMap(sql.toString(), args.toArray());
+        Long totalCustomers = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM customer c
+                JOIN outlet o ON o.id = c.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
+                WHERE c.deleted_at IS NULL AND c.outlet_id = ?
+                """, Long.class, vendorId, outletId);
+        return new CustomerValueSummary(
+                totalCustomers == null ? 0 : totalCustomers,
+                asLong(row.get("purchasing_customers")),
+                asLong(row.get("total_orders")),
+                asLong(row.get("repeat_customers")),
+                asDecimal(row.get("total_spend")));
+    }
+
+    @Override
+    public FilteredCustomerPage findFilteredCustomers(CustomerFilterQuestion query,
+                                                       CustomerDirectoryReader.DateRange createdRange,
+                                                       LocalDate today, ZoneId zone,
+                                                       long vendorId, long outletId) {
+        StringBuilder sql = new StringBuilder("""
+                SELECT c.id, c.name,
+                       COALESCE(NULLIF(BTRIM(c.mobile), ''), NULLIF(BTRIM(c.phone), '')) AS phone,
+                       COALESCE(NULLIF(BTRIM(c.email), ''),
+                                (SELECT MIN(BTRIM(ce.email)) FROM customer_email ce
+                                 WHERE ce.customer_id = c.id AND ce.customer_deleted_at IS NULL
+                                   AND NULLIF(BTRIM(ce.email), '') IS NOT NULL)) AS email,
+                       c.current_owing, c.loyalty_points, c.birthday, g.name AS customer_group_name,
+                       c.created_at, c.allow_marketing_emails,
+                       lp.last_purchase, COALESCE(lp.order_count, 0) AS order_count,
+                       COUNT(*) OVER() AS total_count
+                FROM customer c
+                JOIN outlet o ON o.id = c.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
+                LEFT JOIN customer_group g ON g.id = c.customer_group_id AND g.deleted_at IS NULL
+                LEFT JOIN (
+                    SELECT x.customer_id, COUNT(*) AS order_count, MAX(x.purchase_date) AS last_purchase
+                    FROM (
+                        SELECT s.customer_id,
+                               COALESCE(s.business_date, CAST(s.local_sold_at AS date),
+                                        CAST(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ? AS date)) AS purchase_date
+                        FROM sale s
+                        WHERE s.outlet_id = ? AND s.customer_id IS NOT NULL AND s.status = 'COMPLETED'
+                          AND COALESCE(s.total_price, 0) >= 0 AND s.refund_reason IS NULL AND s.linked_sale_id IS NULL
+                    ) x
+                    GROUP BY x.customer_id
+                ) lp ON lp.customer_id = c.id
+                WHERE c.deleted_at IS NULL AND c.outlet_id = ?
+                """);
+        List<Object> args = new ArrayList<>();
+        args.add(vendorId);
+        args.add(zone.getId());
+        args.add(outletId);
+        args.add(outletId);
+        switch (query.kind()) {
+            case BIRTHDAY_THIS_MONTH -> {
+                sql.append(" AND EXTRACT(MONTH FROM c.birthday) = ?");
+                args.add(today.getMonthValue());
+            }
+            case BIRTHDAY_NEXT_MONTH -> {
+                sql.append(" AND EXTRACT(MONTH FROM c.birthday) = ?");
+                args.add(today.plusMonths(1).getMonthValue());
+            }
+            case OWING_ABOVE, OWING_BELOW -> {
+                boolean above = query.kind() == CustomerFilterQuestion.Kind.OWING_ABOVE;
+                String comparator = above ? (query.inclusive() ? ">=" : ">") : (query.inclusive() ? "<=" : "<");
+                sql.append(" AND COALESCE(c.current_owing, 0) ").append(comparator).append(" ?");
+                args.add(query.threshold());
+            }
+            case POINTS_ABOVE, POINTS_BELOW -> {
+                boolean above = query.kind() == CustomerFilterQuestion.Kind.POINTS_ABOVE;
+                String comparator = above ? (query.inclusive() ? ">=" : ">") : (query.inclusive() ? "<=" : "<");
+                sql.append(" AND COALESCE(c.loyalty_points, 0) ").append(comparator).append(" ?");
+                args.add(query.threshold());
+            }
+            case INACTIVE_DAYS -> {
+                sql.append(" AND (lp.last_purchase IS NULL OR lp.last_purchase < ?)");
+                args.add(today.minusDays(Math.max(1, query.days()) - 1L));
+            }
+            case NEVER_PURCHASED -> sql.append(" AND lp.last_purchase IS NULL");
+            case CREATED_IN_PERIOD -> {
+                if (createdRange != null) {
+                    sql.append(" AND (c.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)::date BETWEEN ? AND ?");
+                    args.add(zone.getId());
+                    args.add(createdRange.from());
+                    args.add(createdRange.to());
+                }
+            }
+            case GROUP_NAME -> {
+                sql.append(" AND LOWER(COALESCE(g.name, '')) = LOWER(?)");
+                args.add(query.value());
+            }
+            case MARKETING_OPTED_IN -> sql.append(" AND c.allow_marketing_emails <> 0");
+        }
+        sql.append(" ORDER BY ").append(filterOrder(query.kind())).append(" LIMIT ?");
+        args.add(query.countOnly() ? 1 : query.limit());
+        List<WindowedFiltered> mapped = jdbc.query(sql.toString(), (rs, rowNum) -> {
+            Timestamp created = rs.getTimestamp("created_at");
+            return new WindowedFiltered(new FilteredCustomer(
+                    rs.getLong("id"), rs.getString("name"), rs.getString("phone"), rs.getString("email"),
+                    rs.getBigDecimal("current_owing"), rs.getBigDecimal("loyalty_points"),
+                    rs.getObject("birthday", LocalDate.class), rs.getString("customer_group_name"),
+                    created == null ? null : created.toLocalDateTime(),
+                    rs.getObject("last_purchase", LocalDate.class), rs.getLong("order_count"),
+                    rs.getInt("allow_marketing_emails") != 0, rs.getLong("total_count")),
+                    rs.getLong("total_count"));
+        }, args.toArray());
+        long total = mapped.isEmpty() ? 0 : mapped.getFirst().totalCount();
+        return new FilteredCustomerPage(mapped.stream().map(WindowedFiltered::customer).toList(), total);
+    }
+
+    private static String filterOrder(CustomerFilterQuestion.Kind kind) {
+        return switch (kind) {
+            case BIRTHDAY_THIS_MONTH, BIRTHDAY_NEXT_MONTH ->
+                    "EXTRACT(DAY FROM c.birthday) NULLS LAST, LOWER(c.name), c.id";
+            case OWING_ABOVE -> "c.current_owing DESC NULLS LAST, LOWER(c.name), c.id";
+            case OWING_BELOW -> "c.current_owing ASC NULLS LAST, LOWER(c.name), c.id";
+            case POINTS_ABOVE -> "c.loyalty_points DESC NULLS LAST, LOWER(c.name), c.id";
+            case POINTS_BELOW -> "c.loyalty_points ASC NULLS LAST, LOWER(c.name), c.id";
+            case INACTIVE_DAYS, NEVER_PURCHASED -> "lp.last_purchase ASC NULLS FIRST, LOWER(c.name), c.id";
+            case CREATED_IN_PERIOD -> "c.created_at DESC, c.id DESC";
+            case GROUP_NAME, MARKETING_OPTED_IN -> "LOWER(c.name), c.id";
+        };
+    }
+
+    private static long asLong(Object value) {
+        return value instanceof Number number ? number.longValue() : 0L;
+    }
+
+    private static BigDecimal asDecimal(Object value) {
+        if (value instanceof BigDecimal decimal) return decimal;
+        return value instanceof Number number ? new BigDecimal(number.toString()) : BigDecimal.ZERO;
+    }
+
     private static String orderBy(CustomerActivityQuestion.Metric metric) {
         return switch (metric) {
             case SPEND -> "sales_amount DESC, units DESC, order_count DESC, c.id ASC";
@@ -203,4 +370,5 @@ public class JdbcCustomerActivityReader implements CustomerActivityReader {
     private record ScopeRow(long id, String name, String category) {}
     private record WindowedBuyer(ProductBuyer buyer, long totalCount) {}
     private record WindowedLine(PurchaseLine line, long totalCount) {}
+    private record WindowedFiltered(FilteredCustomer customer, long totalCount) {}
 }
