@@ -147,3 +147,24 @@ has/missing 邮箱/手机号、指定客户完整资料、总数、关联覆盖�
 `scripts/ai-eval/evaluate-assistant-accuracy-language.mjs` 的
 `ACC-CUSTOMER-DIR-01` / `ACC-CUSTOMER-DIR-02`、`ACC-LANG-03/04` 与更新后的
 `ACC-CUSTOMER-02/04` 覆盖；验收报告不会写入实际手机号/邮箱值。
+
+### 本次线上验证结果（2026-12-25）
+
+- 源码/部署提交：`0b4401ae411255dd7836676b97d339b82c81af3b`。Dokploy 完成后 SKR
+  的 `frontend.commit` 与 `backend.commit` 均等于该 SHA（`builtAt=2026-12-25T13:57:35Z`）。
+- `evaluate-assistant-accuracy-language.mjs` 实际运行（SKR，admin，outlet 87）：
+  `ACC-CUSTOMER-DIR-01` 6/6、`ACC-CUSTOMER-DIR-02` 4/4、`ACC-LANG-03` 2/2、
+  `ACC-LANG-04` 5/5、`ACC-CUSTOMER-02` 2/2、`ACC-CUSTOMER-04` 2/2 全部通过。
+  `ACC-CUSTOMER-DIR-01` 的“至少返回一个真实联系方式”断言显示 `hasPhone=true`、
+  `hasEmail=true`；报告本身未出现电话/邮箱模式。
+- 额外实时只读探针：`有哪些客户有邮箱？` 返回确定性 `customer_directory`，含真实邮箱；
+  `总共有多少客户？` 返回 `customer_directory_count` 且为 21 位；`最近30天购买过的客户手机号`
+  有明确日期窗口与手机列；`What is the store phone number?` 没有被客户目录误接管；
+  指定客户完整资料返回客户编号等字段。
+- 宽范围日期固定脚本同时跑到的非本次范围失败（ACC-PRODUCT-*、ACC-LANG-02）来自运行时间
+  已过墨尔本午夜：脚本硬编码的 2026-12-24 排行与“昨天有销售”假设不再成立；本次改动的
+  六个验收用例全部通过，不把全脚本宣称为绿。
+- 本地：`mvn -f pos-api/pom.xml -q "-Dtest=!ApiDocumentationTest" test` 退出码 0；
+  `npm --prefix pos-ui run typecheck` 通过；UI 偏好/路由 12 个单测通过。
+  `ApiDocumentationTest` 的唯一失败来自工作区未跟踪的并发 `ReplenishmentDecisionShadowController`
+  未登记文档 tag，与本提交无关，未纳入提交。
