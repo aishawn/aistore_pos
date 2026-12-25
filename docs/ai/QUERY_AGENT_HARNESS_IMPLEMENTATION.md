@@ -126,6 +126,27 @@ sampling exists (only the deterministic offline evaluator and the synchronous
 shadow comparison above); and `ToolResult`/evidence/coverage envelopes remain
 future work.
 
+### Shared report execution gate (continued, 2026-12-25)
+
+`ReportPlanGateNode` is now the one graph node every report path crosses after
+classification and before slot filling. Both deterministic shortcuts and a
+validated Query Agent plan therefore cross the same `CapabilityRegistry`
+boundary. The gate rejects an unregistered capability or a capability missing a
+declared required input and renders a deterministic QA refusal; `report_adhoc`
+keeps its existing explicit refusal handler. The strict planner-output validator
+still applies only to agent proposals; deterministic planners continue to build
+their trusted slots and still have to be migrated to the same typed builder.
+
+The first observed deterministic gap in this area was fixed separately:
+numbered English product revenue questions (for example, "Which five products
+had the highest sales revenue on 2026-12-24?") now reach
+`report_top_product_revenue` through `ReportAdhocRouter` instead of the generic
+storewide `report_sales` fast path. The fix has routing and live read-only
+regression coverage.
+
+Current clean-worktree suite after the gate change: 309 suites / 1885 tests /
+0 failures / 0 errors / 4 skipped.
+
 ## Configuration and evaluation
 
 ```powershell
