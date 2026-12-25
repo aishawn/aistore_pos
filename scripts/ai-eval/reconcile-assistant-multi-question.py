@@ -66,7 +66,9 @@ def reconcile_store(conn, store, outlet_id):
     with conn.cursor() as cur:
         for evaluation in store["results"]:
             response = (evaluation.get("turn") or {}).get("response") or {}
-            for part in response.get("parts") or []:
+            # Single-question responses carry the same report fields at top level;
+            # compound responses expose one independent report per part.
+            for part in response.get("parts") or [response]:
                 intent = part.get("intent")
                 rows = (part.get("table") or {}).get("rows") or []
                 slots = part.get("slots") or {}

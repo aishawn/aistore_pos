@@ -5,6 +5,10 @@ same product behaviour, much wider wording coverage. The first pass proved the
 architecture on 22 cases. This pass enumerates how real staff ask a compound
 question and moves the live suite to **75 cases per store**.
 
+See [ASSISTANT_REPORT_PERIOD_WORDINGS.md](ASSISTANT_REPORT_PERIOD_WORDINGS.md)
+for the later month-period fix (`这一个月` / `12月`), its root cause and the
+expanded 105-case-per-store verification.
+
 ## What counts as "other ways to ask"
 
 A user can vary four independent things. We expanded and tested the axes

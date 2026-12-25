@@ -4,6 +4,9 @@
 > [wording coverage inventory](ASSISTANT_MULTI_QUESTION_WORDINGS.md) expands the
 > live suite to 75 cases/store, lists the supported spoken/Traditional/English
 > variants and records the final `f79a72e4` measurements.
+>
+> The later [month-period fix](ASSISTANT_REPORT_PERIOD_WORDINGS.md) records the
+> `这一个月` / `12月` root cause and the current 105-case/store suite.
 
 ## Problem and observed behaviour
 
