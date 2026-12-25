@@ -127,6 +127,9 @@ this remains empty in the acceptance suite.
 - Yesterday's overall-performance phrases (`昨天销量整体如何`,
   `昨天整体销量怎么样`) now have a deterministic `report_sales` shortcut. They do
   not drift between revenue and units or spend a semantic-router round-trip.
+- Common ranking wording from the spoken cases, including `卖的最好的是哪一个`
+  (`的` as well as `得`) and `销量前三/前五`, takes the existing deterministic
+  `report_top_product` route.
 - Mixed-unit and category choice comparisons are checked before report/workflow
   routing and return a concrete clarification instead of one side's metric.
 
@@ -188,9 +191,12 @@ python scripts/ai-eval/reconcile-assistant-multi-question.py \
 
 ## Deployed verification
 
-Functional code commit: `ba9a58f3` (built on `7fb2d487` and comparison guard
-`0aebab88`). Evidence was captured from Demo and SKR with matching runtime SHA
-`ba9a58f3` before the final documentation/tooling-only commit.
+Functional code commit: `d73aea05`. It contains the initial implementation
+`7fb2d487`, comparison guard `0aebab88`, coordinated-clause fixes `ba9a58f3`, and
+the deterministic best-seller wording optimization `d73aea05`. At final
+verification both Demo and SKR reported backend/frontend runtime `34f6146b`; that
+tip also contains a concurrent mobile-UI-only commit `34f6146b` on top of our
+functional code. No assistant runtime changes were made after `d73aea05`.
 
 | Check | Demo | SKR |
 | --- | ---: | ---: |
@@ -199,28 +205,36 @@ Functional code commit: `ba9a58f3` (built on `7fb2d487` and comparison guard
 | Guards | **4 / 4** | **4 / 4** |
 | Independently checked parts | **36** | **36** |
 | Independent SQL ranking/qty reconciliation | **12 / 12** | **12 / 12** |
-| Compound end-to-end median | **1116 ms** | **931 ms** |
-| Compound end-to-end P95 | **3256 ms** | **2961 ms** |
-| Compound end-to-end max | **3256 ms** | **2961 ms** |
-| Existing 121-case diversity suite | **114 / 114 answerable; 7 / 7 guards** | **114 / 114 answerable; 7 / 7 guards** |
+| Compound end-to-end median | **922 ms** | **739 ms** |
+| Compound end-to-end P95 | **3337 ms** | **2369 ms** |
+| Compound end-to-end max | **3337 ms** | **2369 ms** |
+| Existing 121-case diversity suite (clean run on `ba9a58f3`) | **114 / 114 answerable; 7 / 7 guards** | **114 / 114 answerable; 7 / 7 guards** |
 | Full backend Maven suite | **1765 tests, 0 failures, 0 errors, 4 skipped (298 suites)** | same code/build |
 
-The Demo/SKR runtime check, the 36 parts per store, and the latency numbers above
-come from the same run. `partFastPaths` across the 36 parts was: `report_sales` 15,
-`fast_intent_router` 10, `report_aov` 4, `report_top_product` 4,
+The Demo/SKR runtime check (`34f6146b`), the 36 parts per store, and the latency
+numbers above come from the same stable full run. `partFastPaths` across the 36
+parts was: `report_sales` 15, `report_top_product` 8, `fast_intent_router` 6,
+`report_aov` 4,
 `report_stock_summary` 1, `followup_ranking_limit` 1, `report_adhoc` 1. Thus the
-splitter itself used zero model calls and most clauses took an existing
-deterministic/native path.
+splitter itself used zero model calls and 30 of 36 clauses took an existing
+deterministic/native path. The user's example completed in 1728 ms on Demo and
+885 ms on SKR in that run.
+
+The existing 121-case suite was last cleanly measured on both stores at
+`ba9a58f3` (before the additional deterministic best-seller wording in
+`d73aea05`). A later rerun overlapped unrelated concurrent platform deployments
+and received transient 502/504 responses, so it is not counted as evidence. The
+final 22-case suite and the full Maven suite were run after that routing tweak.
 
 Evidence (local, ignored):
 
-- `.local/ai-multi-question/final-ba9a/demo.json`
-- `.local/ai-multi-question/final-ba9a/skr.json`
-- `.local/ai-multi-question/final-ba9a.log`
-- `.local/ai-multi-question/final-ba9a-reconciliation.json`
+- `.local/ai-multi-question/final-34f/demo.json`
+- `.local/ai-multi-question/final-34f/skr.json`
+- `.local/ai-multi-question/final-34f.log`
+- `.local/ai-multi-question/final-34f-reconciliation.json`
 - `.local/ai-multi-question/baseline-demo.json` (pre-change reproduction)
 - `.local/ai-multi-question/regression-diversity-ba9a/combined.json` (existing 121-case suite, both stores)
-- `.local/ai-multi-question/full-tests-ba9a-summary.txt` (full Maven totals)
+- `.local/ai-multi-question/full-tests-d73-summary.txt` (full Maven totals)
 
 ## Boundaries
 
