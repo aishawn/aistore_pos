@@ -244,6 +244,7 @@ class QueryAgentServiceTest {
         assertEquals("LIMIT_NOT_SUPPORTED", limited.reasonCode());
         assertTrue(limited.message().contains("固定展示前 8"));
         assertTrue(limited.slots().isEmpty());
+        verify(planner, never()).plan(anyString(), any(), any(), any(), anyLong());
 
         QueryAgentOutcome fixed = service.evaluate("库存资金占用最高的商品有哪些？", "", Map.of(), tenant);
         assertEquals(QueryAgentOutcome.Status.PLAN, fixed.status());

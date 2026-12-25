@@ -160,6 +160,13 @@ public class QueryAgentService {
             return QueryAgentOutcome.unsupported(
                     unsupportedMessage(question, "PROFIT_RANKING_UNSUPPORTED"), "PROFIT_RANKING_UNSUPPORTED");
         }
+        if (asksForStockValueLimit(question)) {
+            // The report always shows the fixed top eight. Reject before the
+            // planner so wording like "前五" cannot alternate between an
+            // explicit limit refusal and a vague generic clarification.
+            return QueryAgentOutcome.unsupported(
+                    unsupportedMessage(question, "LIMIT_NOT_SUPPORTED"), "LIMIT_NOT_SUPPORTED");
+        }
 
         Optional<QueryAgentDecision> proposal;
         try {
@@ -192,11 +199,6 @@ public class QueryAgentService {
                         && ReportAdhocRouter.isStockQuantityRanking(question)) {
                     return QueryAgentOutcome.unsupported(
                             unsupportedMessage(question, "UNSUPPORTED_STOCK_RANKING"), "UNSUPPORTED_STOCK_RANKING");
-                }
-                if ("report_stock_value".equals(validation.capability())
-                        && asksForStockValueLimit(question)) {
-                    return QueryAgentOutcome.unsupported(
-                            unsupportedMessage(question, "LIMIT_NOT_SUPPORTED"), "LIMIT_NOT_SUPPORTED");
                 }
                 Map<String, String> effectiveSlots = countUnitIsNotAProduct(
                         validation, question);

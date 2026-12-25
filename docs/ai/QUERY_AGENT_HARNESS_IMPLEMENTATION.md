@@ -489,6 +489,11 @@ individual paths did not catch; these were then closed in the same slice:
   such a redundant derived echo only when both explicit dates are present;
   a bare `days` filter on a capability that does not declare it is still
   rejected.
+- the final Web pass showed the custom stock-value limit could sometimes be
+  answered with a vague generic clarification when the model returned
+  `clarify` instead of a plan. That refusal is now evaluated before the
+  planner call, so the dedicated `LIMIT_NOT_SUPPORTED` message is consistent
+  regardless of the model proposal.
 
 The evidence outcome mapping also recognizes existing deterministic guard fast
 paths (`unsupported_*` → unsupported, comparison/reference/pack clarifications
