@@ -126,6 +126,12 @@ class AssistantFastPathRouterTest {
         assertNotNull(match);
         assertEquals("report_stock", match.intent());
         assertEquals("Peroni", match.slots().get("query"));
+
+        AssistantFastPathRouter.Match chinese = AssistantFastPathRouter.maybeMatch(
+                "现在 Peroni 还有多少瓶库存？");
+        assertNotNull(chinese);
+        assertEquals("report_stock", chinese.intent());
+        assertEquals("Peroni", chinese.slots().get("query"));
     }
 
     @ParameterizedTest

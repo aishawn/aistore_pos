@@ -104,6 +104,24 @@ class ClassifyQueryNodeQueryAgentTest {
     }
 
     @Test
+    void whenClassifierFailsAnActiveCanaryStillLetsThePlannerReviewTheQuestion() {
+        Harness h = new Harness();
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.fast.classify(any(), eq(QUESTION), eq(""), eq(""))).thenReturn(Optional.empty());
+        when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(QUESTION), eq(""), any(), any(AiTenantContext.class), anyLong(), eq("")))
+                .thenReturn(QueryAgentOutcome.plan("report_top_product",
+                        Map.of("from", "2026-12-24", "to", "2026-12-24")));
+
+        Map<String, Object> result = h.node.apply(state(QUESTION));
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("query_agent", result.get("fast_path_id"));
+        assertEquals(Map.of("from", "2026-12-24", "to", "2026-12-24"), result.get("slots"));
+        verifyNoInteractions(h.chatClient, h.gateway);
+    }
+
+    @Test
     void clarificationPreservesTheTentativeCapabilityForTheUsersNextAnswer() {
         Harness h = new Harness();
         String question = "按销售额排前五的商品是什么？";

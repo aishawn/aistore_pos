@@ -605,7 +605,8 @@ public class ClassifyQueryNode implements NodeAction {
                 // malformed prediction fails fast to deterministic routes instead
                 // of silently adding the old multi-second model timeout.
                 log.warn("Fast intent router unavailable; using deterministic degradation");
-                return providerDegradedClassify(question);
+                return providerDegradedWithAgent(question, state, lastIntent, lastSlots,
+                        pendingState, requestStartedNanos);
             }
         }
         if (raw == null) {
@@ -618,7 +619,8 @@ public class ClassifyQueryNode implements NodeAction {
                 }
                 log.warn("Classify provider unavailable; using deterministic degradation failureType={}",
                         failure.getClass().getSimpleName());
-                return providerDegradedClassify(question);
+                return providerDegradedWithAgent(question, state, lastIntent, lastSlots,
+                        pendingState, requestStartedNanos);
             }
         }
         SanitizedIntent result = sanitizeService.sanitize(raw);
@@ -1411,10 +1413,51 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     /**
+     * If the classifier is down on a roll-out tenant, let the bounded query
+     * planner take its normal review pass first. An unavailable planner outcome
+     * is returned as a fail-closed answer; deterministic routes are only the
+     * fallback when the planner explicitly says NOT_APPLICABLE.
+     */
+    private Map<String, Object> providerDegradedWithAgent(
+            String question, OverAllState state, String lastIntent, Map<String, String> lastSlots,
+            QueryAgentPendingState pendingState, long requestStartedNanos) {
+        AiTenantContext tenant = tenantContext(state);
+        if (queryAgentService != null && queryAgentService.isActive(tenant) && !queryAgentService.isShadow()) {
+            Map<String, String> agentSlots = lastSlots;
+            if (pendingState != null && !pendingState.isExpired(System.currentTimeMillis())
+                    && pendingState.capability().equals(lastIntent)) {
+                agentSlots = pendingState.legacySlots();
+            }
+            QueryAgentOutcome outcome = queryAgentService.evaluate(
+                    question, lastIntent, agentSlots, tenant, requestStartedNanos, "");
+            Map<String, Object> result = queryAgentResult(outcome, question);
+            if (result != null) {
+                log.info("Classifier degraded; query agent handled question outcome={}", outcome.status());
+                return result;
+            }
+        }
+        return providerDegradedClassify(question);
+    }
+
+    /**
      * When the classify provider is down, reuse the same deterministic routers that
      * normally run before the LLM so report and workflow navigation stay usable.
      */
     private Map<String, Object> providerDegradedClassify(String question) {
+        // Keep the same precedence as the healthy path: a concrete product stock
+        // lookup must not be swallowed by the broad storewide stock-summary phrase.
+        AssistantFastPathRouter.Match fast = AssistantFastPathRouter.maybeMatch(question);
+        if (fast != null) {
+            log.info("Provider-degraded fast-path intent={}", fast.intent());
+            if ("search_product".equals(fast.intent())
+                    && fast.slots().get("query") != null && !fast.slots().get("query").isBlank()) {
+                return productSearchShortcut(fast, question);
+            }
+            Map<String, Object> out = shortcutResult(
+                    fast.intent(), fast.summary(), fast.slots(), fast.panel(), fast.view(), fast.route(), fast.action());
+            out.put("fast_path_id", "provider_degraded_" + fast.intent());
+            return out;
+        }
         WorkflowRouteRouter.Override workflow = WorkflowRouteRouter.maybeOverride(question);
         if (workflow != null) {
             log.info("Provider-degraded workflow route={}", workflow.route());
@@ -1465,19 +1508,6 @@ public class ClassifyQueryNode implements NodeAction {
             };
             Map<String, Object> out = shortcutResult(reportIntent, summary, Map.of(), "", "", "", "");
             out.put("fast_path_id", "provider_degraded_report");
-            return out;
-        }
-
-        AssistantFastPathRouter.Match fast = AssistantFastPathRouter.maybeMatch(question);
-        if (fast != null) {
-            log.info("Provider-degraded fast-path intent={}", fast.intent());
-            if ("search_product".equals(fast.intent())
-                    && fast.slots().get("query") != null && !fast.slots().get("query").isBlank()) {
-                return productSearchShortcut(fast, question);
-            }
-            Map<String, Object> out = shortcutResult(
-                    fast.intent(), fast.summary(), fast.slots(), fast.panel(), fast.view(), fast.route(), fast.action());
-            out.put("fast_path_id", "provider_degraded_" + fast.intent());
             return out;
         }
 

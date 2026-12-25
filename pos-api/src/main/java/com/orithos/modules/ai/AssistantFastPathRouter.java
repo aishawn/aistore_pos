@@ -389,7 +389,7 @@ public final class AssistantFastPathRouter {
                     + "^do we still have (?:any )?(.+?)(?:\\s+in stock)?[?.!]*$|"
                     + "^(?:查一下|查询|查看)\\s*(.+?)(?:(?:还有多少|有多少|还剩多少|剩多少))?库存[？?。]*$|"
                     + "^(?!(?:帮我)?(?:查下|查一下|看看|看下)\\s)(.+?)(?:的)?库存(?:还剩多少|剩多少|还有多少|有多少)[？?。]*$|"
-                    + "^(?!(?:帮我)?(?:查下|查一下|看看|看下)\\s)(.+?)(?:(?:还剩多少|剩多少)(?:库存|货|件|个|瓶|箱)?|还有多少(?:库存|货|件|个|瓶|箱))[？?。]*$|"
+                    + "^(?!(?:帮我)?(?:查下|查一下|看看|看下)\\s)(.+?)(?:(?:还剩多少|剩多少|还有多少)(?:瓶|罐|件|个|箱|包|盒)?(?:库存|货|现货|件)?)[？?。]*$|"
                     + "^(?:店里|我们店里|门店)还有\\s*(.+?)(?:\\s*(?:吗|没有|没了))?[？?。]*$|"
                     + "^(?:店里|我们店里|门店)有\\s*(.+?)吗[？?。]*$|"
                     + "^(?!(?:订单|客户|供应商|发票|红酒|葡萄酒|白葡萄酒|白酒|香槟|起泡酒|桃红|波特酒|西拉|设拉子|雷司令|霞多丽|长相思|赤霞珠|梅洛|黑皮诺|莫斯卡托|马尔贝克|歌海娜|丹魄|桑娇维塞|赛美蓉|维欧尼|佳美|仙粉黛))(.+?)(?:还有吗|还有没有|有吗)[？?。]*$|"
@@ -963,6 +963,7 @@ public final class AssistantFastPathRouter {
         String query = cleanQuery(value);
         if (query == null) return null;
         query = query.replaceFirst("(?i)^(?:demo|skr)\\s*(?:店|门店)(?:的)?\\s*", "").trim();
+        query = query.replaceFirst("(?i)^(?:现在|目前|当前)\\s*", "").trim();
         // The broad "do we have <thing>" pattern also accepts a trailing
         // availability phrase. Never send "Peroni left in stock right now" to
         // the product-name lookup as if that were the product's name.

@@ -494,12 +494,20 @@ individual paths did not catch; these were then closed in the same slice:
   `clarify` instead of a plan. That refusal is now evaluated before the
   planner call, so the dedicated `LIMIT_NOT_SUPPORTED` message is consistent
   regardless of the model proposal.
+- a stress pass also caught one transient classifier outage returning the
+  wrong metric: `现在 Peroni 还有多少瓶库存？` became the storewide stock
+  summary through `provider_degraded_report`. The degraded path now mirrors
+  the healthy fast-router precedence, the Chinese "还有多少瓶库存" lookup is
+  parsed as a product stock query, and an active canary asks the bounded
+  planner first when the classifier fails. A planner plan or fail-closed
+  unavailable outcome is returned instead of silently replaying a legacy
+  guess; deterministic degradation remains only the NOT_APPLICABLE fallback.
 
 The evidence outcome mapping also recognizes existing deterministic guard fast
 paths (`unsupported_*` → unsupported, comparison/reference/pack clarifications
 → needs_clarification, historical-stock unavailability → unavailable), so the
 envelope does not label those explicit outcomes as `not_applicable`.
 
-Verification after these changes: **321 suites / 1983 tests / 0 failures /
+Verification after these changes: **321 suites / 1984 tests / 0 failures /
 0 errors / 4 skipped** in the merged snapshot, and the frontend TypeScript
 `tsc --noEmit` check passed.
