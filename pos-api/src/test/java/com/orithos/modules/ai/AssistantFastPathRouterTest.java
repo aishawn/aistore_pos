@@ -57,6 +57,53 @@ class AssistantFastPathRouterTest {
         assertEquals("report_aov", AssistantFastPathRouter.maybeMatch("上月平均客单价是多少？").intent());
     }
 
+    @Test
+    void routesColloquialRelativeAndNamedMonthSalesWithoutTheClassifier() {
+        for (String question : new String[]{
+                "这一个月营业额多少", "12月营业额多少", "十二月份营业额多少",
+                "去年12月营业额多少", "2025年12月营业额多少", "上个月营业额多少",
+                "过去一个月销售额是多少", "December revenue", "sales in December 2025"}) {
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+            assertNotNull(match, question);
+            assertEquals("report_sales", match.intent(), question);
+        }
+    }
+
+    @Test
+    void routesColloquialRelativeAndNamedMonthAverageTicketWithoutTheClassifier() {
+        for (String question : new String[]{
+                "这一个月客单价多少", "12月平均客单价是多少", "十二月份平均客单价",
+                "上上个月客单价", "December average ticket", "average ticket for December 2025"}) {
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+            assertNotNull(match, question);
+            assertEquals("report_aov", match.intent(), question);
+        }
+    }
+
+    @Test
+    void routesColloquialRelativeAndNamedMonthTotalQuantityWithoutTheClassifier() {
+        for (String question : new String[]{
+                "这一个月卖了多少件", "12月卖了多少件", "十二月份销量是多少",
+                "这个月的销量是多少", "上个月一共卖了多少件", "过去一个月卖了多少件"}) {
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+            assertNotNull(match, question);
+            assertEquals("report_qty", match.intent(), question);
+        }
+    }
+
+    @Test
+    void monthSalesShortcutDoesNotStealProductRankingsOrTreatModalMayAsADate() {
+        for (String question : new String[]{
+                "Which product sold best in December by sales?",
+                "12月销售额最高的商品是什么"}) {
+            assertNotNull(ReportAdhocRouter.maybeOverride(question, null), question);
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+            assertTrue(match == null || !"report_sales".equals(match.intent()), question);
+        }
+        AssistantFastPathRouter.Match modalMay = AssistantFastPathRouter.maybeMatch("How may sales improve?");
+        assertTrue(modalMay == null || !"report_sales".equals(modalMay.intent()));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "昨天销售额如何？",

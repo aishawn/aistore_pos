@@ -315,4 +315,145 @@ class ReportPeriodResolverTest {
             assertEquals(LocalDate.of(2026, 12, 21), w.toExclusive().toLocalDate(), phrase);
         }
     }
+
+    @Test
+    void alternativeCurrentMonthAliasesUseMonthToDateAndIgnoreAModelSingleDay() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+        Map<String, String> wrongSingleDay = Map.of("from", "2026-12-25", "to", "2026-12-25", "days", "1");
+
+        for (String phrase : List.of(
+                "这一个月哪一款卖得最好", "这一个月营业额多少", "这个月份客单价多少",
+                "本月份销量", "当月销售额", "当前月库存销量", "this month's revenue",
+                "current month sales", "sales month to date", "month-to-date sales", "MTD sales")) {
+            ReportPeriodResolver.Window window = fixed.resolve(wrongSingleDay, phrase);
+            assertEquals(LocalDate.of(2026, 12, 1), window.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 26), window.toExclusive().toLocalDate(), phrase);
+        }
+    }
+
+    @Test
+    void namedChineseMonthsResolveWholeCalendarMonthsWithOptionalYear() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        for (String phrase : List.of(
+                "12月哪一款卖得最好", "12月份营业额多少", "十二月销量怎么样", "十二月份客单价多少",
+                "2026年12月哪一款卖得最好", "2026年度十二月份销量", "今年十二月客单价",
+                "二〇二六年十二月哪一款卖得最好")) {
+            ReportPeriodResolver.Window window = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 1), window.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2027, 1, 1), window.toExclusive().toLocalDate(), phrase);
+            assertEquals(31, window.days(), phrase);
+        }
+
+        ReportPeriodResolver.Window previousMonth = fixed.resolve(Map.of(), "11月哪一款卖得最好");
+        assertEquals(LocalDate.of(2026, 11, 1), previousMonth.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 1), previousMonth.toExclusive().toLocalDate());
+
+        ReportPeriodResolver.Window earlierThisYear = fixed.resolve(Map.of(), "1月营业额");
+        assertEquals(LocalDate.of(2026, 1, 1), earlierThisYear.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 2, 1), earlierThisYear.toExclusive().toLocalDate());
+    }
+
+    @Test
+    void namedMonthYearPrefixesUseTheExplicitOrRelativeYearInsteadOfTheLatestMonth() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        for (String phrase : List.of("去年12月哪款卖得最好", "去年十二月份销量", "2025年12月客单价",
+                "上一年十二月销量")) {
+            ReportPeriodResolver.Window window = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2025, 12, 1), window.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2026, 1, 1), window.toExclusive().toLocalDate(), phrase);
+        }
+        ReportPeriodResolver.Window twoYearsAgo = fixed.resolve(Map.of(), "前年12月营业额");
+        assertEquals(LocalDate.of(2024, 12, 1), twoYearsAgo.from().toLocalDate());
+        ReportPeriodResolver.Window nextYear = fixed.resolve(Map.of(), "明年1月份销量");
+        assertEquals(LocalDate.of(2027, 1, 1), nextYear.from().toLocalDate());
+        assertEquals(LocalDate.of(2027, 2, 1), nextYear.toExclusive().toLocalDate());
+        ReportPeriodResolver.Window twoMonthsBack = fixed.resolve(Map.of(), "上上个月营业额");
+        assertEquals(LocalDate.of(2026, 10, 1), twoMonthsBack.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 11, 1), twoMonthsBack.toExclusive().toLocalDate());
+    }
+
+    @Test
+    void namedEnglishMonthsSupportAbbreviationsYearsAndRelativeMonthWords() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        for (String phrase : List.of("December sales", "sales in December",
+                "Which product sold best in December?", "this December's revenue", "December 2026 revenue")) {
+            ReportPeriodResolver.Window window = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2026, 12, 1), window.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2027, 1, 1), window.toExclusive().toLocalDate(), phrase);
+        }
+        for (String phrase : List.of("last December's sales", "previous December sales",
+                "December 2025 sales", "December of 2025 sales", "Dec 2025 revenue")) {
+            ReportPeriodResolver.Window window = fixed.resolve(Map.of(), phrase);
+            assertEquals(LocalDate.of(2025, 12, 1), window.from().toLocalDate(), phrase);
+            assertEquals(LocalDate.of(2026, 1, 1), window.toExclusive().toLocalDate(), phrase);
+        }
+        ReportPeriodResolver.Window september = fixed.resolve(Map.of(), "Sept 2025 sales");
+        assertEquals(LocalDate.of(2025, 9, 1), september.from().toLocalDate());
+        assertEquals(LocalDate.of(2025, 10, 1), september.toExclusive().toLocalDate());
+        ReportPeriodResolver.Window nextDecember = fixed.resolve(Map.of(), "next December sales");
+        assertEquals(LocalDate.of(2027, 12, 1), nextDecember.from().toLocalDate());
+
+        ReportPeriodResolver.Window ordinaryMay = fixed.resolve(Map.of(), "May sales");
+        assertEquals(LocalDate.of(2026, 5, 1), ordinaryMay.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 6, 1), ordinaryMay.toExclusive().toLocalDate());
+    }
+
+    @Test
+    void bareMayAsAModalVerbAndDurationMonthsAreNotMistakenForACalendarMonth() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+        LocalDate today = LocalDate.of(2026, 12, 25);
+
+        for (String phrase : List.of("How may sales improve?", "May I see the sales?", "一个月销量", "12个月销量")) {
+            ReportPeriodResolver.Window window = fixed.resolve(Map.of(), phrase);
+            assertEquals(today, window.from().toLocalDate(), phrase);
+            assertEquals(today.plusDays(1), window.toExclusive().toLocalDate(), phrase);
+        }
+    }
+
+    @Test
+    void rollingMonthsUseATrailingWindowInsteadOfANamedMonth() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-24T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        ReportPeriodResolver.Window oneMonth = fixed.resolve(Map.of(), "过去一个月销量");
+        assertEquals(LocalDate.of(2026, 11, 26), oneMonth.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 26), oneMonth.toExclusive().toLocalDate());
+        assertEquals(30, oneMonth.days());
+
+        ReportPeriodResolver.Window twoMonths = fixed.resolve(Map.of(), "past two months sales");
+        assertEquals(LocalDate.of(2026, 10, 26), twoMonths.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 26), twoMonths.toExclusive().toLocalDate());
+
+        ReportPeriodResolver.Window twelveMonths = fixed.resolve(Map.of(), "最近12个月销量");
+        assertEquals(LocalDate.of(2025, 12, 26), twelveMonths.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 26), twelveMonths.toExclusive().toLocalDate());
+    }
+
+    @Test
+    void unqualifiedNamedMonthsNeverPointIntoTheFuture() {
+        Clock clock = Clock.fixed(Instant.parse("2026-01-14T16:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        ReportPeriodResolver.Window december = fixed.resolve(Map.of(), "12月哪一款卖得最好");
+        assertEquals(LocalDate.of(2025, 12, 1), december.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 1, 1), december.toExclusive().toLocalDate());
+        ReportPeriodResolver.Window january = fixed.resolve(Map.of(), "1月营业额");
+        assertEquals(LocalDate.of(2026, 1, 1), january.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 2, 1), january.toExclusive().toLocalDate());
+
+        ReportPeriodResolver.Window englishDecember = fixed.resolve(Map.of(), "December sales");
+        assertEquals(LocalDate.of(2025, 12, 1), englishDecember.from().toLocalDate());
+        ReportPeriodResolver.Window thisDecember = fixed.resolve(Map.of(), "this December sales");
+        assertEquals(LocalDate.of(2026, 12, 1), thisDecember.from().toLocalDate());
+        ReportPeriodResolver.Window nextDecember = fixed.resolve(Map.of(), "next December sales");
+        assertEquals(LocalDate.of(2026, 12, 1), nextDecember.from().toLocalDate());
+    }
 }

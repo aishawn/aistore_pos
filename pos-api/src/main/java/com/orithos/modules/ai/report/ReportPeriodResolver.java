@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.Month;
+import java.time.YearMonth;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
@@ -64,8 +65,25 @@ public class ReportPeriodResolver {
     private static final Pattern CHINESE_SINGLE_DATE = Pattern.compile(
             "(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})[日号]?");
     private static final Pattern ROLLING_PERIOD = Pattern.compile(
-            "(?:近|最近|过去)\\s*(\\d+|[〇零一二两三四五六七八九十]+)\\s*(天|日|周|星期|礼拜)"
-                    + "|(?:last|past|previous)\\s+(\\d+|[a-z]+(?:[- ][a-z]+)?)\\s+(days?|weeks?)",
+            "(?:近|最近|过去)\\s*(\\d+|[〇零一二两三四五六七八九十]+)\\s*(个月|天|日|周|星期|礼拜|月)"
+                    + "|(?:last|past|previous)\\s+(\\d+|[a-z]+(?:[- ][a-z]+)?)\\s+(days?|weeks?|months?)",
+            Pattern.CASE_INSENSITIVE);
+    // A month name can be a full calendar period without a day. Optional year
+    // prefixes are part of the same match so "去年12月" cannot be mistaken for
+    // the most recent December. The lookbehind keeps duration phrases such as
+    // "一个月"/"近一月" out of named-month parsing.
+    private static final Pattern CHINESE_NAMED_MONTH = Pattern.compile(
+            "(?:(?:(\\d{4}|[〇零一二三四五六七八九]{4})\\s*年(?:度)?"
+                    + "|(今年|本年|去年|上年|上一年|前一年|前年|明年))\\s*(?:的)?\\s*)?"
+                    + "(?<![0-9个近整每几〇零一二三四五六七八九十百千万])"
+                    + "(十[一二]?|[一二三四五六七八九]|[0-9]{1,2})\\s*月份?"
+                    + "(?!\\s*[0-9]{1,2}\\s*[日号])");
+    private static final Pattern ENGLISH_NAMED_MONTH = Pattern.compile(
+            "\\b(?:(last|previous|this|next|coming)\\s+)?"
+                    + "(january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|"
+                    + "august|aug|september|sept|sep|october|oct|november|nov|december|dec)\\b"
+                    + "(?:\\s+(?:of\\s+)?(\\d{4})|,\\s*(\\d{4}))?\\b"
+                    + "(?!\\s+[0-9]{1,2}(?:st|nd|rd|th)?\\b)",
             Pattern.CASE_INSENSITIVE);
 
     public Window resolve(Map<String, String> slots, String question) {
@@ -130,13 +148,20 @@ public class ReportPeriodResolver {
             LocalDate d = today.with(TemporalAdjusters.previous(DayOfWeek.FRIDAY));
             return new Window(d.atStartOfDay(), d.plusDays(1).atStartOfDay(), 1);
         }
-        if (contains(q, "上个月", "上一个月", "上月", "前一个月", "前月", "last month", "previous month")) {
-            LocalDate first = today.minusMonths(1).withDayOfMonth(1);
-            return new Window(first.atStartOfDay(), first.plusMonths(1).atStartOfDay(), 0);
+        if (contains(q, "上上个月", "上上月", "上上一个月", "month before last")) {
+            LocalDate first = today.minusMonths(2).withDayOfMonth(1);
+            return new Window(first.atStartOfDay(), first.plusMonths(1).atStartOfDay(), first.lengthOfMonth());
         }
-        if (contains(q, "本月", "这个月", "这月", "this month", "current month")) {
+        // Before "上个月"/"前月": "当前月" contains "前月".
+        if (contains(q, "本月", "本月份", "这个月", "这个月份", "这一个月", "这月", "当月",
+                "当前月", "当前月份", "this month", "current month", "month to date", "month-to-date")
+                || q.matches("(?s).*\\bmtd\\b.*")) {
             LocalDate first = today.withDayOfMonth(1);
             return new Window(first.atStartOfDay(), today.plusDays(1).atStartOfDay(), 0);
+        }
+        if (contains(q, "上个月", "上一个月", "上月", "前一个月", "前月", "last month", "previous month", "prior month")) {
+            LocalDate first = today.minusMonths(1).withDayOfMonth(1);
+            return new Window(first.atStartOfDay(), first.plusMonths(1).atStartOfDay(), first.lengthOfMonth());
         }
         if (containsWeekendSalesPhrase(q)) {
             LocalDate lastSunday = today.with(TemporalAdjusters.previous(DayOfWeek.SUNDAY));
@@ -185,12 +210,162 @@ public class ReportPeriodResolver {
                     ? ReportQuestionSlots.parseEnglishWords(rawCount)
                     : ReportQuestionSlots.parseNumber(rawCount);
             int n = parsed == null ? 0 : parsed;
-            if (unit.toLowerCase(Locale.ROOT).matches("周|星期|礼拜|weeks?")) n *= 7;
+            String normalizedUnit = unit.toLowerCase(Locale.ROOT);
+            if (normalizedUnit.matches("月|个月|months?")) {
+                if (n > 0 && n <= 1200) {
+                    LocalDate from = today.minusMonths(n).plusDays(1);
+                    int days = (int) (today.toEpochDay() - from.toEpochDay() + 1);
+                    return new Window(from.atStartOfDay(), today.plusDays(1).atStartOfDay(), days);
+                }
+                return null;
+            }
+            if (normalizedUnit.matches("周|星期|礼拜|weeks?")) n *= 7;
             if (n > 0) {
                 return new Window(today.minusDays(n - 1L).atStartOfDay(), today.plusDays(1).atStartOfDay(), n);
             }
         }
+        Window namedMonth = namedMonth(question, q, today);
+        if (namedMonth != null) {
+            return namedMonth;
+        }
         return null;
+    }
+
+    /**
+     * Resolve "12月", "十二月", "去年12月", "December 2025" and the equivalent
+     * full-calendar-month forms. A month without a year uses the latest
+     * occurrence that is not in the future (so in December "12月" is this
+     * December, while in January "12月" is last December).
+     */
+    private Window namedMonth(String originalQuestion, String lowerQuestion, LocalDate today) {
+        Matcher chinese = CHINESE_NAMED_MONTH.matcher(lowerQuestion);
+        if (chinese.find()) {
+            Month month = parseNamedMonthToken(chinese.group(3));
+            if (month != null) {
+                Integer explicitYear = parseYearToken(chinese.group(1));
+                Integer relativeYear = relativeYear(chinese.group(2), today.getYear());
+                Integer year = explicitYear != null ? explicitYear : relativeYear;
+                if (year == null) {
+                    year = month.getValue() > today.getMonthValue() ? today.getYear() - 1 : today.getYear();
+                }
+                return wholeMonth(YearMonth.of(year, month));
+            }
+        }
+        Matcher english = ENGLISH_NAMED_MONTH.matcher(lowerQuestion);
+        if (english.find()) {
+            // "31 February" is an invalid day-month date, not a request for
+            // February as a whole. Valid day-month dates already returned from
+            // explicitDate above.
+            String before = lowerQuestion.substring(0, english.start()).stripTrailing();
+            if (before.matches("(?s).*\\b[0-9]{1,2}(?:st|nd|rd|th)?$")) {
+                return null;
+            }
+            Month month = parseNamedMonthToken(english.group(2));
+            if (month == null) {
+                return null;
+            }
+            String prefix = english.group(1);
+            String yearText = english.group(3) != null ? english.group(3) : english.group(4);
+            Integer explicitYear = yearText == null ? null : parseYearToken(yearText);
+            if (explicitYear == null && prefix == null && month == Month.MAY
+                    && !acceptsUnqualifiedMay(originalQuestion, english.end())) {
+                return null;
+            }
+            int year;
+            if (explicitYear != null) {
+                year = explicitYear;
+            } else if (prefix != null && (prefix.startsWith("last") || prefix.startsWith("previous"))) {
+                year = today.getYear() - 1;
+            } else if (prefix != null && prefix.startsWith("this")) {
+                year = today.getYear();
+            } else if (prefix != null) {
+                year = today.getYear() + (month.getValue() <= today.getMonthValue() ? 1 : 0);
+            } else {
+                year = month.getValue() > today.getMonthValue() ? today.getYear() - 1 : today.getYear();
+            }
+            return wholeMonth(YearMonth.of(year, month));
+        }
+        return null;
+    }
+
+    private static Window wholeMonth(YearMonth month) {
+        LocalDate from = month.atDay(1);
+        return new Window(from.atStartOfDay(), from.plusMonths(1).atStartOfDay(), month.lengthOfMonth());
+    }
+
+    private static Month parseNamedMonthToken(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        String value = token.trim();
+        if (value.matches("[0-9]{1,2}|[一二三四五六七八九十]+")) {
+            Integer number = ReportQuestionSlots.parseNumber(value);
+            return number == null || number < 1 || number > 12 ? null : Month.of(number);
+        }
+        try {
+            String abbreviated = value.substring(0, Math.min(3, value.length())).toUpperCase(Locale.ROOT);
+            return Month.from(MONTH_ABBR.parse(abbreviated));
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    private static Integer parseYearToken(String token) {
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        String value = token.trim();
+        if (value.matches("[0-9]{4}")) {
+            return Integer.valueOf(value);
+        }
+        if (!value.matches("[〇零一二三四五六七八九]{4}")) {
+            return null;
+        }
+        int year = 0;
+        for (char c : value.toCharArray()) {
+            int digit = switch (c) {
+                case '〇', '零' -> 0;
+                case '一' -> 1;
+                case '二' -> 2;
+                case '三' -> 3;
+                case '四' -> 4;
+                case '五' -> 5;
+                case '六' -> 6;
+                case '七' -> 7;
+                case '八' -> 8;
+                case '九' -> 9;
+                default -> -1;
+            };
+            if (digit < 0) return null;
+            year = year * 10 + digit;
+        }
+        return year;
+    }
+
+    private static Integer relativeYear(String token, int currentYear) {
+        if (token == null) {
+            return null;
+        }
+        return switch (token) {
+            case "今年", "本年" -> currentYear;
+            case "去年", "上年", "上一年", "前一年" -> currentYear - 1;
+            case "前年" -> currentYear - 2;
+            case "明年" -> currentYear + 1;
+            default -> null;
+        };
+    }
+
+    private static boolean acceptsUnqualifiedMay(String originalQuestion, int matchEnd) {
+        if (originalQuestion == null) {
+            return false;
+        }
+        String after = originalQuestion.substring(Math.min(matchEnd, originalQuestion.length()))
+                .stripLeading().toLowerCase(Locale.ROOT);
+        // Bare "may" is also a modal verb. Only accept it when the transcription
+        // visibly capitalised it as the month and it is not followed by a pronoun
+        // or auxiliary ("May I ...", "may be ...").
+        return java.util.regex.Pattern.compile("\\bMay\\b").matcher(originalQuestion).find()
+                && !after.matches("^(?:i|we|you|they|he|she|it|be|have|need|want|also|not)\\b.*");
     }
 
     private Window explicitRange(String question, LocalDate today) {

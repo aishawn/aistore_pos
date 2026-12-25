@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ASSISTANT_MULTI_QUESTION_CASES } from "./assistant-multi-question-cases.mjs";
 import { ASSISTANT_MULTI_QUESTION_EXPANDED_CASES } from "./assistant-multi-question-expanded-cases.mjs";
+import { ASSISTANT_MULTI_QUESTION_PERIOD_CASES } from "./assistant-multi-question-period-cases.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (name, fallback = null) => {
@@ -25,7 +26,9 @@ const globalMaxMs = Number(arg("max-ms", "0")) || null;
 const suite = arg("suite", "all");
 const allCases = suite === "base" ? [...ASSISTANT_MULTI_QUESTION_CASES]
   : suite === "expanded" ? [...ASSISTANT_MULTI_QUESTION_EXPANDED_CASES]
-  : [...ASSISTANT_MULTI_QUESTION_CASES, ...ASSISTANT_MULTI_QUESTION_EXPANDED_CASES];
+  : suite === "period" ? [...ASSISTANT_MULTI_QUESTION_PERIOD_CASES]
+  : [...ASSISTANT_MULTI_QUESTION_CASES, ...ASSISTANT_MULTI_QUESTION_EXPANDED_CASES,
+      ...ASSISTANT_MULTI_QUESTION_PERIOD_CASES];
 const duplicateIds = allCases.map((item) => item.id).filter((id, index, ids) => ids.indexOf(id) !== index);
 if (duplicateIds.length) throw new Error(`Duplicate case ids: ${duplicateIds.join(", ")}`);
 const cases = allCases.filter((item) =>
@@ -55,11 +58,38 @@ const melbourneToday = () => new Intl.DateTimeFormat("en-CA", {
   timeZone: "Australia/Melbourne", year: "numeric", month: "2-digit", day: "2-digit",
 }).format(new Date());
 const today = melbourneToday();
+const todayYear = Number(today.slice(0, 4));
+const todayMonth = Number(today.slice(5, 7));
+const pad2 = (value) => String(value).padStart(2, "0");
+const dateInMonth = (year, month, day) => `${year}-${pad2(month)}-${pad2(day)}`;
+const lastDayOfMonth = (year, month) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const monthRange = (year, month) => ({
+  from: dateInMonth(year, month, 1),
+  to: dateInMonth(year, month, lastDayOfMonth(year, month)),
+});
+const monthOffset = (date, offset) => {
+  const [year, month, day] = date.split("-").map(Number);
+  const total = year * 12 + (month - 1) + offset;
+  const targetYear = Math.floor(total / 12);
+  const targetMonth = total % 12 + 1;
+  return dateInMonth(targetYear, targetMonth, Math.min(day, lastDayOfMonth(targetYear, targetMonth)));
+};
+const monthRangeOf = (date) => monthRange(Number(date.slice(0, 4)), Number(date.slice(5, 7)));
+const mostRecentNamedMonth = (month) => monthRange(month > todayMonth ? todayYear - 1 : todayYear, month);
 const periods = {
   today: { from: today, to: today },
   yesterday: { from: addDays(today, -1), to: addDays(today, -1) },
   day_before: { from: addDays(today, -2), to: addDays(today, -2) },
   day_before_3: { from: addDays(today, -3), to: addDays(today, -3) },
+  this_month: { from: `${today.slice(0, 7)}-01`, to: today },
+  previous_month: monthRangeOf(monthOffset(today, -1)),
+  two_months_back: monthRangeOf(monthOffset(today, -2)),
+  rolling_one_month: { from: addDays(monthOffset(today, -1), 1), to: today },
+  rolling_two_months: { from: addDays(monthOffset(today, -2), 1), to: today },
+  most_recent_december: mostRecentNamedMonth(12),
+  previous_year_december: monthRange(todayYear - 1, 12),
+  december_2026: monthRange(2026, 12),
+  december_2025: monthRange(2025, 12),
 };
 const periodRange = (period) => typeof period === "object" ? period : periods[period] ?? null;
 

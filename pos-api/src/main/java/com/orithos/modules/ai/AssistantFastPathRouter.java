@@ -1,7 +1,10 @@
 package com.orithos.modules.ai;
 
+import com.orithos.modules.ai.report.ReportAdhocRouter;
+
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -99,6 +102,28 @@ public final class AssistantFastPathRouter {
                     + "sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[\\s,./-]+\\d{1,2}"
                     + "(?:st|nd|rd|th)?(?:[\\s,./-]+\\d{4})?\\b|\\d{1,2}月\\d{1,2}[日号])",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * Month-level qualifiers understood by ReportPeriodResolver. Kept separate
+     * from DATE_TOKEN because a bare named month is a range, not a single day.
+     * Bare "may" is intentionally excluded here: it is also a common modal verb.
+     */
+    private static final Pattern MONTH_PERIOD_TOKEN = Pattern.compile(
+            "(?:上上个月|上上月|上上一个月|上个月|上一个月|上月|前一个月|前月|本月|本月份|这个月|这个月份|"
+                    + "这一个月|这月|当月|当前月|当前月份)"
+                    + "|\\b(?:this|current|last|previous|prior)\\s+month\\b"
+                    + "|\\b(?:month[ -]to[ -]date|mtd)\\b"
+                    + "|(?:近|最近|过去)\\s*(?:\\d+|[〇零一二两三四五六七八九十]+)\\s*(?:个月|月)"
+                    + "|\\b(?:last|past|previous)\\s+(?:\\d+|[a-z]+(?:[- ][a-z]+)?)\\s+months?\\b"
+                    + "|\\b(?:(?:(?:last|previous|this|next|coming)\\s+)?"
+                    + "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|jun(?:e)?|jul(?:y)?|"
+                    + "aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+                    + "(?:\\s+(?:of\\s+)?\\d{4}|,\\s*\\d{4})?)\\b"
+                    + "|\\b(?:(?:last|previous|this|next|coming)\\s+may|may\\s+\\d{4})\\b"
+                    + "|(?<![0-9个近整每几〇零一二三四五六七八九十百千万])"
+                    + "(?:(?:(?:\\d{4}|[〇零一二三四五六七八九]{4})\\s*年(?:度)?|"
+                    + "(?:今年|本年|去年|上年|上一年|前一年|前年|明年))\\s*(?:的)?\\s*)?"
+                    + "(?:十[一二]?|[一二三四五六七八九]|[0-9]{1,2})\\s*月份?",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern SALES_MARKER = Pattern.compile(
             "\\b(?:sales|revenue|takings|turnover)\\b|销售额|营业额|流水",
             Pattern.CASE_INSENSITIVE);
@@ -118,6 +143,11 @@ public final class AssistantFastPathRouter {
             "^(?:(?:\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|昨天|昨日|今天|今日|"
                     + "(?:近|最近|过去)\\s*(?:\\d+|[一二三四五六七八九十]+)\\s*(?:天|日))\\s*)?"
                     + "(?:(?:一共|总共|合计)\\s*)?"
+                    + "(?:(?:卖出|卖了|售出|销售)(?:了)?\\s*(?:多少|几)|(?:销量|销售量)\\s*(?:是|有)?\\s*(?:多少|几))"
+                    + "\\s*(?:件|瓶|罐|个|单位)?\\s*(?:商品|产品)?[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOTAL_QUANTITY_ONLY = Pattern.compile(
+            "^(?:的\\s*)?(?:(?:一共|总共|合计)\\s*)?"
                     + "(?:(?:卖出|卖了|售出|销售)(?:了)?\\s*(?:多少|几)|(?:销量|销售量)\\s*(?:是|有)?\\s*(?:多少|几))"
                     + "\\s*(?:件|瓶|罐|个|单位)?\\s*(?:商品|产品)?[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
@@ -572,7 +602,8 @@ public final class AssistantFastPathRouter {
                     "",
                     "");
         }
-        if (AVERAGE_TICKET_MARKER.matcher(normalized).find() && DATE_TOKEN.matcher(normalized).find()) {
+        if (AVERAGE_TICKET_MARKER.matcher(normalized).find()
+                && (DATE_TOKEN.matcher(normalized).find() || MONTH_PERIOD_TOKEN.matcher(normalized).find())) {
             return new Match(
                     "report_aov",
                     "Average ticket report",
@@ -582,9 +613,9 @@ public final class AssistantFastPathRouter {
                     "",
                     "");
         }
-        if (!com.orithos.modules.ai.report.ReportAdhocRouter.isProductRevenueRanking(question)
+        if (ReportAdhocRouter.maybeOverride(question, null) == null
                 && (SALES_MARKER.matcher(normalized).find() || DATED_SALES_AMOUNT_QUESTION.matcher(normalized).find())
-                && DATE_TOKEN.matcher(normalized).find()) {
+                && (DATE_TOKEN.matcher(normalized).find() || MONTH_PERIOD_TOKEN.matcher(normalized).find())) {
             return new Match(
                     "report_sales",
                     "Sales report",
@@ -613,6 +644,20 @@ public final class AssistantFastPathRouter {
                     "",
                     "",
                     "");
+        }
+        Matcher monthQualifier = MONTH_PERIOD_TOKEN.matcher(normalized);
+        if (monthQualifier.find()) {
+            String quantityOnly = MONTH_PERIOD_TOKEN.matcher(normalized).replaceFirst("").trim();
+            if (TOTAL_QUANTITY_ONLY.matcher(quantityOnly).matches()) {
+                return new Match(
+                        "report_qty",
+                        "Quantity report",
+                        Map.of(),
+                        "",
+                        "",
+                        "",
+                        "");
+            }
         }
         var deadStockRange = DEAD_STOCK_RANGE.matcher(normalized);
         if (deadStockRange.matches()) {
