@@ -55,21 +55,59 @@ public class QueryAgentService {
         return properties.isEnabled();
     }
 
+    /** Master switch plus the deployment's optional vendor/outlet allowlist. */
+    public boolean isActive(AiTenantContext tenant) {
+        return properties.isEnabled() && tenant != null
+                && properties.allows(tenant.vendorId(), tenant.outletId());
+    }
+
+    /** Shadow records the planner outcome but never changes the user-visible route. */
+    public boolean isShadow() {
+        return properties.isShadow();
+    }
+
     public QueryAgentOutcome evaluate(String question, String lastIntent,
                                       Map<String, String> lastSlots, AiTenantContext tenant) {
-        if (!properties.isEnabled() || tenant == null || question == null || question.isBlank()) {
+        return evaluate(question, lastIntent, lastSlots, tenant, System.nanoTime());
+    }
+
+    public QueryAgentOutcome evaluate(String question, String lastIntent,
+                                      Map<String, String> lastSlots, AiTenantContext tenant,
+                                      long requestStartedNanos) {
+        if (!isActive(tenant) || question == null || question.isBlank()) {
             return QueryAgentOutcome.notApplicable();
+        }
+        long elapsedMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
+        long remainingMs = properties.getTotalBudgetMs() - elapsedMs;
+        QueryAgentOutcome outcome = decideWithin(question, lastIntent, lastSlots, tenant, remainingMs);
+        log.info("Query agent outcome={} intent={} reason={} elapsedMs={} vendorId={} outletId={}",
+                outcome.status(), outcome.intent().isBlank() ? "-" : outcome.intent(),
+                outcome.reasonCode().isBlank() ? "-" : outcome.reasonCode(),
+                elapsedMs, tenant.vendorId(), tenant.outletId());
+        return outcome;
+    }
+
+    private QueryAgentOutcome decideWithin(String question, String lastIntent,
+                                           Map<String, String> lastSlots, AiTenantContext tenant,
+                                           long remainingMs) {
+        if (!planner.isConfigured()) {
+            return unavailable(question, "PLANNER_NOT_CONFIGURED");
+        }
+        if (remainingMs < 100) {
+            return unavailable(question, "TIME_BUDGET");
         }
 
         Optional<QueryAgentDecision> proposal;
         try {
-            proposal = planner.plan(question, lastIntent, lastSlots, tenant);
+            proposal = planner.plan(question, lastIntent, lastSlots, tenant, remainingMs);
+        } catch (QueryAgentUnavailableException unavailable) {
+            return unavailable(question, unavailable.reasonCode());
         } catch (RuntimeException failure) {
             log.warn("Query agent planning failed type={}", failure.getClass().getSimpleName());
-            return QueryAgentOutcome.notApplicable();
+            return unavailable(question, "PLANNER_FAILED");
         }
         if (proposal == null || proposal.isEmpty() || proposal.get() == null) {
-            return QueryAgentOutcome.notApplicable();
+            return unavailable(question, "EMPTY_PLANNER_RESPONSE");
         }
 
         QueryAgentDecision decision = proposal.get();
@@ -122,6 +160,14 @@ public class QueryAgentService {
         // "not_applicable" and any unknown planned action must never be
         // executed. The caller keeps the pre-existing path.
         return QueryAgentOutcome.notApplicable();
+    }
+
+    static QueryAgentOutcome unavailable(String question, String reasonCode) {
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
+        String message = chinese
+                ? "当前无法完成这项分析：查询规划服务暂时不可用。请稍后重试；我不会改用未经验证的其他报表或指标来回答。"
+                : "I cannot complete that analysis right now because the query planner is unavailable. Please try again shortly; I will not substitute an unverified report or metric.";
+        return QueryAgentOutcome.unavailable(message, reasonCode);
     }
 
     static String clarificationMessage(String question, String missing) {

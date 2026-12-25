@@ -205,9 +205,17 @@ app:
       max-tokens: ${AI_INTENT_ROUTER_MAX_TOKENS:220}
       fallback-to-gateway: ${AI_INTENT_ROUTER_FALLBACK_TO_GATEWAY:false}
     query-agent:
-      # Additive fallback for questions the deterministic and legacy semantic
-      # routers could not confidently answer. Off until explicitly enabled.
-      enabled: ${AI_QUERY_AGENT_ENABLED:true}
+      # Opt-in shadow/canary quality layer. Empty allowlists mean all tenants
+      # when enabled; production rollouts should narrow them to approved stores.
+      enabled: ${AI_QUERY_AGENT_ENABLED:false}
+      shadow: ${AI_QUERY_AGENT_SHADOW:false}
+      vendor-ids: ${AI_QUERY_AGENT_VENDOR_IDS:}
+      outlet-ids: ${AI_QUERY_AGENT_OUTLET_IDS:}
+      # Total model-routing budget from classification start until the planner
+      # returns. The planner timeout is capped to the remaining budget.
+      total-budget-ms: ${AI_QUERY_AGENT_TOTAL_BUDGET_MS:8000}
+      tokens-per-day: ${AI_QUERY_AGENT_TOKENS_PER_DAY:5000000}
+      requests-per-minute: ${AI_QUERY_AGENT_REQUESTS_PER_MINUTE:60}
     forecast:
       enabled: ${AI_FORECAST_ENABLED:false}
       base-url: ${AI_FORECAST_BASE_URL:https://ai.orithos.com.au}

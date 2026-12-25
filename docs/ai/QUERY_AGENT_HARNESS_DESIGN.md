@@ -1,7 +1,7 @@
 # Orithos POS 只读查询 Agent Harness 设计方案
 
 - 日期：2026-12-25
-- 状态：设计稿，未实施
+- 状态：设计稿（目标态）；当前已落地的垂直切片和已知差距见 `QUERY_AGENT_HARNESS_IMPLEMENTATION.md`
 - 基线：`orithopos-master` main `dde45db9`（Spring Boot 3.3.5 / Java 21 / Spring AI 1.1.2 / Spring AI Alibaba Graph 1.1.2.2）
 - 范围：`pos-api` 的 AI 助手问答编排、读分析能力、会话状态、评测；不改变账本、报表口径和已上线的确定性安全边界
 

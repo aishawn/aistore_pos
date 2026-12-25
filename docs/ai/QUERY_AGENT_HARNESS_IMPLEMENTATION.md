@@ -1,8 +1,8 @@
 # Read-only Query Agent Harness — implementation slice
 
-Status: implemented vertical slice, 2026-12-25. The wider roadmap in the design
-record is intentionally incremental; this document states exactly what is live
-and what is not.
+Status: implemented vertical slice with a follow-up safety/canary slice,
+2026-12-25. The wider roadmap in the design record is intentionally incremental;
+this document states exactly what is live and what is not.
 
 ## What is implemented
 
@@ -35,8 +35,10 @@ and what is not.
    - `QueryAgentService` is called only after the existing deterministic Policy
      Gate, fast paths, follow-up rules and legacy semantic classifier.
    - It reviews model-selected report/analytics/fallback results
-     (`report_*`, `report_adhoc`, `qa`, `unknown`, `product_count`,
-     `search_customer`, `search_product`).
+     (`report_*`, `report_adhoc`, `product_count`, `search_customer`,
+     `search_product`). It does not spend an extra planner call on the legacy
+     `qa`/`unknown` results (for example a plain off-topic question); see the
+     follow-up slice below for the remaining single-decision-path gap.
    - A valid plan is handed to the existing report graph
      (`FillReportSlotsNode` → `NativeReportQueryNode` → `ReportRespondNode`);
      there is no second SQL path. The same `NativeAiReportQueryService` owns the
@@ -83,17 +85,66 @@ and what is not.
 - It is not proven by local tests alone: the live before/after run is recorded
   in the task evidence and the deployed runtime SHA must match the task commit.
 
+## Follow-up safety/canary slice (2026-12-25)
+
+The review identified four operational gaps in the first slice. This follow-up
+addresses the blast-radius, failure and budget parts; it does not claim that the
+single-decision-path refactor is complete.
+
+1. **Scoped rollout.** `AI_QUERY_AGENT_ENABLED` now defaults to `false` for a
+   fresh deployment. `AI_QUERY_AGENT_VENDOR_IDS` and
+   `AI_QUERY_AGENT_OUTLET_IDS` are optional comma-separated allowlists (both
+   apply when both are set). `AI_QUERY_AGENT_SHADOW=true` runs the planner on
+   eligible canary requests and logs the comparison, but always preserves the
+   existing user-visible response. The existing production deployment keeps its
+   explicit `AI_QUERY_AGENT_ENABLED=true` environment value; removing it rolls
+   back to the old path on the next start.
+2. **Fail-closed planner semantics.** A configured planner that times out,
+   returns HTTP non-2xx, invalid JSON/schema, an empty response, is not
+   configured or is over budget now produces the deterministic
+   `query_agent_unavailable` QA result. The legacy semantic template guess is
+   not replayed for that request. An explicit model `not_applicable` still
+   falls through because it means "not a read-only analysis question", not
+   "planner broken". Deterministic fast paths and policy gates are unchanged.
+3. **Application-owned OpenRouter budget.** Planning now reserves against
+   separate `ai:query-agent:*` Redis buckets: 60 requests/minute per
+   vendor/outlet/user and 5,000,000 estimated tokens per UTC day per
+   vendor/outlet/user by default. The reservation includes the 400-token
+   completion ceiling. A Redis error is an unavailable planner, never a reason
+   to replay the legacy guess. This is independent of `AiGatewayQuotaService`.
+4. **End-to-end model budget.** `AI_QUERY_AGENT_TOTAL_BUDGET_MS` defaults to
+   8000ms measured from the start of classification. The planner timeout is
+   capped to the remaining budget and skips the provider when fewer than 100ms
+   remain. Success/failure logs contain outcome, reason code, latency, vendor
+   and outlet ids and (when the provider returns it) prompt/completion token
+   usage; they never contain the raw question.
+
+Remaining known gaps after this slice: the agent is still a second-pass reviewer,
+not the single decision path; there is no durable trace store or online outcome
+dashboard; follow-up state is still legacy `LastSlots`; no online async shadow
+sampling exists (only the deterministic offline evaluator and the synchronous
+shadow comparison above); and `ToolResult`/evidence/coverage envelopes remain
+future work.
+
 ## Configuration and evaluation
 
 ```powershell
 # application env example
-AI_QUERY_AGENT_ENABLED=true
+AI_QUERY_AGENT_ENABLED=false
+AI_QUERY_AGENT_SHADOW=false
+AI_QUERY_AGENT_VENDOR_IDS=
+AI_QUERY_AGENT_OUTLET_IDS=
+AI_QUERY_AGENT_TOTAL_BUDGET_MS=8000
+AI_QUERY_AGENT_TOKENS_PER_DAY=5000000
+AI_QUERY_AGENT_REQUESTS_PER_MINUTE=60
 ```
 
 The agent only changes the model-fallback path. Known deterministic prices,
 quantities, stock values, permissions and existing report answers remain under
-the existing pipeline. To disable, set `AI_QUERY_AGENT_ENABLED=false`; the old
-classifier/report path is still present.
+the existing pipeline. To disable or roll back a canary, set
+`AI_QUERY_AGENT_ENABLED=false` or remove the relevant vendor/outlet from the
+allowlists; the old classifier/report path is still present. Planner failures
+for an enabled canary are fail-closed by design (see above).
 
 Read-only live regression (uses the same SKR credentials as the other
 `scripts/ai-eval` scripts, writes only a local report):
@@ -114,6 +165,7 @@ mvn -f pos-api/pom.xml -q `
 Key files:
 
 - `pos-api/src/main/java/com/orithos/modules/ai/agent/`
+- `pos-api/src/main/java/com/orithos/modules/ai/agent/QueryAgentBudgetService.java`
 - `pos-api/src/main/java/com/orithos/modules/ai/node/ClassifyQueryNode.java`
 - `pos-api/src/main/java/com/orithos/modules/ai/config/PosAssistantGraphConfig.java`
 - `scripts/ai-eval/evaluate-query-agent.mjs`

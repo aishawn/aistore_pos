@@ -10,7 +10,7 @@ public record QueryAgentOutcome(
         String message,
         String reasonCode
 ) {
-    public enum Status { PLAN, CLARIFY, UNSUPPORTED, NOT_APPLICABLE }
+    public enum Status { PLAN, CLARIFY, UNSUPPORTED, UNAVAILABLE, NOT_APPLICABLE }
 
     public QueryAgentOutcome {
         slots = slots == null ? Map.of() : Map.copyOf(slots);
@@ -30,5 +30,9 @@ public record QueryAgentOutcome(
 
     public static QueryAgentOutcome unsupported(String message, String reasonCode) {
         return new QueryAgentOutcome(Status.UNSUPPORTED, "", Map.of(), message, reasonCode);
+    }
+
+    public static QueryAgentOutcome unavailable(String message, String reasonCode) {
+        return new QueryAgentOutcome(Status.UNAVAILABLE, "", Map.of(), message, reasonCode);
     }
 }

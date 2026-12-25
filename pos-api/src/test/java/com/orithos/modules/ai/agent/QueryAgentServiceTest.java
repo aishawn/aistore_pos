@@ -8,11 +8,13 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -33,6 +35,10 @@ class QueryAgentServiceTest {
     void bindAutoLanguage() {
         AssistantResponseLanguage.bind("auto");
         properties.setEnabled(true);
+        properties.setShadow(false);
+        properties.setVendorIds(Set.of());
+        properties.setOutletIds(Set.of());
+        when(planner.isConfigured()).thenReturn(true);
     }
 
     @AfterEach
@@ -52,7 +58,7 @@ class QueryAgentServiceTest {
 
     @Test
     void validProposalBecomesAWhitelistedReportPlan() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_top_product", "2026-12-24", "2026-12-24",
                         "啤酒", null, null, "5", null)));
 
@@ -67,7 +73,7 @@ class QueryAgentServiceTest {
 
     @Test
     void modelUnsupportedAndValidatorUnsupportedBothStayNumericFree() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant)))
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong()))
                 .thenReturn(Optional.of(new QueryAgentDecision(
                         "unsupported", null, null, null, null, null, null, null, null)));
 
@@ -78,7 +84,7 @@ class QueryAgentServiceTest {
         assertTrue(unsupported.message().contains("不会改用其他指标"));
         assertTrue(unsupported.slots().isEmpty());
 
-        when(planner.plan(anyString(), any(), any(), eq(tenant)))
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong()))
                 .thenReturn(Optional.of(new QueryAgentDecision(
                         "query", "report_aov", "2026-12-24", "2026-12-24",
                         "啤酒", null, null, null, null)));
@@ -90,7 +96,7 @@ class QueryAgentServiceTest {
 
     @Test
     void missingProductOrAmbiguousDateBecomesLocalizedClarification() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_stock", null, null,
                         null, null, null, null, null)));
         QueryAgentOutcome product = service.evaluate("库存还有多少？", "", Map.of(), tenant);
@@ -101,7 +107,7 @@ class QueryAgentServiceTest {
         QueryAgentOutcome english = service.evaluate("How much stock is left?", "", Map.of(), tenant);
         assertTrue(english.message().contains("product name"));
 
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("clarify", null, null, null,
                         null, null, null, null, "time")));
         QueryAgentOutcome time = service.evaluate("查一下销售", "", Map.of(), tenant);
@@ -110,23 +116,25 @@ class QueryAgentServiceTest {
     }
 
     @Test
-    void notApplicableAndPlannerFailureLeaveTheOldPathUntouched() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+    void explicitNotApplicableLeavesOldPathButPlannerFailureFailsClosed() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("not_applicable", null, null, null,
                         null, null, null, null, null)));
         assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE,
                 service.evaluate("打开库存页面", "", Map.of(), tenant).status());
 
-        when(planner.plan(anyString(), any(), any(), eq(tenant)))
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong()))
                 .thenThrow(new IllegalStateException("provider down"));
         QueryAgentOutcome failed = service.evaluate("今天销售额多少？", "", Map.of(), tenant);
-        assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE, failed.status());
+        assertEquals(QueryAgentOutcome.Status.UNAVAILABLE, failed.status());
+        assertEquals("PLANNER_FAILED", failed.reasonCode());
+        assertTrue(failed.message().contains("不会改用未经验证"));
         assertTrue(failed.slots().isEmpty());
     }
 
     @Test
     void missingPeriodIsClarifiedEvenWhenTheModelProposesAReport() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_top_product_revenue",
                         null, null, null, null, null, "5", null)));
 
@@ -144,7 +152,7 @@ class QueryAgentServiceTest {
 
     @Test
     void unitWordInQuantityQueryIsNotTreatedAsAProductName() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_qty", "2026-12-24", "2026-12-24",
                         null, "bottles", null, null, null)));
 
@@ -160,7 +168,7 @@ class QueryAgentServiceTest {
 
     @Test
     void modelCannotSmuggleAnUnregisteredCapabilityThroughTheDecision() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "customer.phone", null, null,
                         null, null, null, null, null)));
 
@@ -168,13 +176,13 @@ class QueryAgentServiceTest {
 
         assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, outcome.status());
         assertEquals("CAPABILITY_NOT_REGISTERED", outcome.reasonCode());
-        verify(planner).plan(anyString(), any(), any(), eq(tenant));
+        verify(planner).plan(anyString(), any(), any(), eq(tenant), anyLong());
         assertFalse(outcome.slots().containsKey("query"));
     }
 
     @Test
     void zeroStockCountCannotBeRelabelledAsTheNegativeStockSummary() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_stock_summary", null, null,
                         null, null, null, null, null)));
 
@@ -192,7 +200,7 @@ class QueryAgentServiceTest {
 
     @Test
     void singularTopQuestionIsNotWidenedToTenByAModelLimitHint() {
-        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_top_product", "2026-12-24", "2026-12-24",
                         null, null, null, "10", null)));
 
@@ -201,5 +209,44 @@ class QueryAgentServiceTest {
         assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
         assertEquals("report_top_product", outcome.intent());
         assertEquals("1", outcome.slots().get("limit"));
+    }
+
+    @Test
+    void allowlistScopesTheAgentBeforeAnyPlannerCall() {
+        properties.setVendorIds(Set.of(55L));
+        properties.setOutletIds(Set.of(87L));
+        AiTenantContext otherOutlet = new AiTenantContext(55L, 88L, 1L, "test");
+        AiTenantContext otherVendor = new AiTenantContext(56L, 87L, 1L, "test");
+
+        assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE,
+                service.evaluate("昨天销售额多少？", "", Map.of(), otherOutlet).status());
+        assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE,
+                service.evaluate("昨天销售额多少？", "", Map.of(), otherVendor).status());
+        assertTrue(service.isActive(tenant));
+        verifyNoInteractions(planner);
+    }
+
+    @Test
+    void enabledButUnconfiguredPlannerFailsClosedInsteadOfUsingLegacyGuess() {
+        when(planner.isConfigured()).thenReturn(false);
+
+        QueryAgentOutcome outcome = service.evaluate("昨天销售额多少？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNAVAILABLE, outcome.status());
+        assertEquals("PLANNER_NOT_CONFIGURED", outcome.reasonCode());
+        assertTrue(outcome.message().contains("不会改用未经验证"));
+        verify(planner, never()).plan(anyString(), any(), any(), any(), anyLong());
+    }
+
+    @Test
+    void exhaustedRequestBudgetSkipsThePlanner() {
+        long started = System.nanoTime() - 60_000_000_000L;
+
+        QueryAgentOutcome outcome = service.evaluate(
+                "昨天销售额多少？", "", Map.of(), tenant, started);
+
+        assertEquals(QueryAgentOutcome.Status.UNAVAILABLE, outcome.status());
+        assertEquals("TIME_BUDGET", outcome.reasonCode());
+        verify(planner, never()).plan(anyString(), any(), any(), any(), anyLong());
     }
 }

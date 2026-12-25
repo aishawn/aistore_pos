@@ -12,11 +12,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class OpenRouterQueryAgentPlannerTest {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -148,8 +155,12 @@ class OpenRouterQueryAgentPlannerTest {
                     properties("http://127.0.0.1:" + failure.getAddress().getPort() + "/api", "qwen/qwen4-35b-a3b"),
                     new CapabilityRegistry(), JSON);
 
-            assertTrue(malformed.plan("昨天哪款啤酒卖得最好？", "", Map.of(), TENANT).isEmpty());
-            assertTrue(rejected.plan("昨天销售额多少？", "", Map.of(), TENANT).isEmpty());
+            QueryAgentUnavailableException badPayload = assertThrows(QueryAgentUnavailableException.class,
+                    () -> malformed.plan("昨天哪款啤酒卖得最好？", "", Map.of(), TENANT));
+            assertEquals("INVALID_PAYLOAD", badPayload.reasonCode());
+            QueryAgentUnavailableException httpFailure = assertThrows(QueryAgentUnavailableException.class,
+                    () -> rejected.plan("昨天销售额多少？", "", Map.of(), TENANT));
+            assertEquals("HTTP_429", httpFailure.reasonCode());
         } finally {
             server.stop(0);
             failure.stop(0);
@@ -166,5 +177,48 @@ class OpenRouterQueryAgentPlannerTest {
         assertFalse(planner.isConfigured());
         assertTrue(planner.plan("昨天销售额多少？", "", Map.of(), TENANT).isEmpty());
         assertTrue(planner.plan("昨天销售额多少？", "", Map.of(), null).isEmpty());
+    }
+
+    @Test
+    void budgetRejectionPreventsAnyProviderRequest() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/chat/completions", exchange -> {
+            calls.incrementAndGet();
+            exchange.sendResponseHeaders(500, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            QueryAgentBudgetService budget = mock(QueryAgentBudgetService.class);
+            when(budget.reserve(any(), anyInt())).thenReturn(-2);
+            OpenRouterQueryAgentPlanner planner = new OpenRouterQueryAgentPlanner(
+                    properties("http://127.0.0.1:" + server.getAddress().getPort() + "/api",
+                            "qwen/qwen4-35b-a3b"),
+                    new CapabilityRegistry(), JSON, budget);
+
+            QueryAgentUnavailableException denied = assertThrows(QueryAgentUnavailableException.class,
+                    () -> planner.plan("昨天销售额多少？", "", Map.of(), TENANT));
+
+            assertEquals("DAILY_TOKEN_BUDGET", denied.reasonCode());
+            assertEquals(0, calls.get(), "the provider must not be called after budget rejection");
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void exhaustedPerCallTimeoutReturnedAsUnavailable() throws Exception {
+        QueryAgentBudgetService budget = mock(QueryAgentBudgetService.class);
+        when(budget.reserve(any(), anyInt())).thenReturn(1);
+        OpenRouterQueryAgentPlanner planner = new OpenRouterQueryAgentPlanner(
+                properties("https://openrouter.ai/api", "qwen/qwen4-35b-a3b"),
+                new CapabilityRegistry(), JSON, budget);
+
+        QueryAgentUnavailableException exhausted = assertThrows(QueryAgentUnavailableException.class,
+                () -> planner.plan("昨天销售额多少？", "", Map.of(), TENANT, 99));
+
+        assertEquals("TIME_BUDGET", exhausted.reasonCode());
+        verifyNoInteractions(budget);
     }
 }

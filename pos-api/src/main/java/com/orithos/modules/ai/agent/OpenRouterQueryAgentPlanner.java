@@ -8,6 +8,7 @@ import com.orithos.modules.ai.routing.FastIntentProperties;
 import com.orithos.modules.ai.routing.FastIntentRouter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -103,13 +104,30 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
     private final CapabilityRegistry registry;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final QueryAgentBudgetService budget;
 
+    @Autowired
     public OpenRouterQueryAgentPlanner(FastIntentProperties properties,
                                        CapabilityRegistry registry,
-                                       ObjectMapper objectMapper) {
+                                       ObjectMapper objectMapper,
+                                       QueryAgentBudgetService budget) {
         this.properties = properties;
         this.registry = registry;
         this.objectMapper = objectMapper;
+        this.budget = budget;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(Math.min(1500, properties.getTimeoutMs())))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    OpenRouterQueryAgentPlanner(FastIntentProperties properties,
+                                CapabilityRegistry registry,
+                                ObjectMapper objectMapper) {
+        this.properties = properties;
+        this.registry = registry;
+        this.objectMapper = objectMapper;
+        this.budget = null;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(Math.min(1500, properties.getTimeoutMs())))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -126,20 +144,36 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
     @Override
     public Optional<QueryAgentDecision> plan(String question, String lastIntent,
                                              Map<String, String> lastSlots, AiTenantContext tenant) {
+        return plan(question, lastIntent, lastSlots, tenant, -1);
+    }
+
+    @Override
+    public Optional<QueryAgentDecision> plan(String question, String lastIntent,
+                                             Map<String, String> lastSlots, AiTenantContext tenant,
+                                             long timeoutMs) {
         if (tenant == null || question == null || question.isBlank() || !isConfigured()) {
             return Optional.empty();
         }
         URI uri = FastIntentRouter.completionsUri(properties.getBaseUrl());
         if (uri == null) return Optional.empty();
+        int callTimeoutMs = timeoutMs > 0
+                ? (int) Math.min(properties.getTimeoutMs(), timeoutMs)
+                : properties.getTimeoutMs();
+        if (callTimeoutMs < 100) {
+            throw new QueryAgentUnavailableException("TIME_BUDGET");
+        }
+        long startedNanos = System.nanoTime();
+        String input;
         try {
-            String input = prompt(question, lastIntent, lastSlots);
+            input = prompt(question, lastIntent, lastSlots);
             if (input.length() > 12_000) {
                 log.warn("Query agent planner skipped reason=inputTooLong");
                 return Optional.empty();
             }
+            reserveBudget(tenant, input);
             String requestJson = objectMapper.writeValueAsString(requestBody(input));
             HttpRequest request = HttpRequest.newBuilder(uri)
-                    .timeout(Duration.ofMillis(properties.getTimeoutMs()))
+                    .timeout(Duration.ofMillis(callTimeoutMs))
                     .header("Authorization", "Bearer " + properties.getApiKey())
                     .header("Content-Type", "application/json")
                     .header("Accept", "application/json")
@@ -150,21 +184,54 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                     request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 log.warn("Query agent planner failed failureType=httpStatus status={}", response.statusCode());
-                return Optional.empty();
+                throw new QueryAgentUnavailableException("HTTP_" + response.statusCode());
             }
             Optional<QueryAgentDecision> decision = parse(response.body());
-            if (decision.isEmpty()) log.warn("Query agent planner failed failureType=invalidPayload");
+            if (decision.isEmpty()) {
+                log.warn("Query agent planner failed failureType=invalidPayload");
+                throw new QueryAgentUnavailableException("INVALID_PAYLOAD");
+            }
+            JsonNode usage = objectMapper.readTree(response.body()).path("usage");
+            log.info("Query agent planner outcome=ok latencyMs={} promptTokens={} completionTokens={} vendorId={} outletId={}",
+                    elapsedMs(startedNanos), usage.path("prompt_tokens").asInt(-1),
+                    usage.path("completion_tokens").asInt(-1), tenant.vendorId(), tenant.outletId());
             return decision;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             log.warn("Query agent planner interrupted");
-            return Optional.empty();
+            throw new QueryAgentUnavailableException("INTERRUPTED");
+        } catch (QueryAgentUnavailableException unavailable) {
+            log.warn("Query agent planner unavailable reason={} latencyMs={} vendorId={} outletId={}",
+                    unavailable.reasonCode(), elapsedMs(startedNanos), tenant.vendorId(), tenant.outletId());
+            throw unavailable;
+        } catch (java.net.http.HttpTimeoutException timeout) {
+            log.warn("Query agent planner unavailable reason=TIMEOUT timeoutMs={} vendorId={} outletId={}",
+                    callTimeoutMs, tenant.vendorId(), tenant.outletId());
+            throw new QueryAgentUnavailableException("TIMEOUT");
         } catch (Exception failure) {
             // No raw question/provider body in logs: both can contain customer data.
-            String type = failure instanceof java.net.http.HttpTimeoutException ? "timeout" : failure.getClass().getSimpleName();
-            log.warn("Query agent planner unavailable type={}", type);
-            return Optional.empty();
+            log.warn("Query agent planner unavailable reason=PROVIDER_ERROR type={} vendorId={} outletId={}",
+                    failure.getClass().getSimpleName(), tenant.vendorId(), tenant.outletId());
+            throw new QueryAgentUnavailableException("PROVIDER_ERROR");
         }
+    }
+
+    private void reserveBudget(AiTenantContext tenant, String input) {
+        if (budget == null) return;
+        int estimated = QueryAgentBudgetService.estimateTokens(input, PLANNER_MAX_TOKENS);
+        int reserved;
+        try {
+            reserved = budget.reserve(tenant, estimated);
+        } catch (RuntimeException unavailable) {
+            throw new QueryAgentUnavailableException("BUDGET_UNAVAILABLE");
+        }
+        if (reserved == -1) throw new QueryAgentUnavailableException("RATE_LIMITED");
+        if (reserved == -2) throw new QueryAgentUnavailableException("DAILY_TOKEN_BUDGET");
+        if (reserved != 1) throw new QueryAgentUnavailableException("BUDGET_UNAVAILABLE");
+    }
+
+    private static long elapsedMs(long startedNanos) {
+        return Math.max(0, (System.nanoTime() - startedNanos) / 1_000_000);
     }
 
     Map<String, Object> requestBody(String input) {

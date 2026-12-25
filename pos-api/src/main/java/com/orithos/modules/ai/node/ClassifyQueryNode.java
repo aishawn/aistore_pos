@@ -194,6 +194,7 @@ public class ClassifyQueryNode implements NodeAction {
     public Map<String, Object> apply(OverAllState state) {
         String question = state.value("question", String.class)
                 .orElseThrow(() -> new IllegalStateException("question is required"));
+        long requestStartedNanos = System.nanoTime();
         if (AssistantFastPathRouter.isPromptInjection(question)) {
             log.info("Prompt-injection request rejected before routing");
             Map<String, Object> result = shortcutResult(
@@ -554,7 +555,8 @@ public class ClassifyQueryNode implements NodeAction {
             }
         }
         SanitizedIntent result = sanitizeService.sanitize(raw);
-        if (queryAgentService != null && queryAgentService.isEnabled()
+        AiTenantContext queryAgentTenant = tenantContext(state);
+        if (queryAgentService != null && queryAgentService.isActive(queryAgentTenant)
                 && shouldConsultQueryAgent(result.intent())) {
             // The legacy semantic route is only a hint. For every model-selected
             // analytics/report/fallback result, give the bounded planner one
@@ -562,9 +564,17 @@ public class ClassifyQueryNode implements NodeAction {
             // clarification/unsupported outcome. It cannot execute a query,
             // write data or open a UI route here.
             QueryAgentOutcome agentOutcome = queryAgentService.evaluate(
-                    question, lastIntent, lastSlots, tenantContext(state));
+                    question, lastIntent, lastSlots, queryAgentTenant, requestStartedNanos);
             Map<String, Object> agentResult = queryAgentResult(agentOutcome, question);
-            if (agentResult != null) return agentResult;
+            if (queryAgentService.isShadow()) {
+                // Shadow must be observed but must never change what the user sees.
+                log.info("Query agent shadow legacyIntent={} outcome={} proposedIntent={} reason={}",
+                        result.intent(), agentOutcome.status(),
+                        agentOutcome.intent().isBlank() ? "-" : agentOutcome.intent(),
+                        agentOutcome.reasonCode().isBlank() ? "-" : agentOutcome.reasonCode());
+            } else if (agentResult != null) {
+                return agentResult;
+            }
         }
         if (isUnverifiedCustomerLookup(result)) {
             // The model may nominate a conceptual intent, not open an executable
@@ -678,8 +688,12 @@ public class ClassifyQueryNode implements NodeAction {
         }
         Map<String, Object> guarded = shortcutResult(
                 "qa", outcome.message(), Map.of(), "", "", "", "");
-        guarded.put("fast_path_id", outcome.status() == QueryAgentOutcome.Status.CLARIFY
-                ? "query_agent_clarify" : "query_agent_unsupported");
+        guarded.put("fast_path_id", switch (outcome.status()) {
+            case CLARIFY -> "query_agent_clarify";
+            case UNSUPPORTED -> "query_agent_unsupported";
+            case UNAVAILABLE -> "query_agent_unavailable";
+            default -> "query_agent";
+        });
         guarded.put("llm_fallback", true);
         return guarded;
     }
