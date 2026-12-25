@@ -4,6 +4,13 @@ export type VoiceLang = "en-AU" | "zh-CN";
 
 export type VoiceInputMode = "cloud" | "browser" | "unavailable";
 
+/** Silence after the last detected speech before a take auto-finishes.
+ * Long enough for a natural breath between words, short enough to feel responsive. */
+export const VOICE_VAD_SILENCE_MS = 700;
+
+/** Opus speech is clear well below the browser's ~100 kbps default. */
+export const VOICE_AUDIO_BITS_PER_SECOND = 32_000;
+
 export function resolveVoiceInputMode(cloudAvailable: boolean, browserAvailable: boolean): VoiceInputMode {
   if (cloudAvailable) return "cloud";
   return browserAvailable ? "browser" : "unavailable";
@@ -24,6 +31,14 @@ export function pickRecorderMimeType(): string | undefined {
   if (typeof MediaRecorder === "undefined") return undefined;
   const candidates = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg"];
   return candidates.find((t) => MediaRecorder.isTypeSupported(t));
+}
+
+/** Keep the upload small without changing the spoken capture path. */
+export function buildRecorderOptions(mimeType: string | undefined): MediaRecorderOptions {
+  return {
+    ...(mimeType ? { mimeType } : {}),
+    audioBitsPerSecond: VOICE_AUDIO_BITS_PER_SECOND,
+  };
 }
 
 export function canUseMediaRecorder(): boolean {
@@ -93,9 +108,14 @@ export async function startMediaRecording(opts: {
     },
   });
   const mimeType = pickRecorderMimeType();
-  const recorder = mimeType
-    ? new MediaRecorder(stream, { mimeType })
-    : new MediaRecorder(stream);
+  let recorder: MediaRecorder;
+  try {
+    recorder = new MediaRecorder(stream, buildRecorderOptions(mimeType));
+  } catch {
+    // Some browsers reject audioBitsPerSecond or a hinted MIME type. Keep the
+    // default recorder behaviour rather than failing the whole voice input.
+    recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+  }
   const chunks: BlobPart[] = [];
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
   let noSpeechTimer: ReturnType<typeof setTimeout> | null = null;
@@ -105,7 +125,7 @@ export async function startMediaRecording(opts: {
   let hadSpeech = false;
 
   const vad = opts.vad ?? {};
-  const silenceMs = vad.silenceMs ?? 1200;
+  const silenceMs = vad.silenceMs ?? VOICE_VAD_SILENCE_MS;
   const minSpeechMs = vad.minSpeechMs ?? 160;
   const noSpeechTimeoutMs = vad.noSpeechTimeoutMs ?? 12_000;
   const minRms = vad.minRms ?? 0.006;

@@ -2,12 +2,25 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as voice from "./voice.ts";
 import {
+  VOICE_AUDIO_BITS_PER_SECOND,
+  VOICE_VAD_SILENCE_MS,
+  buildRecorderOptions,
   mergeVoiceTranscript,
   getBrowserVoiceLang,
   recognizeWithWebSpeech,
   resolveVoiceInputMode,
   type SpeechRecognitionLike,
 } from "./voice.ts";
+
+test("voice capture defaults trade the long silence tail for a responsive upload at a lower bitrate", () => {
+  assert.equal(VOICE_VAD_SILENCE_MS, 700);
+  assert.equal(VOICE_AUDIO_BITS_PER_SECOND, 32_000);
+  assert.deepEqual(buildRecorderOptions("audio/webm;codecs=opus"), {
+    mimeType: "audio/webm;codecs=opus",
+    audioBitsPerSecond: 32_000,
+  });
+  assert.deepEqual(buildRecorderOptions(undefined), { audioBitsPerSecond: 32_000 });
+});
 
 test("voice input does not expose selectable or persisted language preferences", () => {
   assert.equal("getStoredVoiceLang" in voice, false);

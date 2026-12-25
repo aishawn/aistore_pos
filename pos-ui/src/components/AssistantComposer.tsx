@@ -11,6 +11,7 @@ import {
   recognizeWithWebSpeech,
   resolveVoiceInputMode,
   startMediaRecording,
+  VOICE_VAD_SILENCE_MS,
 } from "@/lib/voice";
 
 /** Shared, editable composer. Attachments are included as text in the chat request. */
@@ -78,20 +79,34 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
     const id = ++session.current;
     try {
       setStatus("Allow microphone access to speak…");
-      const capture = await startMediaRecording({ maxMs: 15000, vad: { silenceMs: 1200, minSpeechMs: 160, noSpeechTimeoutMs: 12000, minRms: 0.006 } });
+      const clickedAt = performance.now();
+      const capture = await startMediaRecording({ maxMs: 15000, vad: { silenceMs: VOICE_VAD_SILENCE_MS, minSpeechMs: 160, noSpeechTimeoutMs: 12000, minRms: 0.006 } });
       if (id !== session.current) { capture.stop(); return; }
       stop.current = capture.stop;
       setRecording(true);
       setStatus("Listening… click again to finish");
       const { blob, mimeType, hadSpeech } = await capture.done;
+      const captureMs = Math.round(performance.now() - clickedAt);
       if (id !== session.current) return;
       stop.current = null;
       setRecording(false);
       if (!hadSpeech && blob.size < 1500) throw new Error("No speech captured. Please try again.");
       setStatus("Transcribing…");
       const ext = mimeType.includes("mp4") ? "mp4" : mimeType.includes("ogg") ? "ogg" : "webm";
+      const transcribeStartedAt = performance.now();
       const result = await transcribeAudio(blob, null, `voice.${ext}`);
       if (id !== session.current) return;
+      // Local-only observability: no audio/transcript text, just stage timings.
+      // Read with window.addEventListener("orithos:voice-timing", e => console.log(e.detail)).
+      window.dispatchEvent(new CustomEvent("orithos:voice-timing", {
+        detail: {
+          captureMs,
+          transcribeMs: Math.round(performance.now() - transcribeStartedAt),
+          bytes: blob.size,
+          mimeType,
+          silenceMs: VOICE_VAD_SILENCE_MS,
+        },
+      }));
       onChange(mergeVoiceTranscript(latestValue.current, result.text));
       field.current?.focus();
     } catch (e) {

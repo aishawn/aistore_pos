@@ -223,7 +223,7 @@ START
 
 意图、槽位、提示词存在库里，由 `IntentConfigService` 加载，管理接口在 `/api/ai/config`。改提示词不需要改图的拓扑。
 
-语音转写是 `POST /api/ai/transcribe`（Qwen-ASR）。前端在 503 时退回浏览器 Web Speech API。
+语音转写是 `POST /api/ai/transcribe`（Qwen-ASR，自动识别语种）。前端录音在连续静音 700ms 后自动结束（`VOICE_VAD_SILENCE_MS`），以约 32 kbps 的 Opus 上传（`VOICE_AUDIO_BITS_PER_SECOND`）；`/api/ai/transcribe` 返回 503 时退回浏览器 Web Speech API。浏览器会在 `window` 上派发不含音频或文本的 `orithos:voice-timing` 事件，detail 含 `captureMs`、`transcribeMs`、`bytes`、`mimeType`，用于定位慢在录音尾音、上传还是识别。
 
 ### 侍酒助手
 
