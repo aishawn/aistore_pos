@@ -86,17 +86,17 @@ export function NativeCustomerDirectoryPage() {
               <thead className="border-b bg-[var(--oh-surface)] text-xs uppercase text-[var(--oh-muted)]"><tr><th scope="col" className="px-4 py-3">Customer</th><th scope="col" className="px-4 py-3">Contact</th><th scope="col" className="px-4 py-3">Group</th><th scope="col" className="px-4 py-3 text-center">Performance</th><th scope="col" className="px-4 py-3 text-right">Owing</th><th scope="col" className="px-4 py-3 text-right">Actions</th></tr></thead>
               <tbody className="divide-y divide-[var(--oh-border)]">{sortedItems.map((customer) => (
                 <tr key={customer.id} className="hover:bg-[var(--oh-surface)]">
-                  <td className="px-4 py-3"><button type="button" onClick={() => setSelectedCustomer(customer)} className="text-left font-semibold text-[var(--oh-primary)] hover:underline">{customer.name}</button>{customer.code && <span className="ml-2 text-xs text-[var(--oh-muted)]">{customer.code}</span>}</td>
+                  <td className="px-4 py-3"><button type="button" onClick={() => setSelectedCustomer(customer)} className="inline-flex min-h-11 items-center text-left font-semibold text-[var(--oh-primary)] hover:underline">{customer.name}</button>{customer.code && <span className="ml-2 text-xs text-[var(--oh-muted)]">{customer.code}</span>}</td>
                   <td className="px-4 py-3 text-[var(--oh-muted)]">{customer.phone || customer.email || "—"}</td>
                   <td className="px-4 py-3 text-[var(--oh-muted)]">{customer.customerGroupName || "—"}</td>
                   <td className="px-4 py-2 text-center"><PerformanceSparkline values={customer.performance30d} name={customer.name} /></td>
                   <td className="px-4 py-3 text-right tabular-nums">{customer.currentOwing == null ? "—" : `$${Number(customer.currentOwing).toFixed(2)}`}</td>
-                  <td className="px-4 py-3 text-right"><button type="button" onClick={() => setSelectedCustomer(customer)} aria-label={`View ${customer.name}`} title={`View ${customer.name}`} className="inline-flex min-h-10 items-center gap-2 font-semibold text-[var(--oh-primary)] hover:underline"><Eye size={16} />View</button></td>
+                  <td className="px-4 py-3 text-right"><button type="button" onClick={() => setSelectedCustomer(customer)} aria-label={`View ${customer.name}`} title={`View ${customer.name}`} className="inline-flex min-h-11 items-center gap-2 font-semibold text-[var(--oh-primary)] hover:underline"><Eye size={16} />View</button></td>
                 </tr>
               ))}</tbody>
             </table>
           </div>
-          <footer className="flex items-center justify-between gap-3 text-sm text-[var(--oh-muted)]"><span>Page {page} of {pageCount}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)} className="min-h-10 rounded border border-[var(--oh-border)] bg-white px-3 disabled:opacity-50">Previous</button><button type="button" disabled={page >= pageCount || loading} onClick={() => setPage((value) => value + 1)} className="min-h-10 rounded border border-[var(--oh-border)] bg-white px-3 disabled:opacity-50">Next</button></div></footer>
+          <footer className="flex items-center justify-between gap-3 text-sm text-[var(--oh-muted)]"><span>Page {page} of {pageCount}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)} className="min-h-11 rounded border border-[var(--oh-border)] bg-white px-3 disabled:opacity-50">Previous</button><button type="button" disabled={page >= pageCount || loading} onClick={() => setPage((value) => value + 1)} className="min-h-11 rounded border border-[var(--oh-border)] bg-white px-3 disabled:opacity-50">Next</button></div></footer>
         </>
       )}
       <NativeCustomerViewModal customerId={selectedCustomer?.id ?? null} onClose={() => setSelectedCustomer(null)} />

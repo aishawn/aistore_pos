@@ -40,7 +40,7 @@ export function Header({
           aria-expanded={sidebarOpen}
           aria-controls="main-navigation"
           onClick={onSidebarToggle}
-          className="flex h-full w-14 shrink-0 cursor-pointer items-center justify-center text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface-muted)]"
+          className="flex h-11 w-14 shrink-0 cursor-pointer items-center justify-center text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface-muted)]"
         >
           {sidebarOpen ? <PanelLeftClose size={21} strokeWidth={1.6} /> : <PanelLeft size={21} strokeWidth={1.6} />}
         </button>

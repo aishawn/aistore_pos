@@ -224,7 +224,7 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
                       aria-label={`View ${list.name}`}
                       disabled={rowBusy}
                       onClick={() => setSelected(list)}
-                      className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
+                      className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
                     >
                       <Eye size={15} />
                     </button>
@@ -236,7 +236,7 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
                           aria-label={`Edit ${list.name}`}
                           disabled={rowBusy || list.companyId === null}
                           onClick={() => openEdit(list)}
-                          className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
+                          className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
                         >
                           <Pencil size={15} />
                         </button>
@@ -246,7 +246,7 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
                           aria-label={`Delete ${list.name}`}
                           disabled={rowBusy || list.companyId === null || !list.active}
                           onClick={() => { setArchiving(list); setFormError(null); }}
-                          className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] text-rose-700 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50"
+                          className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] text-rose-700 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50"
                         >
                           <Trash2 size={15} />
                         </button>
@@ -278,7 +278,7 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
                   aria-label={`View ${list.name}`}
                   disabled={rowBusy}
                   onClick={() => setSelected(list)}
-                  className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
+                  className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
                 >
                   <Eye size={15} />
                 </button>
@@ -289,7 +289,7 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
                       aria-label={`Edit ${list.name}`}
                       disabled={rowBusy || list.companyId === null}
                       onClick={() => openEdit(list)}
-                      className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
+                      className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"
                     >
                       <Pencil size={15} />
                     </button>
@@ -298,7 +298,7 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
                       aria-label={`Delete ${list.name}`}
                       disabled={rowBusy || list.companyId === null || !list.active}
                       onClick={() => { setArchiving(list); setFormError(null); }}
-                      className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50"
+                      className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] text-rose-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:opacity-50"
                     >
                       <Trash2 size={15} />
                     </button>
@@ -313,8 +313,8 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
       <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--oh-muted)]">
         <span>{items.length ? `Showing ${offset + 1}–${offset + items.length} of ${total}` : "No records"}</span>
         <div className="flex gap-2">
-          <button type="button" disabled={offset === 0 || loading} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))} aria-label="Previous page" className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-40"><ChevronLeft size={16} /></button>
-          <button type="button" disabled={!hasNext || loading} onClick={() => setOffset((value) => value + PAGE_SIZE)} aria-label="Next page" className="grid size-10 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-40"><ChevronRight size={16} /></button>
+          <button type="button" disabled={offset === 0 || loading} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))} aria-label="Previous page" className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-40"><ChevronLeft size={16} /></button>
+          <button type="button" disabled={!hasNext || loading} onClick={() => setOffset((value) => value + PAGE_SIZE)} aria-label="Next page" className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-40"><ChevronRight size={16} /></button>
         </div>
       </footer>
 

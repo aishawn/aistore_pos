@@ -192,8 +192,8 @@ export function SettingsCatalogCrud({
           No records yet. Import from integrations or add one here.
         </div>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-[var(--oh-border)] bg-white">
-          <table className="w-full border-collapse text-left text-sm">
+        <div className="overflow-x-auto rounded-lg border border-[var(--oh-border)] bg-white">
+          <table className="w-full min-w-[600px] border-collapse text-left text-sm">
             <thead className="bg-[var(--oh-surface)] text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
               <tr>
                 {columns.map((column) => <th key={column.key} className="px-4 py-3">{column.label}</th>)}
@@ -208,9 +208,9 @@ export function SettingsCatalogCrud({
                   ))}
                   <td className="px-4 py-3">
                     <div className="flex gap-2">
-                      {canEdit && <button type="button" className="text-[var(--oh-primary)] underline" onClick={() => setDraft({ ...row })}>Edit</button>}
+                      {canEdit && <button type="button" className="inline-flex min-h-11 items-center px-1 text-[var(--oh-primary)] underline" onClick={() => setDraft({ ...row })}>Edit</button>}
                       {canEdit && row.id != null && (
-                        <button type="button" className="inline-flex items-center gap-1 text-red-700" onClick={() => void remove(Number(row.id))}>
+                        <button type="button" className="inline-flex min-h-11 items-center gap-1 px-1 text-red-700" onClick={() => void remove(Number(row.id))}>
                           <Trash2 size={14} /> Delete
                         </button>
                       )}
