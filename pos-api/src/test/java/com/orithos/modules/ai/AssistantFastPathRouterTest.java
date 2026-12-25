@@ -136,7 +136,8 @@ class AssistantFastPathRouterTest {
         for (String question : new String[]{
                 "2026-12-24 销售额最高的商品是什么",
                 "2026-12-24 销售额最高的五款商品是什么",
-                "on 2026-12-24 which product generated the highest revenue"
+                "on 2026-12-24 which product generated the highest revenue",
+                "Which five products had the highest sales revenue on 2026-12-24?"
         }) {
             var match = AssistantFastPathRouter.maybeMatch(question);
             assertTrue(match == null || !"report_sales".equals(match.intent()), question);

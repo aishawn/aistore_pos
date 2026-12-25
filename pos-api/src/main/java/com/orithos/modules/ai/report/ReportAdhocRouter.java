@@ -104,7 +104,8 @@ public final class ReportAdhocRouter {
             + ".{0,24}(?:商品|产品|单品|货|酒|啤酒|红酒|零食|饮料|products?|items?|skus?)?"
                     + "|(?:哪款|哪个|哪些|什么).{0,10}(?:商品|产品|单品|货|酒|产品).{0,20}(?:销售额|营业收入|营收|revenue).{0,8}(?:最高|最多|最大|排行|排名)"
                     + "|(?:top|best|highest|most).{0,24}(?:products?|items?|skus?).{0,20}(?:sales|revenue)"
-                    + "|(?:which|what)\\s+(?:products?|items?|skus?).{0,40}(?:highest|most|top|best).{0,20}(?:sales|revenue)"
+                    + "|(?:which|what)\\s+(?:(?:the\\s+)?(?:top\\s*)?(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|twenty)\\s+)?"
+                    + "(?:products?|items?|skus?).{0,40}(?:highest|most|top|best).{0,20}(?:sales|revenue)"
                     + "|(?:highest|most|top).{0,12}(?:sales|revenue).{0,20}(?:products?|items?|skus?)"
                     + "|(?:sales|revenue).{0,12}(?:top|best|highest|ranking)).*"
     );

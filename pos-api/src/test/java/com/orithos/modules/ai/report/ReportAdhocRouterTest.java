@@ -14,6 +14,8 @@ class ReportAdhocRouterTest {
         assertFalse(ReportAdhocRouter.isProductRevenueRanking("Which category had the highest sales revenue?"));
         assertTrue(ReportAdhocRouter.isProductRevenueRanking("本月销售额最高的五个商品是什么？"));
         assertTrue(ReportAdhocRouter.isProductRevenueRanking("Which products had the highest sales revenue this month?"));
+        assertTrue(ReportAdhocRouter.isProductRevenueRanking(
+                "Which five products had the highest sales revenue on 2026-12-24?"));
         assertEquals("report_top_category",
                 ReportAdhocRouter.maybeOverride("本月销量最高的品类是哪个？", "report_top_product"));
         assertEquals("report_top_product",
