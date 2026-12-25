@@ -50,6 +50,7 @@ import { assistantAbortOutcome, type AssistantAbortReason } from "@/lib/assistan
 import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, formatAssistantReportTableCell, requestedSalesDateRange } from "@/lib/assistant-provenance";
 import { parseReplenishmentBrief, replenishmentTimeZoneLabel } from "@/lib/assistant-replenishment";
 import { parsePricingBrief, parseProductCountBrief, parseRankingBrief, parseRecommendationBrief, parseSalesBrief, parseSalesReportBrief } from "@/lib/assistant-briefs";
+import { isVerifiedCustomerLookup } from "@/lib/assistant-lookup-routing";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { AiFabIcon } from "@/components/AiFabIcon";
@@ -1496,6 +1497,10 @@ export function SellAiPanel({
     if (!DISPATCHABLE_AI_INTENTS.has(intent)) return { kind: "none" };
 
     if (intent === "search_customer") {
+      // Fail closed: the intent name alone is not permission to navigate. A
+      // model-labelled analytics question must remain a normal chat answer
+      // instead of becoming "Showing customers for <whole question>".
+      if (!isVerifiedCustomerLookup(result)) return { kind: "none" };
       openCustomerLookup(slots.query ?? "");
       onExpandedChange(true);
       return { kind: "messaged" };

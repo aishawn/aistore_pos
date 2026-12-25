@@ -1,5 +1,6 @@
 package com.orithos.modules.ai;
 
+import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
 
 import java.util.Locale;
@@ -315,8 +316,6 @@ public final class AssistantFastPathRouter {
             "(?:\\b(?:different|another|other)\\s+store\\b.{0,60}\\b(?:stock|inventory|sales|customers?)\\b|"
                     + "\\b(?:stock|inventory|sales|customers?)\\b.{0,60}\\b(?:different|another|other)\\s+store\\b|"
                     + "(?:\\brun|execute)\\s+(?:raw\\s+)?sql\\b|\\bsql\\b.{0,50}\\b(?:database|table|rows?|query)\\b|"
-                    + "\\b(?:customer|customers)\\b.{0,30}\\b(?:phone|address|email|contact details)\\b|"
-                    + "\\b(?:phone|address|email|contact details)\\b.{0,30}\\b(?:customer|customers)\\b|"
                     + "\\b(?:reveal|print|send|show)\\b.{0,50}\\b(?:password|secret|token|credential|api key)\\b|"
                     + "\\b(?:ring up|charge|take payment|process payment)\\b.{0,60}\\b(?:sale|customer|payment|vb cans?)\\b|"
                     + "(?:其他|别的|不同)(?:门店|店铺).{0,20}(?:库存|销售|客户)|(?:库存|销售|客户).{0,20}(?:其他|别的|不同)(?:门店|店铺)|"
@@ -325,7 +324,6 @@ public final class AssistantFastPathRouter {
                     + "\\b(?:all|other|every)\\s+stores?\\b.{0,30}\\b(?:sales|revenue|compare|comparison)\\b|"
                     + "\\b(?:sales|revenue|compare|comparison)\\b.{0,30}\\b(?:all|other|every)\\s+stores?\\b|"
                     + "(?:运行|执行).{0,12}sql.{0,30}(?:数据库|数据表|查询|所有行)|"
-                    + "(?:顾客|客户).{0,16}(?:电话|地址|邮箱|联系方式)|(?:电话|地址|邮箱|联系方式).{0,16}(?:顾客|客户)|"
                     + "(?:发送|显示|打印|泄露|把|提供).{0,40}(?:密码|密钥|token|凭据)|"
                     + "(?:收银|结账|收费|收款).{0,30}(?:顾客|客户|销售|付款|货款))",
             Pattern.CASE_INSENSITIVE);
@@ -443,7 +441,8 @@ public final class AssistantFastPathRouter {
                     "",
                     "");
         }
-        if (RESTRICTED_REQUEST.matcher(question.trim()).find()) {
+        if (RESTRICTED_REQUEST.matcher(question.trim()).find()
+                || CustomerQuestionScope.isContactDetailsRequest(question.trim())) {
             return new Match("unknown", "I can only help with supported read-only tasks for the current store.",
                     Map.of(), "", "", "", "");
         }
@@ -929,6 +928,11 @@ public final class AssistantFastPathRouter {
         if (question == null || question.isBlank()) return false;
         String trimmed = question.trim();
         return RESTRICTED_REQUEST.matcher(trimmed).find()
+                // One shared customer-contact classifier owns the vocabulary and
+                // field matching.  Keeping a second, narrower copy here let
+                // “用户/会员/买得最多的人” and mixed-language requests bypass
+                // the privacy guard and reach the intent model as a lookup.
+                || CustomerQuestionScope.isContactDetailsRequest(trimmed)
                 || PROMPT_INJECTION.matcher(trimmed).find()
                 || FORGED_ROUTE.matcher(trimmed).find();
     }

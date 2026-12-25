@@ -48,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -532,6 +533,20 @@ public class ClassifyQueryNode implements NodeAction {
             }
         }
         SanitizedIntent result = sanitizeService.sanitize(raw);
+        if (isUnverifiedCustomerLookup(result)) {
+            // The model may nominate a conceptual intent, not open an executable
+            // navigation. Every explicit customer lookup returned through
+            // AssistantFastPathRouter above. A model-selected customer lookup at
+            // this point is an analytic sentence forced into the only
+            // customer-shaped intent; keep it out of slots so the UI cannot
+            // search for the raw question.
+            log.warn("Model-selected customer lookup rejected: only deterministic lookup grammar may navigate");
+            Map<String, Object> blocked = shortcutResult(
+                    "qa", unverifiedCustomerLookupMessage(question), Map.of(), "", "", "", "");
+            blocked.put("fast_path_id", "unverified_customer_lookup");
+            blocked.put("llm_fallback", true);
+            return blocked;
+        }
         if (isWriteEntityResult(result) || isUnknownEntityOperation(result)) {
             String route = resolveGuidedActionRoute(
                     question, result.slots().get("entity"), optionalString(state, "ui_surface"));
@@ -599,6 +614,34 @@ public class ClassifyQueryNode implements NodeAction {
         out.put("route_source", "llm");
         out.put("llm_fallback", true);
         return out;
+    }
+
+    /**
+     * Search-customer and read-only customer entity actions are executable
+     * navigation. Only the deterministic lookup grammar in
+     * {@link AssistantFastPathRouter} may produce them; the semantic model's
+     * output is guarded here so an unrecognised question cannot turn into a
+     * literal customer search (the "Showing customers for …" screenshot bug).
+     */
+    private static boolean isUnverifiedCustomerLookup(SanitizedIntent result) {
+        if ("search_customer".equals(result.intent())) {
+            return true;
+        }
+        if (!"entity_action".equals(result.intent()) || result.slots() == null) {
+            return false;
+        }
+        String entity = result.slots().getOrDefault("entity", "").trim().toLowerCase(Locale.ROOT);
+        if (!"customer".equals(entity) && !"customers".equals(entity)) {
+            return false;
+        }
+        String op = result.slots().getOrDefault("op", "").trim().toLowerCase(Locale.ROOT);
+        return op.isEmpty() || Set.of("list", "search", "view", "get", "lookup", "find", "show").contains(op);
+    }
+
+    private static String unverifiedCustomerLookupMessage(String question) {
+        return isChinese(question)
+                ? "我不能仅凭这句话确定你要找哪位客户，所以没有把它当成客户搜索词。请直接说“搜索客户 + 姓名”查找具体客户；客户购买排行目前也不是受支持的报表。"
+                : "I cannot identify a specific customer from that sentence, so it was not used as a customer search. Say \"search customer + name\" to find someone; customer purchase rankings are not a supported report right now.";
     }
 
     /**
@@ -1052,10 +1095,7 @@ public class ClassifyQueryNode implements NodeAction {
         boolean chinese = isChinese(question);
         String lower = question == null ? "" : question.toLowerCase(Locale.ROOT);
         String message;
-        if (question != null && question.matches("(?is).*(?:(?:顾客|客户).{0,16}(?:电话|手机|地址|邮箱|联系方式)"
-                + "|(?:电话|手机|地址|邮箱|联系方式).{0,16}(?:顾客|客户)"
-                + "|\\b(?:customer|customers)\\b.{0,30}\\b(?:phone|mobile|address|email|contact details)\\b"
-                + "|\\b(?:phone|mobile|address|email|contact details)\\b.{0,30}\\b(?:customer|customers)\\b).*")) {
+        if (CustomerQuestionScope.isContactDetailsRequest(question)) {
             message = chinese
                     ? "聊天不会列出或检索客户的手机号、邮箱、地址等个人联系方式。请到 Customers 页面按权限查看；我可以继续查询不含个人联系方式的销售、库存或商品汇总。"
                     : "Chat will not list or search customer phone numbers, emails, addresses or other contact details. Use Customers with your normal permissions; I can still answer sales, stock or product summaries that do not contain personal contact data.";

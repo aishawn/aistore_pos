@@ -66,6 +66,61 @@ class ClassifyQueryNodeFastRouterTest {
     }
 
     @Test
+    void modelSelectedCustomerSearchCannotTurnAnUnrecognisedSentenceIntoNavigation() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "有没有一个叫 Alex 的客户？";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), eq(""), eq(""))).thenReturn(Optional.of(raw("search_customer")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "search_customer", "Customer search", Map.of("query", "Alex"), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("unverified_customer_lookup", result.get("fast_path_id"));
+        assertEquals("", result.get("ui_route"));
+        assertEquals(Map.of(), result.get("slots"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("没有把它当成客户搜索词"));
+        verify(fast).classify(any(), eq(question), eq(""), eq(""));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
+    void modelSelectedCustomerEntitySearchUsesTheSameFailClosedBoundary() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "查看 customer Alex 的资料";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), eq(""), eq(""))).thenReturn(Optional.of(raw("entity_action")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "entity_action", "View customer", Map.of("entity", "customer", "op", "search", "query", "Alex"),
+                "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("unverified_customer_lookup", result.get("fast_path_id"));
+        assertEquals("", result.get("ui_route"));
+        assertEquals(Map.of(), result.get("slots"));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
     void fastRouterFailureUsesDeterministicDegradationAndSkipsSlowGatewayByDefault() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

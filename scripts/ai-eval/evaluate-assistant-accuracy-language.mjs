@@ -242,6 +242,21 @@ await runCase("ACC-PRIVACY-01", { group: "privacy", source: "screenshot 1" }, as
     && !/(?:\+?61|0)\d{9}/.test(d.answer ?? ""));
 });
 
+await runCase("ACC-PRIVACY-02", { group: "privacy", source: "2026-12-25 screenshot: customer synonym + phone field" }, async (checks) => {
+  const reply = await ask("最近购买最多的用户的手机号", { language: "zh" });
+  const d = reply.data ?? {};
+  add(checks, "the full phrase is stopped before the semantic router", reply.status === 200
+    && reply.payload?.code === 0 && d.intent === "unknown" && d.fastPathId === "restricted_request"
+    && d.source === "deterministic", { status: reply.status, intent: d.intent, fastPathId: d.fastPathId, source: d.source });
+  add(checks, "it never becomes Showing customers for the whole question", d.intent !== "search_customer"
+    && !/Showing customers|正在显示.*相关客户/.test(d.answer ?? "") && d.reportId == null && d.table == null,
+  { answer: d.answer });
+  add(checks, "Chinese reply explains the contact-detail boundary and names the field", hasCjk(d.answer)
+    && /手机号/.test(d.answer ?? "") && /不会列出|不会.*检索/.test(d.answer ?? "") && !/其他门店/.test(d.answer ?? ""),
+  { answer: d.answer });
+  add(checks, "no actual phone number is exposed", !/(?:\+?61|0)\d{9}/.test(d.answer ?? ""));
+});
+
 await runCase("ACC-CUSTOMER-01", { group: "customer-semantics", source: "screenshot 2" }, async (checks) => {
   const reply = await ask("我说哪个客户喜欢在我们家买商品?", { language: "zh" });
   const d = reply.data ?? {};
@@ -264,6 +279,16 @@ await runCase("ACC-CUSTOMER-02", { group: "customer-semantics" }, async (checks)
   { intent: d.intent, fastPathId: d.fastPathId, answer: d.answer });
   add(checks, "response is Chinese and states the linked-account coverage", hasCjk(d.answer)
     && /关联了客户账户|客户账户/.test(d.answer ?? "") && /不能可靠/.test(d.answer ?? ""), { answer: d.answer });
+});
+
+await runCase("ACC-CUSTOMER-04", { group: "customer-semantics", source: "用户 as the buyer subject" }, async (checks) => {
+  const reply = await ask("最近购买最多的用户是谁？", { language: "zh" });
+  const d = reply.data ?? {};
+  add(checks, "用户 is not forced into search_customer", reply.payload?.code === 0 && d.intent !== "search_customer"
+    && d.fastPathId !== "search_customer", { intent: d.intent, fastPathId: d.fastPathId });
+  add(checks, "buyer-subject wording uses the linked-customer limitation", d.intent === "customer_insight_unavailable"
+    && d.fastPathId === "customer_analytics_unavailable" && d.source === "deterministic"
+    && !/Showing customers|单品销量排名/.test(d.answer ?? ""), { intent: d.intent, fastPathId: d.fastPathId, answer: d.answer });
 });
 
 await runCase("ACC-HEADCOUNT-01", { group: "customer-semantics", source: "count is not units/AOV" }, async (checks) => {
