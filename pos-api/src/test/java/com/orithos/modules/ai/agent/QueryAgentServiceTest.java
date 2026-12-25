@@ -189,4 +189,17 @@ class QueryAgentServiceTest {
         assertEquals(QueryAgentOutcome.Status.PLAN, negative.status());
         assertEquals("report_stock_summary", negative.intent());
     }
+
+    @Test
+    void singularTopQuestionIsNotWidenedToTenByAModelLimitHint() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_top_product", "2026-12-24", "2026-12-24",
+                        null, null, null, "10", null)));
+
+        QueryAgentOutcome outcome = service.evaluate("what was the top product", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
+        assertEquals("report_top_product", outcome.intent());
+        assertEquals("1", outcome.slots().get("limit"));
+    }
 }

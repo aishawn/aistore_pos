@@ -30,6 +30,14 @@ public class QueryAgentService {
     private static final Pattern OUT_OF_STOCK_COUNT = Pattern.compile(
             "(?is).*(?:没库存|没有库存|零库存|无库存|缺货(?:商品|的)?|售罄"
                     + "|out\\s+of\\s+stock|zero\\s+stock|no\\s+stock|stock\\s*out|stockout).*");
+    private static final Pattern SINGULAR_TOP_QUESTION = Pattern.compile(
+            "(?is).*(?:\\b(?:which|what)\\s+(?:was|is|were|are)?\\s*(?:the\\s+)?"
+                    + "(?:top|best|best[- ]selling|number[- ]?one|no\\.?\\s*1|hottest|most\\s+popular)\\s+"
+                    + "(?:product|item|sku|seller)\\b(?!s)"
+                    + "|\\b(?:best[- ]?seller|top seller|number one seller|the top product)\\b"
+                    + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢)|销冠|銷冠|冠军|冠軍)).*");
+    private static final java.util.Set<String> TOP_RANKING_CAPABILITIES =
+            java.util.Set.of("report_top_product", "report_top_product_revenue");
 
     private final QueryAgentProperties properties;
     private final QueryAgentPlanner planner;
@@ -80,6 +88,12 @@ public class QueryAgentService {
                 }
                 Map<String, String> effectiveSlots = countUnitIsNotAProduct(
                         validation, question);
+                if (TOP_RANKING_CAPABILITIES.contains(validation.capability())
+                        && SINGULAR_TOP_QUESTION.matcher(question).find()) {
+                    Map<String, String> singular = new LinkedHashMap<>(effectiveSlots);
+                    singular.put("limit", "1");
+                    effectiveSlots = Map.copyOf(singular);
+                }
                 if (validation.requiresPeriod()
                         && !QueryAgentPlanValidator.mentionsPeriod(question, effectiveSlots)) {
                     // The model tends to choose a report and let the resolver default
