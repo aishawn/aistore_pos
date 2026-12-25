@@ -233,18 +233,25 @@ Final suite for this slice: 313 suites / 1909 tests / 0 failures / 0 errors /
 
 ### Production canary scope (2026-12-25 UTC)
 
-The running POS Compose environment now explicitly sets
-`AI_QUERY_AGENT_VENDOR_IDS=55` and `AI_QUERY_AGENT_OUTLET_IDS=87` on top of
-`AI_QUERY_AGENT_ENABLED=true`; `AI_QUERY_AGENT_SHADOW=false`. That is the SKR
-tenant (vendor 55, outlet 87). Demo is vendor 165, outlet 218 and is outside the
-allowlist, so the new Query Agent review path is off there while deterministic
-routing and the existing assistant remain available. The previous environment
-file was backed up beside `/etc/dokploy/compose/orithos-pos-qeyai0/code/.env`
-as `.env.bak-query-agent-scope-20261225` before editing. This was applied to the
-live Compose environment and the backend was recreated; re-check these values
-if Dokploy regenerates the environment file. SKR's metrics endpoint increment
-and answered normally after the restart; the allowlist branch itself is covered
-by the vendor/outlet unit tests.
+The effective canary is SKR only: vendor 55, outlet 87. Demo is vendor 165,
+outlet 218. `AI_QUERY_AGENT_ENABLED=true`; `AI_QUERY_AGENT_SHADOW=false`.
+
+Important operations finding: appending the allowlist variables directly to
+`/etc/dokploy/compose/orithos-pos-qeyai0/code/.env` worked only until the next
+automatic deployment, which regenerated the file and reset both allowlists to
+empty. (A direct update to the compose `env` database column also did not
+materialise into the regenerated file.) The durable fix is in the tracked
+`docker-compose.yml`: the interpolation defaults are now vendor `55` / outlet
+`87`. After the deployment of commit `29fc21ca05645cf8b425857ca09ae6d8676c96d0`,
+the running backend container was checked to have
+`AI_QUERY_AGENT_VENDOR_IDS=55` and `AI_QUERY_AGENT_OUTLET_IDS=87`, and the
+backend and frontend both reported that commit. These are safe deployment
+defaults for this repository; a deployment for another tenant must override
+both variables explicitly. To widen, set explicit variables in Dokploy (not
+only the ephemeral container env file); to disable, set
+`AI_QUERY_AGENT_ENABLED=false`. The allowlist branch is also covered by the
+vendor/outlet unit tests. Before changing scope, check the live metrics
+endpoint for SKR and the operation's own data for regressions.
 
 ## Configuration and evaluation
 
