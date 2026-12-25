@@ -44,7 +44,7 @@ class AssistantQuestionDecomposerTest {
         var plan = AssistantQuestionDecomposer.plan(
                 "昨天和前天的营业额分别是多少？昨天卖得最好的商品是什么？");
 
-        assertEquals(List.of("昨天的营业额分别是多少", "前天的营业额分别是多少", "昨天卖得最好的商品是什么"),
+        assertEquals(List.of("昨天的营业额是多少", "前天的营业额是多少", "昨天卖得最好的商品是什么"),
                 plan.questions());
     }
 
@@ -52,7 +52,7 @@ class AssistantQuestionDecomposerTest {
     void expandsSharedMetricFrameOnlyAcrossDifferentReportFamilies() {
         var plan = AssistantQuestionDecomposer.plan("昨天营业额和客单价分别是多少？");
 
-        assertEquals(List.of("昨天营业额分别是多少", "昨天客单价分别是多少"), plan.questions());
+        assertEquals(List.of("昨天营业额是多少", "昨天客单价是多少"), plan.questions());
     }
 
     @Test
@@ -60,7 +60,7 @@ class AssistantQuestionDecomposerTest {
         var plan = AssistantQuestionDecomposer.plan("昨天营业额和毛利分别是多少？");
 
         assertFalse(plan.compound());
-        assertEquals(List.of("昨天营业额和毛利分别是多少？"), plan.questions());
+        assertEquals(List.of("昨天营业额和毛利是多少"), plan.questions());
     }
 
     @Test
@@ -121,7 +121,7 @@ class AssistantQuestionDecomposerTest {
     void caresAboutMinimumNeededQuestionsMoreThanRawMetricCount() {
         var plan = AssistantQuestionDecomposer.plan("昨天销量、营业额和客单价分别是多少？");
 
-        assertEquals(List.of("昨天销量分别是多少", "昨天营业额分别是多少", "昨天客单价分别是多少"), plan.questions());
+        assertEquals(List.of("昨天销量是多少", "昨天营业额是多少", "昨天客单价是多少"), plan.questions());
     }
 
     @Test

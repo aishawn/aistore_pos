@@ -90,6 +90,7 @@ public final class AssistantQuestionDecomposer {
 
     private static final Pattern ANALYTICAL_CUE = Pattern.compile(
             "(?is)销量|销售(?:额|收入|金额|情况|表现)?|营业额|营收|流水|进账|收入|毛利|利润|"
+                    + "生意|业绩|经营(?:情况|表现)?|"
                     + "客单价|平均每单|订单(?:数|量|几个)?|交易|成交|件数|售出|卖出|卖了|卖得|卖的|"
                     + "最好卖|最畅销|最热卖|最受欢迎|冠军|排名|排行|滞销|卖不动|库存|"
                     + "(?i)\\b(?:sales|revenue|profit|margin|turnover|takings|income|cash\\s*flow|"
@@ -165,8 +166,13 @@ public final class AssistantQuestionDecomposer {
                 questions.add(clause);
             }
         }
-        if (questions.size() < 2) {
+        if (questions.isEmpty()) {
             return new Plan(List.of(original), false);
+        }
+        if (questions.size() == 1) {
+            // A recognised coordinated frame may have been rewritten into one report
+            // (sales + gross profit). Let the normal single-question path use that wording.
+            return new Plan(List.of(questions.iterator().next()), false);
         }
         List<String> all = new ArrayList<>(questions);
         boolean truncated = all.size() > MAX_QUESTIONS;
@@ -234,6 +240,9 @@ public final class AssistantQuestionDecomposer {
         List<String> metricVariants = expandCoordinatedMetrics(segment);
         if (metricVariants.size() > 1) {
             return flattenExpanded(metricVariants, depth + 1);
+        }
+        if (metricVariants.size() == 1 && !metricVariants.getFirst().equals(segment)) {
+            return metricVariants;
         }
         return List.of(segment);
     }
@@ -411,7 +420,8 @@ public final class AssistantQuestionDecomposer {
             String after = segment.substring(runEnd);
             List<String> variants = new ArrayList<>();
             for (Span term : run) {
-                variants.add(normalizeWhitespace(before + normalizeCoordinatedTime(term.text()) + after));
+                variants.add(stripDistributiveWording(
+                        normalizeWhitespace(before + normalizeCoordinatedTime(term.text()) + after)));
             }
             return variants;
         }
@@ -460,14 +470,15 @@ public final class AssistantQuestionDecomposer {
             }
             if (byFamily.size() < 2) {
                 // Sales and gross profit are already returned together by report_sales.
-                return List.of(segment);
+                return List.of(stripDistributiveWording(segment));
             }
             String before = segment.substring(0, run.getFirst().start());
             String after = segment.substring(run.getLast().end());
             String joiner = containsCjk(segment) ? "和" : " and ";
             List<String> variants = new ArrayList<>();
             for (List<String> terms : byFamily.values()) {
-                variants.add(normalizeWhitespace(before + String.join(joiner, terms) + after));
+                variants.add(stripDistributiveWording(
+                        normalizeWhitespace(before + String.join(joiner, terms) + after)));
             }
             return variants;
         }
@@ -529,6 +540,14 @@ public final class AssistantQuestionDecomposer {
 
     private static String normalizeWhitespace(String raw) {
         return raw == null ? "" : WHITESPACE.matcher(raw.trim()).replaceAll(" ");
+    }
+
+    /** After splitting a coordinated frame, each variant is an ordinary single question. */
+    private static String stripDistributiveWording(String raw) {
+        String value = raw.replaceAll("(?i)\\s*,?\\s*\\brespectively\\b", "");
+        value = value.replaceAll("分别|各自", "");
+        value = value.replace("各是多少", "是多少").replace("各有多少", "有多少");
+        return normalizeWhitespace(value);
     }
 
     private static boolean containsCjk(String text) {

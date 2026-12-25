@@ -23,6 +23,10 @@ public final class AssistantFastPathRouter {
                     + "how did yesterday(?:'s)? trade go|yesterday(?:'s)? trade|"
                     + "昨天生意怎么样|昨日生意如何|昨天生意如何|昨天(?:的)?业绩怎么样)[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
+    private static final Pattern YESTERDAY_OVERALL_PERFORMANCE = Pattern.compile(
+            "^(?:昨天|昨日)(?:的)?(?:整体)?(?:销量|销售|生意|业绩|经营|营业)(?:整体)?"
+                    + "(?:情况|表现)?(?:如何|怎么样|怎样)[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern YESTERDAY_SALES = Pattern.compile(
             "^(?:yesterday'?s?\\s+sales|sales\\s+yesterday|show(?:\\s+me)?\\s+yesterday'?s?\\s+sales|"
                     + "what (?:were|was) yesterday'?s?\\s+(?:sales|revenue|takings|turnover)|yesterday'?s?\\s+takings|"
@@ -460,6 +464,18 @@ public final class AssistantFastPathRouter {
                     "");
         }
         if (YESTERDAY_TRADE.matcher(normalized).matches()) {
+            return new Match(
+                    "report_sales",
+                    "Yesterday's sales",
+                    Map.of(),
+                    "",
+                    "",
+                    "",
+                    "");
+        }
+        if (YESTERDAY_OVERALL_PERFORMANCE.matcher(normalized).matches()) {
+            // "How did overall sales go yesterday?" is a request for the sales summary,
+            // not a request to rank a single product or borrow an unrelated template.
             return new Match(
                     "report_sales",
                     "Yesterday's sales",

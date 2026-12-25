@@ -78,7 +78,8 @@ public class PosAssistantGraphService {
                 tenant, effectiveThreadId, FollowUpSupport.normalizeSurface(surface));
         AssistantQuestionDecomposer.Plan plan = AssistantQuestionDecomposer.plan(question);
         if (!plan.compound()) {
-            return askSingle(question, question, effectiveThreadId, tenant, history, pack, true,
+            String singleQuestion = plan.questions().isEmpty() ? question : plan.questions().getFirst();
+            return askSingle(singleQuestion, question, effectiveThreadId, tenant, history, pack, true,
                     responseLanguage, responseLength);
         }
         return askCompound(question, plan, effectiveThreadId, tenant, history, pack,

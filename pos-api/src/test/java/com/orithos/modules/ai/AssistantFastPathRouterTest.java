@@ -72,7 +72,9 @@ class AssistantFastPathRouterTest {
             "What was yesterday's revenue?",
             "昨天卖了多少钱？",
             "昨天卖了多少钱",
-            "昨日卖了多少钱？"
+            "昨日卖了多少钱？",
+            "昨天销量整体如何？",
+            "昨天整体销量怎么样？"
     })
     void routesColloquialYesterdaySalesQuestionsDeterministically(String question) {
         AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
