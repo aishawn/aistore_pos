@@ -120,6 +120,14 @@ public final class ReportAdhocRouter {
                     + "|(?i)\\b(?:which|who)\\b.{0,50}\\b(?:higher|better|more|lower|less|bigger|greater|outsell\\w*|sold more|sells more)\\b"
                     + "|(?i)\\b(?:higher|better|greater|lower|less|more profitable)\\s+than\\b"
     );
+    private static final Pattern UNRESOLVED_CROSS_RESULT_REFERENCE = Pattern.compile(
+            "(?is)(?:它们|他们|她们|它的?|其(?:销售额|销量|营业额|库存|毛利|利润|客单价)|"
+                    + "该品类|这个品类|那个品类|该分类|这个分类|该商品|这个商品|那个商品|"
+                    + "这些商品|这几款|这几个商品|上述(?:商品|品类)?|前者|后者|"
+                    + "\\btheir\\b|\\bits\\b|\\bthese\\s+products?\\b|\\bthose\\s+products?\\b|"
+                    + "\\bthat\\s+categor(?:y|ies)\\b|\\bthis\\s+categor(?:y|ies)\\b|"
+                    + "\\bthe\\s+same\\s+products?\\b)"
+    );
     static final Pattern DEAD_STOCK_COLLOQUIAL = Pattern.compile(
             "(?is)(?!.*卖得最好)(?!.*卖得好)(?!.*sold most).*(?:"
                     + "最近(?:一段时间|这段时间)?(?:哪款|哪一款|哪些|什么).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销|"
@@ -219,6 +227,21 @@ public final class ReportAdhocRouter {
     public static boolean isProductRevenueRanking(String question) {
         return question != null && !question.isBlank()
                 && TOP_PRODUCT_REVENUE.matcher(question.trim().toLowerCase(Locale.ROOT)).matches();
+    }
+
+    /**
+     * A same-turn pronoun/"that category" follow-up needs entity data from the previous
+     * answer. Until a part can safely consume that entity set, clarify instead of ranking
+     * the whole store or returning an unrelated custom-query refusal.
+     */
+    public static boolean needsReferenceClarification(String question) {
+        if (question == null || question.isBlank()
+                || !UNRESOLVED_CROSS_RESULT_REFERENCE.matcher(question).find()) {
+            return false;
+        }
+        String trimmed = question.trim();
+        long questionMarks = trimmed.chars().filter(ch -> ch == '?' || ch == '？').count();
+        return questionMarks >= 2 || trimmed.matches(".*[，,；;].*");
     }
 
     public static boolean isRawSqlStatement(String question) {

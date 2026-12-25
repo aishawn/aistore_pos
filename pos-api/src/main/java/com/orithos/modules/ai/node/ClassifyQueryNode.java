@@ -199,6 +199,17 @@ public class ClassifyQueryNode implements NodeAction {
             clarified.put("fast_path_id", "comparison_clarification");
             return clarified;
         }
+        if (ReportAdhocRouter.needsReferenceClarification(question)) {
+            log.info("Cross-result pronoun follow-up clarified before report routing");
+            Map<String, Object> clarified = shortcutResult(
+                    "qa",
+                    isChinese(question)
+                            ? "这个追问里的“它们”或“该品类”需要先确定具体对象。请直接说出商品或品类名称，例如“啤酒里销量最高的商品”，我会继续按同一时间范围回答。"
+                            : "That follow-up refers to products or a category without naming them. Please name the category or products explicitly, and I will answer for the same period.",
+                    Map.of(), "", "", "", "");
+            clarified.put("fast_path_id", "reference_clarification");
+            return clarified;
+        }
         if (hasExplicitStoreQualifier(question)
                 && isExplicitlyQualifiedForAnotherStore(question, optionalString(state, "store_context"),
                 optionalString(state, "store_subdomain"))) {

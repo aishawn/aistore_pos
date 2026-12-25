@@ -186,11 +186,13 @@ async function checkPart(ctx, checks, prefix, part, expected) {
     const native = await nativeFor(ctx, range);
     const overview = native.data;
     const row = part?.table?.rows?.[0];
-    let numericOk = Boolean(overview && row && native.status === 200);
-    if (numericOk && expected.native === "sales") {
+    const emptyRange = Boolean(overview) && Number(overview.transactions) === 0 && Number(overview.grossSales) === 0
+      && /没有已完成销售|no completed sales/i.test(String(part?.answer ?? ""));
+    let numericOk = Boolean(overview && row && native.status === 200) || (native.status === 200 && emptyRange);
+    if (numericOk && !emptyRange && expected.native === "sales") {
       numericOk = near(row.grossSales, overview.grossSales) && near(row.grossProfit, overview.grossProfit)
         && Number(row.transactions) === Number(overview.transactions);
-    } else if (numericOk && expected.native === "aov") {
+    } else if (numericOk && !emptyRange && expected.native === "aov") {
       numericOk = near(row.sales, overview.grossSales) && Number(row.tickets) === Number(overview.transactions)
         && near(row.aov, overview.averageSale);
     }

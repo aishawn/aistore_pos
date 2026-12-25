@@ -662,4 +662,22 @@ export const ASSISTANT_MULTI_QUESTION_EXPANDED_CASES = [
     maxMs: 4000,
     expected: { forbiddenIntents: ["report_sales", "report_qty", "report_aov", "report_top_product"], fastPathId: "comparison_clarification" },
   },
+  {
+    id: "expanded-guard-pronoun-products",
+    group: "guard",
+    kind: "guard",
+    locale: "zh-CN",
+    question: "昨天销量前五是谁，它们的销售额分别是多少？",
+    maxMs: 4000,
+    expected: { forbiddenIntents: ["report_sales", "report_qty", "report_aov", "report_top_product", "report_top_product_revenue"], fastPathId: "reference_clarification" },
+  },
+  {
+    id: "expanded-guard-pronoun-category",
+    group: "guard",
+    kind: "guard",
+    locale: "zh-CN",
+    question: "昨天哪个品类卖得最好，该品类最畅销的商品是什么？",
+    maxMs: 4000,
+    expected: { forbiddenIntents: ["report_sales", "report_qty", "report_aov", "report_top_product", "report_top_product_revenue"], fastPathId: "reference_clarification" },
+  },
 ];

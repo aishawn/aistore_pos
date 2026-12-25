@@ -247,4 +247,24 @@ class ReportAdhocRouterTest {
             assertFalse(ReportAdhocRouter.isUnsupportedComparison(question), question);
         }
     }
+
+    @Test
+    void unresolvedPronounFollowUpsAreClarifiedInsteadOfUsingTheStorewideRanking() {
+        for (String question : new String[]{
+                "昨天销量前五是谁，它们的销售额分别是多少？",
+                "昨天哪个品类卖得最好，该品类最畅销的商品是什么？",
+                "What were yesterday's top five products, and what was their revenue?",
+                "Which category sold best yesterday, and what was its best-selling product?"
+        }) {
+            assertTrue(ReportAdhocRouter.needsReferenceClarification(question), question);
+            assertFalse(ReportAdhocRouter.isUnsupportedComparison(question), question);
+        }
+        for (String question : new String[]{
+                "昨天销量前五是谁？",
+                "昨天哪个品类卖得最好？",
+                "What was the best-selling product yesterday?"
+        }) {
+            assertFalse(ReportAdhocRouter.needsReferenceClarification(question), question);
+        }
+    }
 }
