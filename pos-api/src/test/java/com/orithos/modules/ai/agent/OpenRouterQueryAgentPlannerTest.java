@@ -100,6 +100,23 @@ class OpenRouterQueryAgentPlannerTest {
     }
 
     @Test
+    void serverDerivedDaysIsNotEchoedForCapabilitiesThatOnlyAcceptExplicitDates() {
+        OpenRouterQueryAgentPlanner planner = new OpenRouterQueryAgentPlanner(
+                properties("https://openrouter.ai/api", "qwen/qwen4-35b-a3b"),
+                new CapabilityRegistry(), JSON);
+
+        String ranking = planner.prompt("那 2026-12-23 呢？", "report_top_product_revenue",
+                Map.of("from", "2026-12-24", "to", "2026-12-24", "days", "1", "limit", "5"));
+        assertFalse(ranking.contains("\"days\":\"1\""));
+        assertTrue(ranking.contains("\"from\":\"2026-12-24\""));
+        assertTrue(ranking.contains("\"limit\":\"5\""));
+
+        String deadStock = planner.prompt("那 60 天呢？", "report_dead_stock",
+                Map.of("days", "30", "category", "啤酒"));
+        assertTrue(deadStock.contains("\"days\":\"30\""));
+    }
+
+    @Test
     void sendsStrictStructuredRequestToConfiguredOpenRouterModelAndParsesPlan() throws Exception {
         AtomicReference<String> requestBody = new AtomicReference<>();
         AtomicReference<String> authorization = new AtomicReference<>();

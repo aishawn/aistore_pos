@@ -58,6 +58,22 @@ class QueryAgentPlanValidatorTest {
     }
 
     @Test
+    void echoedDerivedDaysWithAnExplicitDateRangeIsIgnoredButBareDaysIsStillRejected() {
+        QueryAgentPlanValidator.Validation echoed = validator.validate(
+                new QueryAgentDecision("query", "report_top_product_revenue",
+                        "2026-12-23", "2026-12-23", null, null, "1", "5", null));
+
+        assertTrue(echoed.ok());
+        assertEquals(Map.of("from", "2026-12-23", "to", "2026-12-23", "limit", "5"), echoed.slots());
+
+        QueryAgentPlanValidator.Validation bareDays = validator.validate(
+                new QueryAgentDecision("query", "report_top_product_revenue",
+                        null, null, null, null, "1", "5", null));
+        assertFalse(bareDays.ok());
+        assertEquals("FILTER_NOT_SUPPORTED", bareDays.reasonCode());
+    }
+
+    @Test
     void stockWithoutAProductIsAClarificationNotAGuess() {
         QueryAgentPlanValidator.Validation result = validator.validate(
                 new QueryAgentDecision("query", "report_stock", null, null, null, null, null, null, null));

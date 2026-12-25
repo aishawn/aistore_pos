@@ -63,8 +63,12 @@ public class QueryAgentPlanValidator {
         putIfText(supplied, "days", decision.days());
         putIfText(supplied, "limit", decision.limit());
 
+        boolean redundantEchoedDays = supplied.containsKey("days")
+                && supplied.containsKey("from") && supplied.containsKey("to")
+                && !definition.allowedSlots().contains("days");
         for (String key : supplied.keySet()) {
             if (!definition.allowedSlots().contains(key)) {
+                if ("days".equals(key) && redundantEchoedDays) continue;
                 // Dropping a filter would silently answer a different question
                 // (for example storewide average ticket when the user asked for
                 // a category). Fail explicit instead.
@@ -99,7 +103,7 @@ public class QueryAgentPlanValidator {
             }
         }
 
-        if (supplied.containsKey("days")) {
+        if (supplied.containsKey("days") && !redundantEchoedDays) {
             Integer days = parseBoundedInteger(supplied.get("days"), 1, 365);
             if (days == null) return Validation.clarify("time");
             slots.put("days", String.valueOf(days));

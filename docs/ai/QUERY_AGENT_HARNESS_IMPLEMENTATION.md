@@ -482,12 +482,19 @@ individual paths did not catch; these were then closed in the same slice:
   before the planner can map it to revenue or units;
 - `Did beer outsell wine on …?` is recognized as an unsupported comparison
   before the wine workflow can consume the word `wine`.
+- the second pass also caught a date refinement (`那 2026-12-23 呢？`) failing
+  with `FILTER_NOT_SUPPORTED` when the model echoed the server-derived
+  `days=1` beside an explicit `from`/`to` range. The planner resume context now
+  hides `days` for capabilities that do not accept it, and the validator ignores
+  such a redundant derived echo only when both explicit dates are present;
+  a bare `days` filter on a capability that does not declare it is still
+  rejected.
 
 The evidence outcome mapping also recognizes existing deterministic guard fast
 paths (`unsupported_*` → unsupported, comparison/reference/pack clarifications
 → needs_clarification, historical-stock unavailability → unavailable), so the
 envelope does not label those explicit outcomes as `not_applicable`.
 
-Verification after these changes: **321 suites / 1981 tests / 0 failures /
+Verification after these changes: **321 suites / 1983 tests / 0 failures /
 0 errors / 4 skipped** in the merged snapshot, and the frontend TypeScript
 `tsc --noEmit` check passed.

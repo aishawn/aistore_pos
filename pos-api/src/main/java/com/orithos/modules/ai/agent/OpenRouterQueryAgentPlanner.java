@@ -350,7 +350,14 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
         }
         Map<String, String> filtered = new LinkedHashMap<>();
         if (lastSlots != null) {
+            CapabilityDefinition lastCapability = registry.find(lastIntent).orElse(null);
+            boolean acceptsDays = lastCapability != null && lastCapability.allowedSlots().contains("days");
             for (String key : SAFE_LAST_SLOT_KEYS) {
+                // FillReportSlots always derives a days count for the report
+                // state. It is not a planner input for capabilities that only
+                // accept explicit from/to; echoing it made the next follow-up
+                // fail FILTER_NOT_SUPPORTED. Dead-stock keeps its explicit days.
+                if ("days".equals(key) && !acceptsDays) continue;
                 String value = lastSlots.get(key);
                 if (value != null && !value.isBlank()) filtered.put(key, value.trim());
             }
