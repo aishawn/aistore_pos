@@ -28,6 +28,10 @@ public interface CustomerActivityReader {
                                                LocalDate today, ZoneId zone,
                                                long vendorId, long outletId);
 
+    List<PaymentLine> findCustomerPayments(long customerId, ZoneId zone, long outletId, int limit);
+
+    List<RevisionLine> findCustomerRevisions(long customerId, long outletId, int limit);
+
     record ProductScope(List<Long> productIds, List<String> categoryNames, List<String> sampleProductNames,
                         int matchedProductCount, boolean tooBroad) {
         public ProductScope {
@@ -70,4 +74,10 @@ public interface CustomerActivityReader {
                             boolean allowMarketingEmails, long totalCount) {}
 
     record FilteredCustomerPage(List<FilteredCustomer> rows, long totalCount) {}
+
+    record PaymentLine(long id, String source, Long saleId, String method, String status,
+                       BigDecimal amount, LocalDateTime occurredAt, long totalCount) {}
+
+    record RevisionLine(long id, String action, String fieldName, String oldValue, String newValue,
+                        String summary, String userName, LocalDateTime createdAt, long totalCount) {}
 }

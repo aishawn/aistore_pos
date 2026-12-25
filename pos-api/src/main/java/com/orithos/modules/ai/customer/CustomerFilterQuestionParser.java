@@ -37,9 +37,15 @@ public final class CustomerFilterQuestionParser {
                     + "([0-9零一二两三四五六七八九十百]+)\\s*(days?|weeks?|months?|years?)");
 
     private static final Pattern NEVER_PURCHASED = Pattern.compile(
-            "(?is)(?:从没|从未|从来没有|从来没有过|没有|没|不曾|未).{0,5}(?:购买过|买过|消费过|下过单|购买|买|消费|下单)"
+            "(?is)(?:从没|从未|从来没有|从来没有过|不曾|未曾).{0,5}(?:购买过|买过|消费过|下过单|购买|买|消费|下单)"
+                    + "|(?:没有|没).{0,3}(?:购买过|买过|消费过|下过单|买过东西|有过购买|购买记录|消费记录)"
                     + "|\\b(?:never|not|hasn'?t|haven'?t|without)\\b.{0,8}\\b(?:bought|purchased|ordered|shopped)\\b"
                     + "|\\b(?:never\\s+purchased|no\\s+purchase\\s+history|never\\s+bought)\\b");
+    private static final Pattern AMBIGUOUS_RECENT_NEGATION = Pattern.compile(
+            "(?is)(?:最近|近期|本周|本月|上个月|今年|昨天|今天|这么久|很久|好久|长时间|\\d+\\s*(?:天|周|个月|年))"
+                    + ".{0,12}(?:没有|没|未).{0,4}(?:购买|买|消费|下单)"
+                    + "|\\b(?:recently|lately|in\\s+the\\s+last\\s+\\w+|for\\s+\\w+\\s+(?:days?|weeks?|months?))\\b.{0,20}"
+                    + "\\b(?:not|no|hasn'?t|haven'?t)\\b.{0,8}\\b(?:bought|purchased|ordered)\\b");
 
     private static final Pattern CREATED_CUSTOMER = Pattern.compile(
             "(?is)(?:本月|这个月|当月|今年|本周|这周|最近|近期|过去|近)?\\s*"
@@ -71,6 +77,7 @@ public final class CustomerFilterQuestionParser {
 
         Optional<CustomerFilterQuestion> inactive = parseInactive(question);
         if (inactive.isPresent()) return inactive;
+        if (AMBIGUOUS_RECENT_NEGATION.matcher(question).find()) return Optional.empty();
 
         if (NEVER_PURCHASED.matcher(question).find() && CUSTOMER_HINT.matcher(question).find()) {
             return Optional.of(filter(CustomerFilterQuestion.Kind.NEVER_PURCHASED, question,

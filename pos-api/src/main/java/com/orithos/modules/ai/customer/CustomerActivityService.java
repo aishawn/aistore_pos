@@ -7,12 +7,14 @@ import com.orithos.modules.ai.customer.CustomerActivityReader.CustomerMatch;
 import com.orithos.modules.ai.customer.CustomerActivityReader.CustomerValueSummary;
 import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomer;
 import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomerPage;
+import com.orithos.modules.ai.customer.CustomerActivityReader.PaymentLine;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyer;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyerPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductScope;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductSearch;
 import com.orithos.modules.ai.customer.CustomerActivityReader.PurchaseHistoryPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.PurchaseLine;
+import com.orithos.modules.ai.customer.CustomerActivityReader.RevisionLine;
 import com.orithos.modules.ai.customer.CustomerDirectoryReader.DateRange;
 import com.orithos.modules.ai.customer.CustomerDirectoryReader.SalesLinkage;
 import com.orithos.modules.ai.report.TenantContext;
@@ -41,6 +43,7 @@ public class CustomerActivityService {
 
     private static final Logger log = LoggerFactory.getLogger(CustomerActivityService.class);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final CustomerActivityReader reader;
     private final CustomerDirectoryReader directoryReader;
@@ -61,9 +64,13 @@ public class CustomerActivityService {
         Optional<CustomerValueQuestion> valueQuestion = CustomerValueQuestionParser.parse(question);
         Optional<CustomerFilterQuestion> filterQuestion = valueQuestion.isEmpty()
                 ? CustomerFilterQuestionParser.parse(question) : Optional.empty();
+        Optional<CustomerHistoryQuestion> historyQuestion = valueQuestion.isEmpty() && filterQuestion.isEmpty()
+                ? CustomerHistoryQuestionParser.parse(question) : Optional.empty();
         Optional<CustomerActivityQuestion> parsed = valueQuestion.isEmpty() && filterQuestion.isEmpty()
+                && historyQuestion.isEmpty()
                 ? CustomerActivityQuestionParser.parse(question) : Optional.empty();
-        if (valueQuestion.isEmpty() && filterQuestion.isEmpty() && parsed.isEmpty()) return Optional.empty();
+        if (valueQuestion.isEmpty() && filterQuestion.isEmpty() && historyQuestion.isEmpty()
+                && parsed.isEmpty()) return Optional.empty();
 
         if (tenant == null || tenant.requireOutletId() == null) {
             return Optional.of(new Answer(chinese ? "当前账号没有绑定门店，暂时无法查询客户购买记录。"
@@ -87,6 +94,9 @@ public class CustomerActivityService {
             if (filterQuestion.isPresent()) {
                 return Optional.of(answerFilter(filterQuestion.get(), tenant, zone, today, outletId, chinese));
             }
+            if (historyQuestion.isPresent()) {
+                return Optional.of(answerHistory(historyQuestion.get(), tenant, zone, outletId, chinese));
+            }
             CustomerActivityQuestion query = parsed.get();
             DateRange range = CustomerDirectoryService.resolveRange(query.period(), today);
             return Optional.of(switch (query.kind()) {
@@ -103,6 +113,128 @@ public class CustomerActivityService {
                             : "Customer purchase information is temporarily unavailable. Please try again shortly.",
                     "customer_activity_unavailable"));
         }
+    }
+
+    private Answer answerHistory(CustomerHistoryQuestion query, TenantContext tenant, ZoneId zone,
+                                 long outletId, boolean chinese) {
+        if (query.kind() == CustomerHistoryQuestion.Kind.LOYALTY_LEDGER_UNAVAILABLE) {
+            return new Answer(chinese
+                    ? "当前数据库只有客户的积分余额，没有积分变动流水/台账，因此无法提供积分流水。可以改问“张三的积分”或“列出所有客户的积分”查看当前余额。"
+                    : "The database only stores each customer's current points balance; there is no points movement ledger, so a points history cannot be provided. Ask for a customer's current points or list points for all customers instead.",
+                    "customer_loyalty_history_unavailable");
+        }
+        List<CustomerMatch> matches = reader.findCustomerMatches(
+                query.customerSearch(), tenant.vendorId(), outletId, 6);
+        if (matches.isEmpty()) {
+            return new Answer(chinese
+                    ? "在当前门店没有找到匹配“" + query.customerSearch() + "”的客户。可用姓名、客户编号、手机号或邮箱查找。"
+                    : "No customer in this store matches \"" + query.customerSearch()
+                    + "\". Search by name, customer code, phone or email.",
+                    "customer_history_customer_not_found");
+        }
+        if (matches.size() > 1) {
+            StringBuilder names = new StringBuilder();
+            for (int i = 0; i < Math.min(5, matches.size()); i++) {
+                if (i > 0) names.append(chinese ? "、" : ", ");
+                CustomerMatch match = matches.get(i);
+                names.append(match.name());
+                if (match.code() != null && !match.code().isBlank()) names.append("（").append(match.code()).append("）");
+            }
+            return new Answer(chinese
+                    ? "找到多位匹配“" + query.customerSearch() + "”的客户：" + names
+                    + "。请用全名或客户编号再问，以免查错客户。"
+                    : "Several customers match \"" + query.customerSearch() + "\": " + names
+                    + ". Repeat the question with the full name or customer code.",
+                    "customer_history_customer_clarify");
+        }
+        CustomerMatch customer = matches.getFirst();
+        String who = customer.name()
+                + (customer.code() == null || customer.code().isBlank() ? "" : "（" + customer.code() + "）");
+        if (query.kind() == CustomerHistoryQuestion.Kind.PAYMENTS) {
+            List<PaymentLine> lines = reader.findCustomerPayments(customer.id(), zone, outletId, query.limit());
+            long total = lines.isEmpty() ? 0 : lines.getFirst().totalCount();
+            log.info("Customer payments answered rows={} total={} chinese={}", lines.size(), total, chinese);
+            if (total == 0) {
+                return new Answer(chinese
+                        ? "没有找到" + who + "的付款记录。"
+                        : "No payment records were found for " + who + ".",
+                        "customer_payment_history");
+            }
+            String listed = lines.size() < total
+                    ? (chinese ? "，以下显示最近 " + lines.size() + " 条"
+                    : ", showing the latest " + lines.size() + " records")
+                    : "";
+            StringBuilder out = new StringBuilder(chinese
+                    ? "客户：" + who + "。以下为付款记录（按时间倒序；包含销售支付和客户账户付款），共 "
+                    + grouped(total) + " 条" + listed + "。状态按原记录显示。\n\n"
+                    : "Customer: " + who + ". Payment records, newest first (sale payments and customer account payments); "
+                    + grouped(total) + " records" + listed + ". Status is shown as recorded.\n\n");
+            out.append(chinese ? "| 时间 | 类型 | 方式 | 状态 | 金额 | 关联销售 |"
+                    : "| Time | Type | Method | Status | Amount | Sale |")
+                    .append("\n| --- | --- | --- | --- | --- | --- |\n");
+            for (PaymentLine line : lines) {
+                out.append("| ").append(line.occurredAt() == null ? (chinese ? "未登记" : "Not recorded")
+                                : line.occurredAt().format(DATE_TIME))
+                        .append(" | ").append("sale".equals(line.source())
+                                ? (chinese ? "销售支付" : "Sale payment") : (chinese ? "客户账户付款" : "Account payment"))
+                        .append(" | ").append(cell(line.method() == null ? (chinese ? "未登记" : "Not recorded") : line.method()))
+                        .append(" | ").append(cell(statusLabel(line.status(), chinese)))
+                        .append(" | ").append(money(line.amount()))
+                        .append(" | ").append(line.saleId() == null ? "—" : "#" + line.saleId())
+                        .append(" |\n");
+            }
+            return new Answer(out.toString().trim(), "customer_payment_history");
+        }
+
+        List<RevisionLine> lines = reader.findCustomerRevisions(customer.id(), outletId, query.limit());
+        long total = lines.isEmpty() ? 0 : lines.getFirst().totalCount();
+        log.info("Customer revisions answered rows={} total={} chinese={}", lines.size(), total, chinese);
+        if (total == 0) {
+            return new Answer(chinese
+                    ? "没有找到" + who + "的客户资料变更记录。"
+                    : "No customer profile change records were found for " + who + ".",
+                    "customer_revision_history");
+        }
+        String listed = lines.size() < total
+                ? (chinese ? "，以下显示最近 " + lines.size() + " 条"
+                : ", showing the latest " + lines.size() + " records")
+                : "";
+        StringBuilder out = new StringBuilder(chinese
+                ? "客户：" + who + "。以下为客户资料变更记录（按时间倒序），共 " + grouped(total) + " 条"
+                + listed + "。\n\n"
+                : "Customer: " + who + ". Profile change records, newest first; " + grouped(total) + " records"
+                + listed + ".\n\n");
+        out.append(chinese ? "| 时间 | 操作 | 字段 | 旧值 | 新值 | 修改人 |"
+                : "| Time | Action | Field | Old value | New value | Changed by |")
+                .append("\n| --- | --- | --- | --- | --- | --- |\n");
+        for (RevisionLine line : lines) {
+            out.append("| ").append(line.createdAt() == null ? (chinese ? "未登记" : "Not recorded")
+                            : line.createdAt().format(DATE_TIME))
+                    .append(" | ").append(cell(limitCell(line.action(), 60)))
+                    .append(" | ").append(cell(limitCell(line.fieldName(), 80)))
+                    .append(" | ").append(cell(limitCell(line.oldValue(), 160)))
+                    .append(" | ").append(cell(limitCell(line.newValue(), 160)))
+                    .append(" | ").append(cell(line.userName() == null ? (chinese ? "未记录" : "Not recorded") : line.userName()))
+                    .append(" |\n");
+        }
+        return new Answer(out.toString().trim(), "customer_revision_history");
+    }
+
+    private static String statusLabel(String status, boolean chinese) {
+        if (status == null || status.isBlank()) return chinese ? "未记录" : "Not recorded";
+        return switch (status.trim().toUpperCase(Locale.ROOT)) {
+            case "COMPLETED" -> chinese ? "已完成" : "Completed";
+            case "CANCELLED" -> chinese ? "已取消" : "Cancelled";
+            case "FAILED" -> chinese ? "失败" : "Failed";
+            case "VOIDED" -> chinese ? "已作废" : "Voided";
+            default -> status;
+        };
+    }
+
+    private static String limitCell(String value, int max) {
+        if (value == null) return "";
+        String cleaned = value.replaceAll("\\s+", " ").trim();
+        return cleaned.length() <= max ? cleaned : cleaned.substring(0, max - 1) + "…";
     }
 
     private Answer answerCustomerValue(CustomerValueQuestion query, TenantContext tenant, ZoneId zone,

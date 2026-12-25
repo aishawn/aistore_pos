@@ -8,9 +8,11 @@ import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomer;
 import com.orithos.modules.ai.customer.CustomerActivityReader.FilteredCustomerPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyer;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductBuyerPage;
+import com.orithos.modules.ai.customer.CustomerActivityReader.PaymentLine;
 import com.orithos.modules.ai.customer.CustomerActivityReader.ProductScope;
 import com.orithos.modules.ai.customer.CustomerActivityReader.PurchaseHistoryPage;
 import com.orithos.modules.ai.customer.CustomerActivityReader.PurchaseLine;
+import com.orithos.modules.ai.customer.CustomerActivityReader.RevisionLine;
 import com.orithos.modules.ai.customer.CustomerDirectoryReader.DateRange;
 import com.orithos.modules.ai.customer.CustomerDirectoryReader.SalesLinkage;
 import com.orithos.modules.ai.report.TenantContext;
@@ -299,5 +301,61 @@ class CustomerActivityServiceTest {
         verify(reader, org.mockito.Mockito.times(3)).findFilteredCustomers(
                 any(), rangeCaptor.capture(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET));
         assertEquals(new DateRange(LocalDate.of(2026, 12, 1), TODAY), rangeCaptor.getValue());
+    }
+
+    @Test
+    void namedCustomerPaymentHistoryIncludesTenderStatusAndSource() {
+        when(reader.findCustomerMatches("张三", VENDOR, OUTLET, 6))
+                .thenReturn(List.of(new CustomerMatch(9L, "张三", "C001")));
+        when(reader.findCustomerPayments(9L, ZONE, OUTLET, 20)).thenReturn(List.of(
+                new PaymentLine(501L, "sale", 101L, "Cash", "COMPLETED",
+                        new BigDecimal("24.00"), LocalDateTime.of(2026, 12, 24, 15, 30), 2),
+                new PaymentLine(502L, "account", null, "Store credit", "VOIDED",
+                        new BigDecimal("10.00"), LocalDateTime.of(2026, 11, 1, 10, 0), 2)));
+
+        CustomerActivityService.Answer answer = service.tryAnswer("张三的付款记录", tenant).orElseThrow();
+
+        assertEquals("customer_payment_history", answer.fastPathId());
+        assertTrue(answer.text().contains("共 2 条"));
+        assertTrue(answer.text().contains("| 时间 | 类型 | 方式 | 状态 | 金额 | 关联销售 |"));
+        assertTrue(answer.text().contains("| 2026-12-24 15:30 | 销售支付 | Cash | 已完成 | A$24.00 | #101 |"));
+        assertTrue(answer.text().contains("| 2026-11-01 10:00 | 客户账户付款 | Store credit | 已作废 | A$10.00 | — |"));
+    }
+
+    @Test
+    void namedCustomerRevisionHistoryNeverHidesOldAndNewValues() {
+        when(reader.findCustomerMatches("张三", VENDOR, OUTLET, 6))
+                .thenReturn(List.of(new CustomerMatch(9L, "张三", "C001")));
+        when(reader.findCustomerRevisions(9L, OUTLET, 20)).thenReturn(List.of(new RevisionLine(
+                77L, "UPDATE", "phone", "0412000000", "0412000001", "Phone updated",
+                "李四", LocalDateTime.of(2026, 12, 20, 9, 15), 1)));
+
+        CustomerActivityService.Answer answer = service.tryAnswer("张三的变更历史", tenant).orElseThrow();
+
+        assertEquals("customer_revision_history", answer.fastPathId());
+        assertTrue(answer.text().contains("客户资料变更记录（按时间倒序），共 1 条"));
+        assertTrue(answer.text().contains("| 时间 | 操作 | 字段 | 旧值 | 新值 | 修改人 |"));
+        assertTrue(answer.text().contains("| 2026-12-20 09:15 | UPDATE | phone | 0412000000 | 0412000001 | 李四 |"));
+    }
+
+    @Test
+    void missingPaymentOrRevisionLedgerRowsAreReportedAsEmpty() {
+        when(reader.findCustomerMatches("张三", VENDOR, OUTLET, 6))
+                .thenReturn(List.of(new CustomerMatch(9L, "张三", "C001")));
+        when(reader.findCustomerPayments(9L, ZONE, OUTLET, 20)).thenReturn(List.of());
+        when(reader.findCustomerRevisions(9L, OUTLET, 20)).thenReturn(List.of());
+
+        CustomerActivityService.Answer payments = service.tryAnswer("张三的付款记录", tenant).orElseThrow();
+        assertTrue(payments.text().contains("没有找到张三（C001）的付款记录"));
+        CustomerActivityService.Answer revisions = service.tryAnswer("张三的修改记录", tenant).orElseThrow();
+        assertTrue(revisions.text().contains("没有找到张三（C001）的客户资料变更记录"));
+    }
+
+    @Test
+    void pointsLedgerLimitationIsExplicitWithoutReadingCustomerRows() {
+        CustomerActivityService.Answer answer = service.tryAnswer("张三的积分流水", tenant).orElseThrow();
+        assertEquals("customer_loyalty_history_unavailable", answer.fastPathId());
+        assertTrue(answer.text().contains("只有客户的积分余额，没有积分变动流水"));
+        verifyNoInteractions(reader);
     }
 }

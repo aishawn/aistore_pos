@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -348,6 +349,55 @@ public class JdbcCustomerActivityReader implements CustomerActivityReader {
             case CREATED_IN_PERIOD -> "c.created_at DESC, c.id DESC";
             case GROUP_NAME, MARKETING_OPTED_IN -> "LOWER(c.name), c.id";
         };
+    }
+
+    @Override
+    public List<PaymentLine> findCustomerPayments(long customerId, ZoneId zone, long outletId, int limit) {
+        return jdbc.query("""
+                WITH pay AS (
+                    SELECT 'sale' AS source, sp.id AS payment_id, sp.sale_id AS sale_id, pm.name AS method,
+                           sp.amount, sp.status,
+                           COALESCE(sp.process_time, s.local_sold_at, s.created_at) AS occurred_at
+                    FROM sale_payment sp
+                    JOIN sale s ON s.id = sp.sale_id AND s.outlet_id = sp.outlet_id
+                    LEFT JOIN payment_method pm ON pm.id = sp.payment_method_id AND pm.outlet_id = sp.outlet_id
+                    WHERE s.customer_id = ? AND sp.outlet_id = ?
+                    UNION ALL
+                    SELECT 'account', cp.id, NULL::bigint, pm.name, cp.amount, cp.status, cp.timestamp
+                    FROM customer_payment cp
+                    LEFT JOIN payment_method pm ON pm.id = cp.payment_method_id AND pm.outlet_id = cp.outlet_id
+                    WHERE cp.customer_id = ? AND cp.outlet_id = ?
+                )
+                SELECT source, payment_id, sale_id, method, amount, status,
+                       CASE WHEN occurred_at IS NULL THEN NULL
+                            ELSE (occurred_at AT TIME ZONE 'UTC' AT TIME ZONE ?) END AS occurred_at,
+                       COUNT(*) OVER() AS total_count
+                FROM pay
+                ORDER BY occurred_at DESC NULLS LAST, payment_id DESC
+                LIMIT ?
+                """, (rs, rowNum) -> new PaymentLine(
+                rs.getLong("payment_id"), rs.getString("source"),
+                rs.getObject("sale_id") == null ? null : rs.getLong("sale_id"),
+                rs.getString("method"), rs.getString("status"),
+                rs.getBigDecimal("amount"), rs.getObject("occurred_at", LocalDateTime.class),
+                rs.getLong("total_count")), customerId, outletId, customerId, outletId, zone.getId(), limit);
+    }
+
+    @Override
+    public List<RevisionLine> findCustomerRevisions(long customerId, long outletId, int limit) {
+        return jdbc.query("""
+                SELECT r.id, r.action, r.field_name, r.old_value, r.new_value, r.summary,
+                       u.name AS user_name, r.created_at, COUNT(*) OVER() AS total_count
+                FROM customer_revision r
+                LEFT JOIN app_user u ON u.id = r.user_id
+                WHERE r.customer_id = ? AND r.outlet_id = ?
+                ORDER BY r.created_at DESC, r.id DESC
+                LIMIT ?
+                """, (rs, rowNum) -> new RevisionLine(
+                rs.getLong("id"), rs.getString("action"), rs.getString("field_name"),
+                rs.getString("old_value"), rs.getString("new_value"), rs.getString("summary"),
+                rs.getString("user_name"), rs.getObject("created_at", LocalDateTime.class),
+                rs.getLong("total_count")), customerId, outletId, limit);
     }
 
     private static long asLong(Object value) {
