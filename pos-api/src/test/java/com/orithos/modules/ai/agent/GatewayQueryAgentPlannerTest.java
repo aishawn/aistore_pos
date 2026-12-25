@@ -46,7 +46,7 @@ class GatewayQueryAgentPlannerTest {
         assertTrue(prompt.contains("啤酒"));
         assertTrue(prompt.contains("\"limit\":\"5\""));
         assertFalse(prompt.contains("/admin"));
-        assertTrue(prompt.length() < 12_000);
+        assertTrue(prompt.length() < 5000, "prompt length=" + prompt.length());
         // The real gateway applies this validator to every prompt.
         assertNotNull(AiGatewayPolicy.validateInput(prompt, 12_000));
     }

@@ -42,8 +42,10 @@ and what is not.
      `query_agent_clarify`, `query_agent_unsupported`; `source=query_agent` on
      a planned report. Unsupported/clarify answers use the existing deterministic
      `GenerateResponseNode` QA path, with no report id or route.
-   - `AI_QUERY_AGENT_ENABLED` (default false in the application config and the
-     compose pass-through) is the kill switch.
+   - `AI_QUERY_AGENT_ENABLED` is the kill switch. The application config defaults
+     it to false; the 2026-12-25 canary Compose deployment passes true by default.
+     Set `AI_QUERY_AGENT_ENABLED=false` in the deployment environment to roll back
+     to the previous classifier/report path.
 5. **Deterministic boundary corrections found while building the registry**
    - "库存资金占用最高" no longer gets swallowed by the unsupported `MAX_STOCK`
      guard; it can reach the existing `report_stock_value` capability.
@@ -53,8 +55,15 @@ and what is not.
      instead of a product ranking.
    - "有多少种商品没库存" is no longer treated as the sellable catalogue count;
      it reaches the agent boundary and is refused/clarified.
-   - These are deterministic regressions with tests; they do not depend on a
-     live model to be safe.
+- These are deterministic regressions with tests; they do not depend on a
+  live model to be safe.
+- Period capability metadata plus a deterministic period-mention check prevent
+  "按销售额排前五" from silently meaning today; a missing period becomes a
+  clarification. "昨晚", "last seven days" and other validated time phrases are
+  recognised. A review of the existing live regression suites also fixed plain
+  "sales" (units unless revenue/value is explicit), Traditional Chinese "最搶手"
+  singular limit, "bottles of wine" being treated as a product name, and
+  context inheritance for follow-up clauses.
 
 ## What this slice does NOT claim
 
@@ -105,3 +114,27 @@ Key files:
 - `pos-api/src/main/java/com/orithos/modules/ai/node/ClassifyQueryNode.java`
 - `pos-api/src/main/java/com/orithos/modules/ai/config/PosAssistantGraphConfig.java`
 - `scripts/ai-eval/evaluate-query-agent.mjs`
+
+## Verification snapshot (2026-12-25)
+
+- Exact-commit clean worktree at `28e2acfe` (`mvn -q test`): **307 suites,
+  1867 tests, 0 failures, 0 errors, 4 skipped**.
+- Query-agent acceptance at `28e2acfe` with the planner active: **17/17 cases,
+  18/18 checks PASS**. The same 17 cases on the flag-off build were 10/17 cases,
+  10/18 checks — the failures were exactly the supported→unsupported and
+  missing-period boundaries above.
+- Existing accuracy/language suite after enabling the agent (at `5e66d829`):
+  **25/25 cases, 60/60 checks PASS**.
+- Full SKR regressions after the final wording fixes (at `28e2acfe`):
+  multi-question **105/105** (93 answerable + 12 guards; 65 compound, 148 parts);
+  question diversity **121/121** (114 answerable + 7 guards).
+- During the long regression runs the existing AI-gateway hourly token quota was
+  exhausted. The planner then returned not-applicable and the previous routing
+  path handled the request; the suite still passed via that fallback. The 11
+  cases that had failed in the first agent-active full run (5e66d829) were all
+  re-tested individually on `28e2acfe` with the planner active and passed. The
+  gateway quota is therefore a deployment capacity consideration for the canary,
+  not just a benchmark detail.
+
+Evidence is written only under ignored `.local/query-agent-eval/` and the
+deployed `/api/public/version` runtime identity is checked separately.
