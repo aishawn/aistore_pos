@@ -151,4 +151,17 @@ class AssistantQuestionDecomposerTest {
         assertEquals("给我看前三名就行",
                 AssistantQuestionDecomposer.inheritPeriod("给我看前三名就行", "2026-12-24", "2026-12-24"));
     }
+
+    @Test
+    void monthWordingInALaterClauseIsNotOverwrittenByThePreviousClausePeriod() {
+        for (String clause : List.of(
+                "12月客单价多少", "十二月份营业额多少", "去年12月销售额", "这一个月销量",
+                "上个月客单价", "上上个月营业额", "过去一个月卖了多少件",
+                "December revenue", "last December sales", "past two months revenue")) {
+            assertEquals(clause, AssistantQuestionDecomposer.inheritPeriod(
+                    clause, "2026-12-01", "2026-12-25"), clause);
+        }
+        assertEquals("2026-12-25 客单价多少", AssistantQuestionDecomposer.inheritPeriod(
+                "客单价多少", "2026-12-25", "2026-12-25"));
+    }
 }

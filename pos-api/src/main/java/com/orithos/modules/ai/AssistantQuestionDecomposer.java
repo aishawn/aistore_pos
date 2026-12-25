@@ -1,6 +1,7 @@
 package com.orithos.modules.ai;
 
 import com.orithos.modules.ai.context.FollowUpSupport;
+import com.orithos.modules.ai.report.ReportPeriodResolver;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -262,7 +263,8 @@ public final class AssistantQuestionDecomposer {
         if (text == null || text.isBlank()) {
             return false;
         }
-        return TIME_TERM.matcher(text).find() || EXPLICIT_VAGUE_TIME.matcher(text).find();
+        return TIME_TERM.matcher(text).find() || EXPLICIT_VAGUE_TIME.matcher(text).find()
+                || ReportPeriodResolver.mentionsMonthPeriod(text);
     }
 
     static boolean isContextualFollowUp(String text) {

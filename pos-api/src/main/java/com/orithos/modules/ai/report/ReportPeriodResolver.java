@@ -237,7 +237,7 @@ public class ReportPeriodResolver {
      * occurrence that is not in the future (so in December "12月" is this
      * December, while in January "12月" is last December).
      */
-    private Window namedMonth(String originalQuestion, String lowerQuestion, LocalDate today) {
+    private static Window namedMonth(String originalQuestion, String lowerQuestion, LocalDate today) {
         Matcher chinese = CHINESE_NAMED_MONTH.matcher(lowerQuestion);
         if (chinese.find()) {
             Month month = parseNamedMonthToken(chinese.group(3));
@@ -291,6 +291,35 @@ public class ReportPeriodResolver {
     private static Window wholeMonth(YearMonth month) {
         LocalDate from = month.atDay(1);
         return new Window(from.atStartOfDay(), from.plusMonths(1).atStartOfDay(), month.lengthOfMonth());
+    }
+
+    /**
+     * True when the utterance itself names a relative, rolling or calendar month.
+     * Compound-question inheritance must leave those clauses alone: injecting
+     * the previous clause's date prefix would otherwise beat the clause's own
+     * month wording later in the report pipeline.
+     */
+    public static boolean mentionsMonthPeriod(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String q = question.toLowerCase(Locale.ROOT);
+        if (contains(q, "上上个月", "上上月", "上上一个月", "上个月", "上一个月", "上月",
+                "前一个月", "前月", "本月", "本月份", "这个月", "这个月份", "这一个月", "这月",
+                "当月", "当前月", "当前月份", "this month", "current month", "last month",
+                "previous month", "prior month", "month to date", "month-to-date")
+                || q.matches("(?s).*\\bmtd\\b.*")
+                || q.matches("(?s).*\\bmonth before last\\b.*")) {
+            return true;
+        }
+        Matcher rolling = ROLLING_PERIOD.matcher(q);
+        while (rolling.find()) {
+            String unit = rolling.group(2) != null ? rolling.group(2) : rolling.group(4);
+            if (unit != null && unit.matches("(?i)月|个月|months?")) {
+                return true;
+            }
+        }
+        return namedMonth(question, q, LocalDate.now(AustraliaTime.ZONE)) != null;
     }
 
     private static Month parseNamedMonthToken(String token) {
