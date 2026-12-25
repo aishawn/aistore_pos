@@ -84,6 +84,10 @@ node scripts/ai-eval/evaluate-telegram-mini-app-ai.mjs `
 通过 `tgapp.orithos.com.au/api/public/version`、Demo、SKR 三处确认 backend/frontend
 均为该 SHA。
 
+测试工具和本记录随后提交为 `247afa5ead484d72db81115f758b7c3dec1a8463`；
+在该最终 docs/test tip 上又把下面 29 条 TG AI 合同用例干净复跑为 **29/29、107/107**。
+功能代码仍是 `d94d9f35`，最终报告以这次复跑为准。
+
 ### 缺陷 A：reportId 一直为 null，报告详情与历史表格无法恢复
 
 **现象/证据（修复前）**
@@ -176,7 +180,7 @@ Answer length 对 LLM 回答的差异、localStorage 持久化属于 UI/人工�
 
 证据（ignored local）：
 
-- TG AI 自动报告：worktree 下 `.local/ai-test-delivery/run-d94-r1/report.json` 及根目录同名运行日志
+- TG AI 自动报告：`.local/ai-test-delivery/final-tg-ai-247a/report.json`、同名运行日志
 - TG 修复前探针：`.local/ai-test-delivery/probe-output/explore.json`（连续性、reportId=null、语言缺口）
 - TG 修复后探针：`.local/ai-test-delivery/postcheck.log`（report 21076、3 轮历史、AOV 日期）
 - DB 修复前/后检查脚本：`.local/ai-test-delivery/check-snapshot-*.py`；迁移 dry-run：`dryrun-repair.py`
