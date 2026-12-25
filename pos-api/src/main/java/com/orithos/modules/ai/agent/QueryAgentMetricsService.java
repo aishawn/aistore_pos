@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,6 +26,8 @@ public class QueryAgentMetricsService {
     private static final Logger log = LoggerFactory.getLogger(QueryAgentMetricsService.class);
     private static final Duration RETENTION = Duration.ofDays(30);
     private static final String PREFIX = "ai:query-agent:stats:";
+    private static final String LATENCY_PREFIX = "ai:query-agent:latency:";
+    private static final long MAX_LATENCY_SAMPLES = 5000;
 
     private final StringRedisTemplate redis;
 
@@ -42,9 +45,33 @@ public class QueryAgentMetricsService {
             if (!outcome.reasonCode().isBlank()) increment(key, "reason:" + outcome.reasonCode(), 1);
             if (!outcome.intent().isBlank()) increment(key, "capability:" + outcome.intent(), 1);
             redis.expire(key, RETENTION);
+            String latencyKey = latencyKey(tenant.vendorId(), LocalDate.now(ZoneOffset.UTC));
+            redis.opsForList().leftPush(latencyKey, Long.toString(Math.max(0, latencyMs)));
+            redis.opsForList().trim(latencyKey, 0, MAX_LATENCY_SAMPLES - 1);
+            redis.expire(latencyKey, RETENTION);
         } catch (RuntimeException unavailable) {
             // Observability is not allowed to turn a working answer into an error.
             log.warn("Query agent metrics skipped type={}", unavailable.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Actual provider-reported usage, when available. Kept under a separate
+     * method so a malformed/missing usage object cannot affect the planner
+     * decision or the outcome counters.
+     */
+    public void recordPlannerUsage(AiTenantContext tenant, int promptTokens, int completionTokens,
+                                   long latencyMs) {
+        if (tenant == null) return;
+        try {
+            String key = key(tenant.vendorId(), LocalDate.now(ZoneOffset.UTC));
+            increment(key, "plannerCalls", 1);
+            increment(key, "plannerLatencyMsSum", Math.max(0, latencyMs));
+            if (promptTokens >= 0) increment(key, "promptTokens", promptTokens);
+            if (completionTokens >= 0) increment(key, "completionTokens", completionTokens);
+            redis.expire(key, RETENTION);
+        } catch (RuntimeException unavailable) {
+            log.warn("Query agent planner usage metrics skipped type={}", unavailable.getClass().getSimpleName());
         }
     }
 
@@ -58,6 +85,11 @@ public class QueryAgentMetricsService {
         long unsupported = 0;
         long unavailable = 0;
         long latencySum = 0;
+        long plannerCalls = 0;
+        long plannerLatencySum = 0;
+        long promptTokens = 0;
+        long completionTokens = 0;
+        List<Integer> allLatencies = new ArrayList<>();
         for (int offset = days - 1; offset >= 0; offset--) {
             LocalDate date = today.minusDays(offset);
             Map<Object, Object> raw;
@@ -72,18 +104,61 @@ public class QueryAgentMetricsService {
             Map<String, Long> outcomes = fields(raw, "outcome:");
             Map<String, Long> reasons = fields(raw, "reason:");
             Map<String, Long> capabilities = fields(raw, "capability:");
+            long dayPlannerCalls = number(raw.get("plannerCalls"));
+            long dayPlannerLatency = number(raw.get("plannerLatencyMsSum"));
+            long dayPromptTokens = number(raw.get("promptTokens"));
+            long dayCompletionTokens = number(raw.get("completionTokens"));
+            List<Integer> dayLatencies = latencies(vendorId, date);
             requests += dayRequests;
             planned += outcomes.getOrDefault("PLAN", 0L);
             clarified += outcomes.getOrDefault("CLARIFY", 0L);
             unsupported += outcomes.getOrDefault("UNSUPPORTED", 0L);
             unavailable += outcomes.getOrDefault("UNAVAILABLE", 0L);
             latencySum += dayLatency;
+            plannerCalls += dayPlannerCalls;
+            plannerLatencySum += dayPlannerLatency;
+            promptTokens += dayPromptTokens;
+            completionTokens += dayCompletionTokens;
+            allLatencies.addAll(dayLatencies);
             daily.add(new DailyMetric(date.toString(), dayRequests,
                     dayRequests == 0 ? 0 : round((double) dayLatency / dayRequests),
-                    outcomes, reasons, capabilities));
+                    percentile(dayLatencies, 0.50), percentile(dayLatencies, 0.95),
+                    percentile(dayLatencies, 0.99), outcomes, reasons, capabilities,
+                    dayPlannerCalls, dayPromptTokens, dayCompletionTokens));
         }
+        Collections.sort(allLatencies);
         return new QueryAgentMetricsResponse(days, requests, planned, clarified, unsupported,
-                unavailable, requests == 0 ? 0 : round((double) latencySum / requests), daily);
+                unavailable, requests == 0 ? 0 : round((double) latencySum / requests),
+                percentile(allLatencies, 0.50), percentile(allLatencies, 0.95),
+                percentile(allLatencies, 0.99), plannerCalls, promptTokens, completionTokens,
+                plannerCalls == 0 ? 0 : round((double) plannerLatencySum / plannerCalls), daily);
+    }
+
+    private List<Integer> latencies(long vendorId, LocalDate date) {
+        try {
+            List<String> raw = redis.opsForList().range(latencyKey(vendorId, date), 0, -1);
+            List<Integer> out = new ArrayList<>();
+            if (raw != null) {
+                for (String value : raw) {
+                    try {
+                        out.add(Math.max(0, Integer.parseInt(value)));
+                    } catch (NumberFormatException ignored) {
+                        // A corrupt sample is ignored, not allowed to fail the report.
+                    }
+                }
+            }
+            Collections.sort(out);
+            return out;
+        } catch (RuntimeException unavailable) {
+            log.warn("Query agent latency samples skipped type={}", unavailable.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    static Integer percentile(List<Integer> sorted, double fraction) {
+        if (sorted == null || sorted.isEmpty()) return null;
+        int index = (int) Math.ceil(fraction * sorted.size()) - 1;
+        return sorted.get(Math.max(0, Math.min(index, sorted.size() - 1)));
     }
 
     private void increment(String key, String field, long amount) {
@@ -117,6 +192,10 @@ public class QueryAgentMetricsService {
         return PREFIX + vendorId + ":" + date;
     }
 
+    private static String latencyKey(long vendorId, LocalDate date) {
+        return LATENCY_PREFIX + vendorId + ":" + date;
+    }
+
     public record QueryAgentMetricsResponse(
             int days,
             long requests,
@@ -125,13 +204,26 @@ public class QueryAgentMetricsService {
             long unsupported,
             long unavailable,
             double averageLatencyMs,
+            Integer p50LatencyMs,
+            Integer p95LatencyMs,
+            Integer p99LatencyMs,
+            long plannerCalls,
+            long promptTokens,
+            long completionTokens,
+            double averagePlannerLatencyMs,
             List<DailyMetric> daily) {}
 
     public record DailyMetric(
             String date,
             long requests,
             double averageLatencyMs,
+            Integer p50LatencyMs,
+            Integer p95LatencyMs,
+            Integer p99LatencyMs,
             Map<String, Long> outcomes,
             Map<String, Long> reasons,
-            Map<String, Long> capabilities) {}
+            Map<String, Long> capabilities,
+            long plannerCalls,
+            long promptTokens,
+            long completionTokens) {}
 }

@@ -109,20 +109,30 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
     private final QueryAgentBudgetService budget;
+    private final QueryAgentMetricsService metrics;
 
     @Autowired
     public OpenRouterQueryAgentPlanner(FastIntentProperties properties,
                                        CapabilityRegistry registry,
                                        ObjectMapper objectMapper,
-                                       QueryAgentBudgetService budget) {
+                                       QueryAgentBudgetService budget,
+                                       QueryAgentMetricsService metrics) {
         this.properties = properties;
         this.registry = registry;
         this.objectMapper = objectMapper;
         this.budget = budget;
+        this.metrics = metrics;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(Math.min(1500, properties.getTimeoutMs())))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
+    }
+
+    public OpenRouterQueryAgentPlanner(FastIntentProperties properties,
+                                       CapabilityRegistry registry,
+                                       ObjectMapper objectMapper,
+                                       QueryAgentBudgetService budget) {
+        this(properties, registry, objectMapper, budget, null);
     }
 
     OpenRouterQueryAgentPlanner(FastIntentProperties properties,
@@ -132,6 +142,7 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
         this.registry = registry;
         this.objectMapper = objectMapper;
         this.budget = null;
+        this.metrics = null;
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofMillis(Math.min(1500, properties.getTimeoutMs())))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -196,9 +207,14 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                 throw new QueryAgentUnavailableException("INVALID_PAYLOAD");
             }
             JsonNode usage = objectMapper.readTree(response.body()).path("usage");
+            int promptTokens = usage.path("prompt_tokens").asInt(-1);
+            int completionTokens = usage.path("completion_tokens").asInt(-1);
+            long latencyMs = elapsedMs(startedNanos);
             log.info("Query agent planner outcome=ok latencyMs={} promptTokens={} completionTokens={} vendorId={} outletId={}",
-                    elapsedMs(startedNanos), usage.path("prompt_tokens").asInt(-1),
-                    usage.path("completion_tokens").asInt(-1), tenant.vendorId(), tenant.outletId());
+                    latencyMs, promptTokens, completionTokens, tenant.vendorId(), tenant.outletId());
+            if (metrics != null) {
+                metrics.recordPlannerUsage(tenant, promptTokens, completionTokens, latencyMs);
+            }
             return decision;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
