@@ -5,6 +5,7 @@ import com.orithos.modules.ai.gateway.AiTenantContext;
 import com.orithos.modules.ai.report.ReportQuestionSlots;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
@@ -42,13 +43,23 @@ public class QueryAgentService {
     private final QueryAgentProperties properties;
     private final QueryAgentPlanner planner;
     private final QueryAgentPlanValidator validator;
+    private final QueryAgentMetricsService metrics;
 
+    @Autowired
     public QueryAgentService(QueryAgentProperties properties,
                              QueryAgentPlanner planner,
-                             QueryAgentPlanValidator validator) {
+                             QueryAgentPlanValidator validator,
+                             QueryAgentMetricsService metrics) {
         this.properties = properties;
         this.planner = planner;
         this.validator = validator;
+        this.metrics = metrics;
+    }
+
+    QueryAgentService(QueryAgentProperties properties,
+                      QueryAgentPlanner planner,
+                      QueryAgentPlanValidator validator) {
+        this(properties, planner, validator, null);
     }
 
     public boolean isEnabled() {
@@ -86,6 +97,7 @@ public class QueryAgentService {
                 outcome.status(), outcome.intent().isBlank() ? "-" : outcome.intent(),
                 outcome.reasonCode().isBlank() ? "-" : outcome.reasonCode(),
                 totalElapsedMs, tenant.vendorId(), tenant.outletId());
+        if (metrics != null) metrics.record(tenant, outcome, totalElapsedMs);
         return outcome;
     }
 

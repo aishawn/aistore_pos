@@ -7,16 +7,22 @@ import com.orithos.modules.ai.dto.AssistantRequest;
 import com.orithos.modules.ai.dto.AssistantResponse;
 import com.orithos.modules.ai.dto.TranscriptionResponse;
 import com.orithos.modules.ai.chat.AiChatHistoryService;
+import com.orithos.modules.ai.agent.QueryAgentMetricsService;
+import com.orithos.modules.ai.agent.QueryAgentMetricsService.QueryAgentMetricsResponse;
 import com.orithos.modules.ai.report.AiReportSnapshotService;
 import com.orithos.modules.ai.report.AiReportMetricsResponse;
 import com.orithos.modules.ai.report.AiReportMetricsService;
 import com.orithos.modules.ai.report.AiReportAuditService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
+import com.orithos.security.AdminAccess;
+import com.orithos.security.AuthUser;
+import com.orithos.security.CurrentUser;
 import jakarta.validation.Valid;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -43,6 +49,7 @@ public class AiAssistantController {
     private final TenantContextFactory tenantContextFactory;
     private final AiReportSnapshotService snapshotService;
     private final AiReportMetricsService metricsService;
+    private QueryAgentMetricsService queryAgentMetricsService;
     private final AiReportAuditService auditService;
     private final AiChatHistoryService chatHistoryService;
     @Value("${app.ai.enabled:false}")
@@ -69,6 +76,11 @@ public class AiAssistantController {
         this.metricsService = metricsService;
         this.auditService = auditService;
         this.chatHistoryService = chatHistoryService;
+    }
+
+    @Autowired
+    void setQueryAgentMetricsService(QueryAgentMetricsService queryAgentMetricsService) {
+        this.queryAgentMetricsService = queryAgentMetricsService;
     }
 
     /** Phase A: classify intent + return UI instructions; frontend dispatches search/navigation. */
@@ -183,6 +195,16 @@ public class AiAssistantController {
     public ApiResult<AiReportMetricsResponse> metrics(
             @RequestParam(value = "hours", defaultValue = "24") int hours) {
         return ApiResult.ok(metricsService.get(hours));
+    }
+
+    /** Administrator-only, vendor-scoped query-agent outcomes (aggregates only). */
+    @GetMapping("/query-agent/metrics")
+    public ApiResult<QueryAgentMetricsResponse> queryAgentMetrics(
+            @RequestParam(value = "days", defaultValue = "7") int days) {
+        AdminAccess.requireAdmin();
+        AuthUser user = CurrentUser.get();
+        long vendorId = user.vendorId() == null ? TenantContext.DEFAULT_VENDOR_ID : user.vendorId();
+        return ApiResult.ok(queryAgentMetricsService.forVendor(vendorId, days));
     }
 
     /** Administrator-only, non-sensitive audit schema diagnostics. */

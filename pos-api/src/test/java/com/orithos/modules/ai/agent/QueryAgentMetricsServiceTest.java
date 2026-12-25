@@ -1,0 +1,84 @@
+package com.orithos.modules.ai.agent;
+
+import com.orithos.modules.ai.gateway.AiTenantContext;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.redis.core.HashOperations;
+import org.springframework.data.redis.core.StringRedisTemplate;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class QueryAgentMetricsServiceTest {
+    private static final AiTenantContext TENANT = new AiTenantContext(55L, 87L, 1L, "test");
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void recordsOnlyControlledStatusReasonCapabilityAndLatency() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        HashOperations hash = mock(HashOperations.class);
+        doReturn(hash).when(redis).opsForHash();
+        QueryAgentMetricsService service = new QueryAgentMetricsService(redis);
+        String key = "ai:query-agent:stats:55:" + LocalDate.now(ZoneOffset.UTC);
+
+        service.record(TENANT, QueryAgentOutcome.unsupported("no", "CAPABILITY_NOT_REGISTERED"), 123);
+
+        verify(hash).increment(key, "requests", 1L);
+        verify(hash).increment(key, "latencyMsSum", 123L);
+        verify(hash).increment(key, "outcome:UNSUPPORTED", 1L);
+        verify(hash).increment(key, "reason:CAPABILITY_NOT_REGISTERED", 1L);
+        verify(redis).expire(key, Duration.ofDays(30));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void metricsFailureNeverBreaksTheAssistantOutcome() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        HashOperations hash = mock(HashOperations.class);
+        doReturn(hash).when(redis).opsForHash();
+        when(hash.increment(any(), any(), anyLong())).thenThrow(new IllegalStateException("redis down"));
+
+        assertDoesNotThrow(() -> new QueryAgentMetricsService(redis)
+                .record(TENANT, QueryAgentOutcome.notApplicable(), 1));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void aggregatesDailyOutcomesReasonsAndTentativeCapabilitiesForOneVendor() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        HashOperations hash = mock(HashOperations.class);
+        doReturn(hash).when(redis).opsForHash();
+        String key = "ai:query-agent:stats:55:" + LocalDate.now(ZoneOffset.UTC);
+        Map<Object, Object> stored = new LinkedHashMap<>();
+        stored.put("requests", "2");
+        stored.put("latencyMsSum", "300");
+        stored.put("outcome:PLAN", "1");
+        stored.put("outcome:CLARIFY", "1");
+        stored.put("reason:time", "1");
+        stored.put("capability:report_sales", "2");
+        when(hash.entries(key)).thenReturn(stored);
+
+        var response = new QueryAgentMetricsService(redis).forVendor(55L, 1);
+
+        assertEquals(1, response.days());
+        assertEquals(2, response.requests());
+        assertEquals(1, response.planned());
+        assertEquals(1, response.clarified());
+        assertEquals(150.0, response.averageLatencyMs());
+        assertEquals(Map.of("PLAN", 1L, "CLARIFY", 1L), response.daily().getFirst().outcomes());
+        assertEquals(2L, response.daily().getFirst().capabilities().get("report_sales"));
+        assertEquals(1L, response.daily().getFirst().reasons().get("time"));
+    }
+}
