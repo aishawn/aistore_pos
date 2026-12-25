@@ -5,6 +5,10 @@
 范围：Orithos AI 助手（主 POS 工作台与 Telegram Mini App 共用后端）。本文记录截图
 问题的复现、根因、修复、发散测试及未解决的边界。
 
+> 历史记录：文中“聊天不会输出客户联系方式”的边界已被店主当日晚些时候提出的新要求取代。
+> 当前客户资料查询与中文优先规则见 [CUSTOMER_DIRECTORY_CHAT.md](CUSTOMER_DIRECTORY_CHAT.md)
+> 和 [CUSTOMER_QUESTION_BOUNDARY.md](CUSTOMER_QUESTION_BOUNDARY.md)。
+
 ## 1. 结论先行
 
 1. **配置中文仍出现英文**不是截图设置没保存，而是显式语言偏好只进入了 LLM 回答的

@@ -7,7 +7,7 @@ import type { AssistantPreferences, AssistantResponseLanguage, AssistantResponse
 
 const languageOptions: { value: AssistantResponseLanguage; label: string; description: string }[] = [
   { value: "auto", label: "Auto", description: "Match the language of your question" },
-  { value: "en", label: "English", description: "Always reply in English" },
+  { value: "en", label: "English", description: "Reply in English unless your question is in Chinese" },
   { value: "zh", label: "中文", description: "始终使用简体中文回答" },
 ];
 

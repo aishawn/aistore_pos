@@ -455,8 +455,7 @@ public final class AssistantFastPathRouter {
                     "",
                     "");
         }
-        if (RESTRICTED_REQUEST.matcher(question.trim()).find()
-                || CustomerQuestionScope.isContactDetailsRequest(question.trim())) {
+        if (RESTRICTED_REQUEST.matcher(question.trim()).find()) {
             return new Match("unknown", "I can only help with supported read-only tasks for the current store.",
                     Map.of(), "", "", "", "");
         }
@@ -943,11 +942,6 @@ public final class AssistantFastPathRouter {
         if (question == null || question.isBlank()) return false;
         String trimmed = question.trim();
         return RESTRICTED_REQUEST.matcher(trimmed).find()
-                // One shared customer-contact classifier owns the vocabulary and
-                // field matching.  Keeping a second, narrower copy here let
-                // “用户/会员/买得最多的人” and mixed-language requests bypass
-                // the privacy guard and reach the intent model as a lookup.
-                || CustomerQuestionScope.isContactDetailsRequest(trimmed)
                 || PROMPT_INJECTION.matcher(trimmed).find()
                 || FORGED_ROUTE.matcher(trimmed).find();
     }

@@ -20,8 +20,9 @@ class AssistantResponseLanguageTest {
     }
 
     @Test
-    void explicitEnglishPreferenceOverridesAChineseQuestion() {
-        assertFalse(AssistantResponseLanguage.isChinese("en", "今天的销售额是多少？"));
+    void chineseQuestionAlwaysGetsChineseEvenWithSavedEnglishPreference() {
+        assertTrue(AssistantResponseLanguage.isChinese("en", "今天的销售额是多少？"));
+        assertFalse(AssistantResponseLanguage.isChinese("en", "Give me the customer phone number"));
     }
 
     @Test
@@ -38,7 +39,8 @@ class AssistantResponseLanguageTest {
         assertTrue(AssistantResponseLanguage.isChinese("Show customers"));
 
         AssistantResponseLanguage.bind("en");
-        assertFalse(AssistantResponseLanguage.isChinese("查询客户"));
+        assertTrue(AssistantResponseLanguage.isChinese("查询客户"));
+        assertFalse(AssistantResponseLanguage.isChinese("Show customers"));
 
         AssistantResponseLanguage.clear();
         assertTrue(AssistantResponseLanguage.isChinese("查询客户"));

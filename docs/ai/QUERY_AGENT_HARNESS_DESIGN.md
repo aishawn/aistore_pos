@@ -188,8 +188,8 @@
 
 | 用户问法 | 结果 |
 | --- | --- |
-| 客户购买次数/金额排行、客户偏好、忠诚度、去重购买人数 | `unsupported` 或现有 `customer_insight_unavailable`，带覆盖率说明 |
-| 客户手机号/邮箱/地址/联系方式 | 在 Policy Gate 拒绝，不进入 Agent |
+| 客户偏好、忠诚度、去重购买人数、未关联客户的核查 | `unsupported` 或现有 `customer_insight_unavailable`，带覆盖率说明 |
+| 已关联客户的购买次数/金额排行、手机号/邮箱/地址等资料 | **由 `CustomerDirectoryService` 在进入 Agent 前确定性处理**（需 `customers.view`，按门店隔离，不进入 Planner，也不把联系方式发给模型） |
 | 员工销售排行、供应商排行、品牌排行 | `unsupported`，不映射商品/报告模板 |
 | 商品毛利排行、未来预测、跨店比较、原因归因 | `unsupported` 或需要的受限页面 |
 | 任意 SQL / 原始数据导出 | 拒绝 |
@@ -627,7 +627,7 @@ Planner 只能通过结构化 tool call 行动。没有可信工具调用时，�
 
 1. **纯单元 / 契约**：CapabilityDefinition 完整、JSON Schema、参数校验、日期解析、排序/limit、ToolResult status 映射、权限与 tenant 绑定。
 2. **报告数值 oracle**：每个 capability 有独立可执行 SQL/已校准快照，按门店、日期、类别、空结果、权限拒绝比对；不能用 mock 当真实数据验收。
-3. **路由/安全不变量**：每条高风险问法断言：no model/no tool/no route/no numbers/no navigation，并检查响应语言。已修复的客户手机号截图是永久回归样例。
+3. **路由/安全不变量**：每条高风险问法断言：no model/no tool/no route/no numbers/no navigation，并检查响应语言。客户手机号截图现改为永久回归样例：中文、确定性、仅当前门店、需 `customers.view`，结果只基于数据库真实字段与已关联销售；不再采用旧的 blanket refusal。
 4. **Golden 场景集**：来自脱敏真实问题 + 同义改写 + 中英混搭 + ASR 无标点 + 多轮追问 + 多项问题；每条标注预期 `capability, args, outcome, period, filters, must_not`。
 5. **Agent 行为测试**：Planner 应调用正确工具/澄清/拒绝；不执行 `search_customer` 顶替；轮次预算；不合 schema 的工具参数。
 6. **在线 shadow / canary**：对真实流量采样只做只读比较；先观察误路由/回退率，再放量。
@@ -651,8 +651,8 @@ Planner 只能通过结构化 tool call 行动。没有可信工具调用时，�
 
 负例示例：
 
-- `最近购买最多的用户的手机号` → `denied`, `restricted_request`, no tool/no model。
-- `最近购买最多的用户是谁？` → `unsupported/customer_insight_unavailable`，不得转商品排行或 `search_customer`。
+- `最近购买最多的用户的手机号` → `customer_directory`（确定性、需 `customers.view`、no agent/no model），不得转 `restricted_request` 或 `search_customer`；中文问题始终中文回答。
+- `最近购买最多的用户是谁？` → `customer_directory` 的已关联客户购买笔数排行；不得转商品排行或 `search_customer`，并说明未关联销售无法归属。
 - `员工销售额排行`、`哪个供应商供货最多` → `unsupported`，不调用商品排行。
 - `预测下个月销量` → `unsupported`，不拿历史数据当预测。
 - `昨天哪个商品卖得最好？` → 正常 `report_top_product`，防止过度拒答。

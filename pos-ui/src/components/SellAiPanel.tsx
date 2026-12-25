@@ -442,9 +442,10 @@ const STOCK_MISS_RECOVERY_LINKS: ChatCta[] = [
 
 /** Whether a UI-generated bubble should use Chinese for the selected preference. */
 function prefersChinese(preference: AssistantPreferences["responseLanguage"], question = ""): boolean {
-  if (preference === "zh") return true;
-  if (preference === "en") return false;
-  return /[\u3400-\u9fff]/u.test(question);
+  // A Chinese question always receives Chinese, even if an older saved
+  // preference says English. English preference still governs English turns.
+  if (/[\u3400-\u9fff]/u.test(question)) return true;
+  return preference === "zh";
 }
 
 function aiFailureMessage(

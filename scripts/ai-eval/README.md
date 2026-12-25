@@ -3,6 +3,13 @@
 This directory contains the read-only evaluation harness for the POS assistant.
 It is deliberately separate from command execution tests.
 
+`evaluate-assistant-accuracy-language.mjs` now treats customer contact lookup as
+a permissioned, deterministic directory feature. Its `ACC-CUSTOMER-DIR-*` cases
+check response structure, Chinese precedence and that at least one real contact
+value is present, but the report records only booleans/lengths, never the
+returned phone numbers or email addresses. See
+[`docs/ai/CUSTOMER_DIRECTORY_CHAT.md`](../../docs/ai/CUSTOMER_DIRECTORY_CHAT.md).
+
 ## Telegram Mini App AI contract
 
 `evaluate-telegram-mini-app-ai.mjs` is the live acceptance for the AI features

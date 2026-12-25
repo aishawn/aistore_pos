@@ -19,6 +19,7 @@ public record TenantContext(
     public static final String PERM_RECOMMEND = "perm:ai.recommend";
     public static final String PERM_GROCERY = "perm:ai.grocery";
     public static final String PERM_SOMMELIER = "perm:ai.sommelier";
+    public static final String PERM_CUSTOMERS_VIEW = "perm:customers.view";
 
     public boolean canQueryReport() {
         return has(PERM_QUERY) || has("ROLE_ADMIN");
@@ -35,6 +36,11 @@ public record TenantContext(
 
     public boolean canQueryCost() {
         return has(PERM_COST) || has("ROLE_ADMIN");
+    }
+
+    /** Customer master data, including contact fields, follows the normal customer permission. */
+    public boolean canViewCustomers() {
+        return has(PERM_CUSTOMERS_VIEW) || has("ROLE_ADMIN");
     }
 
     public Long requireOutletId() {

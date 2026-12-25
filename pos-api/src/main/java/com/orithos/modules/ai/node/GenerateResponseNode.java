@@ -116,6 +116,10 @@ public class GenerateResponseNode implements NodeAction {
                 ? FALLBACK_RESPOND
                 : snapshot.promptContent(IntentConfigService.PROMPT_RESPOND, FALLBACK_RESPOND);
         String responseLanguage = state.value("response_language", String.class).orElse("auto");
+        // A Chinese question must receive a Chinese answer even when the browser
+        // carries an older saved "English" default. Keep the model instruction in
+        // sync with AssistantResponseLanguage used by deterministic answers.
+        if (AssistantResponseLanguage.containsChinese(question)) responseLanguage = "zh";
         String responseLength = state.value("response_length", String.class).orElse("standard");
         String system = configuredSystem + "\n" + responsePreferencePolicy(responseLanguage, responseLength);
         String history = state.value("conversation_history", String.class).orElse("");

@@ -7,6 +7,7 @@ import com.orithos.modules.ai.agent.QueryAgentService;
 import com.orithos.modules.ai.configstore.AiIntent;
 import com.orithos.modules.ai.configstore.IntentConfigService;
 import com.orithos.modules.ai.configstore.IntentSanitizeService;
+import com.orithos.modules.ai.customer.CustomerDirectoryService;
 import com.orithos.modules.ai.gateway.AiGateway;
 import com.orithos.modules.ai.gateway.AiTenantContext;
 import com.orithos.modules.ai.routing.FastIntentRouter;
@@ -206,15 +207,18 @@ class ClassifyQueryNodeQueryAgentTest {
     }
 
     @Test
-    void customerContactRequestStaysInTheDeterministicPrivacyGateWithoutCallingTheAgent() {
+    void customerContactRequestUsesTheDirectoryWithoutCallingTheQueryAgent() {
         Harness h = new Harness();
         String question = "最近购买最多的用户的手机号";
+        when(h.directory.tryAnswer(eq(question), any()))
+                .thenReturn(Optional.of(new CustomerDirectoryService.Answer(
+                        "最近 30 天购买笔数最多的客户：张三，手机号 0412 000 001。", "customer_directory")));
 
         Map<String, Object> result = h.node.apply(state(question));
 
-        assertEquals("unknown", result.get("intent"));
-        assertEquals("restricted_request", result.get("fast_path_id"));
-        assertTrue(String.valueOf(result.get("intent_summary")).contains("不会列出"));
+        assertEquals("customer_directory", result.get("intent"));
+        assertEquals("customer_directory", result.get("fast_path_id"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("手机号"));
         verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong());
         verifyNoInteractions(h.fast, h.chatClient, h.gateway);
     }
@@ -244,12 +248,14 @@ class ClassifyQueryNodeQueryAgentTest {
         final AiGateway gateway = mock(AiGateway.class);
         final FastIntentRouter fast = mock(FastIntentRouter.class);
         final QueryAgentService agent = mock(QueryAgentService.class);
+        final CustomerDirectoryService directory = mock(CustomerDirectoryService.class);
         final ClassifyQueryNode node;
 
         Harness() {
             when(fast.isConfigured()).thenReturn(true);
+            when(directory.tryAnswer(anyString(), any())).thenReturn(Optional.empty());
             node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
-                    null, null, null, null, null, gateway, fast, agent);
+                    null, null, null, null, null, gateway, fast, agent, directory);
         }
     }
 

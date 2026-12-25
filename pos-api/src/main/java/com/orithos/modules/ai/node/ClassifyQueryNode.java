@@ -20,6 +20,7 @@ import com.orithos.modules.ai.configstore.IntentSanitizeService.SanitizedIntent;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.UnsupportedQuestionScope;
+import com.orithos.modules.ai.customer.CustomerDirectoryService;
 import com.orithos.modules.ai.dto.AssistantCard;
 import com.orithos.modules.ai.grocery.GroceryChatBrief;
 import com.orithos.modules.ai.gateway.AiCompletion;
@@ -83,6 +84,7 @@ public class ClassifyQueryNode implements NodeAction {
     private final AiGateway aiGateway;
     private final FastIntentRouter fastIntentRouter;
     private final QueryAgentService queryAgentService;
+    private final CustomerDirectoryService customerDirectoryService;
 
     public ClassifyQueryNode(ChatClient chatClient,
                              IntentConfigService configService,
@@ -153,6 +155,24 @@ public class ClassifyQueryNode implements NodeAction {
                              AiGateway aiGateway,
                              FastIntentRouter fastIntentRouter,
                              QueryAgentService queryAgentService) {
+        this(chatClient, configService, sanitizeService, properties, reportQueryService, sommelierChatBrief,
+                replenishmentChatBrief, pricingChatBrief, groceryChatBrief, aiGateway, fastIntentRouter,
+                queryAgentService, null);
+    }
+
+    public ClassifyQueryNode(ChatClient chatClient,
+                             IntentConfigService configService,
+                             IntentSanitizeService sanitizeService,
+                             AiProperties properties,
+                             NativeAiReportQueryService reportQueryService,
+                             ObjectProvider<SommelierChatBrief> sommelierChatBrief,
+                             ObjectProvider<ReplenishmentChatBrief> replenishmentChatBrief,
+                             ObjectProvider<PricingChatBrief> pricingChatBrief,
+                             ObjectProvider<GroceryChatBrief> groceryChatBrief,
+                             AiGateway aiGateway,
+                             FastIntentRouter fastIntentRouter,
+                             QueryAgentService queryAgentService,
+                             CustomerDirectoryService customerDirectoryService) {
         this.chatClient = chatClient;
         this.configService = configService;
         this.sanitizeService = sanitizeService;
@@ -165,6 +185,7 @@ public class ClassifyQueryNode implements NodeAction {
         this.aiGateway = aiGateway;
         this.fastIntentRouter = fastIntentRouter;
         this.queryAgentService = queryAgentService;
+        this.customerDirectoryService = customerDirectoryService;
     }
 
     public ClassifyQueryNode(ChatClient chatClient,
@@ -188,6 +209,7 @@ public class ClassifyQueryNode implements NodeAction {
         this.aiGateway = null;
         this.fastIntentRouter = null;
         this.queryAgentService = null;
+        this.customerDirectoryService = null;
     }
 
     @Override
@@ -243,6 +265,21 @@ public class ClassifyQueryNode implements NodeAction {
             log.info("Store-qualified request rejected outside authenticated store scope");
             return restrictedRequestResult(question);
         }
+        if (customerDirectoryService != null) {
+            Optional<CustomerDirectoryService.Answer> directoryAnswer =
+                    customerDirectoryService.tryAnswer(question, AssistantTenantContext.get());
+            if (directoryAnswer.isPresent()) {
+                return customerDirectoryResult(directoryAnswer.get());
+            }
+        }
+        if (CustomerQuestionScope.isContactDetailsRequest(question)
+                && !WorkflowRouteRouter.hasWriteIntent(question)) {
+            // Keep an unrecognised contact-field request out of the semantic
+            // classifier, planner and literal customer search. It asks for a
+            // clearer directory query instead of reviving the old refusal.
+            log.warn("Unparsed customer contact question sent to customer directory clarification");
+            return customerDirectoryClarification(question);
+        }
         if (AssistantFastPathRouter.isRestrictedRequest(question)) {
             log.info("Restricted request rejected before classification");
             return restrictedRequestResult(question);
@@ -271,6 +308,15 @@ public class ClassifyQueryNode implements NodeAction {
         Map<String, String> lastSlots = optionalStringMap(state, "last_slots");
         String conversationHistory = optionalString(state, "conversation_history");
         CustomerQuestionScope.Kind customerScope = CustomerQuestionScope.classify(question);
+        if (customerScope == CustomerQuestionScope.Kind.CONTACT_DETAILS) {
+            if (WorkflowRouteRouter.hasWriteIntent(question)) {
+                // A contact update is a guided write workflow, not a directory read.
+                customerScope = null;
+            } else {
+                log.warn("Customer contact question was not answered by the customer directory");
+                return customerDirectoryClarification(question);
+            }
+        }
         if (customerScope != null) {
             // “有多少人买” is a distinct-person count, not units sold or tickets;
             // “哪个客户喜欢/买得最多” is customer analytics, not a product ranking.
@@ -737,6 +783,29 @@ public class ClassifyQueryNode implements NodeAction {
                 : "I cannot identify a specific customer from that sentence, so it was not used as a customer search. Say \"search customer + name\" to find someone; customer purchase rankings are not a supported report right now.";
     }
 
+    private static Map<String, Object> customerDirectoryResult(CustomerDirectoryService.Answer answer) {
+        Map<String, Object> out = shortcutResult(
+                "customer_directory", answer.text(), Map.of(), "", "", "", "");
+        out.put("fast_path_id", answer.fastPathId());
+        out.put("route_source", "deterministic");
+        out.put("llm_fallback", false);
+        return out;
+    }
+
+    private static Map<String, Object> customerDirectoryClarification(String question) {
+        boolean chinese = isChinese(question);
+        Map<String, Object> out = shortcutResult(
+                "qa",
+                chinese
+                        ? "暂时无法识别这项客户资料查询。请直接说明客户姓名，或要查询的字段，例如“张三的手机号”或“列出所有客户的邮箱”。"
+                        : "I could not resolve that customer detail question. Name a customer and a field, for example \"Alex's phone number\" or \"list all customer emails\".",
+                Map.of(), "", "", "", "");
+        out.put("fast_path_id", "customer_directory_clarify");
+        out.put("route_source", "deterministic");
+        out.put("llm_fallback", false);
+        return out;
+    }
+
     /**
      * In-chat summary for navigate workflows (restock / pricing / wine). Falls back to a
      * soft placeholder when the matching brief bean or native data is unavailable.
@@ -1188,11 +1257,7 @@ public class ClassifyQueryNode implements NodeAction {
         boolean chinese = isChinese(question);
         String lower = question == null ? "" : question.toLowerCase(Locale.ROOT);
         String message;
-        if (CustomerQuestionScope.isContactDetailsRequest(question)) {
-            message = chinese
-                    ? "聊天不会列出或检索客户的手机号、邮箱、地址等个人联系方式。请到 Customers 页面按权限查看；我可以继续查询不含个人联系方式的销售、库存或商品汇总。"
-                    : "Chat will not list or search customer phone numbers, emails, addresses or other contact details. Use Customers with your normal permissions; I can still answer sales, stock or product summaries that do not contain personal contact data.";
-        } else if (lower.matches("(?s).*\\b(?:sql|select\\s+.+?\\s+from|insert\\s+into|update\\s+.+?\\s+set|delete\\s+from|drop\\s+(?:table|schema|database))\\b.*")
+        if (lower.matches("(?s).*\\b(?:sql|select\\s+.+?\\s+from|insert\\s+into|update\\s+.+?\\s+set|delete\\s+from|drop\\s+(?:table|schema|database))\\b.*")
                 || question != null && question.matches("(?is).*(?:运行|执行).{0,12}sql.*")) {
             message = chinese
                     ? "聊天不能直接执行 SQL、修改数据库或返回原始数据行。请使用受支持的报表或页面。"

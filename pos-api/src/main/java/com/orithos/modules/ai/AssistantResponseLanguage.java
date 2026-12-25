@@ -47,13 +47,17 @@ public final class AssistantResponseLanguage {
 
     /**
      * Resolve the answer language from an explicit preference and the question.
-     * "auto" follows the question; "zh" and "en" win regardless of the question
-     * script so UI promises such as “始终使用简体中文回答” are honoured.
+     * A Chinese question always gets a Chinese answer, regardless of a saved
+     * English preference. Otherwise an explicit "zh" preference still forces
+     * Chinese, and "auto"/"en" answer in English.
      */
     public static boolean isChinese(String preference, String question) {
-        String normalized = normalize(preference);
-        if ("zh".equals(normalized)) return true;
-        if ("en".equals(normalized)) return false;
+        if (containsChinese(question)) return true;
+        return "zh".equals(normalize(preference));
+    }
+
+    /** Whether the question itself is written with Han characters. */
+    public static boolean containsChinese(String question) {
         return question != null && question.matches("(?s).*[\\u3400-\\u9fff].*");
     }
 }

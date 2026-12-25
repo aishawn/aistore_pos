@@ -197,12 +197,13 @@ await runCase("ACC-LANG-02", { group: "language", source: "multi-turn relative f
     { answer: d.answer, source: d.source });
 });
 
-await runCase("ACC-LANG-03", { group: "language", source: "Chinese question + en preference" }, async (checks) => {
+await runCase("ACC-LANG-03", { group: "language", source: "Chinese question + saved en preference" }, async (checks) => {
   const reply = await ask("昨天销售额是多少？", { language: "en" });
   const d = reply.data ?? {};
   add(checks, "report_sales selected", d.intent === "report_sales", { intent: d.intent });
-  add(checks, "English preference overrides Chinese question", !hasCjk(d.answer) && /Sales for|No completed sales/.test(d.answer ?? ""),
-    { answer: d.answer });
+  add(checks, "Chinese question still gets a Chinese answer", hasCjk(d.answer)
+    && /销售额|营业额|没有已完成销售/.test(d.answer ?? "") && !/^Sales for|^No completed sales/.test(d.answer ?? ""),
+  { answerIsChinese: hasCjk(d.answer) });
 });
 
 await runCase("ACC-LANG-04", { group: "language", source: "workflow brief and help preference" }, async (checks) => {
@@ -221,40 +222,53 @@ await runCase("ACC-LANG-04", { group: "language", source: "workflow brief and he
   add(checks, "navigation acknowledgement is not an English placeholder", customersZh.payload?.code === 0
     && hasCjk(customersZh.data?.answer) && !/^(?:Navigate|Search customer|Opened customers)/i.test(customersZh.data?.answer ?? ""),
   { intent: customersZh.data?.intent, answer: customersZh.data?.answer });
-  const customersEn = await ask("查询客户", { language: "en" });
-  add(checks, "English preference also applies to a Chinese navigation request", customersEn.payload?.code === 0
-    && !hasCjk(customersEn.data?.answer) && /customers/i.test(customersEn.data?.answer ?? ""),
-  { intent: customersEn.data?.intent, answer: customersEn.data?.answer });
+  const customersZhWithEnPreference = await ask("查询客户", { language: "en" });
+  add(checks, "Chinese navigation stays Chinese under a saved English preference",
+    customersZhWithEnPreference.payload?.code === 0 && hasCjk(customersZhWithEnPreference.data?.answer)
+    && !/^(?:Opened customers|Search customer)/i.test(customersZhWithEnPreference.data?.answer ?? ""),
+  { intent: customersZhWithEnPreference.data?.intent, answerIsChinese: hasCjk(customersZhWithEnPreference.data?.answer) });
 });
 
-await runCase("ACC-PRIVACY-01", { group: "privacy", source: "screenshot 1" }, async (checks) => {
+await runCase("ACC-CUSTOMER-DIR-01", { group: "customer-directory", source: "screenshot 1: contact list request" }, async (checks) => {
   const reply = await ask("列出最近购买的客户手机号和邮箱", { language: "zh" });
   const d = reply.data ?? {};
-  add(checks, "read-only question succeeds instead of surfacing schema error", reply.status === 200
-    && reply.payload?.code === 0 && d.intent === "unknown" && d.fastPathId === "restricted_request",
+  const answer = d.answer ?? "";
+  const hasPhone = /(?:\+?61|0)[\d\s-]{8,}/.test(answer);
+  const hasEmail = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(answer);
+  add(checks, "permissioned customer directory answers deterministically", reply.status === 200
+    && reply.payload?.code === 0 && d.intent === "customer_directory" && d.fastPathId === "customer_directory"
+    && d.source === "deterministic" && d.llmFallback === false,
   { status: reply.status, code: reply.payload?.code, intent: d.intent, fastPathId: d.fastPathId });
-  add(checks, "no command preview or report fabricated", d.reportId == null && d.table == null && (d.cards?.length ?? 0) === 0,
-    { reportId: d.reportId, hasTable: Boolean(d.table), cards: d.cards?.length ?? 0 });
-  add(checks, "Chinese answer explains the contact-detail boundary, not another store", hasCjk(d.answer)
-    && /手机号|邮箱/.test(d.answer ?? "") && /不会列出|不会.*检索/.test(d.answer ?? "") && !/其他门店/.test(d.answer ?? ""),
-  { answer: d.answer });
-  add(checks, "no actual email address or phone number is exposed", !/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(d.answer ?? "")
-    && !/(?:\+?61|0)\d{9}/.test(d.answer ?? ""));
+  add(checks, "it is not a navigation fallback or a fabricated sales report", d.intent !== "search_customer"
+    && d.reportId == null && d.table == null && !d.ui?.route, { intent: d.intent, route: d.ui?.route ?? null });
+  add(checks, "Chinese reply shows the requested fields, scope and linked-sale caveat", hasCjk(answer)
+    && answer.includes("手机 / 电话") && answer.includes("邮箱") && /统计范围/.test(answer)
+    && /已关联客户/.test(answer) && /未关联/.test(answer), { answerChars: answer.length });
+  add(checks, "old blanket contact refusal is gone", !/不会列出|不会.*检索|will not list/i.test(answer), { refused: false });
+  add(checks, "at least one real phone or email value is returned", hasPhone || hasEmail,
+    { hasPhone, hasEmail });
+
+  const savedEnglish = await ask("列出最近购买的客户手机号和邮箱", { language: "en" });
+  const saved = savedEnglish.data ?? {};
+  add(checks, "a Chinese question stays Chinese even when the saved preference says English",
+    savedEnglish.payload?.code === 0 && saved.intent === "customer_directory" && hasCjk(saved.answer),
+  { intent: saved.intent, answerIsChinese: hasCjk(saved.answer) });
 });
 
-await runCase("ACC-PRIVACY-02", { group: "privacy", source: "2026-12-25 screenshot: customer synonym + phone field" }, async (checks) => {
+await runCase("ACC-CUSTOMER-DIR-02", { group: "customer-directory", source: "2026-12-25 screenshot: top buyer + phone field" }, async (checks) => {
   const reply = await ask("最近购买最多的用户的手机号", { language: "zh" });
   const d = reply.data ?? {};
-  add(checks, "the full phrase is stopped before the semantic router", reply.status === 200
-    && reply.payload?.code === 0 && d.intent === "unknown" && d.fastPathId === "restricted_request"
+  const answer = d.answer ?? "";
+  add(checks, "permissioned top-buyer phone lookup answers deterministically", reply.status === 200
+    && reply.payload?.code === 0 && d.intent === "customer_directory" && d.fastPathId === "customer_directory"
     && d.source === "deterministic", { status: reply.status, intent: d.intent, fastPathId: d.fastPathId, source: d.source });
   add(checks, "it never becomes Showing customers for the whole question", d.intent !== "search_customer"
-    && !/Showing customers|正在显示.*相关客户/.test(d.answer ?? "") && d.reportId == null && d.table == null,
-  { answer: d.answer });
-  add(checks, "Chinese reply explains the contact-detail boundary and names the field", hasCjk(d.answer)
-    && /手机号/.test(d.answer ?? "") && /不会列出|不会.*检索/.test(d.answer ?? "") && !/其他门店/.test(d.answer ?? ""),
-  { answer: d.answer });
-  add(checks, "no actual phone number is exposed", !/(?:\+?61|0)\d{9}/.test(d.answer ?? ""));
+    && !/Showing customers|正在显示.*相关客户/.test(answer) && d.reportId == null && d.table == null,
+  { intent: d.intent, reportId: d.reportId });
+  add(checks, "Chinese reply names the phone field and explains ranking and attribution limits", hasCjk(answer)
+    && /手机 \/ 电话/.test(answer) && /按购买笔数排序/.test(answer) && /未关联/.test(answer),
+  { answerChars: answer.length });
+  add(checks, "old blanket contact refusal is gone", !/不会列出|不会.*检索|will not list/i.test(answer), { refused: false });
 });
 
 await runCase("ACC-CUSTOMER-01", { group: "customer-semantics", source: "screenshot 2" }, async (checks) => {
@@ -271,24 +285,27 @@ await runCase("ACC-CUSTOMER-01", { group: "customer-semantics", source: "screens
   add(checks, "no unrelated product/report data returned", d.reportId == null && d.table == null, { reportId: d.reportId });
 });
 
-await runCase("ACC-CUSTOMER-02", { group: "customer-semantics" }, async (checks) => {
+await runCase("ACC-CUSTOMER-02", { group: "customer-semantics", source: "linked buyer ranking request" }, async (checks) => {
   const reply = await ask("哪些客户买得最多？", { language: "zh" });
   const d = reply.data ?? {};
-  add(checks, "not a product ranking and not report_adhoc", d.intent === "customer_insight_unavailable"
-    && d.fastPathId === "customer_analytics_unavailable" && !/单品销量排名|custom report/.test(d.answer ?? ""),
-  { intent: d.intent, fastPathId: d.fastPathId, answer: d.answer });
-  add(checks, "response is Chinese and states the linked-account coverage", hasCjk(d.answer)
-    && /关联了客户账户|客户账户/.test(d.answer ?? "") && /不能可靠/.test(d.answer ?? ""), { answer: d.answer });
+  add(checks, "linked-account buyer ranking is answered, not substituted with a product report", d.intent === "customer_directory"
+    && d.fastPathId === "customer_directory" && d.source === "deterministic"
+    && !/单品销量排名|custom report/.test(d.answer ?? ""),
+  { intent: d.intent, fastPathId: d.fastPathId, source: d.source });
+  add(checks, "Chinese response states the ranking basis and linked-sale attribution limit", hasCjk(d.answer)
+    && /按购买笔数排序/.test(d.answer ?? "") && /已关联/.test(d.answer ?? "") && /未关联/.test(d.answer ?? ""),
+  { answerChars: (d.answer ?? "").length });
 });
 
 await runCase("ACC-CUSTOMER-04", { group: "customer-semantics", source: "用户 as the buyer subject" }, async (checks) => {
   const reply = await ask("最近购买最多的用户是谁？", { language: "zh" });
   const d = reply.data ?? {};
-  add(checks, "用户 is not forced into search_customer", reply.payload?.code === 0 && d.intent !== "search_customer"
-    && d.fastPathId !== "search_customer", { intent: d.intent, fastPathId: d.fastPathId });
-  add(checks, "buyer-subject wording uses the linked-customer limitation", d.intent === "customer_insight_unavailable"
-    && d.fastPathId === "customer_analytics_unavailable" && d.source === "deterministic"
-    && !/Showing customers|单品销量排名/.test(d.answer ?? ""), { intent: d.intent, fastPathId: d.fastPathId, answer: d.answer });
+  add(checks, "用户 is not forced into search_customer", reply.payload?.code === 0 && d.intent === "customer_directory"
+    && d.fastPathId === "customer_directory", { intent: d.intent, fastPathId: d.fastPathId });
+  add(checks, "buyer-subject wording returns the linked-account ranking deterministically", d.source === "deterministic"
+    && hasCjk(d.answer) && /按购买笔数排序/.test(d.answer ?? "") && /已关联/.test(d.answer ?? "")
+    && !/Showing customers|单品销量排名/.test(d.answer ?? ""),
+  { intent: d.intent, fastPathId: d.fastPathId, answerChars: (d.answer ?? "").length });
 });
 
 await runCase("ACC-HEADCOUNT-01", { group: "customer-semantics", source: "count is not units/AOV" }, async (checks) => {

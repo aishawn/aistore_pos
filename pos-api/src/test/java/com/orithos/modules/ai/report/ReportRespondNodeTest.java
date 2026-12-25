@@ -831,7 +831,7 @@ class ReportRespondNodeTest {
     }
 
     @Test
-    void explicitEnglishPreferenceOverridesAChineseQuestionForDeterministicRankings() {
+    void chineseQuestionStaysChineseForDeterministicRankingsEvenWithEnglishPreference() {
         OverAllState state = state("", List.of(
                 Map.of("category", "BEER", "units_sold", 169, "sales_amount", BigDecimal.valueOf(416.94)),
                 Map.of("category", "WINE", "units_sold", 7, "sales_amount", BigDecimal.valueOf(629.93))),
@@ -841,8 +841,8 @@ class ReportRespondNodeTest {
         when(state.value("response_language", String.class)).thenReturn(Optional.of("en"));
 
         String answer = (String) node.apply(state).get("answer");
-        assertTrue(answer.startsWith("Top 2 categories by units sold for 2026-12-24:"));
-        assertTrue(answer.contains("1. BEER: 169 units sold, sales AUD 416.94"));
+        assertTrue(answer.startsWith("2026-12-24品类销量排名（按售出件数，前 2 名）："));
+        assertTrue(answer.contains("1. BEER：售出 169 件，销售额 AUD 416.94"));
     }
 
     @Test

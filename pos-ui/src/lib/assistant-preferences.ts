@@ -12,7 +12,7 @@ export interface AssistantPreferenceStorage {
 }
 
 export const DEFAULT_ASSISTANT_PREFERENCES: AssistantPreferences = {
-  responseLanguage: "en",
+  responseLanguage: "auto",
   responseLength: "standard",
 };
 
@@ -42,9 +42,7 @@ export function loadAssistantPreferences(storage = browserStorage()): AssistantP
     }
     if (value.version != null && value.version !== STORAGE_VERSION) return DEFAULT_ASSISTANT_PREFERENCES;
     return {
-      responseLanguage: value.version == null && value.responseLanguage === "auto"
-        ? "en"
-        : value.responseLanguage as AssistantResponseLanguage,
+      responseLanguage: value.responseLanguage as AssistantResponseLanguage,
       responseLength: value.responseLength as AssistantResponseLength,
     };
   } catch {
