@@ -20,6 +20,12 @@ public final class CustomerFilterQuestionParser {
     private static final Pattern THRESHOLD_BEFORE = Pattern.compile(
             "(?is)(?:" + COMPARE_ZH + "|" + COMPARE_EN + ")\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块|分|积分|points?)?\\s*(?:的)?\\s*"
                     + "(?:欠款|欠账|余额|积分|points?)");
+    private static final Pattern OWING_PRESENCE = Pattern.compile(
+            "(?is)(?:(?<![所没])有|存在|还欠|尚欠|欠着).{0,4}(?:欠款|欠账|余额)|"
+                    + "(?:欠款|欠账|余额)(?:的)?(?:客户|顾客|用户|会员|买家)");
+    private static final Pattern POINTS_PRESENCE = Pattern.compile(
+            "(?is)(?:(?<![所没])有|还有|存在).{0,4}(?:积分|积分余额|会员积分)|"
+                    + "(?:积分)(?:的)?(?:客户|顾客|用户|会员|买家)");
 
     private static final Pattern BIRTHDAY = Pattern.compile(
             "(?is)(?:生日|出生日期|birthday|date\\s+of\\s+birth)");
@@ -74,9 +80,43 @@ public final class CustomerFilterQuestionParser {
     public static Optional<CustomerFilterQuestion> parse(String raw) {
         if (raw == null || raw.isBlank()) return Optional.empty();
         String question = raw.trim().replaceAll("\\s+", " ");
+        boolean hasInactive = INACTIVE_DAYS.matcher(question).find();
+        boolean hasNever = !hasInactive && !AMBIGUOUS_RECENT_NEGATION.matcher(question).find()
+                && NEVER_PURCHASED.matcher(question).find() && CUSTOMER_HINT.matcher(question).find();
+        boolean hasBirthday = BIRTHDAY.matcher(question).find()
+                && (NEXT_MONTH.matcher(question).find() || THIS_MONTH.matcher(question).find());
+        boolean hasGroup = GROUP_CONDITION.matcher(question).find();
+        boolean hasMarketing = MARKETING_OPT_IN.matcher(question).find() && CUSTOMER_HINT.matcher(question).find();
+        boolean hasCreated = CREATED_CUSTOMER.matcher(question).find()
+                && (CustomerDirectoryQuestionParser.periodHint(question) != null
+                || question.matches("(?is).*(?:本月|这个月|当月|今年|最近|近期|recent|this\\s+(?:month|year)).*"));
+        Matcher owingProbe = OWING_THRESHOLD.matcher(question);
+        Matcher pointsProbe = POINTS_THRESHOLD.matcher(question);
+        boolean hasOwing = owingProbe.find();
+        boolean hasPoints = pointsProbe.find();
+        boolean owingPresence = OWING_PRESENCE.matcher(question).find();
+        boolean pointsPresence = POINTS_PRESENCE.matcher(question).find();
+        if (!hasOwing && !hasPoints) {
+            Matcher before = THRESHOLD_BEFORE.matcher(question);
+            if (before.find()) {
+                String all = before.group().toLowerCase(Locale.ROOT);
+                hasOwing = all.contains("欠款") || all.contains("余额") || all.contains("欠账");
+                hasPoints = all.contains("积分") || all.contains("point");
+            }
+        }
+        hasOwing = hasOwing || owingPresence;
+        hasPoints = hasPoints || pointsPresence;
+        int conditionCount = (hasInactive ? 1 : 0) + (hasNever ? 1 : 0) + (hasBirthday ? 1 : 0)
+                + (hasGroup ? 1 : 0) + (hasMarketing ? 1 : 0) + (hasCreated ? 1 : 0)
+                + (hasOwing ? 1 : 0) + (hasPoints ? 1 : 0);
+        // Compound conditions need an AND/OR query contract; never silently
+        // return a list filtered by only the first condition.
+        if (conditionCount > 1) return Optional.empty();
 
-        Optional<CustomerFilterQuestion> inactive = parseInactive(question);
-        if (inactive.isPresent()) return inactive;
+        if (hasInactive) {
+            Optional<CustomerFilterQuestion> inactive = parseInactive(question);
+            if (inactive.isPresent()) return inactive;
+        }
         if (AMBIGUOUS_RECENT_NEGATION.matcher(question).find()) return Optional.empty();
 
         if (NEVER_PURCHASED.matcher(question).find() && CUSTOMER_HINT.matcher(question).find()) {
@@ -106,6 +146,14 @@ public final class CustomerFilterQuestionParser {
 
         Optional<CustomerFilterQuestion> threshold = parseThreshold(question);
         if (threshold.isPresent()) return threshold;
+        if (owingPresence) {
+            return Optional.of(filter(CustomerFilterQuestion.Kind.OWING_ABOVE, question,
+                    BigDecimal.ZERO, false, 0, null, null));
+        }
+        if (pointsPresence) {
+            return Optional.of(filter(CustomerFilterQuestion.Kind.POINTS_ABOVE, question,
+                    BigDecimal.ZERO, false, 0, null, null));
+        }
 
         if (MARKETING_OPT_IN.matcher(question).find() && CUSTOMER_HINT.matcher(question).find()) {
             return Optional.of(filter(CustomerFilterQuestion.Kind.MARKETING_OPTED_IN, question,

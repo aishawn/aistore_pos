@@ -36,9 +36,16 @@ The implementation and its exact supported fields are documented in
   group/price-list names and linked sale aggregates are shown. A missing value
   is reported as “未登记”.
 - Distinct-buyer headcounts and preference/loyalty inference still use the
-  existing linked-customer limitation paths; only count-only master-data
-  questions, field presence filters, recent buyers and linked spend/purchase
-  rankings are answered by the directory.
+  existing linked-customer limitation paths. Master-data counts, field-presence
+  filters, recent buyers, linked spend/purchase rankings, product-scoped buyer
+  lists/rankings, named-customer purchase lines, customer-value summary
+  metrics, single-condition customer filters, payment records and revision
+  history are answered by the deterministic customer services.
+- Compound filters (AND/OR), address/city/postcode filters, credit-limit
+  thresholds, email/phone pattern filters and point-movement history are not
+  silently approximated: unsupported cases go to a localised clarification.
+  The database currently has no points movement ledger; this is stated
+  explicitly instead of fabricating rows.
 
 ## Regression coverage
 
@@ -48,6 +55,11 @@ The implementation and its exact supported fields are documented in
 - `CustomerDirectoryServiceTest`: Chinese precedence, permission/outlet
   enforcement, linked-sale caveats, field formatting, count mode, write guard
   and database failure handling.
+- `CustomerActivityQuestionParserTest`, `CustomerActivityServiceTest`,
+  `CustomerValueQuestionParserTest`, `CustomerFilterQuestionParserTest`,
+  `CustomerHistoryQuestionParserTest` and `CustomerDirectoryGuardTest`:
+  product-scoped queries, itemised history, value metrics, supported filters,
+  compound-filter refusal, payment/revision history and points-ledger limits.
 - `ClassifyQueryNodeTest` and `ClassifyQueryNodeQueryAgentTest`: contact
   questions enter the directory before model/planner routing.
 - `AssistantResponseLanguageTest`, `ReportRespondNodeTest` and the UI

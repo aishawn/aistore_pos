@@ -89,4 +89,19 @@ class CustomerFilterQuestionParserTest {
             assertTrue(CustomerFilterQuestionParser.parse(question).isEmpty(), question);
         }
     }
+
+    @Test
+    void compoundFiltersAreNeverAnsweredWithOnlyTheFirstCondition() {
+        for (String question : new String[]{
+                "欠款超过100且生日在本月的客户有哪些？",
+                "最近90天没购买且有欠款的客户",
+                "会员等级是VIP且已订阅营销邮件的客户",
+        }) {
+            assertTrue(CustomerFilterQuestionParser.parse(question).isEmpty(), question);
+        }
+        CustomerFilterQuestion inactivePerfective = CustomerFilterQuestionParser.parse(
+                "最近90天没购买过的客户有哪些？").orElseThrow();
+        assertEquals(CustomerFilterQuestion.Kind.INACTIVE_DAYS, inactivePerfective.kind());
+        assertEquals(90, inactivePerfective.days());
+    }
 }

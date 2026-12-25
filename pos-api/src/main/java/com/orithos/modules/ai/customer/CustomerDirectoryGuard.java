@@ -61,7 +61,12 @@ public final class CustomerDirectoryGuard {
                     + "|\\b(?:subscribed|unsubscribed|opted[ -]?in|opted[ -]?out|marketing opt[ -]?in|marketing opt[ -]?out)\\b"
                     + "|(?:住在|居住在|位于|邮编|哪个城市|哪个区|哪个州|住在哪个|所在城市|所在区|地址(?:是|为|在|包含|含有)|post\\s*code|postcode|suburb|which\\s+city|which\\s+suburb)"
                     + "|\\b(?:live|lives|living|located)\\s+in\\b"
-                    + "|\\b(?:postcode|post\\s*code|suburb|city|address)\\s+(?:is|equals|contains)\\b");
+                    + "|\\b(?:postcode|post\\s*code|suburb|city|address)\\s+(?:is|equals|contains)\\b"
+                    + "|(?:姓名|名字|客户名称|公司|编号|代码|性别|生日|出生日期|会员等级|客户分组|分组|积分|欠款|余额|"
+                    + "信用额度|电话|手机号?|邮箱|地址|创建时间|更新时间|name|company|gender|birthday|phone|mobile|"
+                    + "email|address|group|points?|owing|balance|limit).{0,6}"
+                    + "(?:是|为|等于|不等于|不是|包含|含有|以|开头|结尾|在|属于|叫|叫做|匹配|大于|小于|超过|低于|高于|"
+                    + "starts?\\s+with|ends?\\s+with|contains?|equals?|\\bis\\b|\\bare\\b|\\bunder\\b|\\bover\\b|\\babove\\b|\\bbelow\\b)");
 
     private static final Pattern PRODUCT_BEFORE_RANKING = Pattern.compile(
             "(?is)(?:客户|顾客|用户|会员|消费者|买家|客人)[^，。！？?]{0,14}?"
@@ -123,8 +128,7 @@ public final class CustomerDirectoryGuard {
     private static boolean hasAttributeFilter(String question, CustomerDirectoryQuestion query) {
         EnumSet<CustomerField> fields = query.fields();
         boolean hasAttributeField = fields.stream().anyMatch(field ->
-                field != CustomerField.NAME
-                        && field != CustomerField.ORDER_COUNT
+                field != CustomerField.ORDER_COUNT
                         && field != CustomerField.TOTAL_SPENT
                         && field != CustomerField.LAST_PURCHASE);
         return hasAttributeField && ATTRIBUTE_FILTER.matcher(question).find();

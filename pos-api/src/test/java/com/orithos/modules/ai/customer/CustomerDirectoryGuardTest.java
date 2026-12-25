@@ -68,6 +68,9 @@ class CustomerDirectoryGuardTest {
                 "哪些客户有欠款？",
                 "哪些客户订阅了营销邮件？",
                 "列出所有客户里地址在北京的客户？",
+                "哪些客户生日在3月？",
+                "哪些客户邮箱是gmail.com？",
+                "哪些客户名字叫John？",
         }) {
             Optional<CustomerDirectoryQuestion> parsed = CustomerDirectoryQuestionParser.parse(question);
             if (parsed.isEmpty()) continue;
