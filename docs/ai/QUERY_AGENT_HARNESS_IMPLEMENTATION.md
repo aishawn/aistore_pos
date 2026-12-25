@@ -502,12 +502,18 @@ individual paths did not catch; these were then closed in the same slice:
   planner first when the classifier fails. A planner plan or fail-closed
   unavailable outcome is returned instead of silently replaying a legacy
   guess; deterministic degradation remains only the NOT_APPLICABLE fallback.
+- one final pass saw the model ask for a period on `前天一共开了多少张单？`
+  even though `前天` was explicit. When a `clarify(time)` proposal has a
+  validated capability and the question already names a period (or the
+  capability has its own default window), the service now executes that
+  validated plan and lets the existing period resolver bind it instead of
+  asking the user for a time they already gave.
 
 The evidence outcome mapping also recognizes existing deterministic guard fast
 paths (`unsupported_*` → unsupported, comparison/reference/pack clarifications
 → needs_clarification, historical-stock unavailability → unavailable), so the
 envelope does not label those explicit outcomes as `not_applicable`.
 
-Verification after these changes: **321 suites / 1984 tests / 0 failures /
+Verification after these changes: **321 suites / 1985 tests / 0 failures /
 0 errors / 4 skipped** in the merged snapshot, and the frontend TypeScript
 `tsc --noEmit` check passed.

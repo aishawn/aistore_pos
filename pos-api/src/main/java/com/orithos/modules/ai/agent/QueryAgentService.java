@@ -231,6 +231,16 @@ public class QueryAgentService {
             String missing = normalizeMissing(decision.missing());
             QueryAgentPlanValidator.Validation partial = validator.validate(decision);
             String tentative = tentativeIntent(decision, lastIntent, candidateIntent);
+            if ("time".equals(missing) && partial.ok()
+                    && (!partial.requiresPeriod()
+                    || QueryAgentPlanValidator.mentionsPeriod(question, partial.slots()))) {
+                // The model occasionally asks for a period even when the
+                // question already names one, or for a capability whose
+                // documented behavior has a default window. Do not bounce the
+                // user with a redundant time question; execute the validated
+                // candidate and let the existing period resolver bind it.
+                return QueryAgentOutcome.plan(partial.capability(), partial.slots());
+            }
             if ("time".equals(missing) && "report_dead_stock".equals(tentative)) {
                 // Dead-stock has a documented default lookback of 30 days.
                 // Asking for a period here is not needed and made identical

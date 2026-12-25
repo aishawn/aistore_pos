@@ -284,6 +284,19 @@ class QueryAgentServiceTest {
     }
 
     @Test
+    void modelClarificationForTimeIsIgnoredWhenTheQuestionAlreadyNamesThePeriod() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("clarify", "report_aov", null, null,
+                        null, null, null, null, "time")));
+
+        QueryAgentOutcome outcome = service.evaluate("前天一共开了多少张单？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
+        assertEquals("report_aov", outcome.intent());
+        assertTrue(outcome.slots().isEmpty());
+    }
+
+    @Test
     void colloquialProductProfitRankingIsRejectedBeforeThePlannerTurnsItIntoRevenue() {
         QueryAgentOutcome outcome = service.evaluate("2026-12-24 哪款商品赚的钱最多？", "", Map.of(), tenant);
 
