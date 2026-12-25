@@ -27,6 +27,9 @@ public class QueryAgentService {
     private static final Logger log = LoggerFactory.getLogger(QueryAgentService.class);
     private static final Pattern COUNT_UNIT_ONLY = Pattern.compile(
             "(?i)^(?:bottles?|cans?|cases?|packs?|units?|pieces?|items?|pcs?|件|瓶|罐|盒|箱|个)$");
+    private static final Pattern OUT_OF_STOCK_COUNT = Pattern.compile(
+            "(?is).*(?:没库存|没有库存|零库存|无库存|缺货(?:商品|的)?|售罄"
+                    + "|out\\s+of\\s+stock|zero\\s+stock|no\\s+stock|stock\\s*out|stockout).*");
 
     private final QueryAgentProperties properties;
     private final QueryAgentPlanner planner;
@@ -66,6 +69,15 @@ public class QueryAgentService {
         if ("query".equals(action)) {
             QueryAgentPlanValidator.Validation validation = validator.validate(decision);
             if (validation.ok()) {
+                // report_stock_summary covers negative stock only. A model must
+                // not relabel an out-of-stock/zero-stock count as that report:
+                // "0 negative-stock products" is a different fact from "how
+                // many products have no stock".
+                if ("report_stock_summary".equals(validation.capability())
+                        && OUT_OF_STOCK_COUNT.matcher(question).find()) {
+                    return QueryAgentOutcome.unsupported(
+                            unsupportedMessage(question, "UNSUPPORTED_METRIC"), "UNSUPPORTED_METRIC");
+                }
                 Map<String, String> effectiveSlots = countUnitIsNotAProduct(
                         validation, question);
                 if (validation.requiresPeriod()

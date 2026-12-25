@@ -171,4 +171,22 @@ class QueryAgentServiceTest {
         verify(planner).plan(anyString(), any(), any(), eq(tenant));
         assertFalse(outcome.slots().containsKey("query"));
     }
+
+    @Test
+    void zeroStockCountCannotBeRelabelledAsTheNegativeStockSummary() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_stock_summary", null, null,
+                        null, null, null, null, null)));
+
+        QueryAgentOutcome outOfStock = service.evaluate("现在有多少种商品没库存？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, outOfStock.status());
+        assertEquals("UNSUPPORTED_METRIC", outOfStock.reasonCode());
+        assertTrue(outOfStock.message().contains("不会改用其他指标"));
+        assertTrue(outOfStock.slots().isEmpty());
+
+        QueryAgentOutcome negative = service.evaluate("有多少商品库存为负数？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.PLAN, negative.status());
+        assertEquals("report_stock_summary", negative.intent());
+    }
 }
