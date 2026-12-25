@@ -265,6 +265,32 @@ only the ephemeral container env file); to disable, set
 vendor/outlet unit tests. Before changing scope, check the live metrics
 endpoint for SKR and the operation's own data for regressions.
 
+### Typed pending clarification state (continued, 2026-12-25)
+
+Clarification state is no longer interpreted only from a loose
+`pending_clarification` string inside report slots. `QueryAgentPendingState`
+(schema version 1) records capability, missing field, validated partial slots,
+creation time and expiry time. It is persisted inside the existing per-thread
+`ai:slots` JSON under `pending`; the cached `slots` map no longer contains the
+loose marker. `AiConversationMemory` still accepts legacy payloads (deriving
+the typed value from an old marker), but new writes save the typed object.
+`StoreContextPack` carries it into graph state `query_agent_pending`; a declared
+key strategy prevents checkpoint loss. The classifier reconstructs the
+planner's transitional marker only when the typed state is unexpired and its
+capability matches the last intent; otherwise it is ignored. The raw API slots
+shown in one response may still contain the marker; the persisted Redis slots
+do not.
+
+Live Redis verification showed:
+`{"intent":"report_top_product_revenue","pending":{"schemaVersion":1,
+"capability":"report_top_product_revenue","missing":"time","slots":{"limit":"5"},
+"createdAtEpochMs":...,"expiresAtEpochMs":...},"slots":{"limit":"5"}}`
+and the same thread's `前天` reply returned `report_top_product_revenue` with
+5 rows. The final suite after this change is 314 suites / 1914 tests /
+0 failures / 0 errors / 4 skipped; runtime code on SKR and Demo is
+`8ed42a1c16d6a93ea7e37ba57c6506454a640a1a` and the SKR-only Compose defaults
+still held.
+
 ## Configuration and evaluation
 
 ```powershell
