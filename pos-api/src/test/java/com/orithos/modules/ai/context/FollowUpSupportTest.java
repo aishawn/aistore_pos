@@ -115,6 +115,47 @@ class FollowUpSupportTest {
     }
 
     @Test
+    void recognizesTerseMetricOnlyRefinementsWithoutDatingThem() {
+        for (String question : new String[]{
+                "And the average ticket?", "What was average order value?", "What about AOV?",
+                "那客单价呢", "平均客单价是多少", "营业额呢", "销量呢",
+                "What about revenue?", "And units sold?", "那毛利呢"}) {
+            assertTrue(FollowUpSupport.isMetricOnlyFollowUp(question), question);
+            assertFalse(FollowUpSupport.isRelativeFollowUp(question), question);
+        }
+        assertEquals("report_aov", FollowUpSupport.metricOnlyIntent("And the average ticket?"));
+        assertEquals("report_aov", FollowUpSupport.metricOnlyIntent("那客单价呢"));
+        assertEquals("report_sales", FollowUpSupport.metricOnlyIntent("What about revenue?"));
+        assertEquals("report_qty", FollowUpSupport.metricOnlyIntent("And units sold?"));
+        for (String question : new String[]{
+                "yesterday's average ticket", "What was the average ticket yesterday?",
+                "Show today's sales", "average ticket by category", "revenue by beer",
+                "客单价昨天是多少", "销售额最高的商品是什么", "Why are sales down?"}) {
+            assertFalse(FollowUpSupport.isMetricOnlyFollowUp(question), question);
+        }
+    }
+
+    @Test
+    void terseMetricFollowUpUsesPriorResolvedDatesInsteadOfModelInventedToday() {
+        Map<String, String> previous = Map.of("query", "Shiraz", "category", "wine", "limit", "3",
+                "days", "1", "from", "2026-12-24", "to", "2026-12-24");
+        Map<String, String> merged = FollowUpSupport.mergeFollowUpSlots(
+                "And the average ticket?", "report_sales",
+                Map.of("from", "2026-12-25", "to", "2026-12-25", "days", "1"), previous);
+
+        assertEquals("2026-12-24", merged.get("from"));
+        assertEquals("2026-12-24", merged.get("to"));
+        assertEquals("1", merged.get("days"));
+        assertFalse(merged.containsKey("category"));
+        assertFalse(merged.containsKey("query"));
+        assertFalse(merged.containsKey("limit"));
+
+        Map<String, String> noReportContext = FollowUpSupport.mergeFollowUpSlots(
+                "And the average ticket?", "navigate", Map.of("from", "2026-12-25"), previous);
+        assertEquals(Map.of("from", "2026-12-25"), noReportContext);
+    }
+
+    @Test
     void previousDayFollowUpMovesBackFromThePriorReportDateWithoutKeepingItsRangeLength() {
         Map<String, String> merged = FollowUpSupport.mergeFollowUpSlots(
                 "and the day before?", "report_sales", Map.of(),

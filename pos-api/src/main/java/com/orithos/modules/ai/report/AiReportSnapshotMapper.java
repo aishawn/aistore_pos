@@ -9,7 +9,7 @@ import org.apache.ibatis.annotations.Select;
 @Mapper
 public interface AiReportSnapshotMapper {
 
-    @Options(useGeneratedKeys = true, keyProperty = "id")
+    @Options(useGeneratedKeys = true, keyProperty = "id", keyColumn = "id")
     @Insert("""
             INSERT INTO ai_report_snapshot
               (vendor_id, user_id, outlet_id, intent, question, title, result_json)

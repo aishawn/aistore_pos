@@ -246,6 +246,36 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void terseAverageTicketFollowUpKeepsThePreviouslyResolvedDayWithoutCallingTheClassifier() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+        for (String question : new String[]{"And the average ticket?", "那客单价呢", "What was average order value?"}) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value("question", String.class)).thenReturn(Optional.of(question));
+            when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_sales"));
+            when(state.value("last_slots")).thenReturn(Optional.<Object>of(Map.of(
+                    "category", "beer", "days", "1", "from", "2026-12-24", "to", "2026-12-24")));
+            when(state.value("conversation_history", String.class)).thenReturn(Optional.of(""));
+
+            Map<String, Object> result = node.apply(state);
+
+            assertEquals("report_aov", result.get("intent"), question);
+            @SuppressWarnings("unchecked")
+            Map<String, String> slots = (Map<String, String>) result.get("slots");
+            assertEquals("2026-12-24", slots.get("from"), question);
+            assertEquals("2026-12-24", slots.get("to"), question);
+            assertEquals("1", slots.get("days"), question);
+            assertFalse(slots.containsKey("category"), question);
+            assertEquals("followup_metric", result.get("fast_path_id"), question);
+            assertFalse(Boolean.parseBoolean(String.valueOf(result.get("llm_fallback"))), question);
+        }
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void rawDeleteStatementIsRejectedBeforeWriteIntentGuidance() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

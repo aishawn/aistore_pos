@@ -38,6 +38,32 @@ public final class FollowUpSupport {
                     + "|(?:\\d+|[〇零一二两三四五六七八九十百]+)\\s*(?:名|个|款|位))"
                     + "\\s*(?:就行|就好|即可|吧|呢|only|please)?[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
+    private static final String METRIC_FOLLOW_UP_PREFIX =
+            "(?:(?:and|also|plus|so|then)\\s+|(?:what|how)\\s+about\\s+|"
+                    + "what(?:\\s+(?:was|is)|'s)\\s+|how\\s+much\\s+(?:was|is)\\s+)?(?:the\\s+)?";
+    private static final String METRIC_FOLLOW_UP_SUFFIX =
+            "\\s*(?:(?:please|again|then)\\s*)*(?:呢|吗|啊|是多少|多少|怎么样|如何)?[?.!。！？]*$";
+    private static final String CJK_METRIC_FOLLOW_UP_PREFIX =
+            "(?:那|还有|另外|此外|那么|再看|换成)?\\s*";
+    private static final Pattern METRIC_AOV_FOLLOW_UP = Pattern.compile(
+            "(?is)^" + METRIC_FOLLOW_UP_PREFIX
+                    + "(?:average\\s+(?:ticket|sale|order\\s+value|transaction\\s+value)|aov)"
+                    + METRIC_FOLLOW_UP_SUFFIX
+                    + "|^" + CJK_METRIC_FOLLOW_UP_PREFIX
+                    + "(?:平均客单价|平均每单|客单价|平均订单价值)" + METRIC_FOLLOW_UP_SUFFIX);
+    private static final Pattern METRIC_SALES_FOLLOW_UP = Pattern.compile(
+            "(?is)^" + METRIC_FOLLOW_UP_PREFIX
+                    + "(?:gross\\s+)?(?:sales|revenue|profit|takings|turnover|income)"
+                    + METRIC_FOLLOW_UP_SUFFIX
+                    + "|^" + CJK_METRIC_FOLLOW_UP_PREFIX
+                    + "(?:营业额|销售额|销售收入|销售金额|营业收入|营收|流水|收入|毛利|毛利润|利润)"
+                    + METRIC_FOLLOW_UP_SUFFIX);
+    private static final Pattern METRIC_QTY_FOLLOW_UP = Pattern.compile(
+            "(?is)^" + METRIC_FOLLOW_UP_PREFIX
+                    + "(?:(?:units?|quantity)(?:\\s+sold)?|volume)"
+                    + METRIC_FOLLOW_UP_SUFFIX
+                    + "|^" + CJK_METRIC_FOLLOW_UP_PREFIX
+                    + "(?:销量|销售量|售出件数|销售件数|件数)" + METRIC_FOLLOW_UP_SUFFIX);
 
     private FollowUpSupport() {}
 
@@ -46,6 +72,32 @@ public final class FollowUpSupport {
             return false;
         }
         return RELATIVE_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /**
+     * A terse metric-only refinement such as "And the average ticket?" changes
+     * the metric but has no period of its own. It must inherit the previously
+     * resolved report dates, not silently fall back to today.
+     */
+    public static boolean isMetricOnlyFollowUp(String question) {
+        return metricOnlyIntent(question) != null;
+    }
+
+    public static String metricOnlyIntent(String question) {
+        if (question == null || question.isBlank()) {
+            return null;
+        }
+        String value = question.trim();
+        if (METRIC_AOV_FOLLOW_UP.matcher(value).matches()) {
+            return "report_aov";
+        }
+        if (METRIC_QTY_FOLLOW_UP.matcher(value).matches()) {
+            return "report_qty";
+        }
+        if (METRIC_SALES_FOLLOW_UP.matcher(value).matches()) {
+            return "report_sales";
+        }
+        return null;
     }
 
     /** "Just show me the top three" changes only the ranking limit from the prior report. */
@@ -122,9 +174,28 @@ public final class FollowUpSupport {
     public static Map<String, String> mergeFollowUpSlots(
             String question, String previousIntent,
             Map<String, String> current, Map<String, String> previous) {
-        if (!isRelativeFollowUp(question) || !isReportIntent(previousIntent)
+        boolean relative = isRelativeFollowUp(question);
+        boolean metricOnly = !relative && metricOnlyIntent(question) != null;
+        if ((!relative && !metricOnly) || !isReportIntent(previousIntent)
                 || "report_adhoc".equals(previousIntent)) {
             return current == null ? Map.of() : new HashMap<>(current);
+        }
+        if (metricOnly) {
+            // The new clause names only a metric. Carry the previous resolved
+            // period and let the new report choose its own metric-specific
+            // slots; borrowing category/limit from a ranking would be unsafe.
+            Map<String, String> out = current == null ? new HashMap<>() : new HashMap<>(current);
+            if (previous != null) {
+                for (String key : new String[] {"from", "to", "days"}) {
+                    String prior = previous.get(key);
+                    if (prior != null && !prior.isBlank()) {
+                        // The terse follow-up has no date of its own, so the
+                        // resolved prior period beats any model-invented day.
+                        out.put(key, prior);
+                    }
+                }
+            }
+            return out;
         }
         Map<String, String> priorFilters = new HashMap<>();
         if (previous != null) {

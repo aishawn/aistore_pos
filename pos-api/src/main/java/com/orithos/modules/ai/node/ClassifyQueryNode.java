@@ -345,6 +345,18 @@ public class ClassifyQueryNode implements NodeAction {
             result.put("fast_path_id", "followup_ranking_limit");
             return result;
         }
+        String metricFollowUp = FollowUpSupport.metricOnlyIntent(question);
+        if (metricFollowUp != null && FollowUpSupport.isReportIntent(lastIntent)
+                && !"report_adhoc".equals(lastIntent) && lastSlots != null && !lastSlots.isEmpty()) {
+            // "Today's sales" -> "What about yesterday?" -> "And the average ticket?"
+            // switches only the metric. Keep the resolved prior period instead
+            // of letting the classifier's default single-day window take over.
+            Map<String, String> slots = FollowUpSupport.mergeFollowUpSlots(question, lastIntent, Map.of(), lastSlots);
+            Map<String, Object> result = shortcutResult(
+                    metricFollowUp, "Follow-up report", slots, "", "", "", "");
+            result.put("fast_path_id", "followup_metric");
+            return result;
+        }
 
         AssistantFastPathRouter.Match fast = AssistantFastPathRouter.maybeMatch(question);
         if (fast != null && "aggregate_stock_data_quality".equals(fast.panel())) {
