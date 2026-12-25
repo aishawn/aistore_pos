@@ -19,9 +19,11 @@ The implementation and its exact supported fields are documented in
 - The lookup uses fixed, bound SQL against the authenticated vendor/outlet and
   requires the live `customers.view` permission (or admin). It never lets a
   model generate SQL or turn a sentence into a literal customer search.
-- Customer data is answered deterministically without sending the returned
-  contact values to an LLM. The answer is localised to Chinese when the
-  question contains Chinese, even if an older saved preference says English.
+- Customer data is answered deterministically for that turn without sending the
+  returned contact values to an LLM. The answer is localised to Chinese when
+  the question contains Chinese, even if an older saved preference says
+  English. Existing conversation memory still stores the reply and later model
+  turns may receive its truncated snippet as history.
 - Customer purchase rankings and recent-buyer lists use only completed,
   non-refunded sales linked to a customer account. The answer states how many
   of the store's completed sales are linked and that unlinked sales cannot be

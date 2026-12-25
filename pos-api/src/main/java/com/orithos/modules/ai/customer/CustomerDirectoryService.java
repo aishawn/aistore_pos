@@ -35,8 +35,10 @@ import java.util.Optional;
  *
  * <p>Contact details are returned only for the authenticated outlet and only
  * when the live role carries {@code customers.view} (or admin). The service
- * never accepts tenant ids or SQL from the question, and its answers are built
- * deterministically without sending customer data to a model.</p>
+ * never accepts tenant ids or SQL from the question, and its answer for this
+ * turn is built deterministically without sending fetched customer data to a
+ * model. Existing conversation memory may still retain the answer as history
+ * for later turns; this service does not change that storage contract.</p>
  */
 @Service
 public class CustomerDirectoryService {

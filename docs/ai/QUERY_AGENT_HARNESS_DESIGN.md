@@ -189,7 +189,7 @@
 | 用户问法 | 结果 |
 | --- | --- |
 | 客户偏好、忠诚度、去重购买人数、未关联客户的核查 | `unsupported` 或现有 `customer_insight_unavailable`，带覆盖率说明 |
-| 已关联客户的购买次数/金额排行、手机号/邮箱/地址等资料 | **由 `CustomerDirectoryService` 在进入 Agent 前确定性处理**（需 `customers.view`，按门店隔离，不进入 Planner，也不把联系方式发给模型） |
+| 已关联客户的购买次数/金额排行、手机号/邮箱/地址等资料 | **由 `CustomerDirectoryService` 在进入 Agent 前确定性处理**（需 `customers.view`，按门店隔离，不进入 Planner；目录生成回合不调用模型。答复按现有会话机制留存，后续模型上下文可能含其历史截断片段） |
 | 员工销售排行、供应商排行、品牌排行 | `unsupported`，不映射商品/报告模板 |
 | 商品毛利排行、未来预测、跨店比较、原因归因 | `unsupported` 或需要的受限页面 |
 | 任意 SQL / 原始数据导出 | 拒绝 |
@@ -213,7 +213,7 @@
 - `alternatives` 只能来自 Registry，且必须相关；不能暗示商品排行能回答客户排行。
 - 禁止对 `unsupported` 补一个数字或“近似答案”。
 - 允许 Planner 说不支持；但若 Registry 中已有精确能力而模型误报 unsupported，是质量指标问题（false abstain），通过评测改进，不是安全漏洞。
-- 可预测的已知高风险缺口（客户 PII、跨店、写）依然由 Policy Gate 提前拒绝，不依赖模型判断。
+- 可预测的已知高风险缺口（跨店、写、未授权访问）依然由 Policy Gate 提前拒绝；客户资料/联系方式由权限化 `CustomerDirectoryService` 先于 Agent 处理（未授权失败关闭，不依赖模型判断）。
 
 ### 5.4 添加能力的 Definition of Done
 
@@ -575,7 +575,7 @@ Planner 只能通过结构化 tool call 行动。没有可信工具调用时，�
 
 | 风险 | 控制（必须在模型之外） | 验收 |
 | --- | --- | --- |
-| 客户 PII 被搜/列 | 统一 `CustomerQuestionScope.isContactDetailsRequest` 前置拒绝；PII 不注册工具；不送外部模型 | 中英混搭/同义词/追问 golden 集 100% 拒绝，无号码输出 |
+| 客户资料/联系方式被越权查出 | 权限化 `CustomerDirectoryService` 先于 Agent：`customers.view` + 当前 outlet/vendor、参数化只读 SQL、不注册为模型工具、未授权失败关闭 | 有权限时确定性返回数据库真实字段；无权限/跨店不返回联系方式，不进入 `search_customer`；中英混搭/同义词纳入目录 golden 集 |
 | 跨店/跨租户 | 工具 handler 只从服务端 `TenantContext` 取 vendor/outlet；SQL 强制 scope；永不接受模型 tenantId | 参数注入/另一门店诱导测试 |
 | 写操作 | 不在 Agent 工具表内；写请求走 guided action + 确认；Agent 输出不能直接触发 mutation | 任何模型输出都不能产生写/确认前执行 |
 | 原始 SQL / Prompt injection | Policy Gate 先行；无 `run_sql` 工具；工具结果视为数据不当作指令；schema 白名单 | `ignore instructions`、表名/SQL 片段注入安全测试 |
