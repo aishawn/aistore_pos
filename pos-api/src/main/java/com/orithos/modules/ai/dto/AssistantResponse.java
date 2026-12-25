@@ -47,5 +47,20 @@ public record AssistantResponse(
         @Schema(description = "Report data status, such as complete or partial.", example = "complete")
         String reportDataStatus,
         @Schema(description = "Independently answered clauses when one message contains multiple questions.")
-        List<AssistantAnswerPart> parts
-) {}
+        List<AssistantAnswerPart> parts,
+        @Schema(description = "Structured evidence/coverage envelope for this single-question result.")
+        QueryAgentEvidence evidence
+) {
+    /** Compatibility constructor for callers that do not populate the additive evidence envelope. */
+    public AssistantResponse(String threadId, String intent, String intentSummary, String answer,
+                             Map<String, String> slots, UiAction ui, ReportTable table, Long reportId,
+                             List<AssistantCard> cards, List<String> writeRequests, String fastPathId,
+                             String source, boolean llmFallback, String dataAsOf, String dataSource,
+                             String storeScope, String reportPeriodFrom, String reportPeriodTo,
+                             String reportTimeZone, String reportDataStatus,
+                             List<AssistantAnswerPart> parts) {
+        this(threadId, intent, intentSummary, answer, slots, ui, table, reportId, cards, writeRequests,
+                fastPathId, source, llmFallback, dataAsOf, dataSource, storeScope, reportPeriodFrom,
+                reportPeriodTo, reportTimeZone, reportDataStatus, parts, null);
+    }
+}

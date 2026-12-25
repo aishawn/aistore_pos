@@ -6,6 +6,7 @@ import com.orithos.modules.ai.dto.AiReportSnapshotResponse;
 import com.orithos.modules.ai.dto.AssistantRequest;
 import com.orithos.modules.ai.dto.AssistantResponse;
 import com.orithos.modules.ai.dto.TranscriptionResponse;
+import com.orithos.modules.ai.dto.QueryAgentEvidence;
 import com.orithos.modules.ai.chat.AiChatHistoryService;
 import com.orithos.modules.ai.agent.QueryAgentMetricsService;
 import com.orithos.modules.ai.agent.QueryAgentMetricsService.QueryAgentMetricsResponse;
@@ -143,7 +144,8 @@ public class AiAssistantController {
                 result.reportPeriodTo(),
                 result.reportTimeZone(),
                 result.reportDataStatus(),
-                result.parts()
+                result.parts(),
+                QueryAgentEvidence.from(result)
         ));
     }
 
