@@ -41,6 +41,10 @@ class QueryAgentBudgetServiceTest {
                 key.startsWith("ai:query-agent:token:vendor:55:")));
         assertTrue(keys.getValue().stream().anyMatch(key ->
                 key.startsWith("ai:query-agent:req:outlet:87:")));
+        assertTrue(keys.getValue().stream().anyMatch(key ->
+                key.startsWith("ai:query-agent:req:user:55:1:")));
+        assertTrue(keys.getValue().stream().anyMatch(key ->
+                key.startsWith("ai:query-agent:token:user:55:1:")));
     }
 
     @Test

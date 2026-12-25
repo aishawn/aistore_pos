@@ -77,13 +77,14 @@ public class QueryAgentService {
         if (!isActive(tenant) || question == null || question.isBlank()) {
             return QueryAgentOutcome.notApplicable();
         }
-        long elapsedMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
-        long remainingMs = properties.getTotalBudgetMs() - elapsedMs;
+        long elapsedBeforePlannerMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
+        long remainingMs = properties.getTotalBudgetMs() - elapsedBeforePlannerMs;
         QueryAgentOutcome outcome = decideWithin(question, lastIntent, lastSlots, tenant, remainingMs);
+        long totalElapsedMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
         log.info("Query agent outcome={} intent={} reason={} elapsedMs={} vendorId={} outletId={}",
                 outcome.status(), outcome.intent().isBlank() ? "-" : outcome.intent(),
                 outcome.reasonCode().isBlank() ? "-" : outcome.reasonCode(),
-                elapsedMs, tenant.vendorId(), tenant.outletId());
+                totalElapsedMs, tenant.vendorId(), tenant.outletId());
         return outcome;
     }
 

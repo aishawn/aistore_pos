@@ -62,10 +62,10 @@ public class QueryAgentBudgetService {
         List<String> keys = List.of(
                 key("req", "vendor", tenant.vendorId(), minute),
                 key("req", "outlet", tenant.outletId(), minute),
-                key("req", "user", tenant.userId(), minute),
+                key("req", "user", tenant.vendorId(), tenant.userId(), minute),
                 key("token", "vendor", tenant.vendorId(), day),
                 key("token", "outlet", tenant.outletId(), day),
-                key("token", "user", tenant.userId(), day));
+                key("token", "user", tenant.vendorId(), tenant.userId(), day));
         Long allowed = redis.execute(RESERVE, keys,
                 Integer.toString(properties.getRequestsPerMinute()),
                 Integer.toString(properties.getTokensPerDay()),
@@ -81,5 +81,9 @@ public class QueryAgentBudgetService {
 
     private static String key(String kind, String scope, long id, String bucket) {
         return "ai:query-agent:" + kind + ":" + scope + ":" + id + ":" + bucket;
+    }
+
+    private static String key(String kind, String scope, long vendorId, long id, String bucket) {
+        return "ai:query-agent:" + kind + ":" + scope + ":" + vendorId + ":" + id + ":" + bucket;
     }
 }
