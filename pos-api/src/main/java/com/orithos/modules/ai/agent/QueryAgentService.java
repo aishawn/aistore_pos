@@ -79,13 +79,35 @@ public class QueryAgentService {
         }
         long elapsedBeforePlannerMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
         long remainingMs = properties.getTotalBudgetMs() - elapsedBeforePlannerMs;
-        QueryAgentOutcome outcome = decideWithin(question, lastIntent, lastSlots, tenant, remainingMs);
+        QueryAgentOutcome outcome = withQuestionDerivedClarificationSlots(
+                decideWithin(question, lastIntent, lastSlots, tenant, remainingMs), question);
         long totalElapsedMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
         log.info("Query agent outcome={} intent={} reason={} elapsedMs={} vendorId={} outletId={}",
                 outcome.status(), outcome.intent().isBlank() ? "-" : outcome.intent(),
                 outcome.reasonCode().isBlank() ? "-" : outcome.reasonCode(),
                 totalElapsedMs, tenant.vendorId(), tenant.outletId());
         return outcome;
+    }
+
+    /**
+     * When a model asks for the period but omits an already explicit ranking
+     * limit, remember the server-derived value. The reply "前天" must resume
+     * the original five-row request, not run the default ten-row report.
+     */
+    private static QueryAgentOutcome withQuestionDerivedClarificationSlots(
+            QueryAgentOutcome outcome, String question) {
+        if (outcome.status() != QueryAgentOutcome.Status.CLARIFY || outcome.intent().isBlank()) {
+            return outcome;
+        }
+        if (!"report_top_product".equals(outcome.intent())
+                && !"report_top_product_revenue".equals(outcome.intent())) {
+            return outcome;
+        }
+        Map<String, String> slots = new LinkedHashMap<>(outcome.slots());
+        slots.putIfAbsent("limit", String.valueOf(
+                ReportQuestionSlots.topProductLimit(question, slots.get("limit"))));
+        return new QueryAgentOutcome(outcome.status(), outcome.intent(), slots,
+                outcome.message(), outcome.reasonCode());
     }
 
     private QueryAgentOutcome decideWithin(String question, String lastIntent,
