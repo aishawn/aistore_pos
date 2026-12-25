@@ -143,6 +143,22 @@ class QueryAgentServiceTest {
     }
 
     @Test
+    void unitWordInQuantityQueryIsNotTreatedAsAProductName() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_qty", "2026-12-24", "2026-12-24",
+                        null, "bottles", null, null, null)));
+
+        QueryAgentOutcome outcome = service.evaluate(
+                "How many bottles of wine did we sell yesterday?", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
+        assertEquals("report_qty", outcome.intent());
+        assertEquals("", outcome.slots().getOrDefault("query", ""));
+        assertTrue(outcome.slots().getOrDefault("category", "").toLowerCase().contains("wine"),
+                outcome.slots().toString());
+    }
+
+    @Test
     void modelCannotSmuggleAnUnregisteredCapabilityThroughTheDecision() {
         when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "customer.phone", null, null,

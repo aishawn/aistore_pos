@@ -61,6 +61,22 @@ public class GatewayQueryAgentPlanner implements QueryAgentPlanner {
             6. category 只填用户明确说出的品类；query 只填单品名称或 SKU；days 只填滞销回溯天数；
                limit 只填用户明确要求的前 N 名数量（1 到 50）。不得编造字段。
             7. 不要输出数字答案、SQL、表名、路由或内部字段名。本轮只做结构化规划。
+            8. 追问继承：如果上下文中给出上一轮 capability 和 slots，且最新问题明显只改了一个条件
+               （如“那只看啤酒呢”“啤酒呢”“那前十呢”“what was the top product”“how many transactions”），
+               沿用上一轮的指标、时间、数量和未改动的过滤，只修改用户明确改变的部分；最终必须输出
+               合并后的完整 slots。不要因为最新短语本身没写时间就 clarify。
+               用户明确改了指标时才切换 capability（如“按销售额呢”从 report_top_product 切到 report_top_product_revenue）。
+            9. 词义规则：
+               - 商品排行里单独的 “sales” 不等于销售额指标；没有 revenue/value/销售额/金额/营收 等明确金额词时，
+                 “sales highest product” 按销量排行 report_top_product，不选 report_top_product_revenue。
+               - “How did we do yesterday?”、“How was trade yesterday?”、“昨晚营业额多少？” 是 report_sales，不是 clarify。
+               - “How many transactions/orders/tickets?”（有期间上下文时）选 report_aov。
+               - “bottles/cans/cases/packs/units/件/瓶/罐/盒”是计数单位，不是商品名称；
+                 例如 “How many bottles of wine did we sell yesterday?” → report_qty，category=wine，query=null。
+               - 单数第一名的说法（“最搶手”“最畅销”“卖得最好”“which product sold best”“best seller”）→
+                 limit="1"；用户明确说“前五/前 10/top 5/five”才填该数字；未说数量且不是单数最好时 limit=null。
+               - “库存值”“库存价值”“库存资金占用”“inventory value” → report_stock_value；
+                 其中“前 N 个库存值”不代表支持自定义 N（该报表固定最多 8 个）。
 
             """;
     private static final String LAST_STATE_NOTE =

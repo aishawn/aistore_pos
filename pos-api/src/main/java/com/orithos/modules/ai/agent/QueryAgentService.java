@@ -2,13 +2,16 @@ package com.orithos.modules.ai.agent;
 
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.gateway.AiTenantContext;
+import com.orithos.modules.ai.report.ReportQuestionSlots;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /**
  * Bounded read-only query-agent entry point.
@@ -22,6 +25,8 @@ import java.util.Optional;
 @Service
 public class QueryAgentService {
     private static final Logger log = LoggerFactory.getLogger(QueryAgentService.class);
+    private static final Pattern COUNT_UNIT_ONLY = Pattern.compile(
+            "(?i)^(?:bottles?|cans?|cases?|packs?|units?|pieces?|items?|pcs?|件|瓶|罐|盒|箱|个)$");
 
     private final QueryAgentProperties properties;
     private final QueryAgentPlanner planner;
@@ -61,15 +66,17 @@ public class QueryAgentService {
         if ("query".equals(action)) {
             QueryAgentPlanValidator.Validation validation = validator.validate(decision);
             if (validation.ok()) {
+                Map<String, String> effectiveSlots = countUnitIsNotAProduct(
+                        validation, question);
                 if (validation.requiresPeriod()
-                        && !QueryAgentPlanValidator.mentionsPeriod(question, validation.slots())) {
+                        && !QueryAgentPlanValidator.mentionsPeriod(question, effectiveSlots)) {
                     // The model tends to choose a report and let the resolver default
                     // to today when no period was given. That produces a confident
                     // "no sales today" answer to a different question. Enforce the
                     // capability metadata here, after the model, not only in a prompt.
                     return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time");
                 }
-                return QueryAgentOutcome.plan(validation.capability(), validation.slots());
+                return QueryAgentOutcome.plan(validation.capability(), effectiveSlots);
             }
             if (!validation.missing().isBlank()) {
                 return QueryAgentOutcome.clarify(clarificationMessage(question, validation.missing()),
@@ -107,6 +114,28 @@ public class QueryAgentService {
                     ? "我还需要更具体的信息才能查询。请补充要查的商品、时间范围或筛选条件。"
                     : "I need one more detail before I can query: the product, time period, or filter.";
         };
+    }
+
+    /**
+     * "How many bottles of wine..." contains a container/unit word and a
+     * category, not a product called "bottles". When a model puts a unit-only
+     * value in report_qty.query, recover the existing category hint from the
+     * question before the deterministic report normalizer runs.
+     */
+    private static Map<String, String> countUnitIsNotAProduct(
+            QueryAgentPlanValidator.Validation validation, String question) {
+        if (!"report_qty".equals(validation.capability())
+                || validation.slots().get("query") == null
+                || !COUNT_UNIT_ONLY.matcher(validation.slots().get("query").trim()).matches()) {
+            return validation.slots();
+        }
+        Map<String, String> slots = new LinkedHashMap<>(validation.slots());
+        slots.remove("query");
+        if (!slots.containsKey("category")) {
+            String hint = ReportQuestionSlots.salesCategoryHint(question);
+            if (hint != null && !hint.isBlank()) slots.put("category", hint);
+        }
+        return Map.copyOf(slots);
     }
 
     static String unsupportedMessage(String question, String reasonCode) {

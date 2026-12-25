@@ -116,6 +116,9 @@ class QueryAgentPlanValidatorTest {
         assertTrue(QueryAgentPlanValidator.mentionsPeriod("本月销售额最高的五个商品是什么？", ranking.slots()));
         assertTrue(QueryAgentPlanValidator.mentionsPeriod("Which products had the highest revenue yesterday?", ranking.slots()));
         assertTrue(QueryAgentPlanValidator.mentionsPeriod("最近30天销量最高的商品", ranking.slots()));
+        assertTrue(QueryAgentPlanValidator.mentionsPeriod("昨晚营业额多少？", Map.of()));
+        assertTrue(QueryAgentPlanValidator.mentionsPeriod("What were sales in the last seven days?", Map.of()));
+        assertFalse(QueryAgentPlanValidator.mentionsPeriod("How many bottles of wine did we sell?", Map.of()));
         assertTrue(QueryAgentPlanValidator.mentionsPeriod(
                 "按销售额排前五", Map.of("from", "2026-12-24")));
 

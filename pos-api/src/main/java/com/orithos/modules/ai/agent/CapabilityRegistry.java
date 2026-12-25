@@ -83,17 +83,17 @@ public class CapabilityRegistry {
         return List.of(
                 new CapabilityDefinition(
                         "report_sales", "销售额汇总",
-                        "按期间汇总销售额/营业额（金额，含 GST）。",
+                        "按期间汇总销售额/营业额/流水（金额，含 GST）；含 How did we do / How was trade 等营业额问法。",
                         "不是销量件数、平均客单价、订单笔数，也不是商品/品类/员工/客户/供应商排行或利润。",
                         Set.of("from", "to", "category"), Set.of(), null, true, true),
                 new CapabilityDefinition(
                         "report_qty", "售出件数",
-                        "按期间统计已售件数，可按品类或单个商品名称过滤。",
+                        "按期间统计已售件数，可按品类或单个商品名称过滤；bottles/cans/瓶/件等是计数单位，不是商品名。",
                         "不是销售额、客单价、购买人数或任何排行。",
                         Set.of("from", "to", "category", "query"), Set.of(), null, true, true),
                 new CapabilityDefinition(
                         "report_aov", "平均客单价",
-                        "按期间计算平均客单价和销售交易笔数。",
+                        "按期间计算平均客单价和销售交易笔数；how many transactions/orders/tickets 也问交易笔数。",
                         "不是销售额、销量或排行。",
                         Set.of("from", "to"), Set.of(), null, true, true),
                 new CapabilityDefinition(
@@ -128,7 +128,7 @@ public class CapabilityRegistry {
                         Set.of("days", "category", "from", "to"), Set.of(), null, true, false),
                 new CapabilityDefinition(
                         "report_stock_value", "库存资金占用",
-                        "按当前库存成本价值（库存资金占用、库存价值）从高到低查看商品；固定最多展示前 8 个，不支持自定义数量；受成本覆盖和权限限制。",
+                        "按当前库存成本价值（库存资金占用、库存价值、库存值、inventory value）从高到低查看商品；固定最多展示前 8 个，不支持自定义数量；受成本覆盖和权限限制。",
                         "不是库存件数、库存最多排行、销量排行或销售毛利排行；不支持指定前 N 名数量。",
                         Set.of(), Set.of(), null, true, false)
         );

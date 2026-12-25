@@ -28,15 +28,16 @@ public class QueryAgentPlanValidator {
     private static final Pattern TIME_MENTION = Pattern.compile(
             "(?i)(?:\\d{4}\\s*[-/.年]\\s*\\d{1,2}(?:\\s*[-/.月]\\s*\\d{1,2}[日号]?)?"
                     + "|\\d{1,2}\\s*月\\s*\\d{1,2}\\s*[日号]?"
-                    + "|今天|今日|昨天|昨日|前天|大前天|明天|后天|本周|这周|这个星期|本星期|上周|上星期|上个星期|下周|下星期|下个星期"
+                    + "|今天|今日|昨天|昨日|昨晚|昨夜|前天|大前天|明天|后天|今晚|今早|明早|明晚|本周|这周|这个星期|本星期|上周|上星期|上个星期|下周|下星期|下个星期"
                     + "|本月|这个月|这月|上月|上个月|下个月|下月|今年|本年|去年|上年|前年|明年|最近|近期|过去"
                     + "|(?:上|本|这|下)?(?:个)?(?:周|星期|礼拜)[一二三四五六日天]?"
-                    + "|\\d+\\s*(?:天|日|周|个月|月)前|前\\s*\\d+\\s*(?:天|日|周|个月|月)"
-                    + "|近\\s*\\d+\\s*(?:天|日|周|个月|月)|过去\\s*\\d+\\s*(?:天|日|周|个月|月)"
+                    + "|(?:\\d+|[一二两三四五六七八九十百]+)\\s*(?:天|日|周|个月|月)前|前\\s*(?:\\d+|[一二两三四五六七八九十百]+)\\s*(?:天|日|周|个月|月)"
+                    + "|近\\s*(?:\\d+|[一二两三四五六七八九十百]+)\\s*(?:天|日|周|个月|月)|过去\\s*(?:\\d+|[一二两三四五六七八九十百]+)\\s*(?:天|日|周|个月|月)"
                     + "|\\b(?:today|yesterday|tomorrow|tonight|this\\s+(?:week|month|quarter|year)"
                     + "|last\\s+(?:week|month|quarter|year)|next\\s+(?:week|month|quarter|year)"
-                    + "|past\\s+\\d+\\s+(?:days?|weeks?|months?)|last\\s+\\d+\\s+(?:days?|weeks?|months?)"
-                    + "|\\d+\\s+(?:days?|weeks?|months?)\\s+ago|(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+                    + "|(?:last\\s+night|this\\s+morning|yesterday\\s+(?:morning|afternoon|evening))"
+                    + "|(?:past|last)\\s+(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty)\\s+(?:days?|weeks?|months?)"
+                    + "|(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten)\\s+(?:days?|weeks?|months?)\\s+ago|(?:mon|tues|wednes|thurs|fri|satur|sun)day"
                     + "|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*)\\b"
                     + ")");
     private final CapabilityRegistry registry;
