@@ -60,7 +60,7 @@ export function ProfitLeaksPage() {
   }
 
   return (
-    <main className="min-h-full bg-[var(--oh-surface)] p-4 sm:p-6">
+    <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] p-4 sm:p-6">
       <div className="mx-auto w-full max-w-[1100px] space-y-5">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -74,7 +74,7 @@ export function ProfitLeaksPage() {
               aria-label="Window"
               value={days}
               onChange={(event) => setDays(Number(event.target.value))}
-              className="h-10 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2 text-sm"
+              className="h-11 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2 text-sm"
             >
               <option value={7}>Last 7 days</option>
               <option value={28}>Last 28 days</option>
@@ -84,7 +84,7 @@ export function ProfitLeaksPage() {
               type="button"
               onClick={() => void load(true)}
               disabled={refreshing || loading}
-              className="inline-flex h-10 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-medium text-[var(--oh-text)] hover:bg-[var(--oh-surface)] disabled:cursor-wait disabled:opacity-60"
+              className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-medium text-[var(--oh-text)] hover:bg-[var(--oh-surface)] disabled:cursor-wait disabled:opacity-60"
             >
               <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
               Refresh
