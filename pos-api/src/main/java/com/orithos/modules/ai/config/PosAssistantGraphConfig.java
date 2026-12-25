@@ -25,6 +25,7 @@ import com.orithos.modules.ai.report.FillReportSlotsNode;
 import com.orithos.modules.ai.report.NativeReportQueryNode;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.ReportRespondNode;
+import com.orithos.modules.ai.report.ReportPlanGateNode;
 import com.orithos.modules.ai.pricing.PricingChatBrief;
 import com.orithos.modules.ai.replenishment.ReplenishmentChatBrief;
 import com.orithos.modules.ai.report.ReportTemplateRegistry;
@@ -66,6 +67,7 @@ public class PosAssistantGraphConfig {
     private static final String REPORT_RESPOND = "report_respond";
     private static final String NATIVE_REPORT = "native_report";
     private static final String REPORT_ADHOC = "report_adhoc";
+    private static final String REPORT_PLAN = "report_plan";
 
     @Bean
     ChatClient posAssistantChatClient(ChatModel chatModel) {
@@ -135,6 +137,7 @@ public class PosAssistantGraphConfig {
             FillReportSlotsNode fillReportSlotsNode,
             NativeReportQueryNode nativeReportQueryNode,
             ReportRespondNode reportRespondNode,
+            ReportPlanGateNode reportPlanGateNode,
             NativeAiReportQueryService nativeReportQueryService,
             ObjectProvider<SommelierChatBrief> sommelierChatBriefProvider,
             ObjectProvider<ReplenishmentChatBrief> replenishmentChatBriefProvider,
@@ -155,20 +158,27 @@ public class PosAssistantGraphConfig {
         return new StateGraph(properties.graphName(), posAssistantKeyStrategyFactory)
                 .addNode(CLASSIFY, classify)
                 .addNode(RESPOND, respond)
+                .addNode(REPORT_PLAN, node_async(withCorrelationContext(reportPlanGateNode)))
                 .addNode(FILL_SLOTS, node_async(withCorrelationContext(fillReportSlotsNode)))
                 .addNode(REPORT_RESPOND, node_async(withCorrelationContext(reportRespondNode)))
                 .addNode(NATIVE_REPORT, node_async(withCorrelationContext(nativeReportQueryNode)))
                 .addEdge(START, CLASSIFY)
-                .addConditionalEdges(CLASSIFY, edge_async(state -> {
-                    String intent = state.value("intent", String.class).orElse("unknown");
-                    boolean report = ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)
-                            || REPORT_ADHOC.equals(intent);
-                    return report ? "report" : "chat";
-                }), Map.of("report", FILL_SLOTS, "chat", RESPOND))
+                .addConditionalEdges(CLASSIFY, edge_async(state -> reportOrChat(
+                        state.value("intent", String.class).orElse("unknown"))),
+                        Map.of("report", REPORT_PLAN, "chat", RESPOND))
+                .addConditionalEdges(REPORT_PLAN, edge_async(state -> reportOrChat(
+                        state.value("intent", String.class).orElse("unknown"))),
+                        Map.of("report", FILL_SLOTS, "chat", RESPOND))
                 .addEdge(FILL_SLOTS, NATIVE_REPORT)
                 .addEdge(NATIVE_REPORT, REPORT_RESPOND)
                 .addEdge(REPORT_RESPOND, END)
                 .addEdge(RESPOND, END);
+    }
+
+    private static String reportOrChat(String intent) {
+        boolean report = ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)
+                || REPORT_ADHOC.equals(intent);
+        return report ? "report" : "chat";
     }
 
     private static NodeAction withCorrelationContext(NodeAction action) {
