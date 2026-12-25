@@ -222,6 +222,30 @@ class CustomerDirectoryServiceTest {
     }
 
     @Test
+    void unsupportedFiltersAreClarifiedBeforeAnyDatabaseRead() {
+        CustomerDirectoryService.Answer numeric = service.tryAnswer("哪些客户欠款超过100？", tenant).orElseThrow();
+        assertTrue(numeric.text().contains("没有执行"));
+        assertEquals("customer_directory_numeric_clarify", numeric.fastPathId());
+
+        CustomerDirectoryService.Answer inactive = service.tryAnswer(
+                "最近90天没购买的客户有哪些？", tenant).orElseThrow();
+        assertTrue(inactive.text().contains("不会把它当成"));
+        assertEquals("customer_directory_inactive_clarify", inactive.fastPathId());
+
+        CustomerDirectoryService.Answer productRanking = service.tryAnswer(
+                "哪个客户买啤酒最多？", tenant).orElseThrow();
+        assertTrue(productRanking.text().contains("全店客户排行"));
+        assertEquals("customer_directory_product_scope_clarify", productRanking.fastPathId());
+
+        CustomerDirectoryService.Answer attribute = service.tryAnswer(
+                "哪些客户生日在本月？", tenant).orElseThrow();
+        assertTrue(attribute.text().contains("未筛选"));
+        assertEquals("customer_directory_attribute_clarify", attribute.fastPathId());
+
+        verifyNoInteractions(reader);
+    }
+
+    @Test
     void englishQuestionStillGetsEnglishAnswer() {
         when(reader.findProfiles(any(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
                 .thenReturn(new CustomerProfilePage(List.of(profile("Alex", Map.of(

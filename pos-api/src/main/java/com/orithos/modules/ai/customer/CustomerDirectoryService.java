@@ -77,6 +77,12 @@ public class CustomerDirectoryService {
         }
 
         CustomerDirectoryQuestion query = parsed.get();
+        Optional<CustomerDirectoryGuard.Reason> guard = CustomerDirectoryGuard.check(question, query);
+        if (guard.isPresent()) {
+            CustomerDirectoryGuard.Reason reason = guard.get();
+            log.info("Customer directory question clarified instead of dropping a condition reason={}", reason);
+            return Optional.of(new Answer(CustomerDirectoryGuard.message(reason, chinese), reason.fastPathId()));
+        }
         long outletId = tenant.requireOutletId();
         try {
             ZoneId zone = timezone.zoneForVendor(tenant.vendorId());
