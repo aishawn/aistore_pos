@@ -132,7 +132,10 @@ public final class AssistantQuestionDecomposer {
                     + "(?:类|类商品)?\\s*(?:呢|吗|的|吧|[?？])?$");
 
     private static final Pattern LEADING_FILLER = Pattern.compile(
-            "(?is)^(?:嗯+|呃+|额+|啊+|哦+|唉+|哎+|噢+|喂+|那个啥|那个|这个(?!月|星期|周|礼拜)|就是(?:说)?|"
+            // “这个商品/这个产品/这个货/这个酒” is a concrete anaphor, not
+            // conversational filler. Removing 这个 used to hide the product
+            // reference from deterministic follow-up routing.
+            "(?is)^(?:嗯+|呃+|额+|啊+|哦+|唉+|哎+|噢+|喂+|那个啥|那个|这个(?!月|星期|周|礼拜|商品|产品|货|酒)|就是(?:说)?|"
                     + "好的|好吧|行吧|对了|請問(?:一下)?|请问(?:一下)?|"
                     + "麻烦(?:你)?(?:帮我)?(?:查一下|查查|查下|看一下|看下|看看|告诉我)?|"
                     + "帮我(?:看看|查查|查一下|查一查|查下|看一下|看下)?|"

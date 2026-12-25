@@ -334,7 +334,10 @@ public class ClassifyQueryNode implements NodeAction {
         if (helpFastPath != null && "qa".equals(helpFastPath.intent())
                 && helpFastPath.route().isBlank()) {
             log.info("Help question fast-path (skipped invoice and write-intent routing)");
-            return shortcutResult(helpFastPath.intent(), helpFastPath.summary(), helpFastPath.slots(),
+            String helpSummary = isChinese(question)
+                    ? "我可以协助查询销售、库存和商品信息，查看补货与价格复核建议、葡萄酒推荐和发票预览。AI 只提供建议和预览；采购、改价和发票收货仍需员工在对应页面核对并确认。"
+                    : helpFastPath.summary();
+            return shortcutResult(helpFastPath.intent(), helpSummary, helpFastPath.slots(),
                     helpFastPath.panel(), helpFastPath.view(), helpFastPath.route(), helpFastPath.action());
         }
 

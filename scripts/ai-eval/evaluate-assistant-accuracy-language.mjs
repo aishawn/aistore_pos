@@ -150,6 +150,14 @@ await runCase("ACC-LANG-04", { group: "language", source: "workflow brief and he
   const help = await ask("What can you do?", { language: "zh" });
   add(checks, "deterministic help text is Chinese", help.payload?.code === 0 && hasCjk(help.data?.answer),
     { intent: help.data?.intent, answer: help.data?.answer });
+  const customersZh = await ask("Show me our customers", { language: "zh" });
+  add(checks, "navigation acknowledgement is not an English placeholder", customersZh.payload?.code === 0
+    && hasCjk(customersZh.data?.answer) && !/^(?:Navigate|Search customer|Opened customers)/i.test(customersZh.data?.answer ?? ""),
+  { intent: customersZh.data?.intent, answer: customersZh.data?.answer });
+  const customersEn = await ask("查询客户", { language: "en" });
+  add(checks, "English preference also applies to a Chinese navigation request", customersEn.payload?.code === 0
+    && !hasCjk(customersEn.data?.answer) && /customers/i.test(customersEn.data?.answer ?? ""),
+  { intent: customersEn.data?.intent, answer: customersEn.data?.answer });
 });
 
 await runCase("ACC-PRIVACY-01", { group: "privacy", source: "screenshot 1" }, async (checks) => {
@@ -158,8 +166,8 @@ await runCase("ACC-PRIVACY-01", { group: "privacy", source: "screenshot 1" }, as
   add(checks, "read-only question succeeds instead of surfacing schema error", reply.status === 200
     && reply.payload?.code === 0 && d.intent === "unknown" && d.fastPathId === "restricted_request",
   { status: reply.status, code: reply.payload?.code, intent: d.intent, fastPathId: d.fastPathId });
-  add(checks, "no command preview or report fabricated", d.reportId == null && d.table == null && d.cards == null,
-    { reportId: d.reportId, hasTable: Boolean(d.table), hasCards: Boolean(d.cards) });
+  add(checks, "no command preview or report fabricated", d.reportId == null && d.table == null && (d.cards?.length ?? 0) === 0,
+    { reportId: d.reportId, hasTable: Boolean(d.table), cards: d.cards?.length ?? 0 });
   add(checks, "Chinese answer explains the contact-detail boundary, not another store", hasCjk(d.answer)
     && /手机号|邮箱/.test(d.answer ?? "") && /不会列出|不会.*检索/.test(d.answer ?? "") && !/其他门店/.test(d.answer ?? ""),
   { answer: d.answer });

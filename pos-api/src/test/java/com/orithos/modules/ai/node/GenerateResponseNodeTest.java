@@ -2,6 +2,7 @@ package com.orithos.modules.ai.node;
 
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.orithos.modules.ai.AiProperties;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.PosAssistantTools;
 import com.orithos.modules.ai.configstore.IntentConfigService;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,26 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class GenerateResponseNodeTest {
+
+    @org.junit.jupiter.api.AfterEach
+    void clearAnswerLanguage() {
+        AssistantResponseLanguage.clear();
+    }
+
+    @Test
+    void chinesePreferenceReplacesEnglishNavigationPlaceholders() {
+        AssistantResponseLanguage.bind("zh");
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("Show me our customers"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("navigate"));
+        when(state.value("intent_summary", String.class)).thenReturn(Optional.of("Navigate"));
+
+        String answer = String.valueOf(new GenerateResponseNode(null, null, null, null).apply(state).get("answer"));
+
+        org.junit.jupiter.api.Assertions.assertTrue(answer.contains("已找到"));
+        org.junit.jupiter.api.Assertions.assertFalse(answer.contains("Navigate"));
+        assertEquals("已打开客户页面。", GenerateResponseNode.localizedPlaceholder("Opened customers."));
+    }
 
     @Test
     void restrictedCrossStoreAnswerUsesTheDeterministicScopeExplanation() {

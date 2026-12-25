@@ -29,6 +29,7 @@ class PosAssistantGraphServiceCardTest {
         state.put("assistant_card", "previous card");
         state.put("conversation_history", "preserve conversation history");
         state.put("last_slots", Map.of("query", "Shiraz"));
+        state.put("continuity_intent", "report_top_product");
 
         PosAssistantGraphService.clearTurnOutputState(state);
 
@@ -44,6 +45,7 @@ class PosAssistantGraphServiceCardTest {
         assertEquals("", state.get("assistant_card"));
         assertEquals("preserve conversation history", state.get("conversation_history"));
         assertEquals(Map.of("query", "Shiraz"), state.get("last_slots"));
+        assertEquals("", state.get("continuity_intent"));
     }
 
     @Test

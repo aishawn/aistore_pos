@@ -426,6 +426,10 @@ public class PosAssistantGraphService {
     static void clearTurnOutputState(Map<String, Object> state) {
         state.put("intent", "");
         state.put("intent_summary", "");
+        // A clarification can temporarily preserve the preceding report intent.
+        // That value must never leak into the next ordinary turn's history or
+        // follow-up slots.
+        state.put("continuity_intent", "");
         state.put("fast_path_id", "");
         state.put("source", "");
         state.put("route_source", "");

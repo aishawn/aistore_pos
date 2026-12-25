@@ -448,7 +448,7 @@ public final class AssistantFastPathRouter {
                     Map.of(), "", "", "", "");
         }
         if (AMBIGUOUS_BUSINESS_STATUS.matcher(normalized).matches()) {
-            boolean chinese = normalized.matches(".*[\\u3400-\\u9fff].*");
+            boolean chinese = AssistantResponseLanguage.isChinese(question);
             return new Match(
                     "qa",
                     chinese
@@ -465,7 +465,7 @@ public final class AssistantFastPathRouter {
             String product = cleanQuery(firstNonNull(
                     productQuantitySales.group(1), productQuantitySales.group(2), productQuantitySales.group(3)));
             if (product != null) {
-                boolean chinese = normalized.matches(".*[\\u3400-\\u9fff].*");
+                boolean chinese = AssistantResponseLanguage.isChinese(question);
                 return new Match(
                         "report_qty",
                         chinese ? "商品销量" : "Product quantity sold",
@@ -477,7 +477,7 @@ public final class AssistantFastPathRouter {
             }
         }
         if (AGGREGATE_STOCK_QUESTION.matcher(normalized).matches()) {
-            boolean chinese = normalized.matches(".*[\\u3400-\\u9fff].*");
+                boolean chinese = AssistantResponseLanguage.isChinese(question);
             return new Match(
                     "qa",
                     chinese
@@ -823,7 +823,7 @@ public final class AssistantFastPathRouter {
                     "");
         }
         if (STOCK_CLARIFICATION.matcher(normalized).matches()) {
-            boolean chinese = normalized.matches(".*[\\u3400-\\u9fff].*");
+            boolean chinese = AssistantResponseLanguage.isChinese(question);
             return new Match(
                     "qa",
                     chinese
@@ -836,7 +836,7 @@ public final class AssistantFastPathRouter {
                     "");
         }
         if (HELP.matcher(normalized).matches()) {
-            boolean chinese = normalized.matches("(?s).*[\\u3400-\\u9fff].*");
+            boolean chinese = AssistantResponseLanguage.isChinese(question);
             boolean asksBusinessWrite = normalized.matches("(?s).*(?:create|place|submit|change|adjust|set|receive|accept).*(?:purchase )?orders?|"
                     + ".*(?:change|adjust|set) prices?|.*(?:receive|accept) (?:a |the )?(?:supplier )?invoices?|"
                     + ".*(?:下(?:采购)?单|下订单|提交(?:采购)?订单?|生成(?:采购)?订单?|改价|调价|收货(?:供应商)?(?:发票|货物)|接收(?:供应商)?(?:发票|货物)|完成(?:发票)?收货|发票(?:收货|入库)).*");

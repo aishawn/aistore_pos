@@ -267,6 +267,10 @@ public class GenerateResponseNode implements NodeAction {
 
     private static String cannedAnswer(String intent, String summary, String question) {
         if (summary != null && !summary.isBlank()) {
+            if (isChinese(question)) {
+                String localized = localizedPlaceholder(summary.trim());
+                if (localized != null) return localized;
+            }
             if ("product_count".equals(intent)) {
                 return summary.replaceFirst(
                         "(?i)\\s*(?:open products to browse(?: the catalogue)?|打开商品(?:页|目录)查看(?:目录)?)[。.!！]*\\s*$",
@@ -282,6 +286,34 @@ public class GenerateResponseNode implements NodeAction {
                     ? "暂时无法获取实时商品总数，请稍后重试。"
                     : "Live product count is unavailable right now. Please try again shortly.";
             default -> "OK";
+        };
+    }
+
+    /**
+     * Some deterministic routers return short UI placeholders rather than an
+     * answer. They are not language-neutral: an explicit Chinese preference
+     * must not surface “Navigate” or “Opened customers.” in the chat.
+     */
+    static String localizedPlaceholder(String summary) {
+        String key = summary.toLowerCase(java.util.Locale.ROOT);
+        if (key.startsWith("opened ")) {
+            if (key.contains("customer")) return "已打开客户页面。";
+            if (key.contains("supplier")) return "已打开供应商页面。";
+            if (key.contains("price list")) return "已打开价目表页面。";
+            if (key.contains("stock list")) return "已打开库存列表。";
+            if (key.contains("replenishment")) return "已打开补货审核页面。";
+            return "已找到对应页面。";
+        }
+        if (key.startsWith("opening ")) return "正在打开对应页面。";
+        return switch (key) {
+            case "navigate", "search customer" -> "已找到对应页面，请查看下方结果或链接。";
+            case "searching…", "searching..." -> "正在查找。";
+            case "opening…", "opening..." -> "正在打开。";
+            case "to close the register, open the register screen, count the cash, and submit the closing count for review." ->
+                    "请打开收银台，核对现金并提交关班盘点，由有权限的员工复核确认。";
+            case "i did not understand that. try asking about sales, stock, products, replenishment, pricing, wine, or invoices." ->
+                    "我没有理解这个问题。可以询问销售、库存、商品、补货、定价、葡萄酒或发票，或使用下方快捷问题。";
+            default -> null;
         };
     }
 

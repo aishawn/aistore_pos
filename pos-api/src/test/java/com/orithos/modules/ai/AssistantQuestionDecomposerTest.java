@@ -164,4 +164,19 @@ class AssistantQuestionDecomposerTest {
         assertEquals("2026-12-25 客单价多少", AssistantQuestionDecomposer.inheritPeriod(
                 "客单价多少", "2026-12-25", "2026-12-25"));
     }
+
+    @Test
+    void singleProductFollowUpKeepsItsDeicticProductReference() {
+        for (String question : List.of(
+                "这个商品昨天卖了多少件？",
+                "这个产品昨天卖了多少件？",
+                "这个货昨天卖了多少件？",
+                "这个酒昨天的销售额是多少？"
+        )) {
+            var plan = AssistantQuestionDecomposer.plan(question);
+            assertFalse(plan.compound(), question);
+            assertEquals(question.replaceAll("[?？]+$", ""), plan.questions().getFirst(), question);
+        }
+        assertEquals("昨天销量整体如何", AssistantQuestionDecomposer.plan("这个昨天销量整体如何").questions().getFirst());
+    }
 }
