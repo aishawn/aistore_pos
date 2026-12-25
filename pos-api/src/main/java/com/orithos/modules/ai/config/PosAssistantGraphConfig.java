@@ -85,6 +85,7 @@ public class PosAssistantGraphConfig {
             strategies.put("store_subdomain", new ReplaceStrategy());
             strategies.put("last_intent", new ReplaceStrategy());
             strategies.put("last_slots", new ReplaceStrategy());
+            strategies.put("query_agent_pending", new ReplaceStrategy());
             strategies.put("ui_surface", new ReplaceStrategy());
             strategies.put(CorrelationIdContext.STATE_KEY, new ReplaceStrategy());
             strategies.put("intent", new ReplaceStrategy());

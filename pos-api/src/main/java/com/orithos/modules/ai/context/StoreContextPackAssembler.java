@@ -73,7 +73,8 @@ public class StoreContextPackAssembler {
                 last == null ? "" : last.intent(),
                 last == null ? Map.of() : last.slots(),
                 lexiconHints(),
-                normalizeSurface(surface)
+                normalizeSurface(surface),
+                last == null ? null : last.pendingClarification()
         );
     }
 

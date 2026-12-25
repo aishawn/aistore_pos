@@ -17,5 +17,6 @@ class PosAssistantGraphConfigKeyStrategyTest {
         assertTrue(strategies.containsKey("continuity_intent"),
                 "a clarification would otherwise lose its tentative capability at the next checkpoint");
         assertTrue(strategies.containsKey("report_plan_error"));
+        assertTrue(strategies.containsKey("query_agent_pending"));
     }
 }

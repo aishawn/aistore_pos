@@ -11,6 +11,7 @@ import com.orithos.modules.ai.AssistantTenantContext;
 import com.orithos.modules.ai.WorkflowRouteRouter;
 import com.orithos.modules.ai.agent.QueryAgentOutcome;
 import com.orithos.modules.ai.agent.QueryAgentService;
+import com.orithos.modules.ai.agent.QueryAgentPendingState;
 import com.orithos.modules.ai.configstore.AiIntent;
 import com.orithos.modules.ai.configstore.AiSlot;
 import com.orithos.modules.ai.configstore.IntentConfigService;
@@ -306,6 +307,8 @@ public class ClassifyQueryNode implements NodeAction {
         }
         String lastIntent = optionalString(state, "last_intent");
         Map<String, String> lastSlots = optionalStringMap(state, "last_slots");
+        QueryAgentPendingState pendingState = state.value("query_agent_pending", QueryAgentPendingState.class)
+                .orElse(null);
         String conversationHistory = optionalString(state, "conversation_history");
         CustomerQuestionScope.Kind customerScope = CustomerQuestionScope.classify(question);
         if (customerScope == CustomerQuestionScope.Kind.CONTACT_DETAILS) {
@@ -609,8 +612,16 @@ public class ClassifyQueryNode implements NodeAction {
             // chance to choose a typed registered capability or an explicit
             // clarification/unsupported outcome. It cannot execute a query,
             // write data or open a UI route here.
+            Map<String, String> agentSlots = lastSlots;
+            if (pendingState != null && !pendingState.isExpired(System.currentTimeMillis())
+                    && pendingState.capability().equals(lastIntent)) {
+                // Rebuild the planner's transitional marker from the typed,
+                // versioned pending state; the persisted slots no longer carry
+                // that loose string as their source of truth.
+                agentSlots = pendingState.legacySlots();
+            }
             QueryAgentOutcome agentOutcome = queryAgentService.evaluate(
-                    question, lastIntent, lastSlots, queryAgentTenant, requestStartedNanos,
+                    question, lastIntent, agentSlots, queryAgentTenant, requestStartedNanos,
                     result.intent());
             Map<String, Object> agentResult = queryAgentResult(agentOutcome, question);
             if (queryAgentService.isShadow()) {

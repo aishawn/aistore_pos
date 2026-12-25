@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.context;
 
+import com.orithos.modules.ai.agent.QueryAgentPendingState;
+
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -20,8 +22,18 @@ public record StoreContextPack(
         String lastIntent,
         Map<String, String> lastSlots,
         List<String> lexiconHints,
-        String surface
+        String surface,
+        QueryAgentPendingState pendingClarification
 ) {
+    /** Backward-compatible construction for deterministic callers/tests without pending state. */
+    public StoreContextPack(long vendorId, Long outletId, String storeName, String subdomain,
+                            String businessTimezone, boolean canQueryReport, boolean canQueryCost,
+                            String lastIntent, Map<String, String> lastSlots,
+                            List<String> lexiconHints, String surface) {
+        this(vendorId, outletId, storeName, subdomain, businessTimezone, canQueryReport, canQueryCost,
+                lastIntent, lastSlots, lexiconHints, surface, null);
+    }
+
     public StoreContextPack {
         lastSlots = lastSlots == null ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(lastSlots));
         lexiconHints = lexiconHints == null ? List.of() : List.copyOf(lexiconHints);
@@ -76,6 +88,6 @@ public record StoreContextPack(
      */
     public StoreContextPack withContinuity(String nextIntent, Map<String, String> nextSlots) {
         return new StoreContextPack(vendorId, outletId, storeName, subdomain, businessTimezone,
-                canQueryReport, canQueryCost, nextIntent, nextSlots, lexiconHints, surface);
+                canQueryReport, canQueryCost, nextIntent, nextSlots, lexiconHints, surface, null);
     }
 }

@@ -2,6 +2,7 @@ package com.orithos.modules.ai;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orithos.modules.ai.agent.QueryAgentPendingState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -96,13 +97,21 @@ public class AiConversationMemory {
             return;
         }
         try {
+            Duration ttl = Duration.ofMinutes(properties.conversationMemoryTtlMinutes());
+            Map<String, String> savedSlots = slots == null ? new LinkedHashMap<>() : new LinkedHashMap<>(slots);
+            QueryAgentPendingState pending = QueryAgentPendingState.fromLegacySlots(
+                    intent, savedSlots, System.currentTimeMillis(), ttl);
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("intent", intent == null ? "" : intent);
-            payload.put("slots", slots == null ? Map.of() : slots);
+            if (pending != null) {
+                savedSlots.remove(QueryAgentPendingState.LEGACY_MARKER);
+                payload.put("pending", pending);
+            }
+            payload.put("slots", savedSlots);
             redis.opsForValue().set(
                     slotsKey(threadId),
                     objectMapper.writeValueAsString(payload),
-                    Duration.ofMinutes(properties.conversationMemoryTtlMinutes()));
+                    ttl);
         } catch (Exception e) {
             log.warn("AI last-slots write failed type={}", e.getClass().getSimpleName());
         }
@@ -132,7 +141,21 @@ public class AiConversationMemory {
                     }
                 });
             }
-            return new LastSlots(intent, slots);
+            QueryAgentPendingState pending = null;
+            Object pendingObj = payload.get("pending");
+            if (pendingObj != null) {
+                try {
+                    pending = objectMapper.convertValue(pendingObj, QueryAgentPendingState.class);
+                } catch (IllegalArgumentException invalid) {
+                    log.warn("AI pending clarification ignored reason=invalidShape");
+                }
+            }
+            if (pending == null) {
+                pending = QueryAgentPendingState.fromLegacySlots(intent, slots, System.currentTimeMillis(),
+                        Duration.ofMinutes(properties.conversationMemoryTtlMinutes()));
+            }
+            if (pending != null) slots.remove(QueryAgentPendingState.LEGACY_MARKER);
+            return new LastSlots(intent, slots, pending);
         } catch (Exception e) {
             log.warn("AI last-slots read failed type={}", e.getClass().getSimpleName());
             return null;
@@ -208,5 +231,9 @@ public class AiConversationMemory {
         }
     }
 
-    public record LastSlots(String intent, Map<String, String> slots) {}
+    public record LastSlots(String intent, Map<String, String> slots, QueryAgentPendingState pendingClarification) {
+        public LastSlots(String intent, Map<String, String> slots) {
+            this(intent, slots, null);
+        }
+    }
 }

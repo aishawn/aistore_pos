@@ -111,6 +111,7 @@ public class PosAssistantGraphService {
         initialState.put("store_subdomain", pack.subdomain());
         initialState.put("last_intent", pack.lastIntent());
         initialState.put("last_slots", pack.lastSlots());
+        initialState.put("query_agent_pending", pack.pendingClarification());
         initialState.put("ui_surface", pack.surface());
         initialState.put("response_language", responseLanguage == null ? "auto" : responseLanguage);
         initialState.put("response_length", responseLength == null ? "standard" : responseLength);
