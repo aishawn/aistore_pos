@@ -89,6 +89,10 @@ public class PosAssistantGraphConfig {
             strategies.put(CorrelationIdContext.STATE_KEY, new ReplaceStrategy());
             strategies.put("intent", new ReplaceStrategy());
             strategies.put("intent_summary", new ReplaceStrategy());
+            // The graph only retains declared keys. Without this entry a
+            // clarification's tentative capability is dropped before the next
+            // turn can answer it and last_intent falls back to "qa".
+            strategies.put("continuity_intent", new ReplaceStrategy());
             strategies.put("fast_path_id", new ReplaceStrategy());
             strategies.put("source", new ReplaceStrategy());
             strategies.put("route_source", new ReplaceStrategy());
@@ -123,6 +127,7 @@ public class PosAssistantGraphConfig {
             strategies.put("report_period_to", new ReplaceStrategy());
             strategies.put("report_time_zone", new ReplaceStrategy());
             strategies.put("report_data_status", new ReplaceStrategy());
+            strategies.put("report_plan_error", new ReplaceStrategy());
             return strategies;
         };
     }
