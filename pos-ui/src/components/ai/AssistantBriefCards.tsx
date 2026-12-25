@@ -15,6 +15,7 @@ import {
   Sparkles,
   Tags,
   TrendingUp,
+  Trophy,
   TriangleAlert,
   Wine,
 } from "lucide-react";
@@ -23,6 +24,7 @@ import type {
   BriefMeta,
   PricingBriefView,
   ProductCountView,
+  RankingBriefView,
   RecommendationBriefView,
   SalesSummaryView,
 } from "@/lib/assistant-briefs";
@@ -226,6 +228,77 @@ export function SalesSummaryCard({
           <p className={cn("mt-3 flex items-start gap-1.5 text-[12px] leading-5", MUTED)}>
             <Info size={13} className="mt-1 shrink-0" aria-hidden="true" />
             <span>{view.note}</span>
+          </p>
+        ) : null}
+        <BriefMetaFooter meta={view.meta} />
+      </div>
+    </article>
+  );
+}
+
+export function RankingBriefCard({
+  view,
+  status,
+  cta,
+  busy,
+  onOpenLink,
+}: { view: RankingBriefView } & ActionProps) {
+  const zh = view.chinese;
+  const visibleItems = view.items.slice(0, 8);
+  const unitNumber = new Intl.NumberFormat(zh ? "zh-CN" : "en-AU", { maximumFractionDigits: 2 });
+  return (
+    <article data-assistant-brief="ranking" aria-label={view.title} className={CARD_FRAME}>
+      <div className="px-4 py-4 sm:px-5">
+        <BriefHeader
+          icon={<Trophy size={19} strokeWidth={1.8} />}
+          title={view.title}
+          subtitle={view.subtitle}
+          status={status}
+          cta={cta}
+          busy={busy}
+          onOpenLink={onOpenLink}
+        />
+        <ol className={cn("mt-4 divide-y overflow-hidden rounded-2xl border", LINE, SURFACE_SOFT)}>
+          {visibleItems.map((item, index) => (
+            <li
+              key={`${item.name}-${index}`}
+              className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-5"
+            >
+              <div className="flex min-w-0 items-start gap-3">
+                <span
+                  className={cn(
+                    "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[12px] font-semibold leading-4 tabular-nums",
+                    index === 0
+                      ? cn(ACCENT_SOFT, ACCENT)
+                      : "bg-[var(--ai-surface,var(--oh-surface-elevated))] text-[var(--ai-ink-soft,var(--oh-text-secondary))]",
+                  )}
+                  aria-hidden="true"
+                >
+                  {index + 1}
+                </span>
+                <p className="min-w-0 break-words text-[14px] font-semibold leading-6 text-[var(--ai-ink-strong,var(--oh-text))] [overflow-wrap:anywhere]">
+                  {item.name}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap items-baseline gap-x-4 gap-y-1 pl-9 tabular-nums sm:justify-end sm:pl-0">
+                {item.unitsSold !== null ? (
+                  <span className="text-[18px] font-semibold leading-7 text-[var(--ai-ink-strong,var(--oh-text))]">
+                    {unitNumber.format(item.unitsSold)}
+                    <span className={cn("ml-1 text-[12px] font-medium", MUTED)}>{zh ? "件" : "units"}</span>
+                  </span>
+                ) : null}
+                {item.salesAmount !== null ? (
+                  <span className={cn("text-[13px] font-medium leading-5", MUTED)}>
+                    {formatAud(item.salesAmount)}
+                  </span>
+                ) : null}
+              </div>
+            </li>
+          ))}
+        </ol>
+        {view.items.length > visibleItems.length ? (
+          <p className={cn("mt-2 text-[12px] leading-5", MUTED)}>
+            {zh ? `仅显示前 ${visibleItems.length} 项。` : `Showing the top ${visibleItems.length}.`}
           </p>
         ) : null}
         <BriefMetaFooter meta={view.meta} />

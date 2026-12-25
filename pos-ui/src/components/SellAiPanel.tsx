@@ -18,7 +18,7 @@ import { AiCommandPreviewCard } from "@/components/ai/AiCommandPreviewCard";
 import { AssistantDailyBriefCard } from "@/components/ai/AssistantDailyBriefCard";
 import { AssistantSettingsDialog } from "@/components/ai/AssistantSettingsDialog";
 import { ReplenishmentBriefCard, type ReplenishmentSecondaryAction } from "@/components/ai/ReplenishmentBriefCard";
-import { PricingBriefCard, ProductCountCard, RecommendationBriefCard, SalesSummaryCard } from "@/components/ai/AssistantBriefCards";
+import { PricingBriefCard, ProductCountCard, RankingBriefCard, RecommendationBriefCard, SalesSummaryCard } from "@/components/ai/AssistantBriefCards";
 import { RichAssistantText } from "@/components/ai/RichAssistantText";
 import { OrithosLogo } from "@/components/OrithosLogo";
 import { createPortal } from "react-dom";
@@ -49,7 +49,7 @@ import { assistantCardMetadataValue, messageMetadataAppliesToCards, restoredAssi
 import { assistantAbortOutcome, type AssistantAbortReason } from "@/lib/assistant-request-state";
 import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, formatAssistantReportTableCell, requestedSalesDateRange } from "@/lib/assistant-provenance";
 import { parseReplenishmentBrief, replenishmentTimeZoneLabel } from "@/lib/assistant-replenishment";
-import { parsePricingBrief, parseProductCountBrief, parseRecommendationBrief, parseSalesBrief, parseSalesReportBrief } from "@/lib/assistant-briefs";
+import { parsePricingBrief, parseProductCountBrief, parseRankingBrief, parseRecommendationBrief, parseSalesBrief, parseSalesReportBrief } from "@/lib/assistant-briefs";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { AiFabIcon } from "@/components/AiFabIcon";
@@ -290,6 +290,20 @@ function ChatActionLinks({
         </button>
       ))}
     </div>
+  );
+}
+
+function AssistantReportLink({ reportId, chinese }: { reportId: number; chinese: boolean }) {
+  return (
+    <a
+      href={`/reports/ai/${reportId}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--oh-muted)] underline decoration-[var(--oh-border)] underline-offset-2 hover:text-[var(--oh-primary)]"
+    >
+      {chinese ? "查看完整报表" : "View full report"}
+      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+    </a>
   );
 }
 
@@ -2250,9 +2264,23 @@ function DialogueView({
               })
             : null;
           const salesReportStatus = assistantCardDisplayStatus(msg.reportDataStatus, "ready", chineseMessage);
-          const messageProvenance = msg.role === "assistant" && cards.length === 0 && !salesReportBrief
+          const rankingBrief = msg.role === "assistant" && cards.length === 0 && !msg.command && !salesReportBrief
+            ? parseRankingBrief({
+                chinese: chineseMessage,
+                intent: msg.diagnostics?.intent ?? null,
+                table: msg.table ?? null,
+                periodFrom: msg.reportPeriodFrom ?? requestedRangeParts[0] ?? null,
+                periodTo: msg.reportPeriodTo ?? requestedRangeParts[1] ?? null,
+                timeZone: msg.reportTimeZone ?? null,
+                dataAsOf: msg.dataAsOf ?? null,
+                dataSourceLabel: assistantDisplayDataSource(msg.dataSource, chineseMessage) ?? msg.dataSource ?? null,
+                storeLabel: assistantStoreScopeLabel(msg.storeScope, chineseMessage, storeHost) ?? msg.storeScope ?? null,
+              })
+            : null;
+          const messageProvenance = msg.role === "assistant" && cards.length === 0 && !salesReportBrief && !rankingBrief
             ? messageProvenanceParts(msg, chineseMessage, storeHost)
             : [];
+          const hasStructuredAnswer = hasStructuredCards || Boolean(salesReportBrief) || Boolean(rankingBrief);
           return (
           <div
             key={i}
@@ -2263,14 +2291,25 @@ function DialogueView({
                 ? isWorkspace
                   ? "ai-message ai-message-user ml-auto"
                   : "ml-auto rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-orange-light)] px-3.5 py-2.5 text-[var(--oh-text)]"
-                : hasStructuredCards
+                : hasStructuredAnswer
                   ? cn("mr-auto text-[var(--oh-text)]", isWorkspace && "ai-message-structured")
                   : isWorkspace
                     ? "ai-message ai-message-assistant mr-auto"
                     : "mr-auto rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-surface-elevated)] px-3.5 py-2.5 text-[var(--oh-text)] shadow-sm",
             )}
           >
-            {msg.role === "assistant" && msg.reportId && cards.length === 0 ? (
+            {msg.role === "assistant" && rankingBrief ? (
+              <>
+                <RankingBriefCard
+                  view={rankingBrief}
+                  status={salesReportStatus}
+                  cta={null}
+                  busy={busy}
+                  onOpenLink={onOpenLink}
+                />
+                {msg.reportId ? <AssistantReportLink reportId={msg.reportId} chinese={chineseMessage} /> : null}
+              </>
+            ) : msg.role === "assistant" && msg.reportId && cards.length === 0 && !salesReportBrief ? (
               <span className="block">
                 <a
                   href={`/reports/ai/${msg.reportId}`}
@@ -2553,28 +2592,19 @@ function DialogueView({
                   </section>
                   );
                 })}
-                {msg.reportId ? (
-                  <a
-                    href={`/reports/ai/${msg.reportId}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--oh-muted)] underline decoration-[var(--oh-border)] underline-offset-2 hover:text-[var(--oh-primary)]"
-                  >
-                    {/[一-鿿]/.test(msg.text)
-                      ? "查看完整报表"
-                      : "View full report"}
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                  </a>
-                ) : null}
+                {msg.reportId ? <AssistantReportLink reportId={msg.reportId} chinese={/[一-鿿]/.test(msg.text)} /> : null}
               </div>
             ) : salesReportBrief ? (
-              <SalesSummaryCard
-                view={salesReportBrief}
-                status={salesReportStatus}
-                cta={null}
-                busy={busy}
-                onOpenLink={onOpenLink}
-              />
+              <>
+                <SalesSummaryCard
+                  view={salesReportBrief}
+                  status={salesReportStatus}
+                  cta={null}
+                  busy={busy}
+                  onOpenLink={onOpenLink}
+                />
+                {msg.reportId ? <AssistantReportLink reportId={msg.reportId} chinese={chineseMessage} /> : null}
+              </>
             ) : (
               <>
                 {msg.role === "assistant"
@@ -2593,7 +2623,7 @@ function DialogueView({
                 ) : null}
               </>
             )}
-            {msg.role === "assistant" && !salesReportBrief && msg.table && msg.table.rows.length > 0 && tableColumns.length > 0 && (
+            {msg.role === "assistant" && !salesReportBrief && !rankingBrief && msg.table && msg.table.rows.length > 0 && tableColumns.length > 0 && (
               <div
                 role="region"
                 tabIndex={0}
@@ -2628,7 +2658,7 @@ function DialogueView({
                 </table>
               </div>
             )}
-            {msg.role === "assistant" && !salesReportBrief && msg.table && msg.table.rows.length > 8 && tableColumns.length > 0 && (
+            {msg.role === "assistant" && !salesReportBrief && !rankingBrief && msg.table && msg.table.rows.length > 8 && tableColumns.length > 0 && (
               <p className="mt-1 text-[12px] text-[var(--ai-ink-soft,var(--oh-muted))]">
                 +{msg.table.rows.length - 8} more
               </p>

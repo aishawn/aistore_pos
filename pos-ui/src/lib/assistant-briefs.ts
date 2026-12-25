@@ -402,3 +402,66 @@ export function parseProductCountBrief(
     meta: buildBriefMeta(input),
   };
 }
+
+/* -------------------------------------------------------------------------- */
+/* Report rankings                                                            */
+/* -------------------------------------------------------------------------- */
+
+export type RankingBriefKind = "product_units" | "product_revenue" | "category_units";
+
+export interface RankingItemView {
+  name: string;
+  unitsSold: number | null;
+  salesAmount: number | null;
+}
+
+export interface RankingBriefView {
+  chinese: boolean;
+  kind: RankingBriefKind;
+  title: string;
+  subtitle: string;
+  items: RankingItemView[];
+  meta: BriefMeta;
+}
+
+const RANKING_INTENTS: Record<string, RankingBriefKind> = {
+  report_top_product: "product_units",
+  report_top_product_revenue: "product_revenue",
+  report_top_category: "category_units",
+};
+
+/**
+ * A ranking report already arrives as a structured table and a narrative that
+ * repeats the same rows. Build one display model from the table so the chat can
+ * show the ranking once instead of rendering the list and a raw table together.
+ */
+export function parseRankingBrief(input: BriefMetaInput & {
+  intent?: string | null;
+  table?: { columns: string[]; rows: Record<string, unknown>[] } | null;
+}): RankingBriefView | null {
+  const kind = RANKING_INTENTS[input.intent ?? ""];
+  if (!kind) return null;
+  const rows = input.table?.rows ?? [];
+  if (!rows.length) return null;
+  const items: RankingItemView[] = [];
+  for (const row of rows) {
+    const name = stringValue(row.name) ?? stringValue(row.category);
+    if (!name) continue;
+    items.push({
+      name,
+      unitsSold: numeric(row.units_sold),
+      salesAmount: numeric(row.sales_amount),
+    });
+  }
+  if (!items.length) return null;
+  const chinese = input.chinese;
+  const title = kind === "category_units"
+    ? chinese ? "品类销量排行" : "Top categories by units sold"
+    : kind === "product_revenue"
+      ? chinese ? "单品销售额排行" : "Top products by sales"
+      : chinese ? "单品销量排行" : "Top products by units sold";
+  const subtitle = kind === "product_revenue"
+    ? chinese ? "按销售额排序，销售额含 GST。" : "Ranked by sales value; sales include GST."
+    : chinese ? "按售出件数排序，销售额含 GST。" : "Ranked by units sold; sales values include GST.";
+  return { chinese, kind, title, subtitle, items, meta: buildBriefMeta(input) };
+}

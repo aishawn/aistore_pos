@@ -44,6 +44,7 @@ const salesReport = answer("report_sales", "2026-12-24营业额 AUD 8413.62，�
   reportTimeZone: "Australia/Melbourne",
   reportDataStatus: "available",
   dataAsOf: "2026-12-24T22:40:41.472684+11:00",
+  reportId: 21741,
 });
 
 const topProductResponse = answer("report_top_product", [
@@ -52,17 +53,16 @@ const topProductResponse = answer("report_top_product", [
   "数据来源：Orithos POS 已完成销售记录；按销量排序，销售额含 GST。",
 ].join("\n"), {
   table: {
-    columns: ["id", "name", "units_sold", "sales_amount", "last_sold_at", "dataAsOf", "reportDataStatus"],
+    columns: ["id", "name", "units_sold", "sales_amount", "dataAsOf"],
     rows: [{
       id: 1395,
       name: "CARLTON DRAUGHT CAN 375ML",
       units_sold: 407,
       sales_amount: 1215.68,
-      last_sold_at: "2026-12-24T18:55:17Z",
       dataAsOf: "2026-12-24T18:55:17Z",
-      reportDataStatus: "available",
     }],
   },
+  reportId: 21742,
   dataSource: "orithos_ledger",
   storeScope: "current_authenticated_store",
   reportPeriodFrom: "2026-12-01",
@@ -289,29 +289,33 @@ test("report_sales becomes a snapshot with gross profit and no duplicate raw tab
   await expect(brief).toContainText("A$56.85");
   await expect(brief).toContainText("2026.12.24 22:40");
   await expect(page.locator('table[aria-label="Assistant result table"]')).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "查看完整报表" })).toHaveAttribute("href", "/reports/ai/21741");
   await saveEvidence(page, "brief-sales-report.png");
 });
 
-test("ranked-product tables drop repeated provenance and localize remaining timestamps", async ({ page }) => {
+test("ranked-product answers show one ranking card instead of a duplicated list and table", async ({ page }) => {
   await mockAssistant(page);
   const message = await ask(
     page,
     "这个月哪个卖最好？",
-    '[data-assistant-message-index]:has(table[aria-label="Assistant result table"])',
+    '[data-assistant-message-index]:has([data-assistant-brief="ranking"])',
   );
-  const table = message.locator('table[aria-label="Assistant result table"]');
-  await expect(table).toBeVisible();
-  await expect(table).toContainText("CARLTON DRAUGHT CAN 375ML");
-  await expect(table).toContainText("407");
-  await expect(table).toContainText("1215.68");
-  await expect(table.getByRole("columnheader", { name: "Data as of", exact: true })).toHaveCount(0);
-  await expect(table.getByRole("columnheader", { name: "Data status", exact: true })).toHaveCount(0);
-  await expect(table.getByRole("columnheader", { name: "Last Sold At", exact: true })).toBeVisible();
-  await expect(table).toContainText("2026年12月25日 05:55");
+  await expect(message.getByRole("heading", { name: "单品销量排行" })).toBeVisible();
+  await expect(message).toContainText("CARLTON DRAUGHT CAN 375ML");
+  await expect(message).toContainText("407");
+  await expect(message).toContainText("A$1,215.68");
+  await expect(message).toContainText("按售出件数排序，销售额含 GST。");
+  await expect(message).toContainText("Orithos 门店账本");
+  await expect(message).toContainText("2026.12.25 05:55");
+  await expect(message).toContainText("墨尔本时间");
+  await expect(message).not.toContainText("1. CARLTON DRAUGHT CAN 375ML：售出 407 件");
+  await expect(message).not.toContainText("数据来源：Orithos POS 已完成销售记录");
   await expect(message).not.toContainText("2026-12-24T18:55:17Z");
-  await expect(message).toContainText("数据时间：2026年12月25日 05:55");
-  await expect(message).toContainText("时区：墨尔本时间");
-  await saveEvidence(page, "top-product-table-formatted-time.png");
+  await expect(message.locator('table[aria-label="Assistant result table"]')).toHaveCount(0);
+  const reportLink = message.getByRole("link", { name: "查看完整报表" });
+  await expect(reportLink).toHaveAttribute("href", "/reports/ai/21742");
+  await expect(reportLink).toHaveCount(1);
+  await saveEvidence(page, "top-product-ranking-card.png");
 });
 
 test("price review card shows margin target, price movement and guardrail", async ({ page }) => {

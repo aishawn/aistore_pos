@@ -5,6 +5,7 @@ import {
   formatAud,
   parsePricingBrief,
   parseProductCountBrief,
+  parseRankingBrief,
   parseRecommendationBrief,
   parseSalesBrief,
   parseSalesReportBrief,
@@ -218,6 +219,58 @@ test("structures product-count answers and falls back when no count is parseable
   const en = parseProductCountBrief({ ...base, chinese: false, title: "Product catalogue", summary: "There are 5,073 sellable products in this catalogue." });
   assert.equal(en?.count, 5073);
   assert.equal(parseProductCountBrief({ ...base, title: "商品目录", summary: "暂时无法获取商品总数。" }), null);
+});
+
+test("turns a ranked-product report table into one display model", () => {
+  const view = parseRankingBrief({
+    ...base,
+    intent: "report_top_product",
+    table: {
+      columns: ["id", "name", "units_sold", "sales_amount", "dataAsOf"],
+      rows: [{
+        id: 1395,
+        name: "CARLTON DRAUGHT CAN 375ML",
+        units_sold: 407,
+        sales_amount: 1215.68,
+        dataAsOf: "2026-12-24T18:55:17Z",
+      }],
+    },
+    periodFrom: "2026-12-01",
+    periodTo: "2026-12-25",
+    dataAsOf: "2026-12-24T18:55:17Z",
+  });
+  assert.ok(view);
+  assert.equal(view.kind, "product_units");
+  assert.equal(view.title, "单品销量排行");
+  assert.equal(view.subtitle, "按售出件数排序，销售额含 GST。");
+  assert.deepEqual(view.items, [{ name: "CARLTON DRAUGHT CAN 375ML", unitsSold: 407, salesAmount: 1215.68 }]);
+  assert.equal(view.meta.periodLabel, "2026.12.01 – 2026.12.25");
+  assert.equal(view.meta.timestampLabel, "2026.12.25 05:55");
+  assert.equal(view.meta.sourceLabel, "Orithos 门店账本");
+});
+
+test("structures revenue and category rankings and ignores other report shapes", () => {
+  const revenue = parseRankingBrief({
+    ...base,
+    chinese: false,
+    intent: "report_top_product_revenue",
+    table: { columns: ["name", "units_sold", "sales_amount"], rows: [{ name: "A", units_sold: "2", sales_amount: "50.5" }] },
+  });
+  assert.equal(revenue?.kind, "product_revenue");
+  assert.equal(revenue?.title, "Top products by sales");
+  assert.equal(revenue?.items[0].salesAmount, 50.5);
+
+  const categories = parseRankingBrief({
+    ...base,
+    intent: "report_top_category",
+    table: { columns: ["category", "units_sold", "sales_amount"], rows: [{ category: "Wine", units_sold: 180, sales_amount: 3600 }] },
+  });
+  assert.equal(categories?.kind, "category_units");
+  assert.equal(categories?.items[0].name, "Wine");
+
+  assert.equal(parseRankingBrief({ ...base, intent: "report_sales", table: { columns: ["name"], rows: [{ name: "A" }] } }), null);
+  assert.equal(parseRankingBrief({ ...base, intent: "report_top_product", table: { columns: ["name"], rows: [] } }), null);
+  assert.equal(parseRankingBrief({ ...base, intent: "report_top_product", table: { columns: ["units_sold"], rows: [{ units_sold: 2 }] } }), null);
 });
 
 test("brief provenance normalizes ranges and store-local timestamps once", () => {
