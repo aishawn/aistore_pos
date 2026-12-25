@@ -72,6 +72,18 @@ class OpenRouterQueryAgentPlannerTest {
     }
 
     @Test
+    void capabilityOnlyContinuityStillCarriesTheTentativeCapabilityAfterAClarification() {
+        OpenRouterQueryAgentPlanner planner = new OpenRouterQueryAgentPlanner(
+                properties("https://openrouter.ai/api", "qwen/qwen4-35b-a3b"),
+                new CapabilityRegistry(), JSON);
+
+        String prompt = planner.prompt("Peroni", "report_stock", Map.of());
+
+        assertTrue(prompt.contains("\"capability\":\"report_stock\""));
+        assertFalse(prompt.contains("\"slots\""));
+    }
+
+    @Test
     void sendsStrictStructuredRequestToConfiguredOpenRouterModelAndParsesPlan() throws Exception {
         AtomicReference<String> requestBody = new AtomicReference<>();
         AtomicReference<String> authorization = new AtomicReference<>();

@@ -102,16 +102,18 @@ class QueryAgentServiceTest {
         QueryAgentOutcome product = service.evaluate("库存还有多少？", "", Map.of(), tenant);
         assertEquals(QueryAgentOutcome.Status.CLARIFY, product.status());
         assertEquals("product", product.reasonCode());
+        assertEquals("report_stock", product.intent());
         assertTrue(product.message().contains("商品名称"));
 
         QueryAgentOutcome english = service.evaluate("How much stock is left?", "", Map.of(), tenant);
         assertTrue(english.message().contains("product name"));
 
         when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
-                new QueryAgentDecision("clarify", null, null, null,
+                new QueryAgentDecision("clarify", "report_stock", null, null,
                         null, null, null, null, "time")));
         QueryAgentOutcome time = service.evaluate("查一下销售", "", Map.of(), tenant);
         assertEquals("time", time.reasonCode());
+        assertEquals("report_stock", time.intent(), "continuity keeps only a registered tentative capability");
         assertTrue(time.message().contains("时间段"));
     }
 
@@ -142,6 +144,7 @@ class QueryAgentServiceTest {
 
         assertEquals(QueryAgentOutcome.Status.CLARIFY, outcome.status());
         assertEquals("time", outcome.reasonCode());
+        assertEquals("report_top_product_revenue", outcome.intent());
         assertTrue(outcome.message().contains("时间段"));
         assertTrue(outcome.slots().isEmpty());
 

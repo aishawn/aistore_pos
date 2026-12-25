@@ -139,20 +139,22 @@ public class QueryAgentService {
                     // to today when no period was given. That produces a confident
                     // "no sales today" answer to a different question. Enforce the
                     // capability metadata here, after the model, not only in a prompt.
-                    return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time");
+                    return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time",
+                            validation.capability());
                 }
                 return QueryAgentOutcome.plan(validation.capability(), effectiveSlots);
             }
             if (!validation.missing().isBlank()) {
                 return QueryAgentOutcome.clarify(clarificationMessage(question, validation.missing()),
-                        validation.missing());
+                        validation.missing(), tentativeIntent(decision, lastIntent));
             }
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, validation.reasonCode()),
                     validation.reasonCode());
         }
         if ("clarify".equals(action)) {
             String missing = normalizeMissing(decision.missing());
-            return QueryAgentOutcome.clarify(clarificationMessage(question, missing), missing);
+            return QueryAgentOutcome.clarify(clarificationMessage(question, missing), missing,
+                    tentativeIntent(decision, lastIntent));
         }
         if ("unsupported".equals(action)) {
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, "CAPABILITY_NOT_REGISTERED"),
@@ -187,6 +189,12 @@ public class QueryAgentService {
                     ? "我还需要更具体的信息才能查询。请补充要查的商品、时间范围或筛选条件。"
                     : "I need one more detail before I can query: the product, time period, or filter.";
         };
+    }
+
+    private String tentativeIntent(QueryAgentDecision decision, String lastIntent) {
+        String fromDecision = validator.tentativeIntent(decision.capability());
+        if (!fromDecision.isBlank()) return fromDecision;
+        return validator.tentativeIntent(lastIntent);
     }
 
     /**

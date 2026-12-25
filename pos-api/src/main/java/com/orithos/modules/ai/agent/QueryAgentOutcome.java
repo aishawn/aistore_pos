@@ -25,7 +25,17 @@ public record QueryAgentOutcome(
     }
 
     public static QueryAgentOutcome clarify(String message, String missing) {
-        return new QueryAgentOutcome(Status.CLARIFY, "", Map.of(), message, missing);
+        return clarify(message, missing, "");
+    }
+
+    /**
+     * A clarification can carry the capability it is trying to plan. The
+     * caller persists this as the continuity intent so the answer to "which
+     * period / product?" is not treated as an unrelated first question.
+     */
+    public static QueryAgentOutcome clarify(String message, String missing, String tentativeIntent) {
+        return new QueryAgentOutcome(Status.CLARIFY,
+                tentativeIntent == null ? "" : tentativeIntent, Map.of(), message, missing);
     }
 
     public static QueryAgentOutcome unsupported(String message, String reasonCode) {

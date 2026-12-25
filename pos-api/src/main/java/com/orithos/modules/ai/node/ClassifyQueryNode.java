@@ -695,6 +695,12 @@ public class ClassifyQueryNode implements NodeAction {
             default -> "query_agent";
         });
         guarded.put("llm_fallback", true);
+        if (outcome.status() == QueryAgentOutcome.Status.CLARIFY && !outcome.intent().isBlank()) {
+            // Preserve only the capability being clarified. The next answer
+            // ("yesterday", "Peroni") can then complete this plan without the
+            // previous question vanishing into a generic QA turn.
+            guarded.put("continuity_intent", outcome.intent());
+        }
         return guarded;
     }
 

@@ -310,19 +310,20 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
     }
 
     private String safeLastState(String lastIntent, Map<String, String> lastSlots) {
-        if (lastIntent == null || lastSlots == null || lastSlots.isEmpty()
+        if (lastIntent == null
                 || registry.find(lastIntent).filter(CapabilityDefinition::agentExposed).isEmpty()) {
             return "";
         }
         Map<String, String> filtered = new LinkedHashMap<>();
-        for (String key : SAFE_LAST_SLOT_KEYS) {
-            String value = lastSlots.get(key);
-            if (value != null && !value.isBlank()) filtered.put(key, value.trim());
+        if (lastSlots != null) {
+            for (String key : SAFE_LAST_SLOT_KEYS) {
+                String value = lastSlots.get(key);
+                if (value != null && !value.isBlank()) filtered.put(key, value.trim());
+            }
         }
-        if (filtered.isEmpty()) return "";
         Map<String, Object> state = new LinkedHashMap<>();
         state.put("capability", lastIntent);
-        state.put("slots", filtered);
+        if (!filtered.isEmpty()) state.put("slots", filtered);
         try {
             return objectMapper.writeValueAsString(state);
         } catch (JsonProcessingException ignored) {

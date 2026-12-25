@@ -102,6 +102,28 @@ class ClassifyQueryNodeQueryAgentTest {
     }
 
     @Test
+    void clarificationPreservesTheTentativeCapabilityForTheUsersNextAnswer() {
+        Harness h = new Harness();
+        String question = "按销售额排前五的商品是什么？";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("report_top_product_revenue")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product_revenue", "Revenue ranking", Map.of(), "", "", "", ""));
+        when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong()))
+                .thenReturn(QueryAgentOutcome.clarify("要查哪个时间段？", "time",
+                        "report_top_product_revenue"));
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("query_agent_clarify", result.get("fast_path_id"));
+        assertEquals("report_top_product_revenue", result.get("continuity_intent"));
+        assertEquals(Map.of(), result.get("slots"));
+    }
+
+    @Test
     void shadowObservesThePlannerWithoutChangingTheLegacyResponse() {
         Harness h = new Harness();
         when(h.fast.classify(any(), eq(QUESTION), eq(""), eq("")))

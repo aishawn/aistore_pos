@@ -129,6 +129,14 @@ public class QueryAgentPlanValidator {
         return Validation.valid(definition.id(), slots, definition.requiresPeriod());
     }
 
+    /** Known exposed capability for continuity only; never executable by itself. */
+    String tentativeIntent(String capability) {
+        return registry.find(capability)
+                .filter(CapabilityDefinition::agentExposed)
+                .map(CapabilityDefinition::id)
+                .orElse("");
+    }
+
     /** Whether the utterance names any time scope; used only to prevent a silent today default. */
     static boolean mentionsPeriod(String question, Map<String, String> slots) {
         if (slots != null && (!slots.getOrDefault("from", "").isBlank()
