@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ASSISTANT_MULTI_QUESTION_CASES } from "./assistant-multi-question-cases.mjs";
+import { ASSISTANT_MULTI_QUESTION_EXPANDED_CASES } from "./assistant-multi-question-expanded-cases.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (name, fallback = null) => {
@@ -21,7 +22,13 @@ const idFilter = arg("id");
 const groupFilter = arg("groups")?.split(",").map((s) => s.trim()).filter(Boolean);
 const outputDir = path.resolve(root, arg("output-dir", ".local/ai-multi-question"));
 const globalMaxMs = Number(arg("max-ms", "0")) || null;
-const cases = ASSISTANT_MULTI_QUESTION_CASES.filter((item) =>
+const suite = arg("suite", "all");
+const allCases = suite === "base" ? [...ASSISTANT_MULTI_QUESTION_CASES]
+  : suite === "expanded" ? [...ASSISTANT_MULTI_QUESTION_EXPANDED_CASES]
+  : [...ASSISTANT_MULTI_QUESTION_CASES, ...ASSISTANT_MULTI_QUESTION_EXPANDED_CASES];
+const duplicateIds = allCases.map((item) => item.id).filter((id, index, ids) => ids.indexOf(id) !== index);
+if (duplicateIds.length) throw new Error(`Duplicate case ids: ${duplicateIds.join(", ")}`);
+const cases = allCases.filter((item) =>
   (!idFilter || item.id === idFilter) && (!groupFilter || groupFilter.includes(item.group)));
 if (!cases.length) throw new Error("No cases selected");
 
@@ -52,6 +59,7 @@ const periods = {
   today: { from: today, to: today },
   yesterday: { from: addDays(today, -1), to: addDays(today, -1) },
   day_before: { from: addDays(today, -2), to: addDays(today, -2) },
+  day_before_3: { from: addDays(today, -3), to: addDays(today, -3) },
 };
 const periodRange = (period) => typeof period === "object" ? period : periods[period] ?? null;
 
@@ -165,7 +173,16 @@ async function checkPart(ctx, checks, prefix, part, expected) {
       && Number(row.positiveSkus) <= Number(row.totalSkus) && Number(row.negativeSkus) <= Number(row.totalSkus),
       row ? { positiveUnits: row.positiveUnits, positiveSkus: row.positiveSkus, totalSkus: row.totalSkus, negativeSkus: row.negativeSkus } : null);
   }
-  if (expected.native && range) {
+  if (expected.stockValue) {
+    const rows = asArray(part?.table?.rows);
+    addCheck(checks, `${prefix}.stock_value_shape`,
+      rows.length > 0 && ["available", "incomplete"].includes(part?.reportDataStatus)
+      && rows.some((row) => Number.isFinite(Number(row.inventory_value ?? row.inventoryValue))),
+      { rows: rows.length, status: part?.reportDataStatus ?? null });
+  }
+  const nativeMatchesIntent = expected.native === "sales" ? part?.intent === "report_sales"
+    : expected.native === "aov" ? part?.intent === "report_aov" : false;
+  if (expected.native && range && nativeMatchesIntent) {
     const native = await nativeFor(ctx, range);
     const overview = native.data;
     const row = part?.table?.rows?.[0];
