@@ -291,6 +291,32 @@ and the same thread's `前天` reply returned `report_top_product_revenue` with
 `8ed42a1c16d6a93ea7e37ba57c6506454a640a1a` and the SKR-only Compose defaults
 still held.
 
+### Additive ToolResult evidence and coverage envelope (continued, 2026-12-25)
+
+Each single-question assistant response now includes a backward-compatible
+`evidence` object (`tool-result.v1`) in addition to the existing flat fields:
+
+- `outcome`: `answered` / `needs_clarification` / `unsupported` /
+  `unavailable` / `denied` / `not_applicable`;
+- `capability` (registered report intent, including the tentative capability
+  for a clarification), `fastPathId`, `reportId`;
+- report period (`from` / `to` / `timeZone`), `dataAsOf`, `dataSource`,
+  `storeScope` and `rowCount`;
+- `coverage`: `{ complete, dataStatus, warnings[] }` for answered report
+  results. `available` and `no_data` are complete; `incomplete` / `unavailable`
+  produce stable warning codes such as `REPORT_DATA_INCOMPLETE`.
+
+The envelope does not duplicate the report rows or any raw text. Existing
+top-level response fields are unchanged for compatibility. Multi-question
+`parts` still carry the legacy per-part fields; per-part evidence is future
+work. Live verified outcomes: deterministic `report_top_product` and
+`query_agent → report_qty` were `answered` with available coverage and rowCount;
+`按销售额排前五的商品是什么？` was `needs_clarification` with tentative
+`report_top_product_revenue`; an employee ranking was `unsupported`.
+
+Full suite after evidence envelope: 315 suites / 1918 tests / 0 failures /
+0 errors / 4 skipped. Runtime code: `82fd584543f9de8c7c3aa52a3dfa3b74911dd4b0`.
+
 ## Configuration and evaluation
 
 ```powershell
