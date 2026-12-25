@@ -216,6 +216,13 @@ derive the explicit ranking limit from the original question.
 Administrator-only `GET /api/ai/query-agent/metrics?days=N` is vendor-scoped
 (same session/admin boundary and default-vendor fallback as `/api/ai/metrics`)
 and returns daily outcome/reason/capability aggregates plus average latency.
+The metrics now also expose p50 / p95 / p99 end-to-end latency (nearest-rank
+percentile over a bounded 5,000-sample Redis list per vendor/day) and actual
+provider-reported prompt / completion token totals with average planner
+latency. Token usage is recorded only when the provider supplies it; no price
+is hard-coded, so cost can be derived from the operator's current OpenRouter
+price without silently inventing a rate. A missing or corrupt latency sample is
+ignored, never used to fail a request.
 
 Live verification at 2026-12-25 UTC:
 - `按销售额排前五的商品是什么？` → CLARIFY(time), then same thread `前天` →
@@ -228,8 +235,13 @@ Live verification at 2026-12-25 UTC:
 - `/api/ai/query-agent/metrics?days=2` returned requests=5, PLAN=1, CLARIFY=4,
   averageLatencyMs=2140, with reason/capability counters.
 
-Final suite for this slice: 313 suites / 1909 tests / 0 failures / 0 errors /
-4 skipped. Runtime code on SKR and Demo: `d38f3bab2aea51a71d977d4efb772eba03bede83`.
+After the percentile/token metrics deployment (`13fedc1d...`) the live
+endpoint returned p50LatencyMs=2159, p95LatencyMs=2329, p99LatencyMs=2329,
+plannerCalls=2, promptTokens=3646, completionTokens=92,
+averagePlannerLatencyMs=655.5 over the available samples.
+
+Final suite for this slice: 313 suites / 1911 tests / 0 failures / 0 errors /
+4 skipped. Runtime code on SKR and Demo: `13fedc1dbf6c8ca52da4bc4a80fe73229c8c34f3`.
 
 ### Production canary scope (2026-12-25 UTC)
 
