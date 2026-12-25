@@ -36,8 +36,6 @@ class RemoteAiGatewayModelRoutingTest {
 
         assertEquals("qwen-plus", RemoteAiGateway.modelFor(AiTask.RESPONSE, false, gateway, properties("qwen-mini")));
         assertEquals("qwen-flash", RemoteAiGateway.modelFor(AiTask.RESPONSE, true, gateway, properties("qwen-mini")));
-        assertEquals("qwen-plus", RemoteAiGateway.modelFor(AiTask.AGENT_PLAN, false, gateway, properties("qwen-mini")));
-        assertEquals("qwen-flash", RemoteAiGateway.modelFor(AiTask.AGENT_PLAN, true, gateway, properties("qwen-mini")));
     }
 
     private static AiProperties properties(String classifyModel) {

@@ -1,22 +1,32 @@
 package com.orithos.modules.ai.agent;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.orithos.modules.ai.gateway.AiCompletion;
-import com.orithos.modules.ai.gateway.AiGateway;
-import com.orithos.modules.ai.gateway.AiTask;
 import com.orithos.modules.ai.gateway.AiTenantContext;
-import com.orithos.modules.ai.gateway.PromptVersion;
+import com.orithos.modules.ai.routing.FastIntentProperties;
+import com.orithos.modules.ai.routing.FastIntentRouter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 /**
- * Calls the configured model gateway to choose a registered capability.
+ * Calls the same OpenRouter model configured for intent routing to choose a
+ * registered capability. Keeping the planner on this routing channel means a
+ * planner call does not consume the separate DashScope AI-gateway hourly token
+ * reservation and both routers follow the operator's model configuration.
  *
  * <p>The model returns JSON data only. It cannot call a report, SQL, UI
  * action or write tool; {@link QueryAgentService} and
@@ -25,9 +35,13 @@ import java.util.Optional;
  * assistant path remains available.</p>
  */
 @Component
-public class GatewayQueryAgentPlanner implements QueryAgentPlanner {
-    private static final Logger log = LoggerFactory.getLogger(GatewayQueryAgentPlanner.class);
-    static final PromptVersion PROMPT = new PromptVersion("query-agent-planner", "v1", "");
+public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
+    private static final Logger log = LoggerFactory.getLogger(OpenRouterQueryAgentPlanner.class);
+    private static final int PLANNER_MAX_TOKENS = 400;
+    private static final String SYSTEM_PROMPT =
+            "You are a POS service. Return only JSON matching the schema. "
+                    + "Only propose a read-only report capability plan; never answer with numbers, "
+                    + "SQL, tenant ids, API paths or credentials.";
     private static final String PROMPT_HEADER = """
             你是 Orithos POS 的只读查询规划器。你只负责选择已注册的报表能力和填写参数，不负责直接回答数字。
             只输出一个 JSON 对象，不要 Markdown、代码块、解释或额外文字。
@@ -85,31 +99,137 @@ public class GatewayQueryAgentPlanner implements QueryAgentPlanner {
             "from", "to", "days", "category", "query", "product_name", "limit", "product_id"
     );
 
-    private final AiGateway aiGateway;
+    private final FastIntentProperties properties;
     private final CapabilityRegistry registry;
     private final ObjectMapper objectMapper;
+    private final HttpClient httpClient;
 
-    public GatewayQueryAgentPlanner(AiGateway aiGateway, CapabilityRegistry registry, ObjectMapper objectMapper) {
-        this.aiGateway = aiGateway;
+    public OpenRouterQueryAgentPlanner(FastIntentProperties properties,
+                                       CapabilityRegistry registry,
+                                       ObjectMapper objectMapper) {
+        this.properties = properties;
         this.registry = registry;
         this.objectMapper = objectMapper;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(Duration.ofMillis(Math.min(1500, properties.getTimeoutMs())))
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    public boolean isConfigured() {
+        return properties.isEnabled()
+                && properties.getApiKey() != null && !properties.getApiKey().isBlank()
+                && properties.getModel() != null && !properties.getModel().isBlank()
+                && FastIntentRouter.completionsUri(properties.getBaseUrl()) != null;
     }
 
     @Override
     public Optional<QueryAgentDecision> plan(String question, String lastIntent,
                                              Map<String, String> lastSlots, AiTenantContext tenant) {
-        if (tenant == null || question == null || question.isBlank()) return Optional.empty();
-        try {
-            String input = prompt(question, lastIntent, lastSlots);
-            AiCompletion<QueryAgentDecision> completion = aiGateway.complete(
-                    tenant, AiTask.AGENT_PLAN, PROMPT, input, QueryAgentDecision.class);
-            return Optional.ofNullable(completion.value());
-        } catch (RuntimeException failure) {
-            // No raw question or provider body in the log: both can contain
-            // customer data. The existing bounded classifier remains the fallback.
-            log.warn("Query agent planner unavailable type={}", failure.getClass().getSimpleName());
+        if (tenant == null || question == null || question.isBlank() || !isConfigured()) {
             return Optional.empty();
         }
+        URI uri = FastIntentRouter.completionsUri(properties.getBaseUrl());
+        if (uri == null) return Optional.empty();
+        try {
+            String input = prompt(question, lastIntent, lastSlots);
+            if (input.length() > 12_000) {
+                log.warn("Query agent planner skipped reason=inputTooLong");
+                return Optional.empty();
+            }
+            String requestJson = objectMapper.writeValueAsString(requestBody(input));
+            HttpRequest request = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofMillis(properties.getTimeoutMs()))
+                    .header("Authorization", "Bearer " + properties.getApiKey())
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .header("X-Title", "Orithos POS Query Agent")
+                    .POST(HttpRequest.BodyPublishers.ofString(requestJson, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response = httpClient.send(
+                    request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                log.warn("Query agent planner failed failureType=httpStatus status={}", response.statusCode());
+                return Optional.empty();
+            }
+            Optional<QueryAgentDecision> decision = parse(response.body());
+            if (decision.isEmpty()) log.warn("Query agent planner failed failureType=invalidPayload");
+            return decision;
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            log.warn("Query agent planner interrupted");
+            return Optional.empty();
+        } catch (Exception failure) {
+            // No raw question/provider body in logs: both can contain customer data.
+            String type = failure instanceof java.net.http.HttpTimeoutException ? "timeout" : failure.getClass().getSimpleName();
+            log.warn("Query agent planner unavailable type={}", type);
+            return Optional.empty();
+        }
+    }
+
+    Map<String, Object> requestBody(String input) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", properties.getModel());
+        List<Map<String, String>> messages = new ArrayList<>();
+        messages.add(Map.of("role", "system", "content", SYSTEM_PROMPT));
+        messages.add(Map.of("role", "user", "content", input));
+        body.put("messages", messages);
+        body.put("temperature", 0);
+        body.put("max_tokens", PLANNER_MAX_TOKENS);
+        body.put("stream", false);
+        body.put("reasoning", Map.of("enabled", false));
+        body.put("response_format", Map.of(
+                "type", "json_schema",
+                "json_schema", Map.of(
+                        "name", "query_agent_plan",
+                        "strict", true,
+                        "schema", schema())));
+        return body;
+    }
+
+    static Map<String, Object> schema() {
+        Map<String, Object> propertiesByField = new LinkedHashMap<>();
+        for (String field : List.of("decision", "capability", "from", "to",
+                "category", "query", "days", "limit", "missing")) {
+            propertiesByField.put(field, Map.of("type", List.of("string", "null")));
+        }
+        return Map.of(
+                "type", "object",
+                "additionalProperties", false,
+                "properties", propertiesByField,
+                "required", List.copyOf(propertiesByField.keySet()));
+    }
+
+    Optional<QueryAgentDecision> parse(String responseBody) {
+        try {
+            JsonNode message = objectMapper.readTree(responseBody)
+                    .path("choices").path(0).path("message");
+            JsonNode contentNode = message.path("content");
+            String content = contentNode.isTextual() ? contentNode.asText() : textParts(contentNode);
+            if (content == null || content.isBlank()) return Optional.empty();
+            String trimmed = content.trim();
+            if (trimmed.startsWith("```") && trimmed.endsWith("```")) {
+                int newline = trimmed.indexOf('\n');
+                trimmed = newline >= 0 ? trimmed.substring(newline + 1, trimmed.length() - 3).trim() : "";
+            }
+            int start = trimmed.indexOf('{');
+            int end = trimmed.lastIndexOf('}');
+            if (start < 0 || end <= start) return Optional.empty();
+            JsonNode fields = objectMapper.readTree(trimmed.substring(start, end + 1));
+            if (!fields.isObject()) return Optional.empty();
+            return Optional.ofNullable(objectMapper.treeToValue(fields, QueryAgentDecision.class));
+        } catch (Exception malformed) {
+            return Optional.empty();
+        }
+    }
+
+    private static String textParts(JsonNode contentNode) {
+        if (!contentNode.isArray()) return "";
+        StringBuilder out = new StringBuilder();
+        for (JsonNode part : contentNode) {
+            if (part.hasNonNull("text")) out.append(part.get("text").asText());
+        }
+        return out.toString();
     }
 
     String prompt(String question, String lastIntent, Map<String, String> lastSlots) {

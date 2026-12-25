@@ -13,7 +13,7 @@ public class FastIntentProperties {
     private boolean enabled = true;
     private String apiKey = "";
     private String baseUrl = "https://openrouter.ai/api";
-    private String model = "mistralai/mistral-small-2603";
+    private String model = "qwen/qwen4-35b-a3b";
     private int timeoutMs = 3500;
     private int maxTokens = 220;
     /**

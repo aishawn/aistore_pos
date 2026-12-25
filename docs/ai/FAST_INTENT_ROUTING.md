@@ -69,7 +69,7 @@ documented in `.env.example`.
 | `AI_INTENT_ROUTER_ENABLED` | `true` | Use the fast router when a key exists |
 | `OPENROUTER_API_KEY` | empty | Server-side bearer credential; never commit or expose it |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api` | `/api`, `/api/v1`, root or full completion URL is accepted |
-| `AI_INTENT_ROUTER_MODEL` | `mistralai/mistral-small-2603` | Fast model with JSON-Schema structured output |
+| `AI_INTENT_ROUTER_MODEL` | `qwen/qwen4-35b-a3b` | Fast model with JSON-Schema structured output (also used by the query-agent planner) |
 | `AI_INTENT_ROUTER_TIMEOUT_MS` | `3500` | Hard deadline for classification |
 | `AI_INTENT_ROUTER_MAX_TOKENS` | `220` | Small output cap; no reasoning tokens requested |
 | `AI_INTENT_ROUTER_FALLBACK_TO_GATEWAY` | `false` | Opt in to the slower legacy classifier on fast-router failure |

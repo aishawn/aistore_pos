@@ -309,7 +309,7 @@ public class FastIntentRouter {
      * {@code https://openrouter.ai/api}. A bare host also works. Never derive a URL
      * from user input.
      */
-    static URI completionsUri(String rawBaseUrl) {
+    public static URI completionsUri(String rawBaseUrl) {
         if (!StringUtils.hasText(rawBaseUrl)) return null;
         String base = rawBaseUrl.trim().replaceAll("/+$", "");
         String endpoint;

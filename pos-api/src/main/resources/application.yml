@@ -200,14 +200,14 @@ app:
       enabled: ${AI_INTENT_ROUTER_ENABLED:true}
       api-key: ${OPENROUTER_API_KEY:}
       base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api}
-      model: ${AI_INTENT_ROUTER_MODEL:mistralai/mistral-small-2603}
+      model: ${AI_INTENT_ROUTER_MODEL:qwen/qwen4-35b-a3b}
       timeout-ms: ${AI_INTENT_ROUTER_TIMEOUT_MS:3500}
       max-tokens: ${AI_INTENT_ROUTER_MAX_TOKENS:220}
       fallback-to-gateway: ${AI_INTENT_ROUTER_FALLBACK_TO_GATEWAY:false}
     query-agent:
       # Additive fallback for questions the deterministic and legacy semantic
       # routers could not confidently answer. Off until explicitly enabled.
-      enabled: ${AI_QUERY_AGENT_ENABLED:false}
+      enabled: ${AI_QUERY_AGENT_ENABLED:true}
     forecast:
       enabled: ${AI_FORECAST_ENABLED:false}
       base-url: ${AI_FORECAST_BASE_URL:https://ai.orithos.com.au}

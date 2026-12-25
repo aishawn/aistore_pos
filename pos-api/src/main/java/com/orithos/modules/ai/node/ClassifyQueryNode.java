@@ -657,7 +657,11 @@ public class ClassifyQueryNode implements NodeAction {
     private static boolean shouldConsultQueryAgent(String intent) {
         if (intent == null || intent.isBlank()) return false;
         return ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)
-                || Set.of("report_adhoc", "qa", "unknown", "product_count",
+                // Do not spend an extra planner call on plain help/off-topic
+                // questions the legacy classifier already marked qa/unknown.
+                // The planner reviews the report/fallback candidates that could
+                // otherwise become a wrong metric or a literal search.
+                || Set.of("report_adhoc", "product_count",
                         "search_customer", "search_product").contains(intent);
     }
 

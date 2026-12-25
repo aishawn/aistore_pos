@@ -152,6 +152,23 @@ class ClassifyQueryNodeQueryAgentTest {
         verifyNoInteractions(h.fast, h.chatClient, h.gateway);
     }
 
+    @Test
+    void offTopicUnknownDoesNotPayForAnExtraPlannerCall() {
+        Harness h = new Harness();
+        String question = "tell me a joke";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("unknown")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "unknown", "Unknown", Map.of(), "", "", "", ""));
+        when(h.agent.isEnabled()).thenReturn(true);
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("unknown", result.get("intent"));
+        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any());
+    }
+
     private static class Harness {
         final ChatClient chatClient = mock(ChatClient.class);
         final IntentConfigService config = mock(IntentConfigService.class);

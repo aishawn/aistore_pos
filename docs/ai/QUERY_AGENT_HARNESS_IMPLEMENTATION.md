@@ -14,8 +14,11 @@ and what is not.
    - `report_adhoc`, product count, writes, navigation and arbitrary customer
      contact lookup are not registered as agent capabilities.
 2. **Structured planner proposal**
-   - `GatewayQueryAgentPlanner` calls the existing configured AI gateway with
-     `AiTask.AGENT_PLAN` and a small JSON contract.
+   - `OpenRouterQueryAgentPlanner` uses the same `AI_INTENT_ROUTER_*` OpenRouter
+     configuration/model as `FastIntentRouter` (default `qwen/qwen4-35b-a3b`)
+     with strict JSON-Schema output and a small JSON contract.
+   - It does not use the DashScope AI Gateway or its `tokens-per-hour`
+     reservation, so query planning no longer consumes that gateway quota.
    - It can return only `query`, `clarify`, `unsupported` or `not_applicable`,
      plus whitelisted fields. The prompt contains the registry manifest and the
      last validated report slots only (never route/action/tenant fields).
@@ -42,10 +45,10 @@ and what is not.
      `query_agent_clarify`, `query_agent_unsupported`; `source=query_agent` on
      a planned report. Unsupported/clarify answers use the existing deterministic
      `GenerateResponseNode` QA path, with no report id or route.
-   - `AI_QUERY_AGENT_ENABLED` is the kill switch. The application config defaults
-     it to false; the 2026-12-25 canary Compose deployment passes true by default.
-     Set `AI_QUERY_AGENT_ENABLED=false` in the deployment environment to roll back
-     to the previous classifier/report path.
+   - `AI_QUERY_AGENT_ENABLED` is the kill switch (default true for the 2026-12-25
+     canary in both application config and Compose). Set
+     `AI_QUERY_AGENT_ENABLED=false` in the deployment environment to roll back to
+     the previous classifier/report path.
 5. **Deterministic boundary corrections found while building the registry**
    - "库存资金占用最高" no longer gets swallowed by the unsupported `MAX_STOCK`
      guard; it can reach the existing `report_stock_value` capability.
@@ -105,7 +108,7 @@ Focused backend tests:
 
 ```powershell
 mvn -f pos-api/pom.xml -q `
-  "-Dtest=CapabilityRegistryTest,QueryAgentPlanValidatorTest,QueryAgentServiceTest,GatewayQueryAgentPlannerTest,ClassifyQueryNodeQueryAgentTest,ReportAdhocRouterTest,UnsupportedQuestionScopeTest" test
+  "-Dtest=CapabilityRegistryTest,QueryAgentPlanValidatorTest,QueryAgentServiceTest,OpenRouterQueryAgentPlannerTest,ClassifyQueryNodeQueryAgentTest,ReportAdhocRouterTest,UnsupportedQuestionScopeTest" test
 ```
 
 Key files:
@@ -128,13 +131,13 @@ Key files:
 - Full SKR regressions after the final wording fixes (at `28e2acfe`):
   multi-question **105/105** (93 answerable + 12 guards; 65 compound, 148 parts);
   question diversity **121/121** (114 answerable + 7 guards).
-- During the long regression runs the existing AI-gateway hourly token quota was
-  exhausted. The planner then returned not-applicable and the previous routing
-  path handled the request; the suite still passed via that fallback. The 11
-  cases that had failed in the first agent-active full run (5e66d829) were all
-  re-tested individually on `28e2acfe` with the planner active and passed. The
-  gateway quota is therefore a deployment capacity consideration for the canary,
-  not just a benchmark detail.
+- During the long regression runs the existing AI-gateway hourly token quota
+  (200,000 estimated tokens per vendor/outlet/user per UTC hour) was exhausted
+  while the planner still called `AiGateway`. That proved the fallback path
+  (planner returns not-applicable, legacy routing answers), but it also blocked
+  active-agent coverage. The planner was then moved to the OpenRouter routing
+  channel shared with `FastIntentRouter`, avoiding the gateway quota. The final
+  full runs and verification snapshot must be read against that build.
 
 Evidence is written only under ignored `.local/query-agent-eval/` and the
 deployed `/api/public/version` runtime identity is checked separately.

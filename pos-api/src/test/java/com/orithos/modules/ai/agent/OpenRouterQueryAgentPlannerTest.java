@@ -1,0 +1,170 @@
+package com.orithos.modules.ai.agent;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.orithos.modules.ai.gateway.AiTenantContext;
+import com.orithos.modules.ai.routing.FastIntentProperties;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class OpenRouterQueryAgentPlannerTest {
+    private static final ObjectMapper JSON = new ObjectMapper();
+    private static final AiTenantContext TENANT = new AiTenantContext(55L, 87L, 1L, "test");
+
+    static FastIntentProperties properties(String baseUrl, String model) {
+        FastIntentProperties properties = new FastIntentProperties();
+        properties.setEnabled(true);
+        properties.setApiKey("test-key");
+        properties.setBaseUrl(baseUrl);
+        properties.setModel(model);
+        properties.setTimeoutMs(2500);
+        return properties;
+    }
+
+    @Test
+    void promptCarriesCapabilityManifestAndOnlySafePreviousSlots() {
+        OpenRouterQueryAgentPlanner planner = new OpenRouterQueryAgentPlanner(
+                properties("https://openrouter.ai/api", "qwen/qwen4-35b-a3b"),
+                new CapabilityRegistry(), JSON);
+
+        String prompt = planner.prompt("昨天哪款啤酒卖得最好？", "report_top_product",
+                Map.of("category", "啤酒", "limit", "5", "route", "/admin", "product_id", "123"));
+
+        assertTrue(prompt.contains("report_sales："));
+        assertTrue(prompt.contains("report_top_product_revenue："));
+        assertTrue(prompt.contains("不是按售出件数排名"));
+        assertTrue(prompt.contains("最新问题：\n昨天哪款啤酒卖得最好？"));
+        assertTrue(prompt.contains("\"capability\":\"report_top_product\""));
+        assertTrue(prompt.contains("啤酒"));
+        assertTrue(prompt.contains("\"limit\":\"5\""));
+        assertFalse(prompt.contains("/admin"));
+        assertTrue(prompt.length() < 5000, "prompt length=" + prompt.length());
+    }
+
+    @Test
+    void previousStateIsNotInjectedForNonCapabilityOrEmptyState() {
+        OpenRouterQueryAgentPlanner planner = new OpenRouterQueryAgentPlanner(
+                properties("https://openrouter.ai/api", "qwen/qwen4-35b-a3b"),
+                new CapabilityRegistry(), JSON);
+
+        String prompt = planner.prompt("打开商品页面", "navigate", Map.of("route", "/products"));
+
+        assertFalse(prompt.contains("上一轮已校验的报告上下文"));
+        assertFalse(prompt.contains("/products"));
+    }
+
+    @Test
+    void sendsStrictStructuredRequestToConfiguredOpenRouterModelAndParsesPlan() throws Exception {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        AtomicReference<String> authorization = new AtomicReference<>();
+        AtomicReference<String> title = new AtomicReference<>();
+        AtomicReference<String> path = new AtomicReference<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/chat/completions", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            title.set(exchange.getRequestHeaders().getFirst("X-Title"));
+            path.set(exchange.getRequestURI().getPath());
+            String content = "```json\n{\"decision\":\"query\",\"capability\":\"report_top_product\","
+                    + "\"from\":\"2026-12-24\",\"to\":\"2026-12-24\",\"category\":\"啤酒\","
+                    + "\"query\":null,\"days\":null,\"limit\":\"5\",\"missing\":null}\n```";
+            byte[] response = JSON.writeValueAsBytes(Map.of("choices",
+                    List.of(Map.of("message", Map.of("content", content)))));
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        server.start();
+        try {
+            FastIntentProperties properties = properties(
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/api",
+                    "qwen/qwen4-35b-a3b");
+            OpenRouterQueryAgentPlanner planner =
+                    new OpenRouterQueryAgentPlanner(properties, new CapabilityRegistry(), JSON);
+
+            Optional<QueryAgentDecision> result = planner.plan("昨天啤酒前五", "", Map.of(), TENANT);
+
+            assertTrue(result.isPresent());
+            assertEquals("query", result.get().decision());
+            assertEquals("report_top_product", result.get().capability());
+            assertEquals("5", result.get().limit());
+            assertEquals("/api/v1/chat/completions", path.get());
+            assertEquals("Bearer test-key", authorization.get());
+            assertEquals("Orithos POS Query Agent", title.get());
+            JsonNode sent = JSON.readTree(requestBody.get());
+            assertEquals("qwen/qwen4-35b-a3b", sent.path("model").asText());
+            assertEquals(0, sent.path("temperature").asInt());
+            assertEquals(false, sent.path("reasoning").path("enabled").asBoolean(true));
+            assertEquals("json_schema", sent.path("response_format").path("type").asText());
+            assertEquals(true, sent.path("response_format").path("json_schema").path("strict").asBoolean());
+            JsonNode schema = sent.path("response_format").path("json_schema").path("schema");
+            assertTrue(schema.path("required").toString().contains("\"decision\""));
+            assertTrue(schema.path("required").toString().contains("\"missing\""));
+            assertTrue(sent.path("messages").path(0).path("content").asText().contains("POS service"));
+            assertTrue(sent.path("messages").path(1).path("content").asText().contains("昨天啤酒前五"));
+            assertTrue(sent.path("messages").path(1).path("content").asText().contains("report_top_product_revenue"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void malformedOrHttpFailureReturnsEmptyWithoutExposingProviderText() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/api/v1/chat/completions", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            byte[] response = "[]".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        HttpServer failure = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        failure.createContext("/api/v1/chat/completions", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            byte[] response = "{\"error\":{\"message\":\"private upstream detail\"}}".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(429, response.length);
+            exchange.getResponseBody().write(response);
+            exchange.close();
+        });
+        server.start();
+        failure.start();
+        try {
+            OpenRouterQueryAgentPlanner malformed = new OpenRouterQueryAgentPlanner(
+                    properties("http://127.0.0.1:" + server.getAddress().getPort() + "/api", "qwen/qwen4-35b-a3b"),
+                    new CapabilityRegistry(), JSON);
+            OpenRouterQueryAgentPlanner rejected = new OpenRouterQueryAgentPlanner(
+                    properties("http://127.0.0.1:" + failure.getAddress().getPort() + "/api", "qwen/qwen4-35b-a3b"),
+                    new CapabilityRegistry(), JSON);
+
+            assertTrue(malformed.plan("昨天哪款啤酒卖得最好？", "", Map.of(), TENANT).isEmpty());
+            assertTrue(rejected.plan("昨天销售额多少？", "", Map.of(), TENANT).isEmpty());
+        } finally {
+            server.stop(0);
+            failure.stop(0);
+        }
+    }
+
+    @Test
+    void missingCredentialsOrTenantNeverSendsARequest() {
+        FastIntentProperties disabled = properties("https://openrouter.ai/api", "qwen/qwen4-35b-a3b");
+        disabled.setApiKey("");
+        OpenRouterQueryAgentPlanner planner =
+                new OpenRouterQueryAgentPlanner(disabled, new CapabilityRegistry(), JSON);
+
+        assertFalse(planner.isConfigured());
+        assertTrue(planner.plan("昨天销售额多少？", "", Map.of(), TENANT).isEmpty());
+        assertTrue(planner.plan("昨天销售额多少？", "", Map.of(), null).isEmpty());
+    }
+}
