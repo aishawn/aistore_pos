@@ -128,6 +128,20 @@ public final class AssistantFastPathRouter {
     private static final Pattern SALES_MARKER = Pattern.compile(
             "\\b(?:sales|revenue|takings|turnover)\\b|销售额|营业额|流水",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * A storewide sales shortcut must not swallow a ranking by a dimension that
+     * has no revenue template (category, staff, supplier, customer, brand).
+     * Those questions belong to the capability boundary; answering with the
+     * whole-store total is a different measurement. The agent path can then
+     * choose a supported template or explicitly refuse.
+     */
+    private static final Pattern NON_PRODUCT_DIMENSION = Pattern.compile(
+            "(?i)(?:品类|类别|类目|分类|员工|店员|收银员|供应商|客户|顾客|品牌|"
+                    + "\\bcategor(?:y|ies)\\b|\\bstaff\\b|\\bemployees?\\b|\\bsuppliers?\\b|"
+                    + "\\bcustomers?\\b|\\bbrands?\\b)");
+    private static final Pattern RANKING_TERM = Pattern.compile(
+            "(?i)(?:最高|最多|最大|最好|排行|排名|前\\s*\\d+|\\btop\\b|\\bbest\\b|\\bhighest\\b|"
+                    + "\\bmost\\b|\\branking\\b)");
     private static final Pattern DATED_SALES_AMOUNT_QUESTION = Pattern.compile(
             "\\bhow much did (?:we|the store) (?:make|take|sell)\\b|"
                     + "\\bwhat did (?:we|the store) (?:make|take|sell)\\b|"
@@ -614,6 +628,7 @@ public final class AssistantFastPathRouter {
         }
         if (ReportAdhocRouter.maybeOverride(question, null) == null
                 && (SALES_MARKER.matcher(normalized).find() || DATED_SALES_AMOUNT_QUESTION.matcher(normalized).find())
+                && !(NON_PRODUCT_DIMENSION.matcher(normalized).find() && RANKING_TERM.matcher(normalized).find())
                 && (DATE_TOKEN.matcher(normalized).find() || MONTH_PERIOD_TOKEN.matcher(normalized).find())) {
             return new Match(
                     "report_sales",

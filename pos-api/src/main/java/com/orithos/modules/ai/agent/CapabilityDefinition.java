@@ -15,8 +15,16 @@ public record CapabilityDefinition(
         Set<String> allowedSlots,
         Set<String> requiredSlots,
         Integer maxLimit,
-        boolean agentExposed
+        boolean agentExposed,
+        boolean requiresPeriod
 ) {
+    /** Convenience for tests/definitions that do not ask for a time period. */
+    public CapabilityDefinition(String id, String title, String description, String notFor,
+                                Set<String> allowedSlots, Set<String> requiredSlots,
+                                Integer maxLimit, boolean agentExposed) {
+        this(id, title, description, notFor, allowedSlots, requiredSlots, maxLimit, agentExposed, false);
+    }
+
     public CapabilityDefinition {
         Objects.requireNonNull(id, "id");
         Objects.requireNonNull(title, "title");

@@ -22,6 +22,7 @@ class QueryAgentPlanValidatorTest {
 
         assertTrue(result.ok());
         assertEquals("report_top_product", result.capability());
+        assertTrue(result.requiresPeriod());
         assertEquals(Map.of("from", "2026-12-24", "to", "2026-12-24",
                 "category", "啤酒", "limit", "5"), result.slots());
     }
@@ -100,7 +101,28 @@ class QueryAgentPlanValidatorTest {
             QueryAgentPlanValidator.Validation result = validator.validate(
                     new QueryAgentDecision("query", capability, null, null, null, null, null, null, null));
             assertFalse(result.ok(), String.valueOf(capability));
-            assertEquals("CAPABILITY_NOT_REGISTERED", result.reasonCode(), String.valueOf(capability));
+        assertEquals("CAPABILITY_NOT_REGISTERED", result.reasonCode(), String.valueOf(capability));
         }
+    }
+
+    @Test
+    void periodMetadataAndUtteranceDetectionPreventASilentTodayDefault() {
+        QueryAgentPlanValidator.Validation ranking = validator.validate(
+                new QueryAgentDecision("query", "report_top_product_revenue",
+                        null, null, null, null, null, "5", null));
+        assertTrue(ranking.ok());
+        assertTrue(ranking.requiresPeriod());
+        assertFalse(QueryAgentPlanValidator.mentionsPeriod("按销售额排前五的商品是什么？", ranking.slots()));
+        assertTrue(QueryAgentPlanValidator.mentionsPeriod("本月销售额最高的五个商品是什么？", ranking.slots()));
+        assertTrue(QueryAgentPlanValidator.mentionsPeriod("Which products had the highest revenue yesterday?", ranking.slots()));
+        assertTrue(QueryAgentPlanValidator.mentionsPeriod("最近30天销量最高的商品", ranking.slots()));
+        assertTrue(QueryAgentPlanValidator.mentionsPeriod(
+                "按销售额排前五", Map.of("from", "2026-12-24")));
+
+        QueryAgentPlanValidator.Validation stock = validator.validate(
+                new QueryAgentDecision("query", "report_stock", null, null,
+                        null, "Peroni", null, null, null));
+        assertTrue(stock.ok());
+        assertFalse(stock.requiresPeriod());
     }
 }

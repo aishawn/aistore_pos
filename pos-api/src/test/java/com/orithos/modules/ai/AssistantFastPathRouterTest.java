@@ -1134,4 +1134,17 @@ class AssistantFastPathRouterTest {
         assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("昨天毛利多少？").intent());
         assertNull(AssistantFastPathRouter.maybeMatch("Which product had the highest profit yesterday?"));
     }
+
+    @Test
+    void unsupportedDimensionRevenueRankingDoesNotTakeTheStorewideSalesShortcut() {
+        for (String question : new String[]{
+                "本月销售额最高的品类是哪个？",
+                "Which category had the highest sales revenue this month?",
+                "本月销售额最高的员工是谁？"
+        }) {
+            AssistantFastPathRouter.Match match = AssistantFastPathRouter.maybeMatch(question);
+            assertTrue(match == null || !"report_sales".equals(match.intent()), question + " => " + match);
+        }
+        assertEquals("report_sales", AssistantFastPathRouter.maybeMatch("本月销售额是多少？").intent());
+    }
 }

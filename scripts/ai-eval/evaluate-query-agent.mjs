@@ -121,7 +121,7 @@ await runCase("QA-04", "missing-period", "按销售额排前五的商品是什�
     { intent: d.intent, fastPathId: d.fastPathId, answer: d.answer });
 });
 
-await runCase("QA-05", "stock-value", "库存资金占用最高的五个商品是什么？", (r, c) => {
+await runCase("QA-05", "stock-value", "库存资金占用最高的商品有哪些？", (r, c) => {
   const d = r.data ?? {};
   c("stock value is answered as report_stock_value", d.intent === "report_stock_value"
     && d.fastPathId !== "unsupported_max_stock" && d.fastPathId !== "query_agent_unsupported",

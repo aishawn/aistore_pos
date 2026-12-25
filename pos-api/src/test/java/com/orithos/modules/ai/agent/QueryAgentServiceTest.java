@@ -125,6 +125,24 @@ class QueryAgentServiceTest {
     }
 
     @Test
+    void missingPeriodIsClarifiedEvenWhenTheModelProposesAReport() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_top_product_revenue",
+                        null, null, null, null, null, "5", null)));
+
+        QueryAgentOutcome outcome = service.evaluate("按销售额排前五的商品是什么？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.CLARIFY, outcome.status());
+        assertEquals("time", outcome.reasonCode());
+        assertTrue(outcome.message().contains("时间段"));
+        assertTrue(outcome.slots().isEmpty());
+
+        QueryAgentOutcome explicit = service.evaluate("昨天按销售额排前五的商品是什么？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.PLAN, explicit.status());
+        assertEquals("report_top_product_revenue", explicit.intent());
+    }
+
+    @Test
     void modelCannotSmuggleAnUnregisteredCapabilityThroughTheDecision() {
         when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "customer.phone", null, null,

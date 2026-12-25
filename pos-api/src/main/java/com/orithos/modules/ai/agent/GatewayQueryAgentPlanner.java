@@ -35,6 +35,12 @@ public class GatewayQueryAgentPlanner implements QueryAgentPlanner {
             可用能力（capability id、用途、允许字段、不能用于什么）：
             %s
 
+            常见边界提示：
+            - 库存资金占用、库存价值、占用现金/成本最多的库存 → report_stock_value（固定最多展示前 8 个；
+              用户指定前 N 名数量时不要猜，按规则说明不支持自定义数量）。
+            - 品类销售额排行、员工/供应商/品牌/客户排行、毛利排行、预测、原因分析等没有在上方注册 → unsupported。
+            - “按销售额排前五的商品”如果没有说任何时间段 → clarify，missing=time。
+
             输出格式（字段必须全部出现，不需要的填 null）：
             {"decision":"query|clarify|unsupported|not_applicable","capability":null,"from":null,"to":null,
              "category":null,"query":null,"days":null,"limit":null,"missing":null}

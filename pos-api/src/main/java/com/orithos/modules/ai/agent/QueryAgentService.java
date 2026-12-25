@@ -61,6 +61,14 @@ public class QueryAgentService {
         if ("query".equals(action)) {
             QueryAgentPlanValidator.Validation validation = validator.validate(decision);
             if (validation.ok()) {
+                if (validation.requiresPeriod()
+                        && !QueryAgentPlanValidator.mentionsPeriod(question, validation.slots())) {
+                    // The model tends to choose a report and let the resolver default
+                    // to today when no period was given. That produces a confident
+                    // "no sales today" answer to a different question. Enforce the
+                    // capability metadata here, after the model, not only in a prompt.
+                    return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time");
+                }
                 return QueryAgentOutcome.plan(validation.capability(), validation.slots());
             }
             if (!validation.missing().isBlank()) {
