@@ -1,0 +1,201 @@
+package com.orithos.modules.ai.node;
+
+import com.alibaba.cloud.ai.graph.OverAllState;
+import com.orithos.modules.ai.AiProperties;
+import com.orithos.modules.ai.agent.QueryAgentOutcome;
+import com.orithos.modules.ai.agent.QueryAgentService;
+import com.orithos.modules.ai.configstore.AiIntent;
+import com.orithos.modules.ai.configstore.IntentConfigService;
+import com.orithos.modules.ai.configstore.IntentSanitizeService;
+import com.orithos.modules.ai.gateway.AiGateway;
+import com.orithos.modules.ai.gateway.AiTenantContext;
+import com.orithos.modules.ai.routing.FastIntentRouter;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.client.ChatClient;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class ClassifyQueryNodeQueryAgentTest {
+    private static final String QUESTION = "昨天哪款啤酒卖爆了？";
+
+    @Test
+    void plannerCanCorrectALegacySemanticTemplateChoice() {
+        Harness h = new Harness();
+        when(h.fast.classify(any(), eq(QUESTION), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("report_top_product_revenue")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product_revenue", "Revenue ranking",
+                Map.of("category", "啤酒", "limit", "10"), "", "", "", ""));
+        when(h.agent.isEnabled()).thenReturn(true);
+        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class)))
+                .thenReturn(QueryAgentOutcome.plan("report_top_category",
+                        Map.of("from", "2026-12-24", "to", "2026-12-24")));
+
+        Map<String, Object> result = h.node.apply(state(QUESTION));
+
+        assertEquals("report_top_category", result.get("intent"));
+        assertEquals("query_agent", result.get("fast_path_id"));
+        assertEquals("query_agent", result.get("route_source"));
+        assertEquals(Map.of("from", "2026-12-24", "to", "2026-12-24"), result.get("slots"));
+        assertEquals("", result.get("ui_route"));
+        verify(h.agent).evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class));
+        verifyNoInteractions(h.chatClient, h.gateway);
+    }
+
+    @Test
+    void notApplicableLeavesTheLegacySemanticResultUntouched() {
+        Harness h = new Harness();
+        when(h.fast.classify(any(), eq(QUESTION), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("report_top_product")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product", "Product ranking",
+                Map.of("category", "啤酒", "limit", "1"), "", "", "", ""));
+        when(h.agent.isEnabled()).thenReturn(true);
+        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class)))
+                .thenReturn(QueryAgentOutcome.notApplicable());
+
+        Map<String, Object> result = h.node.apply(state(QUESTION));
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        assertEquals("llm", result.get("route_source"));
+        assertEquals("", result.get("ui_route"));
+    }
+
+    @Test
+    void unsupportedOutcomeIsRenderedAsDeterministicQaWithNoRouteOrReportSlots() {
+        Harness h = new Harness();
+        String question = "哪个供应商供货最多？";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("report_adhoc")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_adhoc", "Adhoc", Map.of("route", "/admin"), "", "", "", ""));
+        when(h.agent.isEnabled()).thenReturn(true);
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class)))
+                .thenReturn(QueryAgentOutcome.unsupported(
+                        "这个分析目前不在受支持的只读报表能力中。", "CAPABILITY_NOT_REGISTERED"));
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("query_agent_unsupported", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertEquals(Map.of(), result.get("slots"));
+        assertEquals("", result.get("ui_route"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("不在受支持"));
+    }
+
+    @Test
+    void disabledAgentNeverAddsAPlannerCall() {
+        Harness h = new Harness();
+        when(h.fast.classify(any(), eq(QUESTION), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("report_top_product")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product", "Product ranking", Map.of("limit", "1"), "", "", "", ""));
+        when(h.agent.isEnabled()).thenReturn(false);
+
+        Map<String, Object> result = h.node.apply(state(QUESTION));
+
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any());
+    }
+
+    @Test
+    void outOfStockQuestionIsNotSwallowedByTheCatalogueCountFastPath() {
+        Harness h = new Harness();
+        String question = "现在有多少种商品没库存？";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("product_count")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "product_count", "Product count", Map.of(), "", "", "", ""));
+        when(h.agent.isEnabled()).thenReturn(true);
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class)))
+                .thenReturn(QueryAgentOutcome.unsupported("该库存口径不在受支持能力中。", "CAPABILITY_NOT_REGISTERED"));
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("query_agent_unsupported", result.get("fast_path_id"));
+        assertEquals("", result.get("ui_route"));
+        assertTrue(result.get("intent_summary").toString().contains("不在受支持"));
+    }
+
+    @Test
+    void customerContactRequestStaysInTheDeterministicPrivacyGateWithoutCallingTheAgent() {
+        Harness h = new Harness();
+        String question = "最近购买最多的用户的手机号";
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("unknown", result.get("intent"));
+        assertEquals("restricted_request", result.get("fast_path_id"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("不会列出"));
+        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any());
+        verifyNoInteractions(h.fast, h.chatClient, h.gateway);
+    }
+
+    private static class Harness {
+        final ChatClient chatClient = mock(ChatClient.class);
+        final IntentConfigService config = mock(IntentConfigService.class);
+        final IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        final AiProperties properties = mock(AiProperties.class);
+        final AiGateway gateway = mock(AiGateway.class);
+        final FastIntentRouter fast = mock(FastIntentRouter.class);
+        final QueryAgentService agent = mock(QueryAgentService.class);
+        final ClassifyQueryNode node;
+
+        Harness() {
+            when(fast.isConfigured()).thenReturn(true);
+            node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                    null, null, null, null, null, gateway, fast, agent);
+        }
+    }
+
+    private static OverAllState state(String question) {
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of(question));
+        when(state.value("vendor_id", Number.class)).thenReturn(Optional.of(55L));
+        when(state.value("user_id", Number.class)).thenReturn(Optional.of(1L));
+        when(state.value("outlet_id", Number.class)).thenReturn(Optional.of(87L));
+        return state;
+    }
+
+    private static IntentSanitizeService.RawIntent raw(String intent) {
+        return new IntentSanitizeService.RawIntent(intent, null, null, null, null, null, null,
+                null, null, null, null, null, null, "1");
+    }
+
+    private static IntentConfigService.Snapshot snapshot() {
+        List<AiIntent> intents = List.of(intent("report_top_product"), intent("report_top_product_revenue"),
+                intent("report_top_category"), intent("report_adhoc"), intent("unknown"));
+        Map<String, AiIntent> byCode = new java.util.LinkedHashMap<>();
+        for (AiIntent intent : intents) byCode.put(intent.getCode(), intent);
+        return new IntentConfigService.Snapshot(true, intents, byCode, List.of(), Map.of(), Map.of(), Map.of(), List.of());
+    }
+
+    private static AiIntent intent(String code) {
+        AiIntent intent = new AiIntent();
+        intent.setCode(code);
+        intent.setName(code);
+        intent.setEnabled(true);
+        return intent;
+    }
+}

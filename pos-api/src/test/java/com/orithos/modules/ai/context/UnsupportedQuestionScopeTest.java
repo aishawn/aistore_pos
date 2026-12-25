@@ -47,6 +47,9 @@ class UnsupportedQuestionScopeTest {
                 "连续30天没有销售的商品有哪些？",
                 "未来7天哪些商品可能缺货？",
                 "今天库存总额是多少？",
+                "库存资金占用最高的五个商品是什么？",
+                "Which products have the highest inventory value?",
+                "How much cash is tied up in inventory?",
                 "Which products sold best yesterday?",
                 "Which products may stock out in the next 7 days?"
         }) {

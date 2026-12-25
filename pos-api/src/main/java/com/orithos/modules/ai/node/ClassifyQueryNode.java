@@ -9,6 +9,8 @@ import com.orithos.modules.ai.AssistantFastPathRouter;
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.AssistantTenantContext;
 import com.orithos.modules.ai.WorkflowRouteRouter;
+import com.orithos.modules.ai.agent.QueryAgentOutcome;
+import com.orithos.modules.ai.agent.QueryAgentService;
 import com.orithos.modules.ai.configstore.AiIntent;
 import com.orithos.modules.ai.configstore.AiSlot;
 import com.orithos.modules.ai.configstore.IntentConfigService;
@@ -80,6 +82,7 @@ public class ClassifyQueryNode implements NodeAction {
     private final ObjectProvider<GroceryChatBrief> groceryChatBrief;
     private final AiGateway aiGateway;
     private final FastIntentRouter fastIntentRouter;
+    private final QueryAgentService queryAgentService;
 
     public ClassifyQueryNode(ChatClient chatClient,
                              IntentConfigService configService,
@@ -134,6 +137,22 @@ public class ClassifyQueryNode implements NodeAction {
                              ObjectProvider<GroceryChatBrief> groceryChatBrief,
                              AiGateway aiGateway,
                              FastIntentRouter fastIntentRouter) {
+        this(chatClient, configService, sanitizeService, properties, reportQueryService, sommelierChatBrief,
+                replenishmentChatBrief, pricingChatBrief, groceryChatBrief, aiGateway, fastIntentRouter, null);
+    }
+
+    public ClassifyQueryNode(ChatClient chatClient,
+                             IntentConfigService configService,
+                             IntentSanitizeService sanitizeService,
+                             AiProperties properties,
+                             NativeAiReportQueryService reportQueryService,
+                             ObjectProvider<SommelierChatBrief> sommelierChatBrief,
+                             ObjectProvider<ReplenishmentChatBrief> replenishmentChatBrief,
+                             ObjectProvider<PricingChatBrief> pricingChatBrief,
+                             ObjectProvider<GroceryChatBrief> groceryChatBrief,
+                             AiGateway aiGateway,
+                             FastIntentRouter fastIntentRouter,
+                             QueryAgentService queryAgentService) {
         this.chatClient = chatClient;
         this.configService = configService;
         this.sanitizeService = sanitizeService;
@@ -145,6 +164,7 @@ public class ClassifyQueryNode implements NodeAction {
         this.groceryChatBrief = groceryChatBrief;
         this.aiGateway = aiGateway;
         this.fastIntentRouter = fastIntentRouter;
+        this.queryAgentService = queryAgentService;
     }
 
     public ClassifyQueryNode(ChatClient chatClient,
@@ -167,6 +187,7 @@ public class ClassifyQueryNode implements NodeAction {
         this.groceryChatBrief = groceryChatBrief;
         this.aiGateway = null;
         this.fastIntentRouter = null;
+        this.queryAgentService = null;
     }
 
     @Override
@@ -533,6 +554,18 @@ public class ClassifyQueryNode implements NodeAction {
             }
         }
         SanitizedIntent result = sanitizeService.sanitize(raw);
+        if (queryAgentService != null && queryAgentService.isEnabled()
+                && shouldConsultQueryAgent(result.intent())) {
+            // The legacy semantic route is only a hint. For every model-selected
+            // analytics/report/fallback result, give the bounded planner one
+            // chance to choose a typed registered capability or an explicit
+            // clarification/unsupported outcome. It cannot execute a query,
+            // write data or open a UI route here.
+            QueryAgentOutcome agentOutcome = queryAgentService.evaluate(
+                    question, lastIntent, lastSlots, tenantContext(state));
+            Map<String, Object> agentResult = queryAgentResult(agentOutcome, question);
+            if (agentResult != null) return agentResult;
+        }
         if (isUnverifiedCustomerLookup(result)) {
             // The model may nominate a conceptual intent, not open an executable
             // navigation. Every explicit customer lookup returned through
@@ -614,6 +647,37 @@ public class ClassifyQueryNode implements NodeAction {
         out.put("route_source", "llm");
         out.put("llm_fallback", true);
         return out;
+    }
+
+    /**
+     * Model-selected analytics and fallback labels are reconsidered by the
+     * registry-backed planner. A result from the planner that is NOT_APPLICABLE
+     * returns null so the existing path remains exactly as before.
+     */
+    private static boolean shouldConsultQueryAgent(String intent) {
+        if (intent == null || intent.isBlank()) return false;
+        return ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)
+                || Set.of("report_adhoc", "qa", "unknown", "product_count",
+                        "search_customer", "search_product").contains(intent);
+    }
+
+    private static Map<String, Object> queryAgentResult(QueryAgentOutcome outcome, String question) {
+        if (outcome == null || outcome.status() == QueryAgentOutcome.Status.NOT_APPLICABLE) return null;
+        if (outcome.status() == QueryAgentOutcome.Status.PLAN) {
+            Map<String, Object> planned = shortcutResult(
+                    outcome.intent(), "",
+                    outcome.slots(), "", "", "", "");
+            planned.put("fast_path_id", "query_agent");
+            planned.put("route_source", "query_agent");
+            planned.put("llm_fallback", true);
+            return planned;
+        }
+        Map<String, Object> guarded = shortcutResult(
+                "qa", outcome.message(), Map.of(), "", "", "", "");
+        guarded.put("fast_path_id", outcome.status() == QueryAgentOutcome.Status.CLARIFY
+                ? "query_agent_clarify" : "query_agent_unsupported");
+        guarded.put("llm_fallback", true);
+        return guarded;
     }
 
     /**
@@ -1341,6 +1405,13 @@ public class ClassifyQueryNode implements NodeAction {
         // metric, not the number of sellable catalogue products. The old broad
         // "有多少…商品" pattern swallowed it before the stock report could run.
         if (question.matches("(?is).*(?:负库存|库存(?:是|为)?负数|库存小于零|negative\\s+(?:stock|inventory)|stock\\s+is\\s+negative).*")) {
+            return false;
+        }
+        // Out-of-stock / zero-stock product counts are not the catalogue size
+        // either. report_stock_summary only reports negative stock, so let the
+        // registry-backed path decide and refuse/clarify rather than returning
+        // the total number of sellable products as if it were the answer.
+        if (question.matches("(?is).*(?:没库存|没有库存|零库存|无库存|缺货|售罄|out\\s+of\\s+stock|zero\\s+stock|no\\s+stock|stock\\s*out|stockout).*")) {
             return false;
         }
         String q = question.trim().toLowerCase(Locale.ROOT)

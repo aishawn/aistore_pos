@@ -29,6 +29,17 @@ public final class UnsupportedQuestionScope {
                     + "|.*(?:库存|存货).{0,6}(?:最多|最高|最大).{0,6}(?:商品|产品).*"
                     + "|.*\\b(?:which|what)\\b.{0,20}\\b(?:products?|items?|skus?)\\b.{0,20}\\b(?:most|highest)\\b.{0,16}\\b(?:stock|inventory)\\b.*"
                     + "|.*\\b(?:most|highest)\\s+(?:stock|inventory)\\b.{0,16}\\b(?:products?|items?|skus?)\\b.*");
+    /**
+     * “库存资金占用/库存价值” is a supported report_stock_value question,
+     * not an unsupported “which product has the most units” question.  The
+     * MAX_STOCK pattern sees both 库存 and 最高; exclude questions that ask for
+     * a monetary/value measure before treating them as unit-max questions.
+     */
+    private static final Pattern STOCK_VALUE_TERMS = Pattern.compile(
+            "(?is).*(?:资金占用|占用资金|库存(?:总)?价值|存货(?:总)?价值|库存(?:总)?金额|库存成本|库存估值"
+                    + "|\\binventory\\s+value\\b|\\bstock\\s+value\\b|\\b(?:tie|ties|tied)\\s+up\\b"
+                    + "|\\b(?:cash|capital|money)\\b.{0,20}\\b(?:inventory|stock)\\b"
+                    + "|\\b(?:inventory|stock)\\b.{0,20}\\b(?:cash|capital|money)\\b).*");
 
     private UnsupportedQuestionScope() {}
 
@@ -37,7 +48,9 @@ public final class UnsupportedQuestionScope {
         if (FORECAST_ZH.matcher(question).find()) return Kind.FORECAST;
         if (BRAND_RANKING.matcher(question).find()) return Kind.BRAND_RANKING;
         if (BOTTOM_RANKING.matcher(question).find()) return Kind.BOTTOM_RANKING;
-        if (MAX_STOCK.matcher(question).find()) return Kind.MAX_STOCK;
+        if (MAX_STOCK.matcher(question).find() && !STOCK_VALUE_TERMS.matcher(question).matches()) {
+            return Kind.MAX_STOCK;
+        }
         return null;
     }
 

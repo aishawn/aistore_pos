@@ -1,0 +1,140 @@
+package com.orithos.modules.ai.agent;
+
+import com.orithos.modules.ai.AssistantResponseLanguage;
+import com.orithos.modules.ai.gateway.AiTenantContext;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+class QueryAgentServiceTest {
+    private final QueryAgentProperties properties = new QueryAgentProperties();
+    private final QueryAgentPlanner planner = mock(QueryAgentPlanner.class);
+    private final QueryAgentPlanValidator validator =
+            new QueryAgentPlanValidator(new CapabilityRegistry());
+    private final QueryAgentService service = new QueryAgentService(properties, planner, validator);
+    private final AiTenantContext tenant = new AiTenantContext(55L, 87L, 1L, "test");
+
+    @BeforeEach
+    void bindAutoLanguage() {
+        AssistantResponseLanguage.bind("auto");
+        properties.setEnabled(true);
+    }
+
+    @AfterEach
+    void clearLanguage() {
+        AssistantResponseLanguage.clear();
+    }
+
+    @Test
+    void disabledAgentNeverCallsThePlanner() {
+        properties.setEnabled(false);
+
+        QueryAgentOutcome outcome = service.evaluate("昨天哪款啤酒卖得最好？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE, outcome.status());
+        verifyNoInteractions(planner);
+    }
+
+    @Test
+    void validProposalBecomesAWhitelistedReportPlan() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_top_product", "2026-12-24", "2026-12-24",
+                        "啤酒", null, null, "5", null)));
+
+        QueryAgentOutcome outcome = service.evaluate("昨天前五的啤酒是什么？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
+        assertEquals("report_top_product", outcome.intent());
+        assertEquals(Map.of("from", "2026-12-24", "to", "2026-12-24",
+                "category", "啤酒", "limit", "5"), outcome.slots());
+        assertTrue(outcome.message().isBlank());
+    }
+
+    @Test
+    void modelUnsupportedAndValidatorUnsupportedBothStayNumericFree() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant)))
+                .thenReturn(Optional.of(new QueryAgentDecision(
+                        "unsupported", null, null, null, null, null, null, null, null)));
+
+        QueryAgentOutcome unsupported = service.evaluate("哪个员工卖得最多？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, unsupported.status());
+        assertEquals("CAPABILITY_NOT_REGISTERED", unsupported.reasonCode());
+        assertTrue(unsupported.message().contains("不会改用其他指标"));
+        assertTrue(unsupported.slots().isEmpty());
+
+        when(planner.plan(anyString(), any(), any(), eq(tenant)))
+                .thenReturn(Optional.of(new QueryAgentDecision(
+                        "query", "report_aov", "2026-12-24", "2026-12-24",
+                        "啤酒", null, null, null, null)));
+        QueryAgentOutcome droppedFilter = service.evaluate("啤酒的平均客单价", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, droppedFilter.status());
+        assertEquals("FILTER_NOT_SUPPORTED", droppedFilter.reasonCode());
+        assertTrue(droppedFilter.message().contains("不会去掉条件"));
+    }
+
+    @Test
+    void missingProductOrAmbiguousDateBecomesLocalizedClarification() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_stock", null, null,
+                        null, null, null, null, null)));
+        QueryAgentOutcome product = service.evaluate("库存还有多少？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.CLARIFY, product.status());
+        assertEquals("product", product.reasonCode());
+        assertTrue(product.message().contains("商品名称"));
+
+        QueryAgentOutcome english = service.evaluate("How much stock is left?", "", Map.of(), tenant);
+        assertTrue(english.message().contains("product name"));
+
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("clarify", null, null, null,
+                        null, null, null, null, "time")));
+        QueryAgentOutcome time = service.evaluate("查一下销售", "", Map.of(), tenant);
+        assertEquals("time", time.reasonCode());
+        assertTrue(time.message().contains("时间段"));
+    }
+
+    @Test
+    void notApplicableAndPlannerFailureLeaveTheOldPathUntouched() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("not_applicable", null, null, null,
+                        null, null, null, null, null)));
+        assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE,
+                service.evaluate("打开库存页面", "", Map.of(), tenant).status());
+
+        when(planner.plan(anyString(), any(), any(), eq(tenant)))
+                .thenThrow(new IllegalStateException("provider down"));
+        QueryAgentOutcome failed = service.evaluate("今天销售额多少？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE, failed.status());
+        assertTrue(failed.slots().isEmpty());
+    }
+
+    @Test
+    void modelCannotSmuggleAnUnregisteredCapabilityThroughTheDecision() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant))).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "customer.phone", null, null,
+                        null, null, null, null, null)));
+
+        QueryAgentOutcome outcome = service.evaluate("用户手机号", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, outcome.status());
+        assertEquals("CAPABILITY_NOT_REGISTERED", outcome.reasonCode());
+        verify(planner).plan(anyString(), any(), any(), eq(tenant));
+        assertFalse(outcome.slots().containsKey("query"));
+    }
+}

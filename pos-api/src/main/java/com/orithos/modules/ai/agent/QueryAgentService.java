@@ -1,0 +1,127 @@
+package com.orithos.modules.ai.agent;
+
+import com.orithos.modules.ai.AssistantResponseLanguage;
+import com.orithos.modules.ai.gateway.AiTenantContext;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * Bounded read-only query-agent entry point.
+ *
+ * <p>This class decides the user-visible outcome of one planning attempt:
+ * a validated report plan, a clarification, an unsupported boundary, or
+ * not-applicable. It does not execute SQL or mutate any state. The caller
+ * hands a PLAN back to the existing report graph, which remains the only
+ * component that reads report numbers.</p>
+ */
+@Service
+public class QueryAgentService {
+    private static final Logger log = LoggerFactory.getLogger(QueryAgentService.class);
+
+    private final QueryAgentProperties properties;
+    private final QueryAgentPlanner planner;
+    private final QueryAgentPlanValidator validator;
+
+    public QueryAgentService(QueryAgentProperties properties,
+                             QueryAgentPlanner planner,
+                             QueryAgentPlanValidator validator) {
+        this.properties = properties;
+        this.planner = planner;
+        this.validator = validator;
+    }
+
+    public boolean isEnabled() {
+        return properties.isEnabled();
+    }
+
+    public QueryAgentOutcome evaluate(String question, String lastIntent,
+                                      Map<String, String> lastSlots, AiTenantContext tenant) {
+        if (!properties.isEnabled() || tenant == null || question == null || question.isBlank()) {
+            return QueryAgentOutcome.notApplicable();
+        }
+
+        Optional<QueryAgentDecision> proposal;
+        try {
+            proposal = planner.plan(question, lastIntent, lastSlots, tenant);
+        } catch (RuntimeException failure) {
+            log.warn("Query agent planning failed type={}", failure.getClass().getSimpleName());
+            return QueryAgentOutcome.notApplicable();
+        }
+        if (proposal == null || proposal.isEmpty() || proposal.get() == null) {
+            return QueryAgentOutcome.notApplicable();
+        }
+
+        QueryAgentDecision decision = proposal.get();
+        String action = lower(decision.decision());
+        if ("query".equals(action)) {
+            QueryAgentPlanValidator.Validation validation = validator.validate(decision);
+            if (validation.ok()) {
+                return QueryAgentOutcome.plan(validation.capability(), validation.slots());
+            }
+            if (!validation.missing().isBlank()) {
+                return QueryAgentOutcome.clarify(clarificationMessage(question, validation.missing()),
+                        validation.missing());
+            }
+            return QueryAgentOutcome.unsupported(unsupportedMessage(question, validation.reasonCode()),
+                    validation.reasonCode());
+        }
+        if ("clarify".equals(action)) {
+            String missing = normalizeMissing(decision.missing());
+            return QueryAgentOutcome.clarify(clarificationMessage(question, missing), missing);
+        }
+        if ("unsupported".equals(action)) {
+            return QueryAgentOutcome.unsupported(unsupportedMessage(question, "CAPABILITY_NOT_REGISTERED"),
+                    "CAPABILITY_NOT_REGISTERED");
+        }
+        // "not_applicable" and any unknown planned action must never be
+        // executed. The caller keeps the pre-existing path.
+        return QueryAgentOutcome.notApplicable();
+    }
+
+    static String clarificationMessage(String question, String missing) {
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
+        return switch (normalizeMissing(missing)) {
+            case "product" -> chinese
+                    ? "要查哪个商品？请告诉我商品名称或条码。"
+                    : "Which product do you mean? Give me the product name or barcode.";
+            case "time" -> chinese
+                    ? "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+                    : "Which time period do you mean? For example today, yesterday or specific dates.";
+            case "category" -> chinese
+                    ? "要查哪个品类？"
+                    : "Which category do you mean?";
+            default -> chinese
+                    ? "我还需要更具体的信息才能查询。请补充要查的商品、时间范围或筛选条件。"
+                    : "I need one more detail before I can query: the product, time period, or filter.";
+        };
+    }
+
+    static String unsupportedMessage(String question, String reasonCode) {
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
+        if ("FILTER_NOT_SUPPORTED".equals(reasonCode)) {
+            return chinese
+                    ? "这个报表不支持你提到的筛选条件；我不会去掉条件后用其他范围的数据回答。请换一个查询条件或查看对应报表。"
+                    : "That report does not support the filter you asked for. I will not remove the filter and answer with a different scope; try another query or open the relevant report.";
+        }
+        return chinese
+                ? "这个分析目前不在受支持的只读报表能力中，我不会改用其他指标或排行榜来代替。可以继续查销售额、销量、平均客单价、商品排行、库存或滞销。"
+                : "That analysis is not in the supported read-only report capabilities, and I will not substitute another metric or ranking. I can still answer sales, units, average ticket, product rankings, stock or dead-stock questions.";
+    }
+
+    private static String normalizeMissing(String missing) {
+        String value = lower(missing);
+        return switch (value) {
+            case "product", "time", "category" -> value;
+            default -> "general";
+        };
+    }
+
+    private static String lower(String value) {
+        return value == null ? "" : value.trim().toLowerCase(Locale.ROOT);
+    }
+}

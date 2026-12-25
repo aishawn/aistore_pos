@@ -1,0 +1,136 @@
+package com.orithos.modules.ai.agent;
+
+import com.orithos.modules.ai.report.ReportTemplateRegistry;
+import org.springframework.stereotype.Component;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+/**
+ * Code-first capability catalogue for the read-only query agent.
+ *
+ * <p>Ids deliberately match the existing report template intents. The
+ * registry adds the missing semantics, argument limits and "not for"
+ * boundaries without moving any report SQL or changing any metric
+ * definition. A future capability is added here and backed by an existing
+ * deterministic handler; prompt text alone never makes something supported.
+ * </p>
+ */
+@Component
+public class CapabilityRegistry {
+    private final List<CapabilityDefinition> definitions;
+    private final Map<String, CapabilityDefinition> byId;
+
+    public CapabilityRegistry() {
+        this(defaultDefinitions());
+    }
+
+    public CapabilityRegistry(List<CapabilityDefinition> definitions) {
+        if (definitions == null || definitions.isEmpty()) {
+            throw new IllegalArgumentException("at least one capability is required");
+        }
+        Map<String, CapabilityDefinition> map = new LinkedHashMap<>();
+        for (CapabilityDefinition definition : definitions) {
+            if (map.putIfAbsent(definition.id(), definition) != null) {
+                throw new IllegalArgumentException("duplicate capability id: " + definition.id());
+            }
+            if (!ReportTemplateRegistry.TEMPLATE_INTENTS.contains(definition.id())) {
+                throw new IllegalArgumentException("capability has no report template handler: " + definition.id());
+            }
+        }
+        this.definitions = List.copyOf(map.values());
+        this.byId = Map.copyOf(map);
+    }
+
+    public List<CapabilityDefinition> definitions() {
+        return definitions;
+    }
+
+    public List<CapabilityDefinition> agentCapabilities() {
+        return definitions.stream().filter(CapabilityDefinition::agentExposed).toList();
+    }
+
+    public Optional<CapabilityDefinition> find(String id) {
+        return id == null ? Optional.empty() : Optional.ofNullable(byId.get(id.trim().toLowerCase()));
+    }
+
+    /**
+     * Compact capability manifest for the planner. Keep "not for" in the
+     * manifest: adjacent report names (units vs revenue, product vs category)
+     * are the exact places where a forced-fit error is most likely.
+     */
+    public String promptManifest() {
+        return agentCapabilities().stream()
+                .map(this::manifestLine)
+                .collect(Collectors.joining("\n"));
+    }
+
+    private String manifestLine(CapabilityDefinition capability) {
+        String fields = capability.allowedSlots().isEmpty()
+                ? "无参数"
+                : capability.allowedSlots().stream().sorted().collect(Collectors.joining(","));
+        String limit = capability.maxLimit() == null ? "" : "；limit 上限 " + capability.maxLimit();
+        return "- " + capability.id() + "：" + capability.description()
+                + " 允许字段={" + fields + "}" + limit
+                + "。不用于：" + capability.notFor();
+    }
+
+    private static List<CapabilityDefinition> defaultDefinitions() {
+        return List.of(
+                new CapabilityDefinition(
+                        "report_sales", "销售额汇总",
+                        "按期间汇总销售额/营业额（金额，含 GST）。",
+                        "不是销量件数、平均客单价、订单笔数，也不是商品/品类/员工/客户/供应商排行或利润。",
+                        Set.of("from", "to", "category"), Set.of(), null, true),
+                new CapabilityDefinition(
+                        "report_qty", "售出件数",
+                        "按期间统计已售件数，可按品类或单个商品名称过滤。",
+                        "不是销售额、客单价、购买人数或任何排行。",
+                        Set.of("from", "to", "category", "query"), Set.of(), null, true),
+                new CapabilityDefinition(
+                        "report_aov", "平均客单价",
+                        "按期间计算平均客单价和销售交易笔数。",
+                        "不是销售额、销量或排行。",
+                        Set.of("from", "to"), Set.of(), null, true),
+                new CapabilityDefinition(
+                        "report_top_product", "商品销量排行",
+                        "按售出件数从高到低给商品排名，可按品类过滤；默认 10、最多 50。",
+                        "不是按销售额排名，也不是品类、滞销、库存、员工、客户或品牌排行。",
+                        Set.of("from", "to", "category", "limit"), Set.of(), 50, true),
+                new CapabilityDefinition(
+                        "report_top_product_revenue", "商品销售额排行",
+                        "按销售额（金额）从高到低给商品排名，可按品类过滤；默认 10、最多 50。",
+                        "不是按售出件数排名，也不是品类、库存、员工、客户或品牌排行。",
+                        Set.of("from", "to", "category", "limit"), Set.of(), 50, true),
+                new CapabilityDefinition(
+                        "report_top_category", "品类销量排行",
+                        "按售出件数从高到低给商品品类排名。",
+                        "不是单个商品排名，也不能按客户、员工、品牌或供应商排行。",
+                        Set.of("from", "to"), Set.of(), null, true),
+                new CapabilityDefinition(
+                        "report_stock", "单品当前库存",
+                        "查询一个具体商品的当前库存数量；必须提供商品名称或 SKU。",
+                        "不是全店/品类库存汇总、库存价值或库存最多排行。",
+                        Set.of("query"), Set.of("query"), null, true),
+                new CapabilityDefinition(
+                        "report_stock_summary", "全店库存概况",
+                        "当前门店正库存总件数和负库存商品数量。",
+                        "不是单个商品库存、零库存或缺货商品数、库存金额或商品目录总数。",
+                        Set.of(), Set.of(), null, true),
+                new CapabilityDefinition(
+                        "report_dead_stock", "滞销商品",
+                        "找出有库存但指定回溯窗口内没有销售的商品；默认 30 天，可按品类过滤。",
+                        "不是销量最低或卖得最差的排行，也不是库存金额。",
+                        Set.of("days", "category", "from", "to"), Set.of(), null, true),
+                new CapabilityDefinition(
+                        "report_stock_value", "库存资金占用",
+                        "按当前库存成本价值查看商品；受成本覆盖和权限限制。",
+                        "不是库存件数、库存最多排行、销量排行或销售毛利排行。",
+                        Set.of(), Set.of(), null, true)
+        );
+    }
+}

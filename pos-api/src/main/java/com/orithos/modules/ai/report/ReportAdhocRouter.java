@@ -56,6 +56,15 @@ public final class ReportAdhocRouter {
     private static final Pattern TOP_CATEGORY_SALES = Pattern.compile(
             "(?is).*(?:哪类|哪一类|哪个品类|哪些品类|which\s+(?:product\s+)?categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)|top[- ]selling\s+categor(?:y|ies)|best[- ]selling\s+categor(?:y|ies)|categor(?:y|ies).*?(?:sold|sell).*?(?:best|most)).*"
     );
+    /**
+     * The original category phrasing puts “which category” first. “本月销量
+     * 最高的品类是哪个” puts the metric first and was swallowed by the generic
+     * product ranking below. It asks for the same units-by-category report.
+     */
+    private static final Pattern TOP_CATEGORY_UNITS_PHRASE = Pattern.compile(
+            "(?is).*(?:销量|售出件数).{0,10}(?:最高|最多|最好).{0,6}(?:品类|类别|类目|分类).*"
+                    + "|.*(?:品类|类别|类目|分类).{0,8}(?:销量|售出件数).{0,8}(?:最高|最多|最好).*"
+    );
     private static final Pattern TOP_PRODUCT_SALES = Pattern.compile(
             "(?is)(?!.*滞销)(?!.*卖不动)(?!.*慢销)(?!.*(?:最差|卖得最少|销量最低|最不受欢迎|worst|least popular|bottom sellers?))"
                     + "(?!.*(?:员工|收银员|店员|营业员|staff|employee|cashier))"
@@ -86,9 +95,13 @@ public final class ReportAdhocRouter {
      */
     private static final Pattern TOP_PRODUCT_REVENUE = Pattern.compile(
             "(?is)(?!.*(?:利润|毛利|profit|margin|员工|收银员|店员|staff|employee|cashier))"
-                    + "(?!.*(?:哪家|哪个|哪间).{0,4}(?:门店|分店|店铺)).*"
-                    + "(?:(?:销售额|销售收入|营业收入|营收|revenue).{0,20}(?:最高|最多|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|best|highest)"
-                    + ".{0,24}(?:商品|产品|单品|货|酒|啤酒|红酒|零食|饮料|products?|items?|skus?)?"
+            + "(?!.*(?:哪家|哪个|哪间).{0,4}(?:门店|分店|店铺)).*"
+            + "(?:(?:销售额|销售收入|营业收入|营收|revenue).{0,20}(?:最高|最多|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|best|highest)"
+            // “销售额最高的品类” asks for a category aggregate, not a product
+            // aggregate. There is no category-revenue template yet; do not let
+            // the optional product noun below turn it into a product ranking.
+            + "(?!\\s*的?\\s*(?:品类|类别|类目|分类|category|segment))"
+            + ".{0,24}(?:商品|产品|单品|货|酒|啤酒|红酒|零食|饮料|products?|items?|skus?)?"
                     + "|(?:哪款|哪个|哪些|什么).{0,10}(?:商品|产品|单品|货|酒|产品).{0,20}(?:销售额|营业收入|营收|revenue).{0,8}(?:最高|最多|最大|排行|排名)"
                     + "|(?:top|best|highest|most).{0,24}(?:products?|items?|skus?).{0,20}(?:sales|revenue)"
                     + "|(?:which|what)\\s+(?:products?|items?|skus?).{0,40}(?:highest|most|top|best).{0,20}(?:sales|revenue)"
@@ -200,7 +213,8 @@ public final class ReportAdhocRouter {
         if (PRODUCT_PROFIT_RANKING.matcher(q).matches()) {
             return true;
         }
-        if (TOP_CATEGORY_SALES.matcher(q).matches() && !isRawSqlStatement(question)
+        if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
+                && !isRawSqlStatement(question)
                 && !containsSqlMutation(question)) {
             return false;
         }
@@ -287,7 +301,8 @@ public final class ReportAdhocRouter {
             return intent;
         }
         String q = question.toLowerCase(Locale.ROOT);
-        if (TOP_CATEGORY_SALES.matcher(q).matches() && !isRawSqlStatement(question)
+        if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
+                && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {
             return "report_top_category";
         }

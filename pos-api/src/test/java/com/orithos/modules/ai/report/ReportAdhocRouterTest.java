@@ -9,6 +9,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ReportAdhocRouterTest {
 
     @Test
+    void categoryRevenueQuestionIsNotForcedIntoProductRevenueRanking() {
+        assertFalse(ReportAdhocRouter.isProductRevenueRanking("本月销售额最高的品类是哪个？"));
+        assertFalse(ReportAdhocRouter.isProductRevenueRanking("Which category had the highest sales revenue?"));
+        assertTrue(ReportAdhocRouter.isProductRevenueRanking("本月销售额最高的五个商品是什么？"));
+        assertTrue(ReportAdhocRouter.isProductRevenueRanking("Which products had the highest sales revenue this month?"));
+        assertEquals("report_top_category",
+                ReportAdhocRouter.maybeOverride("本月销量最高的品类是哪个？", "report_top_product"));
+        assertEquals("report_top_product",
+                ReportAdhocRouter.maybeOverride("本月销量最高的商品是哪个？", null));
+    }
+
+    @Test
     void ticketCountMapsToAverageTicketTemplate() {
         assertEquals("report_aov",
                 ReportAdhocRouter.maybeOverride("昨天有几笔订单", "report_qty"));
