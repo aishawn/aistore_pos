@@ -149,19 +149,24 @@ classifier 给了 report_aov，但 FillReportSlots 未继承上一轮已解析�
 `source=deterministic`、`llmFallback=false`、reportId 非空；AUD 56.85 / 148 笔与 native
 overview 一致。历史中三份报表都保留正确期间、reportId 和一行 table。
 
-### 未修复观察项：确定性答案不执行跨语言强制切换
+### 后续已修复：确定性答案也执行显式回答语言（2026-12-25 晚）
 
 原文档 AI-18 要求请求携带 `responseLanguage/responseLength`，AI-19 要求中文问题在
-Auto/中文下答中文；本次接口合同全部满足。但额外探索发现：
+Auto/中文下答中文；本轮接口合同全部满足。后续截图复验又发现：
 
 - 英文问题 `Today's sales` + `responseLanguage=zh` 仍返回英文；
 - 中文问题 `今天营业额多少？` + `responseLanguage=en` 仍返回中文；
 - 原因是偏好只进入 LLM response policy，`ReportRespondNode`/向导简报等确定性文本按
   问题语言选择模板。客户端的“Always reply…”提示因此对确定性报表不完全成立。
 
-PDF 未把跨语言强制切换列为通过判据，本次没有为它引入可能改动数字的翻译层；
-建议产品确认是否要求确定性报表也遵守显式语言，再单独实现逐模板本地化。
-Answer length 对 LLM 回答的差异、localStorage 持久化属于 UI/人工检查，本轮没有声称验证。
+这不是 PDF 的最低通过条件，但设置页明确承诺“Always reply…/始终使用简体中文回答”，
+所以已作为后续缺陷修复：显式 `zh/en` 现在覆盖确定性报表、错误、补货/定价/推荐简报、
+快速帮助、导航占位文案，中文问题 + `en` 也返回英文；不引入机器翻译，因此不改变数字或口径。
+修复由 `fefc6d37` 与 `d4134e85` 提交，最终线上验收见
+[AI 回答语言与语义准确度修复](AI_ACCURACY_AND_LANGUAGE_FIX.md)。
+
+`Answer length` 对确定性报表仍是固定格式（该偏好只调节 LLM 自由文本）；localStorage
+持久化属于 UI/人工检查。本轮未声称改变这两项。
 
 ## 4. 最终验证结果
 
