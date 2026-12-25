@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.replenishment;
 
 import com.orithos.modules.ai.AssistantDisplayText;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.config.CorrelationIdContext;
 import org.slf4j.Logger;
@@ -231,7 +232,7 @@ public class ReplenishmentChatBrief {
     }
 
     private static boolean isChinese(String text) {
-        return text != null && text.matches("(?s).*[\\u3400-\\u9fff].*");
+        return AssistantResponseLanguage.isChinese(text);
     }
 
     static boolean isAlcoholScoped(String text) {

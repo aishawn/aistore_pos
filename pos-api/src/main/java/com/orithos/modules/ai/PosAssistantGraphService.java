@@ -80,7 +80,8 @@ public class PosAssistantGraphService {
         // A same-turn pronoun can refer to rows the previous clause would compute. Do not
         // split it into an independent store-wide report; let the deterministic classifier
         // ask for the concrete category/product instead.
-        AssistantQuestionDecomposer.Plan plan = ReportAdhocRouter.needsReferenceClarification(question)
+        AssistantQuestionDecomposer.Plan plan = ReportAdhocRouter.hasTrailingRevenueQualifier(question)
+                || ReportAdhocRouter.needsReferenceClarification(question)
                 ? new AssistantQuestionDecomposer.Plan(List.of(question.trim()), false)
                 : AssistantQuestionDecomposer.plan(question);
         if (!plan.compound()) {
@@ -124,6 +125,7 @@ public class PosAssistantGraphService {
             initialState.put("can_report_cost", tenant.canQueryCost());
         }
 
+        AssistantResponseLanguage.bind(responseLanguage);
         AssistantTenantContext.set(tenant);
         try {
             Flux<NodeOutput> stream = posAssistantGraph.stream(initialState, config);
@@ -155,6 +157,7 @@ public class PosAssistantGraphService {
             ReportTable table = tableFrom(data);
             String answer = stringValue(data, "answer");
             String intent = stringValue(data, "intent");
+            slots = withProductFocus(intent, slots, table);
             String fastPathId = stringValue(data, "fast_path_id");
             String source = stringValue(data, "route_source");
             boolean llmFallback = Boolean.parseBoolean(stringValue(data, "llm_fallback"));
@@ -177,7 +180,7 @@ public class PosAssistantGraphService {
 
             if (appendConversation) {
                 conversationMemory.append(effectiveThreadId, question, intent, answer, slots);
-                conversationMemory.saveLastSlots(effectiveThreadId, intent, slots);
+                conversationMemory.saveLastSlots(effectiveThreadId, resultContinuityIntent(data, intent), slots);
             }
 
             return new AssistantResult(
@@ -201,9 +204,11 @@ public class PosAssistantGraphService {
                     periodTo,
                     timeZone,
                     dataStatus,
-                    List.of()
+                    List.of(),
+                    resultContinuityIntent(data, intent)
             );
         } finally {
+            AssistantResponseLanguage.clear();
             AssistantTenantContext.clear();
         }
     }
@@ -288,7 +293,8 @@ public class PosAssistantGraphService {
                 commonValue(parts, AssistantAnswerPart::reportPeriodTo),
                 commonValue(parts, AssistantAnswerPart::reportTimeZone),
                 combinedDataStatus(parts),
-                List.copyOf(parts)
+                List.copyOf(parts),
+                lastSuccessful.intent()
         );
     }
 
@@ -384,6 +390,37 @@ public class PosAssistantGraphService {
             return null;
         }
         return new ReportTable(columns, tableRows);
+    }
+
+    /**
+     * Preserve the concrete item a one-row ranking actually returned.  A
+     * following “这个商品/它” must use this item instead of the loose word in the
+     * question or a model guess, and must never turn a product follow-up into a
+     * store-wide quantity answer.
+     */
+    private static Map<String, String> withProductFocus(
+            String intent, Map<String, String> slots, ReportTable table) {
+        if (!("report_top_product".equals(intent) || "report_top_product_revenue".equals(intent))
+                || table == null || table.rows() == null || table.rows().size() != 1) {
+            return slots;
+        }
+        Map<String, Object> row = table.rows().getFirst();
+        Object id = row.get("id");
+        Object name = row.get("name");
+        if (id == null || name == null || name.toString().isBlank()) {
+            return slots;
+        }
+        Map<String, String> focused = new LinkedHashMap<>(slots);
+        focused.put("focus_product_id", id.toString());
+        focused.put("focus_product_name", name.toString());
+        Object units = row.get("units_sold");
+        if (units != null) focused.put("focus_product_units", units.toString());
+        return Collections.unmodifiableMap(focused);
+    }
+
+    private static String resultContinuityIntent(Map<String, Object> data, String intent) {
+        String continuation = stringValue(data, "continuity_intent");
+        return continuation == null || continuation.isBlank() ? intent : continuation;
     }
 
     static void clearTurnOutputState(Map<String, Object> state) {
@@ -814,21 +851,31 @@ public class PosAssistantGraphService {
             String reportPeriodTo,
             String reportTimeZone,
             String reportDataStatus,
-            List<AssistantAnswerPart> parts
+            List<AssistantAnswerPart> parts,
+            String continuedIntent
     ) {
+        public AssistantResult(
+                String threadId, String intent, String intentSummary, String answer,
+                Map<String, String> slots, UiAction ui, ReportTable table, Long reportId,
+                List<AssistantCard> cards, List<String> writeRequests, String fastPathId,
+                String source, boolean llmFallback, String dataAsOf, String dataSource,
+                String storeScope, String reportPeriodFrom, String reportPeriodTo,
+                String reportTimeZone, String reportDataStatus, List<AssistantAnswerPart> parts) {
+            this(threadId, intent, intentSummary, answer, slots, ui, table, reportId, cards,
+                    writeRequests, fastPathId, source, llmFallback, dataAsOf, dataSource,
+                    storeScope, reportPeriodFrom, reportPeriodTo, reportTimeZone, reportDataStatus,
+                    parts, intent);
+        }
+
         public AssistantResult {
             parts = parts == null ? List.of() : List.copyOf(parts);
+            continuedIntent = continuedIntent == null || continuedIntent.isBlank()
+                    ? intent : continuedIntent;
         }
 
         /** Intent that should anchor the next ordinary conversational follow-up. */
         public String continuityIntent() {
-            for (int i = parts.size() - 1; i >= 0; i--) {
-                AssistantAnswerPart part = parts.get(i);
-                if (!part.failed() && part.intent() != null && !part.intent().isBlank()) {
-                    return part.intent();
-                }
-            }
-            return intent;
+            return continuedIntent;
         }
     }
 }

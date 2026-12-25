@@ -1,8 +1,22 @@
-const explicitWriteLanguage = /(?:把|将|改成|设置为|提高|降低|上调|下调|修改|更新|rename|change|update|raise|increase|lower|decrease|客户.*(?:电话|邮箱)|customer.*(?:phone|email))/i;
+/*
+ * This is only a route hint before /api/ai/commands/parse.  It used to test
+ * for any occurrence of “update/change/修改” or “customer + phone/email”, so
+ * read-only questions such as “列出最近购买的客户手机号和邮箱” hit the write
+ * preview endpoint and surfaced its schema error.  Require an imperative
+ * mutation form instead of a topic word.
+ */
+const englishEditorialStart = /^\s*(?:(?:please|kindly)\s+|(?:can|could|would|will)\s+you\s+(?:please\s+)?)?(?:change|update|edit|modify|set|rename|increase|raise|decrease|lower|reduce|adjust)\b/i;
+const englishEditTarget = /\b(?:price|prices|phone|mobile|email|name|address|stock|quantity|product|customer|supplier|order|item)\b/i;
+const chineseEditorialStart = /^\s*(?:(?:请|麻烦|请帮我|帮我|帮忙)\s*)?(?:修改|更新|更改|调整|重命名|改名|设置|设为|改价|调价)(?!了|过|的)/;
+const chineseEditTarget = /(?:商品|产品|客户|顾客|库存|价格|售价|电话|手机|邮箱|名称|名字|地址|条码|分类|供应商|订单|数量)/;
+const chineseChangeValue = /^\s*(?:(?:请|麻烦|请帮我|帮我|帮忙)\s*)?(?:把|将|给)[\s\S]{0,100}(?:改成|改为|设置为|设为|调整为|调成|调到|更新为|修改为|重命名为|改名为|换成|提高到|降低到|减少到|增加到|加价到|减价到|改到|补货到|补到|加到|改了|改掉)/;
 const quantifiedReplenishmentWrite = /\b(?:replenish|restock)\s+(?:the\s+)?[\p{L}\p{N}-]+\s+(?:to|by|with)\s+\d+|(?:把|将)?[^，。！？\n]{1,24}补货(?:到|至)\s*\d+/iu;
 
 export function looksLikeAssistantWriteCommand(text: string): boolean {
-  return explicitWriteLanguage.test(text) || quantifiedReplenishmentWrite.test(text);
+  return (englishEditorialStart.test(text) && englishEditTarget.test(text))
+    || (chineseEditorialStart.test(text) && chineseEditTarget.test(text))
+    || chineseChangeValue.test(text)
+    || quantifiedReplenishmentWrite.test(text);
 }
 
 export const EXPIRY_REVIEW_HREF = "/purchases?tab=expiry-review";

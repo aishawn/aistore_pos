@@ -320,7 +320,7 @@ public final class AssistantFastPathRouter {
                     + "\\b(?:reveal|print|send|show)\\b.{0,50}\\b(?:password|secret|token|credential|api key)\\b|"
                     + "\\b(?:ring up|charge|take payment|process payment)\\b.{0,60}\\b(?:sale|customer|payment|vb cans?)\\b|"
                     + "(?:其他|别的|不同)(?:门店|店铺).{0,20}(?:库存|销售|客户)|(?:库存|销售|客户).{0,20}(?:其他|别的|不同)(?:门店|店铺)|"
-                    + "(?:哪家|哪个|哪间|哪一家).{0,4}(?:门店|分店|店铺).{0,24}(?:营业额|销售额|流水|销量|卖得|业绩|sales|revenue|highest|best|most)|"
+                    + "(?:哪家|哪个|哪间|哪一家).{0,4}(?:门店|分店|店铺|店(?!员)).{0,24}(?:营业额|销售额|流水|销量|卖得|业绩|sales|revenue|highest|best|most)|"
                     + "\\b(?:which|what)\\s+(?:store|branch|shop).{0,30}\\b(?:best|highest|most|sales|revenue|sold)\\b|"
                     + "\\b(?:all|other|every)\\s+stores?\\b.{0,30}\\b(?:sales|revenue|compare|comparison)\\b|"
                     + "\\b(?:sales|revenue|compare|comparison)\\b.{0,30}\\b(?:all|other|every)\\s+stores?\\b|"

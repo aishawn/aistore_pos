@@ -263,6 +263,37 @@ public class NativeAiReportQueryService {
         return loaded == null ? ProductCatalogResult.fail("NATIVE_REPORT_UNAVAILABLE") : loaded.result();
     }
 
+    /**
+     * Coverage of the link between completed sales and customer accounts.
+     * Buyer headcounts and customer purchase rankings are only meaningful when
+     * this link is present; anonymous sale rows cannot be attributed to a
+     * person.  Read-only and scoped to the authenticated outlet.
+     */
+    public CustomerLinkageResult customerLinkageStats(TenantContext tenant) {
+        if (tenant == null || tenant.requireOutletId() == null) return CustomerLinkageResult.fail("NO_OUTLET");
+        if (!tenant.canQueryReport()) return CustomerLinkageResult.fail("NO_PERMISSION");
+        try {
+            Map<String, Object> row = dataSources.jdbc(tenant.requireOutletId()).queryForMap(
+                    "SELECT COUNT(*)::bigint AS completed_sales, "
+                            + "COUNT(customer_id)::bigint AS linked_sales "
+                            + "FROM ai_rpt_customer_sale WHERE outlet_id = ?",
+                    tenant.requireOutletId());
+            long completed = numberValue(row, "completed_sales", "completedSales");
+            long linked = numberValue(row, "linked_sales", "linkedSales");
+            if (completed < 0 || linked < 0 || linked > completed) {
+                return CustomerLinkageResult.fail("CUSTOMER_LINKAGE_INCOMPLETE");
+            }
+            return CustomerLinkageResult.ok(completed, linked);
+        } catch (DataAccessException | IllegalStateException e) {
+            return CustomerLinkageResult.fail("NATIVE_REPORT_UNAVAILABLE");
+        }
+    }
+
+    private static long numberValue(Map<String, Object> row, String first, String second) {
+        Object value = row.get(first) != null ? row.get(first) : row.get(second);
+        return value instanceof Number number ? number.longValue() : 0L;
+    }
+
     public ProductCatalogResult searchPriceProducts(TenantContext tenant, BigDecimal threshold,
                                                      boolean lowerBound, String categoryToken) {
         String error = validateCatalogTenant(tenant);
@@ -376,5 +407,14 @@ public class NativeAiReportQueryService {
     public record ProductCatalogResult(List<Map<String, Object>> rows, String error) {
         static ProductCatalogResult ok(List<Map<String, Object>> rows) { return new ProductCatalogResult(rows, null); }
         static ProductCatalogResult fail(String error) { return new ProductCatalogResult(List.of(), error); }
+    }
+
+    public record CustomerLinkageResult(long completedSales, long linkedSales, String error) {
+        static CustomerLinkageResult ok(long completedSales, long linkedSales) {
+            return new CustomerLinkageResult(completedSales, linkedSales, null);
+        }
+        static CustomerLinkageResult fail(String error) {
+            return new CustomerLinkageResult(0L, 0L, error);
+        }
     }
 }

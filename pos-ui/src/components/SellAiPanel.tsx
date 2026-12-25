@@ -358,9 +358,24 @@ function isTechnicalIntentLabel(text: string): boolean {
   return /^(Entity CRUD|Report ad-hoc|Report adhoc|Navigate|Sale action|Opening…|Opening\.\.\.|OK)$/i.test(t);
 }
 
-function polishAssistantAnswer(text: string, intent?: string): string {
+function polishAssistantAnswer(
+  text: string,
+  intent?: string,
+  responseLanguage: AssistantPreferences["responseLanguage"] = "auto",
+  question = "",
+): string {
   const raw = (text || "").trim();
   if (!raw || isTechnicalIntentLabel(raw)) {
+    const chinese = prefersChinese(responseLanguage, question);
+    if (chinese) {
+      if (intent === "entity_action") {
+        return "我可以帮你打开正确的库存或客户页面，但需要更明确的要求，例如“查询商品啤酒”或“打开补货”。";
+      }
+      if (intent === "report_adhoc") {
+        return "暂不支持这项自定义报表。可以改问今日销售额、库存或其他受支持的报表。";
+      }
+      return "我可以查询销售、库存、商品、补货、定价或推荐。请换一种更具体的问法，或使用下方快捷操作。";
+    }
     if (intent === "entity_action") {
       return "I can help you find the right Inventory or Customer page, but I need a clearer request — for example “search product beer” or “open replenishment”.";
     }
@@ -410,7 +425,42 @@ const STOCK_MISS_RECOVERY_LINKS: ChatCta[] = [
   { label: "Open replenishment", href: "/stock/replenishment" },
 ];
 
-function aiFailureMessage(error: unknown, mode: "chat" | "voice"): string {
+/** Whether a UI-generated bubble should use Chinese for the selected preference. */
+function prefersChinese(preference: AssistantPreferences["responseLanguage"], question = ""): boolean {
+  if (preference === "zh") return true;
+  if (preference === "en") return false;
+  return /[\u3400-\u9fff]/u.test(question);
+}
+
+function aiFailureMessage(
+  error: unknown,
+  mode: "chat" | "voice",
+  responseLanguage: AssistantPreferences["responseLanguage"] = "auto",
+): string {
+  const chinese = prefersChinese(responseLanguage);
+  if (chinese) {
+    if (error instanceof ApiError && error.status === 401) {
+      return "登录已过期，请重新登录后使用 AI 助手。";
+    }
+    if (error instanceof ApiError && error.code === 50301) {
+      return mode === "voice"
+        ? "本店尚未启用 AI 语音转写，请直接输入问题。"
+        : "本店尚未启用 AI 助手，请联系管理员；商品搜索和收银仍可使用。";
+    }
+    if (error instanceof ApiError && error.code === 50210) {
+      return mode === "voice"
+        ? "没有识别到清晰语音，请说话片刻后稍停再试。"
+        : "AI 服务暂时无法完成请求，请重试，或打开销售报表、补货页面核对业务数据。";
+    }
+    if (error instanceof ApiError && error.code === 42901) {
+      return mode === "voice"
+        ? "本店本小时的 AI 使用额度已用完，请直接输入问题或稍后重试。"
+        : "本店本小时的 AI 使用额度已用完，请稍后重试。";
+    }
+    return mode === "voice"
+      ? "语音转写暂时无法连接 AI 助手，请检查网络或直接输入问题。"
+      : "AI 助手暂时无法连接，请检查网络后重试。";
+  }
   if (error instanceof ApiError && error.status === 401) {
     return "Your session has expired. Sign in again to use the assistant.";
   }
@@ -1017,7 +1067,7 @@ export function SellAiPanel({
     try {
       setHistoryThreads(await fetchAiChatThreads());
     } catch (e) {
-      setHistoryError(aiFailureMessage(e, "chat"));
+      setHistoryError(aiFailureMessage(e, "chat", assistantPreferences.responseLanguage));
       setHistoryThreads([]);
     } finally {
       historyRequestRef.current = false;
@@ -1072,7 +1122,7 @@ export function SellAiPanel({
       setHistoryOpen(false);
     } catch (e) {
       if (request === threadLoadRef.current) {
-        setHistoryError(aiFailureMessage(e, "chat"));
+        setHistoryError(aiFailureMessage(e, "chat", assistantPreferences.responseLanguage));
         setMessages([]);
         setThreadId(null);
       }
@@ -1176,7 +1226,15 @@ export function SellAiPanel({
         appendReply({
           role: "assistant",
           question: text,
-          text: e instanceof Error ? e.message : "The change request could not be prepared.",
+          text: prefersChinese(assistantPreferences.responseLanguage, text)
+            ? (e instanceof ApiError && e.code === 42220
+                ? "这句话不能作为受支持的修改指令。请明确写出要修改的对象、字段和新值；只读查询请直接用提问方式告诉我。"
+                : e instanceof ApiError && e.code === 50320
+                  ? "AI 修改指令服务暂时不可用，请稍后重试；我没有执行任何更改。"
+                  : e instanceof Error && e.message
+                    ? e.message
+                    : "无法准备这项修改请求，我没有执行任何更改。")
+            : e instanceof Error ? e.message : "The change request could not be prepared.",
           diagnostics: { intent: "command", latencyMs: 0, status: "error" },
         });
         busyRef.current = false;
@@ -1226,7 +1284,8 @@ export function SellAiPanel({
       if (controller?.signal.aborted && requestAbortReasonRef.current === "user") return;
       if (outcome.kind !== "messaged") {
         const deferredHref = outcome.kind === "deferred" ? outcome.href : null;
-        const polished = polishAssistantAnswer(result.answer || "", result.intent);
+        const polished = polishAssistantAnswer(
+          result.answer || "", result.intent, assistantPreferences.responseLanguage, text);
         const hasBody = Boolean(
           polished || result.table || result.reportId || deferredHref,
         );
@@ -1295,7 +1354,7 @@ export function SellAiPanel({
           question: text,
           text: aborted
             ? assistantTimeoutMessage(text)
-            : aiFailureMessage(e, "chat"),
+            : aiFailureMessage(e, "chat", assistantPreferences.responseLanguage),
           retryQuestion: e instanceof ApiError && (e.code === 50301 || e.status === 503) ? null : text,
           links: operationsPreviewIntent(text) === "replenishment"
             ? [{ href: "/stock/replenishment", label: "Open replenishment" }] : null,
@@ -1362,37 +1421,50 @@ export function SellAiPanel({
 
   function openCustomerLookup(query: string) {
     const q = query.trim();
+    const chinese = prefersChinese(assistantPreferences.responseLanguage, q);
     if (sell) {
       sell.setCustomerSearchQuery(q);
       sell.setView("customers");
-      pushAssistantNote(q ? `Showing customers for “${q}”.` : "Showing customers.");
+      pushAssistantNote(q
+        ? chinese ? `正在显示“${q}”相关客户。` : `Showing customers for “${q}”.`
+        : chinese ? "正在显示客户列表。" : "Showing customers.");
       return;
     }
     openWorkspace(
       q ? `/customers?q=${encodeURIComponent(q)}` : "/customers",
-      q ? `Open customers for “${q}” when you are ready.` : "Open customers when you are ready.",
+      q
+        ? chinese ? `准备好后打开“${q}”相关客户。` : `Open customers for “${q}” when you are ready.`
+        : chinese ? "准备好后打开客户列表。" : "Open customers when you are ready.",
     );
   }
 
   function openProductLookup(query: string) {
     const q = query.trim();
+    const chinese = prefersChinese(assistantPreferences.responseLanguage, q);
     if (sell) {
       sell.setProductSearchQuery(q);
       sell.setView("products");
-      pushAssistantNote(q ? `Showing products for “${q}”.` : "Showing products.");
+      pushAssistantNote(q
+        ? chinese ? `正在显示“${q}”相关商品。` : `Showing products for “${q}”.`
+        : chinese ? "正在显示商品列表。" : "Showing products.");
       return;
     }
     openWorkspace(
       q ? `/products?q=${encodeURIComponent(q)}` : "/products",
-      q ? `Open products for “${q}” when you are ready.` : "Open products when you are ready.",
+      q
+        ? chinese ? `准备好后打开“${q}”相关商品。` : `Open products for “${q}” when you are ready.`
+        : chinese ? "准备好后打开商品列表。" : "Open products when you are ready.",
     );
   }
 
   function openStockLookup(query: string) {
     const q = query.trim();
+    const chinese = prefersChinese(assistantPreferences.responseLanguage, q);
     openWorkspace(
       q ? `/stock/list?q=${encodeURIComponent(q)}` : "/stock/list",
-      q ? `Open stock list for “${q}” when you are ready.` : "Open stock list when you are ready.",
+      q
+        ? chinese ? `准备好后打开“${q}”的库存列表。` : `Open stock list for “${q}” when you are ready.`
+        : chinese ? "准备好后打开库存列表。" : "Open stock list when you are ready.",
     );
   }
 

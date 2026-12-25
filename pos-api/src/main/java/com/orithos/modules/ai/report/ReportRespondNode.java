@@ -2,6 +2,7 @@ package com.orithos.modules.ai.report;
 
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.action.NodeAction;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.report.ReportQueryService;
 import org.springframework.stereotype.Component;
 
@@ -28,7 +29,11 @@ public class ReportRespondNode implements NodeAction {
     public Map<String, Object> apply(OverAllState state) {
         String intent = ReportGraphState.string(state, "intent");
         String question = ReportGraphState.string(state, "question");
-        boolean chinese = question != null && question.matches("(?s).*[\\u3400-\\u9fff].*");
+        // The explicit assistant preference is authoritative.  Deterministic
+        // reports used to follow only the question script, so an English question
+        // with "始终使用简体中文回答" still came back in English.
+        boolean chinese = AssistantResponseLanguage.isChinese(
+                ReportGraphState.string(state, "response_language"), question);
         String error = ReportGraphState.string(state, "sql_error");
         if (error != null && !error.isBlank()) {
             auditService.record(state);
@@ -109,7 +114,15 @@ public class ReportRespondNode implements NodeAction {
                 }
                 case "report_top_product_revenue" -> {
                     String category = slots.get("category");
-                    yield chinese
+                    String product = slots.get("product_name");
+                    yield product != null && !product.isBlank() && productScopeIsSpecific(slots)
+                            ? (chinese
+                                ? rangeText(from, to, true) + "没有找到商品「" + product
+                                        + "」的已完成销售记录；这不表示该商品不存在或库存为零。数据来源：Orithos POS 报表。"
+                                : "No completed sales matched product \"" + product + "\" for "
+                                        + rangeText(from, to)
+                                        + ". This does not establish that the product is missing or out of stock. Source: Orithos POS report.")
+                            : chinese
                             ? category == null || category.isBlank()
                             ? "所选期间没有已完成销售记录，暂时无法比较单品销售额。"
                             : "所选期间没有找到「" + category + "」商品的已完成销售记录，暂时无法比较该品类销售额。"
@@ -139,12 +152,12 @@ public class ReportRespondNode implements NodeAction {
                     slots.get("category"));
             case "report_stock_value" -> formatStockValue(rows, chinese);
             case "report_qty" -> formatQuantitySeries(
-                    rows, from, to, slots.getOrDefault("product_name", ""), chinese);
+                    rows, from, to, firstNonBlank(slots.get("product_name"), slots.get("category")), chinese);
             case "report_top_category" -> formatTopCategories(rows, from, to, chinese);
             case "report_top_product" -> formatTopProducts(rows, from, to, slots, chinese, question);
             case "report_top_product_revenue" ->
                     formatTopProductsByRevenue(rows, from, to, slots, chinese, question);
-            case "report_adhoc" -> formatAdhoc(rows, from, to);
+            case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
     }
@@ -471,6 +484,29 @@ public class ReportRespondNode implements NodeAction {
     private String formatTopProductsByRevenue(List<Map<String, Object>> rows, String from, String to,
                                               Map<String, String> slots, boolean chinese, String question) {
         String category = slots == null ? null : slots.get("category");
+        String product = slots == null ? null : slots.get("product_name");
+        if (product != null && !product.isBlank() && productScopeIsSpecific(slots)) {
+            BigDecimal totalUnits = BigDecimal.ZERO;
+            BigDecimal totalSales = BigDecimal.ZERO;
+            for (Map<String, Object> row : rows) {
+                totalUnits = totalUnits.add(ReportQueryService.toDecimal(row.get("units_sold")));
+                totalSales = totalSales.add(ReportQueryService.toDecimal(row.get("sales_amount")));
+            }
+            String label = rows.size() == 1
+                    ? String.valueOf(rows.getFirst().getOrDefault("name", product)) : product;
+            return (chinese
+                    ? rangeText(from, to, true) + "商品「" + label + "」"
+                            + (rows.size() > 1 ? "（匹配 " + rows.size() + " 个商品）" : "")
+                            + "销售额 AUD " + money(totalSales) + "，售出 "
+                            + totalUnits.stripTrailingZeros().toPlainString()
+                            + " 件。数据来源：Orithos POS 已完成销售记录；销售额含 GST。"
+                    : "Product \"" + label + "\""
+                            + (rows.size() > 1 ? " (" + rows.size() + " matching products)" : "")
+                            + " generated AUD " + money(totalSales) + " in sales for "
+                            + rangeText(from, to) + " across "
+                            + totalUnits.stripTrailingZeros().toPlainString()
+                            + " units sold. Source: completed Orithos POS sales; sales include GST.");
+        }
         String scope = category == null || category.isBlank()
                 ? (chinese ? "单品" : "products")
                 : (chinese ? "「" + category + "」类商品" : "products in \"" + category + "\"");
@@ -507,6 +543,19 @@ public class ReportRespondNode implements NodeAction {
                     : " Ranking and revenue gaps come from the ledger only; I cannot infer display, promotion, or customer-preference causes.");
         }
         return answer.toString();
+    }
+
+    /**
+     * The normal ranking has no product_name.  FillReportSlotsNode only leaves
+     * product_name on a single-product follow-up (and removes a conflicting
+     * category), so that one-row aggregate is rendered as a product figure
+     * rather than a misleading “ranking of one”.
+     */
+    private static boolean productScopeIsSpecific(Map<String, String> slots) {
+        if (slots == null) return false;
+        String name = slots.get("product_name");
+        return name != null && !name.isBlank() && !CategoryLexicon.isCategoryConcept(name)
+                && (slots.get("category") == null || slots.get("category").isBlank());
     }
 
     private String formatStock(List<Map<String, Object>> rows, String query, boolean chinese) {
@@ -687,8 +736,8 @@ public class ReportRespondNode implements NodeAction {
         return sb.toString();
     }
 
-    private String formatAdhoc(List<Map<String, Object>> rows, String from, String to) {
-        String range = rangeText(from, to);
+    private String formatAdhoc(List<Map<String, Object>> rows, String from, String to, boolean chinese) {
+        String range = rangeText(from, to, chinese);
         Map<String, Object> first = rows.get(0);
         if (rows.size() == 1) {
             String body = first.entrySet().stream()
@@ -696,23 +745,32 @@ public class ReportRespondNode implements NodeAction {
                     .collect(Collectors.joining(", "));
             return range + ": " + body;
         }
-        return range + ": " + rows.size() + " row(s).";
+        return range + (chinese ? "：" + rows.size() + " 行。" : ": " + rows.size() + " row(s).");
     }
 
     private String messageForError(String error, String intent, boolean chinese) {
         if (error.startsWith("GUARD:") || error.startsWith("NL2SQL_")
                 || "SQL_GUARD_REJECTED".equals(error)) {
-            return "That question cannot be queried (security check failed).";
+            return chinese ? "这个问题未通过安全校验，无法查询。"
+                    : "That question cannot be queried (security check failed).";
         }
         return switch (error) {
-            case "NO_PERMISSION" -> "You do not have permission to query reports.";
-            case "NO_OUTLET" -> "Your account is not bound to a store.";
-            case "NEED_PRODUCT" ->
-                    "Please tell me the product name, for example: how much Coca Cola is in stock.";
-            case "NO_COST_PERMISSION" -> "You do not have permission to query inventory cost.";
-            case "NATIVE_REPORT_UNAVAILABLE" -> isStockIntent(intent)
-                    ? "I could not read Orithos stock data right now. Open the stock list to check manually, or try again shortly."
-                    : "Orithos reporting is temporarily unavailable. Please try again.";
+            case "NO_PERMISSION" -> chinese ? "当前账号没有查询报表的权限。"
+                    : "You do not have permission to query reports.";
+            case "NO_OUTLET" -> chinese ? "当前账号尚未绑定门店。"
+                    : "Your account is not bound to a store.";
+            case "NEED_PRODUCT" -> chinese
+                    ? "请告诉我具体商品名称，例如：“Coca Cola 还有多少库存？”"
+                    : "Please tell me the product name, for example: how much Coca Cola is in stock.";
+            case "NO_COST_PERMISSION" -> chinese ? "当前账号没有查询库存成本的权限。"
+                    : "You do not have permission to query inventory cost.";
+            case "NATIVE_REPORT_UNAVAILABLE" -> chinese
+                    ? (isStockIntent(intent)
+                        ? "当前暂时无法读取 Orithos 库存数据，请打开库存列表人工核对或稍后重试。"
+                        : "Orithos 报表服务暂时不可用，请稍后重试。")
+                    : (isStockIntent(intent)
+                        ? "I could not read Orithos stock data right now. Open the stock list to check manually, or try again shortly."
+                        : "Orithos reporting is temporarily unavailable. Please try again.");
             case "AUTHORITATIVE_REPORT_INCOMPLETE" -> chinese
                     ? "权威报表缺少计算客单价所需的数据，暂时无法提供结果。请稍后重试。"
                     : "The authoritative report is missing data required to calculate average sale. Please try again shortly.";
@@ -720,11 +778,12 @@ public class ReportRespondNode implements NodeAction {
                     ? "暂不支持这种自定义查询。可比较两个明确日期的销售额，例如：比较2026年10月14日和2026年10月15日销售额。"
                     : "That custom report is not supported. You can compare sales on two explicit dates, for example: "
                         + "Compare sales on 14 Oct 2026 with 15 Oct 2026.";
-            case "COST_DATA_UNAVAILABLE" ->
-                    "Inventory cash value is unavailable because this reporting source does not contain trusted product cost data.";
-            case "QUOTA_EXCEEDED" ->
-                    "This store has reached its hourly report quota. Try again later.";
-            default -> "The query failed. Please try again.";
+            case "COST_DATA_UNAVAILABLE" -> chinese
+                    ? "库存现金价值暂不可用，因为当前报表数据源没有可信的商品成本数据。"
+                    : "Inventory cash value is unavailable because this reporting source does not contain trusted product cost data.";
+            case "QUOTA_EXCEEDED" -> chinese ? "本店本小时的 AI 报表额度已用完，请稍后重试。"
+                    : "This store has reached its hourly report quota. Try again later.";
+            default -> chinese ? "查询失败，请稍后重试。" : "The query failed. Please try again.";
         };
     }
 
@@ -740,6 +799,10 @@ public class ReportRespondNode implements NodeAction {
             return from;
         }
         return from + " to " + to;
+    }
+
+    private static String firstNonBlank(String first, String second) {
+        return first != null && !first.isBlank() ? first : second == null ? "" : second;
     }
 
     private static String rangeText(String from, String to, boolean chinese) {

@@ -100,6 +100,20 @@ public final class ReportAdhocRouter {
                     + "|.*(?:利润最高|毛利最高|最赚钱|利润排名|毛利排名|which products?.*(?:most profitable|highest profit)).*"
     );
     /**
+     * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
+     * not a ranking question followed by a separate store-sales question.
+     * Keep the qualifier attached so the compound planner must not split it.
+     */
+    private static final Pattern TRAILING_REVENUE_QUALIFIER = Pattern.compile(
+            "(?is)^.*?(?:(?:最畅销|最热卖|最受欢迎).{0,8}(?:商品|产品|货|酒).{0,10}"
+                    + "(?:按|以|by)\\s*(?:销售额|销售收入|营收|revenue|sales(?:\\s+value)?)(?:来)?(?:排序|计算|算|看|排名)?[?.!。！？]*$"
+                    + "|(?:哪个|哪款|哪一(?:款)?|什么).{0,10}(?:商品|产品|货|酒)"
+                    + ".{0,24}(?:卖得最好|卖得最多|卖得好|最畅销|最热卖|最受欢迎|销量最高|卖最多)"
+                    + ".{0,8}(?:按|以|by)\\s*(?:销售额|销售收入|营收|revenue|sales(?:\\s+value)?)"
+                    + "(?:来)?(?:排序|计算|算|看|排名)?[?.!。！？]*$)"
+                    + "|^.*?\\b(?:which|what)\\s+(?:product|item).{0,24}\\b(?:sold|sells?)\\s+(?:the\\s+)?(?:most|best)\\b"
+                    + ".{0,30}\\b(?:by|in terms of)\\s+(?:sales|revenue)(?:\\s+value)?\\s*[?.!]*$");
+    /**
      * "A and B — which is higher/better?" asks for a comparison the native templates do not
      * calculate. Do not let a metric token ("sales"/"销量") route it to one side's report.
      */
@@ -226,7 +240,14 @@ public final class ReportAdhocRouter {
     /** True only for the product ranking by sales value, not a storewide revenue total. */
     public static boolean isProductRevenueRanking(String question) {
         return question != null && !question.isBlank()
-                && TOP_PRODUCT_REVENUE.matcher(question.trim().toLowerCase(Locale.ROOT)).matches();
+                && (TOP_PRODUCT_REVENUE.matcher(question.trim().toLowerCase(Locale.ROOT)).matches()
+                || TRAILING_REVENUE_QUALIFIER.matcher(question.trim()).matches());
+    }
+
+    /** True only when the trailing metric qualifier belongs to the ranking itself. */
+    public static boolean hasTrailingRevenueQualifier(String question) {
+        return question != null && !question.isBlank()
+                && TRAILING_REVENUE_QUALIFIER.matcher(question.trim()).matches();
     }
 
     /**
@@ -274,7 +295,7 @@ public final class ReportAdhocRouter {
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
             return "report_adhoc";
         }
-        if (TOP_PRODUCT_REVENUE.matcher(q).matches() && !isRawSqlStatement(question)
+        if (isProductRevenueRanking(question) && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {
             return "report_top_product_revenue";
         }

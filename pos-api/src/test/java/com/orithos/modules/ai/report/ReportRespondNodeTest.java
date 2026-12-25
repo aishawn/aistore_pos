@@ -817,6 +817,66 @@ class ReportRespondNodeTest {
         assertError("QUOTA_EXCEEDED", "This store has reached its hourly report quota. Try again later.");
     }
 
+    @Test
+    void explicitChinesePreferenceOverridesAnEnglishQuestionForDeterministicSales() {
+        OverAllState state = state("", List.of(Map.of("sales", 125.50, "grossProfit", 40.25,
+                "costAvailable", true, "transactions", 4)), "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("Today's sales"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("zh"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertEquals("2026-12-24营业额 AUD 125.50，毛利 AUD 40.25（税前营业额减成本）。数据来源：Orithos POS 报表。", answer);
+    }
+
+    @Test
+    void explicitEnglishPreferenceOverridesAChineseQuestionForDeterministicRankings() {
+        OverAllState state = state("", List.of(
+                Map.of("category", "BEER", "units_sold", 169, "sales_amount", BigDecimal.valueOf(416.94)),
+                Map.of("category", "WINE", "units_sold", 7, "sales_amount", BigDecimal.valueOf(629.93))),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_category"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天哪类商品卖得最好？"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("en"));
+
+        String answer = (String) node.apply(state).get("answer");
+        assertTrue(answer.startsWith("Top 2 categories by units sold for 2026-12-24:"));
+        assertTrue(answer.contains("1. BEER: 169 units sold, sales AUD 416.94"));
+    }
+
+    @Test
+    void explicitChinesePreferenceAlsoLocalisesDeterministicNoDataAndErrors() {
+        OverAllState noData = state("", List.of(), "2026-12-24", "2026-12-24");
+        when(noData.value("question", String.class)).thenReturn(Optional.of("Today's sales"));
+        when(noData.value("response_language", String.class)).thenReturn(Optional.of("zh"));
+        assertEquals("2026-12-24没有已完成销售记录。数据来源：Orithos POS 报表。", node.apply(noData).get("answer"));
+
+        OverAllState error = state("NO_PERMISSION", List.of());
+        when(error.value("question", String.class)).thenReturn(Optional.of("Today's sales"));
+        when(error.value("response_language", String.class)).thenReturn(Optional.of("zh"));
+        assertEquals("当前账号没有查询报表的权限。", node.apply(error).get("answer"));
+    }
+
+    @Test
+    void singleProductRevenueFollowUpNamesTheProductAndDoesNotPretendToBeACategoryRanking() {
+        OverAllState state = state("", List.of(Map.of(
+                "id", 1396, "name", "PERONI NASTRO AZZURRO BTL330ML",
+                "units_sold", 102, "sales_amount", BigDecimal.valueOf(301.95))),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product_revenue"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("这个商品昨天卖了多少钱？"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-24", "to", "2026-12-24", "product_id", "1396",
+                "product_name", "PERONI NASTRO AZZURRO BTL330ML")));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertEquals("2026-12-24商品「PERONI NASTRO AZZURRO BTL330ML」销售额 AUD 301.95，售出 102 件。"
+                + "数据来源：Orithos POS 已完成销售记录；销售额含 GST。", answer);
+        assertFalse(answer.contains("排名"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

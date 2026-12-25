@@ -2,6 +2,7 @@ package com.orithos.modules.ai.grocery;
 
 import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.AssistantDisplayText;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.dto.AssistantCard;
 import com.orithos.modules.ai.dto.AssistantCardCta;
 import com.orithos.modules.ai.report.TenantContext;
@@ -31,7 +32,7 @@ public class GroceryChatBrief {
     }
 
     public Brief result(String question, TenantContext tenant) {
-        boolean chinese = question != null && question.matches("(?s).*[\\u3400-\\u9fff].*");
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
         GroceryRecommendRequest request = fromQuestion(question);
         if (tenant == null) {
             String answer = chinese ? "请先登录门店账号，才能查询商品推荐。" : "Sign in to a store before requesting recommendations.";
@@ -111,7 +112,7 @@ public class GroceryChatBrief {
     private static AssistantCard makeCard(String answer, String question, GroceryRecommendRequest request,
                                           String status, List<Map<String, Object>> items, String reason,
                                           boolean retryable) {
-        boolean chinese = question != null && question.matches("(?s).*[\\u3400-\\u9fff].*");
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
         String title = chinese ? "商品推荐" : "Grocery recommendations";
         String ctaLabel = chinese ? "查看完整结果" : "Open the full result";
         String href = recommendHref(request);

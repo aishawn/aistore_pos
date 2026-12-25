@@ -223,4 +223,84 @@ class FillReportSlotsNodeTest {
         assertEquals(today.toString(), slots.get("to"));
         assertEquals(String.valueOf(expectedDays), slots.get("days"));
     }
+
+    @Test
+    void namedProductQuantityKeepsTheStoreWideTemplateFromDroppingTheProductFilter() {
+        FillReportSlotsNode node = new FillReportSlotsNode(
+                new ReportPeriodResolver(), mock(AiReportQuotaService.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "query", "Peroni", "category", "啤酒")));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天卖了多少件Peroni？"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+
+        Map<String, Object> result = node.apply(state);
+        @SuppressWarnings("unchecked")
+        Map<String, String> slots = (Map<String, String>) result.get("slots");
+
+        assertEquals("Peroni", slots.get("product_name"));
+        assertFalse(slots.containsKey("category"));
+        assertFalse(slots.containsKey("product_id"));
+    }
+
+    @Test
+    void contextualProductQuantityKeepsTheResolvedExactProductId() {
+        FillReportSlotsNode node = new FillReportSlotsNode(
+                new ReportPeriodResolver(), mock(AiReportQuotaService.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "product_id", "1396", "product_name", "PERONI NASTRO AZZURRO BTL330ML",
+                "focus_product_id", "1396", "focus_product_name", "PERONI NASTRO AZZURRO BTL330ML")));
+        when(state.value("question", String.class)).thenReturn(Optional.of("这个商品昨天卖了多少件？"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+
+        Map<String, Object> result = node.apply(state);
+        @SuppressWarnings("unchecked")
+        Map<String, String> slots = (Map<String, String>) result.get("slots");
+
+        assertEquals("1396", slots.get("product_id"));
+        assertEquals("PERONI NASTRO AZZURRO BTL330ML", slots.get("product_name"));
+        assertFalse(slots.containsKey("category"));
+    }
+
+    @Test
+    void genericBeerQuantityRemainsACategoryFilterAndIsNotTreatedAsOneProductName() {
+        FillReportSlotsNode node = new FillReportSlotsNode(
+                new ReportPeriodResolver(), mock(AiReportQuotaService.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "category", "啤酒", "query", "啤酒")));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天卖了多少瓶啤酒？"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+
+        Map<String, Object> result = node.apply(state);
+        @SuppressWarnings("unchecked")
+        Map<String, String> slots = (Map<String, String>) result.get("slots");
+
+        assertEquals("啤酒", slots.get("category"));
+        assertFalse(slots.containsKey("product_name"));
+        assertFalse(slots.containsKey("product_id"));
+    }
+
+    @Test
+    void singleProductRevenueFollowUpUsesTheSameConcreteScopeWithoutAModelGuessedCategory() {
+        FillReportSlotsNode node = new FillReportSlotsNode(
+                new ReportPeriodResolver(), mock(AiReportQuotaService.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "query", "Peroni", "category", "啤酒", "limit", "1")));
+        when(state.value("question", String.class)).thenReturn(Optional.of("这个商品昨天销售额多少？"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product_revenue"));
+
+        Map<String, Object> result = node.apply(state);
+        @SuppressWarnings("unchecked")
+        Map<String, String> slots = (Map<String, String>) result.get("slots");
+
+        assertEquals("Peroni", slots.get("product_name"));
+        assertFalse(slots.containsKey("category"));
+    }
 }

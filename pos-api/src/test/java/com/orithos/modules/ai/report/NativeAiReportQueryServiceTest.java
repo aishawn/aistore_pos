@@ -274,6 +274,39 @@ class NativeAiReportQueryServiceTest {
         verify(firstJdbc, times(2)).queryForList(anyString(), any(Object[].class));
     }
 
+    @Test
+    void customerLinkageStatsExposeWhyUnitsAndTicketsCannotBePresentedAsPeople() {
+        TenantContext tenant = tenant(Set.of(TenantContext.PERM_QUERY));
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(dataSources.jdbc(87L)).thenReturn(jdbc);
+        when(jdbc.queryForMap(anyString(), eq(87L)))
+                .thenReturn(Map.of("completed_sales", 163147L, "linked_sales", 267L));
+
+        NativeAiReportQueryService.CustomerLinkageResult result = service.customerLinkageStats(tenant);
+
+        assertEquals(null, result.error());
+        assertEquals(163147L, result.completedSales());
+        assertEquals(267L, result.linkedSales());
+        verify(jdbc).queryForMap(org.mockito.ArgumentMatchers.contains("COUNT(customer_id)"), eq(87L));
+    }
+
+    @Test
+    void customerLinkageStatsFailClosedWithoutReportPermissionOrOnAnInvalidRatio() {
+        TenantContext noReport = tenant(Set.of());
+        NativeAiReportQueryService.CustomerLinkageResult denied = service.customerLinkageStats(noReport);
+        assertEquals("NO_PERMISSION", denied.error());
+        verify(dataSources, never()).jdbc(anyLong());
+
+        TenantContext tenant = tenant(Set.of(TenantContext.PERM_QUERY));
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(dataSources.jdbc(87L)).thenReturn(jdbc);
+        when(jdbc.queryForMap(anyString(), eq(87L)))
+                .thenReturn(Map.of("completed_sales", 10L, "linked_sales", 11L));
+
+        NativeAiReportQueryService.CustomerLinkageResult invalid = service.customerLinkageStats(tenant);
+        assertEquals("CUSTOMER_LINKAGE_INCOMPLETE", invalid.error());
+    }
+
     private static TenantContext tenant(Set<String> permissions) {
         return new TenantContext(55L, 12L, 87L, List.of(87L), permissions);
     }

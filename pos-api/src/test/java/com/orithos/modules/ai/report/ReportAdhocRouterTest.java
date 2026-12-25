@@ -267,4 +267,20 @@ class ReportAdhocRouterTest {
             assertFalse(ReportAdhocRouter.needsReferenceClarification(question), question);
         }
     }
+
+    @Test
+    void trailingRevenueQualifierStaysAttachedToTheProductRanking() {
+        for (String question : new String[] {
+                "昨天哪个商品卖得最好？按销售额",
+                "昨天最畅销的商品是什么，按销售额算",
+                "Which product sold the most yesterday, by revenue?"
+        }) {
+            assertTrue(ReportAdhocRouter.hasTrailingRevenueQualifier(question), question);
+            assertTrue(ReportAdhocRouter.isProductRevenueRanking(question), question);
+            assertEquals("report_top_product_revenue",
+                    ReportAdhocRouter.maybeOverride(question, "unknown"), question);
+        }
+        assertFalse(ReportAdhocRouter.hasTrailingRevenueQualifier("昨天哪个商品卖得最好？"));
+        assertFalse(ReportAdhocRouter.hasTrailingRevenueQualifier("昨天哪个商品卖得最好？另外昨天营业额多少？"));
+    }
 }

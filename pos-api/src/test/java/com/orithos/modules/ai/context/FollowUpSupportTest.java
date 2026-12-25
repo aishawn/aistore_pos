@@ -6,6 +6,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class FollowUpSupportTest {
@@ -191,5 +192,42 @@ class FollowUpSupportTest {
         assertEquals("sell", FollowUpSupport.normalizeSurface("Sell"));
         assertEquals("products", FollowUpSupport.normalizeSurface("products"));
         assertEquals("", FollowUpSupport.normalizeSurface(" "));
+    }
+
+    @Test
+    void recognisesConcreteProductReferencesAndTheirSalesMetric() {
+        assertEquals("report_qty", FollowUpSupport.productReferenceIntent("这个商品昨天卖了多少件？"));
+        assertEquals("report_top_product_revenue", FollowUpSupport.productReferenceIntent("这个商品昨天卖了多少钱？"));
+        assertEquals("report_top_product_revenue", FollowUpSupport.productReferenceIntent("那它的销售额呢？"));
+        assertEquals("report_qty", FollowUpSupport.productReferenceIntent("How many units did this product sell yesterday?"));
+        assertEquals("report_stock", FollowUpSupport.productReferenceIntent("它还有多少库存？"));
+        assertNull(FollowUpSupport.productReferenceIntent("有多少人买这个商品昨天？"));
+        assertNull(FollowUpSupport.productReferenceIntent("昨天哪个商品卖得最好？"));
+    }
+
+    @Test
+    void productReferenceCarriesTrustedIdentityAndPriorPeriodOnlyWhenNoNewDateIsNamed() {
+        Map<String, String> previous = Map.of(
+                "focus_product_id", "1396",
+                "focus_product_name", "PERONI NASTRO AZZURRO BTL330ML",
+                "category", "啤酒", "limit", "1", "days", "1",
+                "from", "2026-12-24", "to", "2026-12-24");
+
+        Map<String, String> dated = FollowUpSupport.productReferenceSlots(
+                "这个商品昨天卖了多少件？", "report_top_product", previous);
+        assertEquals("1396", dated.get("product_id"));
+        assertEquals("PERONI NASTRO AZZURRO BTL330ML", dated.get("product_name"));
+        assertFalse(dated.containsKey("category"));
+        assertFalse(dated.containsKey("from"));
+
+        Map<String, String> terse = FollowUpSupport.productReferenceSlots(
+                "那它的销售额呢？", "report_top_product", previous);
+        assertEquals("2026-12-24", terse.get("from"));
+        assertEquals("2026-12-24", terse.get("to"));
+        assertEquals("1", terse.get("days"));
+        assertEquals("1396", terse.get("product_id"));
+
+        assertTrue(FollowUpSupport.productReferenceSlots(
+                "这个商品卖了多少件？", "navigate", Map.of()).isEmpty());
     }
 }

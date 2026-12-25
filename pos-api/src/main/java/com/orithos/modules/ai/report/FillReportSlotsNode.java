@@ -47,6 +47,7 @@ public class FillReportSlotsNode implements NodeAction {
                 "(?i)件|瓶|罐|个|单位|units?|bottles?|cans?|items?")) {
             slots.remove("category");
         }
+        normalizeProductScope(intent, slots);
         // "Recently" means the default dead-stock window (30 days). A model
         // sometimes invents 90 days for that word; only an explicit phrase such
         // as "last 60 days" may change the window.
@@ -92,6 +93,57 @@ public class FillReportSlotsNode implements NodeAction {
             }
         }
         return out;
+    }
+
+    /**
+     * The classifier historically put the same product in {@code query},
+     * {@code product_name} or even {@code category}.  The quantity template
+     * read only category while its answer read only product_name: a follow-up
+     * such as “这个商品卖了多少件？” therefore showed the store-wide total.
+     *
+     * <p>Resolve that contract in one place.  A concrete product keeps an
+     * exact id when available (or a name filter otherwise) and discards a
+     * contradictory model category such as 啤酒; a genuine category word keeps
+     * its category filter.  The same concrete-product filter is used by the
+     * single-item revenue follow-up.</p>
+     */
+    private static void normalizeProductScope(String intent, Map<String, String> slots) {
+        if (!("report_qty".equals(intent) || "report_top_product_revenue".equals(intent))) {
+            return;
+        }
+        String productName = trimToNull(slots.get("product_name"));
+        String query = trimToNull(slots.get("query"));
+        String productId = trimToNull(slots.get("product_id"));
+        String candidate = productName != null ? productName : query;
+        boolean concrete = productId != null
+                || (candidate != null && !CategoryLexicon.isCategoryConcept(candidate));
+        if (!concrete) {
+            // “啤酒卖了多少件” is a category query.  Keep the category filter,
+            // but let the answer name the scope instead of saying store-wide.
+            if (candidate != null && trimToNull(slots.get("category")) == null) {
+                slots.put("category", candidate);
+            }
+            // Not a specific item: keep only the category filter, and let the
+            // renderer label it from category rather than from a product field.
+            slots.remove("product_name");
+            return;
+        }
+        if (candidate != null) slots.put("product_name", candidate);
+        slots.remove("category");
+        if (productId != null) {
+            slots.put("product_id", productId);
+        } else {
+            // A full catalogue name is already the strongest available key.
+            slots.remove("product_id");
+        }
+        String focusName = trimToNull(slots.get("focus_product_name"));
+        if (focusName == null && candidate != null) slots.put("focus_product_name", candidate);
+        String focusId = trimToNull(slots.get("focus_product_id"));
+        if (focusId != null && productId == null) slots.put("product_id", focusId);
+    }
+
+    private static String trimToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private static Map<String, String> optionalStringMap(OverAllState state, String key) {

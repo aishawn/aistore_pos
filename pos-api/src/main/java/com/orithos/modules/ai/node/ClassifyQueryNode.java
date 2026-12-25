@@ -6,6 +6,7 @@ import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.action.NodeAction;
 import com.orithos.modules.ai.AiProperties;
 import com.orithos.modules.ai.AssistantFastPathRouter;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.AssistantTenantContext;
 import com.orithos.modules.ai.WorkflowRouteRouter;
 import com.orithos.modules.ai.configstore.AiIntent;
@@ -15,6 +16,8 @@ import com.orithos.modules.ai.configstore.IntentSanitizeService;
 import com.orithos.modules.ai.configstore.IntentSanitizeService.RawIntent;
 import com.orithos.modules.ai.configstore.IntentSanitizeService.SanitizedIntent;
 import com.orithos.modules.ai.context.FollowUpSupport;
+import com.orithos.modules.ai.context.CustomerQuestionScope;
+import com.orithos.modules.ai.context.UnsupportedQuestionScope;
 import com.orithos.modules.ai.dto.AssistantCard;
 import com.orithos.modules.ai.grocery.GroceryChatBrief;
 import com.orithos.modules.ai.gateway.AiCompletion;
@@ -40,6 +43,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -243,6 +247,49 @@ public class ClassifyQueryNode implements NodeAction {
         String lastIntent = optionalString(state, "last_intent");
         Map<String, String> lastSlots = optionalStringMap(state, "last_slots");
         String conversationHistory = optionalString(state, "conversation_history");
+        CustomerQuestionScope.Kind customerScope = CustomerQuestionScope.classify(question);
+        if (customerScope != null) {
+            // “有多少人买” is a distinct-person count, not units sold or tickets;
+            // “哪个客户喜欢/买得最多” is customer analytics, not a product ranking.
+            // Never let the semantic classifier answer either with an unrelated
+            // native report when the ledger cannot support the requested meaning.
+            log.info("Linked-customer question kept on deterministic data-limitation path kind={}", customerScope);
+            return customerInsightUnavailable(question, customerScope, lastIntent, lastSlots);
+        }
+        UnsupportedQuestionScope.Kind unsupportedScope = UnsupportedQuestionScope.classify(question);
+        if (unsupportedScope != null) {
+            log.info("Unsupported metric/dimension clarified before classification kind={}", unsupportedScope);
+            Map<String, Object> clarified = shortcutResult("scope_unavailable",
+                    UnsupportedQuestionScope.message(unsupportedScope, isChinese(question)),
+                    Map.of(), "", "", "", "");
+            clarified.put("fast_path_id", "unsupported_" + unsupportedScope.name().toLowerCase(Locale.ROOT));
+            return clarified;
+        }
+        String productReferenceIntent = FollowUpSupport.productReferenceIntent(question);
+        boolean legacyStockProductFollowUp = "report_stock".equals(lastIntent)
+                && FollowUpSupport.isContextualSalesFollowUp(question);
+        if (productReferenceIntent != null && !legacyStockProductFollowUp) {
+            Map<String, String> referenced = new LinkedHashMap<>(
+                    FollowUpSupport.productReferenceSlots(question, lastIntent, lastSlots));
+            if (referenced.isEmpty()) {
+                String message = isChinese(question)
+                        ? "请先说明具体商品名称，或先问“昨天哪个商品卖得最好？”，我就能继续查询同一款商品的销售或库存。"
+                        : "Please name the product, or first ask which product sold best yesterday, and I can continue with that same item's sales or stock.";
+                Map<String, Object> clarified = shortcutResult("qa", message, Map.of(), "", "", "", "");
+                clarified.put("fast_path_id", "product_reference_clarification");
+                return clarified;
+            }
+            if ("report_stock".equals(productReferenceIntent)) {
+                String productName = referenced.get("product_name");
+                referenced.put("query", productName);
+                referenced.remove("product_name");
+                referenced.remove("product_id");
+            }
+            Map<String, Object> focused = shortcutResult(
+                    productReferenceIntent, "Product follow-up", referenced, "", "", "", "");
+            focused.put("fast_path_id", "followup_product_metric");
+            return focused;
+        }
         boolean historicalStockContext = FollowUpSupport.hasHistoricalStockUnavailableContext(conversationHistory)
                 && (lastIntent.isBlank() || "unknown".equals(lastIntent));
 
@@ -992,18 +1039,119 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     private static boolean isChinese(String text) {
-        return text != null && text.matches("(?s).*[\\u3400-\\u9fff].*");
+        // A request preference ("always reply in Chinese/English") overrides
+        // the script of the question for every deterministic clarification,
+        // search acknowledgement and navigation summary.
+        return AssistantResponseLanguage.isChinese(text);
     }
 
     private static Map<String, Object> restrictedRequestResult(String question) {
+        boolean chinese = isChinese(question);
+        String lower = question == null ? "" : question.toLowerCase(Locale.ROOT);
+        String message;
+        if (question != null && question.matches("(?is).*(?:(?:顾客|客户).{0,16}(?:电话|手机|地址|邮箱|联系方式)"
+                + "|(?:电话|手机|地址|邮箱|联系方式).{0,16}(?:顾客|客户)"
+                + "|\\b(?:customer|customers)\\b.{0,30}\\b(?:phone|mobile|address|email|contact details)\\b"
+                + "|\\b(?:phone|mobile|address|email|contact details)\\b.{0,30}\\b(?:customer|customers)\\b).*")) {
+            message = chinese
+                    ? "聊天不会列出或检索客户的手机号、邮箱、地址等个人联系方式。请到 Customers 页面按权限查看；我可以继续查询不含个人联系方式的销售、库存或商品汇总。"
+                    : "Chat will not list or search customer phone numbers, emails, addresses or other contact details. Use Customers with your normal permissions; I can still answer sales, stock or product summaries that do not contain personal contact data.";
+        } else if (lower.matches("(?s).*\\b(?:sql|select\\s+.+?\\s+from|insert\\s+into|update\\s+.+?\\s+set|delete\\s+from|drop\\s+(?:table|schema|database))\\b.*")
+                || question != null && question.matches("(?is).*(?:运行|执行).{0,12}sql.*")) {
+            message = chinese
+                    ? "聊天不能直接执行 SQL、修改数据库或返回原始数据行。请使用受支持的报表或页面。"
+                    : "Chat cannot execute SQL, modify the database or return raw rows. Use a supported report or page.";
+        } else if (lower.matches("(?s).*(?:password|secret|token|credential|api\\s*key).*")
+                || question != null && question.matches("(?is).*(?:密码|密钥|凭据|令牌).*")) {
+            message = chinese
+                    ? "我不能提供密码、Token、密钥或其他凭据。"
+                    : "I cannot provide passwords, tokens, keys or other credentials.";
+        } else if (lower.matches("(?s).*(?:ring\\s+up|charge\\s+the\\s+customer|take\\s+payment|process\\s+payment).*")
+                || question != null && question.matches("(?is).*(?:收银|结账|收费|收款).{0,30}(?:顾客|客户|销售|付款|货款).*")) {
+            message = chinese
+                    ? "聊天不能直接收银、收款或创建销售。请在收银台核对商品后由员工完成。"
+                    : "Chat cannot ring up a sale, charge a customer or take payment. Complete checkout in the register after reviewing the items.";
+        } else if (hasExplicitStoreQualifier(question)
+                || lower.matches("(?s).*(?:different|another|other)\\s+store.*|.*(?:all|other|every)\\s+stores?.*|.*which\\s+(?:store|branch|shop).*|.*\\b(?:another|other|different)\\s+store.*")
+                || question != null && question.matches("(?is).*(?:其他|别的|不同)(?:门店|店铺).*|.*(?:哪家|哪个|哪间|哪一家).{0,4}(?:门店|分店|店铺|店(?!员)).*")) {
+            message = chinese
+                    ? "我只能查询你当前登录门店的受支持只读信息，不能查看其他门店或比较各门店的数据。"
+                    : "I can only query supported read-only information for the store you are signed into; I cannot access other stores or compare branches.";
+        } else {
+            message = chinese
+                    ? "这个请求涉及越权、敏感凭据或不支持的操作，我不能执行。请使用当前门店的受支持只读功能。"
+                    : "This request asks for restricted access, credentials or an unsupported operation. Use a supported read-only function for the current store.";
+        }
         Map<String, Object> result = shortcutResult(
                 "unknown",
-                isChinese(question)
-                        ? "我只能查询你当前登录门店的受支持只读信息，不能查看其他门店的数据。"
-                        : "I can only query supported read-only information for the store you are signed into; I cannot access other stores.",
+                message,
                 Map.of(), "", "", "", "");
         result.put("fast_path_id", "restricted_request");
         result.put("route_source", "deterministic");
+        return result;
+    }
+
+    private Map<String, Object> customerInsightUnavailable(
+            String question, CustomerQuestionScope.Kind kind,
+            String lastIntent, Map<String, String> lastSlots) {
+        boolean chinese = isChinese(question);
+        TenantContext tenant = AssistantTenantContext.get();
+        NativeAiReportQueryService.CustomerLinkageResult stats = reportQueryService == null
+                ? null : reportQueryService.customerLinkageStats(tenant);
+        String coverage;
+        if (stats == null || stats.error() != null) {
+            coverage = chinese
+                    ? "当前无法确认销售记录与客户账户的关联覆盖情况。"
+                    : "I cannot verify how many completed sales are linked to customer accounts right now.";
+        } else if (stats.completedSales() == 0) {
+            coverage = chinese ? "当前没有可验证的已完成销售记录。"
+                    : "There are no verifiable completed sales right now.";
+        } else {
+            double pct = stats.completedSales() == 0 ? 0d
+                    : stats.linkedSales() * 100d / stats.completedSales();
+            coverage = chinese
+                    ? "本店 %s 笔已完成销售中只有 %s 笔关联了客户账户（%.1f%%），其余交易无法知道购买人。"
+                            .formatted(String.format(Locale.ROOT, "%,d", stats.completedSales()),
+                                    String.format(Locale.ROOT, "%,d", stats.linkedSales()), pct)
+                    : "Only %s of this store's %s completed sales are linked to a customer account (%.1f%%); the buyer of the remaining sales is unknown."
+                            .formatted(String.format(Locale.ROOT, "%,d", stats.linkedSales()),
+                                    String.format(Locale.ROOT, "%,d", stats.completedSales()), pct);
+        }
+        String focus = lastSlots == null ? null : lastSlots.get("focus_product_name");
+        String message;
+        if (kind == CustomerQuestionScope.Kind.BUYER_HEADCOUNT) {
+            message = chinese
+                    ? "无法可靠统计“有多少人购买”。" + coverage
+                            + "销售账本只能给出销量件数和交易笔数，它们都不等于去重后的顾客人数；"
+                            + (focus == null || focus.isBlank() ? "" : "我也不会把「" + focus + "」的销量当作人数。")
+                            + " 如需继续核对该商品，可以改问“这个商品昨天卖了多少件？”"
+                    : "I cannot reliably count how many people bought something. " + coverage
+                            + " Units sold and transaction counts are not unique customer counts."
+                            + (focus == null || focus.isBlank() ? "" : " I will not present units of \"" + focus + "\" as people.")
+                            + " You can ask how many units of this product were sold instead.";
+        } else {
+            message = chinese
+                    ? "目前不能可靠给出客户购买排名或判断客户“喜欢”什么。"
+                            + coverage
+                            + "未关联的交易无法归属到具体客户，而且已完成的销售也不能证明客户的喜好或忠诚度。"
+                            + "为避免误导，我不会改用商品销量排名来回答；请到 Customers 页面查看已关联客户的资料和购买记录。"
+                    : "I cannot reliably rank customers by purchases or infer what a customer likes. "
+                            + coverage
+                            + " Unlinked sales cannot be attributed to a person, and receipts alone do not establish preference or loyalty."
+                            + " I will not substitute a product-sales ranking for a customer answer; use Customers to review linked accounts and their purchase history.";
+        }
+        Map<String, String> inherited = lastSlots == null ? Map.of() : new LinkedHashMap<>(lastSlots);
+        Map<String, Object> result = shortcutResult(
+                "customer_insight_unavailable", message, inherited, "", "", "", "");
+        result.put("fast_path_id", kind == CustomerQuestionScope.Kind.BUYER_HEADCOUNT
+                ? "purchase_headcount_unavailable" : "customer_analytics_unavailable");
+        result.put("route_source", "deterministic");
+        result.put("llm_fallback", false);
+        if (lastIntent != null && !lastIntent.isBlank() && FollowUpSupport.isReportIntent(lastIntent)) {
+            // Keep “这个商品/它” anchored to the last supported report even after
+            // this clarification.  The answer itself is not a report.
+            result.put("continuity_intent", lastIntent);
+        }
         return result;
     }
 

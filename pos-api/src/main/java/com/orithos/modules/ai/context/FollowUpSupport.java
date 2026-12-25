@@ -32,6 +32,14 @@ public final class FollowUpSupport {
             "(?is)^(?=.*(?:\\b(?:this|that|same)\\s+(?:item|product)\\b|这个商品|该商品|这款商品|这个产品|该产品))"
                     + "(?=.*(?:昨天|昨日|yesterday|前天|day before yesterday|上周|last week|本周|this week))"
                     + "(?=.*(?:\\bsell(?:s|ing)?\\b|\\bsold\\b|\\bsales\\b|销售额|销量|销售|卖了|售出)).*$");
+    /** A concrete back-reference to the item returned by the previous ranking. */
+    private static final Pattern PRODUCT_REFERENCE = Pattern.compile(
+            "(?is)这个商品|该商品|这款商品|这个产品|该产品|这款酒|这瓶酒|这个货|那款酒|那款商品"
+                    + "|\\b(?:this|that|the same)\\s+(?:item|product|sku)\\b|(?<!其)它");
+    private static final Pattern PERIOD_HINT = Pattern.compile(
+            "(?is)今天|今日|昨天|昨日|前天|本周|这周|上周|上星期|本月|这个月|上月|上个月|去年|今年|明年"
+                    + "|最近|过去|\\d+\\s*天|\\d{4}\\s*[-/.年]|\\b(?:today|yesterday|tomorrow|this|last|next)\\s+(?:week|month|year)\\b"
+                    + "|\\b(?:today|yesterday|tomorrow)\\b|\\b(?:last|past|previous|next)\\s+\\d+\\s+days?\\b");
     private static final Pattern LIMIT_ONLY_FOLLOW_UP = Pattern.compile(
             "^(?:那|还有|再看|就|只要|只看|给我看|让我看|麻烦)?(?:给我|只)?(?:看|显示|列出|要|保留)?\\s*"
                     + "(?:(?:前|top\\s*)(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:名|个|款|位|items?|products?)?"
@@ -128,6 +136,58 @@ public final class FollowUpSupport {
             slots.put("category", category);
         }
         return slots;
+    }
+
+    /**
+     * Recognise a sales/quantity/stock question about the specific item from
+     * the preceding ranking.  Only the reference and metric are interpreted
+     * here; the product name/id must come from the trusted previous result.
+     */
+    public static String productReferenceIntent(String question) {
+        if (question == null || !PRODUCT_REFERENCE.matcher(question).find()) {
+            return null;
+        }
+        String q = question.toLowerCase(Locale.ROOT);
+        if (q.matches("(?is).*(?:库存|存货|还有多少|in stock|stock level|on hand|how many .*left).*")
+                && !q.matches("(?is).*(?:卖了多少|卖了多少钱|销量|销售|sold|sales|revenue).*")) {
+            return "report_stock";
+        }
+        if (q.matches("(?is).*(?:有多少人|多少人|多少位|顾客数|客户数|buyers|people bought|customers bought).*")) {
+            return null;
+        }
+        if (q.matches("(?is).*(?:销售额|营业额|营收|销售收入|卖了多少(?:钱|金额)|收入|revenue|sales value|sales amount|how much did .* sell).*")) {
+            return "report_top_product_revenue";
+        }
+        if (q.matches("(?is).*(?:销量|卖了多少|卖了几|售出|售了多少|卖出多少|卖了多少件|卖了多少瓶|卖了多少罐|units sold|how many .*?(?:sell|sold)|quantity sold|sold).*")) {
+            return "report_qty";
+        }
+        return null;
+    }
+
+    /** Carry the trusted product identity, not a guess parsed from the pronoun. */
+    public static Map<String, String> productReferenceSlots(
+            String question, String previousIntent, Map<String, String> previous) {
+        if (question == null || previous == null || previous.isEmpty()) return Map.of();
+        String name = blankToNull(previous.get("focus_product_name"));
+        String id = blankToNull(previous.get("focus_product_id"));
+        if (name == null && isReportIntent(previousIntent)) {
+            name = blankToNull(previous.get("product_name"));
+        }
+        if (name == null) return Map.of();
+        Map<String, String> slots = new HashMap<>();
+        slots.put("product_name", name);
+        if (id != null) slots.put("product_id", id);
+        if (!PERIOD_HINT.matcher(question).find()) {
+            for (String key : new String[] {"from", "to", "days"}) {
+                String prior = previous.get(key);
+                if (prior != null && !prior.isBlank()) slots.put(key, prior);
+            }
+        }
+        return slots;
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value;
     }
 
     public static boolean isReportIntent(String intent) {

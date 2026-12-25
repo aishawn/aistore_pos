@@ -4,6 +4,7 @@ import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.action.NodeAction;
 import com.orithos.modules.ai.AiProperties;
 import com.orithos.modules.ai.PosAssistantTools;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.configstore.IntentConfigService;
 import com.orithos.modules.ai.gateway.AiGateway;
 import com.orithos.modules.ai.gateway.AiTask;
@@ -285,6 +286,6 @@ public class GenerateResponseNode implements NodeAction {
     }
 
     private static boolean isChinese(String text) {
-        return text != null && text.matches("(?s).*[\\u3400-\\u9fff].*");
+        return AssistantResponseLanguage.isChinese(text);
     }
 }

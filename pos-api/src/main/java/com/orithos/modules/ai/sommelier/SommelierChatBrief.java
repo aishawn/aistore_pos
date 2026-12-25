@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.sommelier;
 
 import com.orithos.modules.ai.AssistantDisplayText;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.dto.AssistantCard;
 import com.orithos.modules.ai.dto.AssistantCardCta;
 import com.orithos.modules.ai.report.TenantContext;
@@ -211,7 +212,7 @@ public class SommelierChatBrief {
     }
 
     private static boolean isChinese(String text) {
-        return text != null && text.matches("(?s).*[\\u3400-\\u9fff].*");
+        return AssistantResponseLanguage.isChinese(text);
     }
 
     private static String wineTypeLabel(String wineType) {

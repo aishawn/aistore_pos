@@ -431,3 +431,22 @@ The scheduled runner also rebuilds `.local/ai-eval/inventory-history.json`
 after each successful capture. It does not require 28 days during daily
 operation; the history remains explicitly marked `INSUFFICIENT_HISTORY` until
 the acceptance threshold is reached.
+## Assistant accuracy and answer-language acceptance
+
+`evaluate-assistant-accuracy-language.mjs` is a read-only live check for the
+follow-up defects found in the main POS assistant: language preference ignored
+by deterministic answers, customer purchase questions reported as product
+rankings, buyer headcount reported as units/tickets, product follow-ups losing
+the product filter, and unsupported brand/forecast/bottom/max-stock questions
+silently answered with a different metric.
+
+```powershell
+node scripts/ai-eval/evaluate-assistant-accuracy-language.mjs \
+  --env-file=C:/path/to/orithopos-master/.env \
+  --output-dir=C:/path/to/local-evidence/accuracy-run
+```
+
+It uses `ORITHOS_SKR_USER` / `ORITHOS_SKR_PASS` from the supplied environment
+file and defaults to `https://skr.orithos.com.au`. It only sends read-only AI
+questions. The report is written outside the repository when `--output-dir`
+points there; no credentials or tokens are included.

@@ -45,12 +45,14 @@ public class ReportTemplateRegistry {
         }
         String category = sanitizeCategory(slots == null ? null : slots.get("category"));
         String query = blankToNull(slots == null ? null : slots.get("query"));
+        Long productId = parseLong(slots == null ? null : slots.get("product_id"));
+        String productName = concreteProductName(slots);
         Date fromDay = Date.valueOf(window.from().toLocalDate());
         Date toDay = Date.valueOf(window.toExclusive().toLocalDate());
 
         return switch (intent) {
-            case "report_sales" -> sales(outletId, fromDay, toDay, category, "amount");
-            case "report_qty" -> sales(outletId, fromDay, toDay, category, "qty");
+            case "report_sales" -> sales(outletId, fromDay, toDay, category, null, null, "amount");
+            case "report_qty" -> sales(outletId, fromDay, toDay, category, productId, productName, "qty");
             case "report_top_category" -> BoundSql.ok("""
                     SELECT COALESCE(NULLIF(BTRIM(p.category_name), ''), 'Uncategorised') AS category,
                            SUM(si.qty) AS units_sold,
@@ -68,9 +70,11 @@ public class ReportTemplateRegistry {
                     ORDER BY SUM(si.qty) DESC, SUM(si.amount) DESC, category
                     LIMIT 10
                     """, List.of(outletId, outletId, fromDay, toDay));
-            case "report_top_product" -> topProducts(outletId, fromDay, toDay, category, parseLimit(slots));
+            case "report_top_product" ->
+                    topProducts(outletId, fromDay, toDay, category, productId, productName, parseLimit(slots));
             case "report_top_product_revenue" ->
-                    topProductsByRevenue(outletId, fromDay, toDay, category, parseLimit(slots));
+                    topProductsByRevenue(outletId, fromDay, toDay, category, productId, productName,
+                            parseLimit(slots));
             case "report_aov" -> BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_stock" -> {
                 if (query == null) {
@@ -143,17 +147,20 @@ public class ReportTemplateRegistry {
         };
     }
 
-    private BoundSql topProducts(long outletId, Date from, Date to, String category, int limit) {
-        return rankedProducts(outletId, from, to, category, limit,
+    private BoundSql topProducts(long outletId, Date from, Date to, String category,
+                                 Long productId, String productName, int limit) {
+        return rankedProducts(outletId, from, to, category, productId, productName, limit,
                 "SUM(si.qty) DESC, SUM(si.amount) DESC, p.name");
     }
 
-    private BoundSql topProductsByRevenue(long outletId, Date from, Date to, String category, int limit) {
-        return rankedProducts(outletId, from, to, category, limit,
+    private BoundSql topProductsByRevenue(long outletId, Date from, Date to, String category,
+                                          Long productId, String productName, int limit) {
+        return rankedProducts(outletId, from, to, category, productId, productName, limit,
                 "SUM(si.amount) DESC, SUM(si.qty) DESC, p.name");
     }
 
-    private BoundSql rankedProducts(long outletId, Date from, Date to, String category, int limit, String orderBy) {
+    private BoundSql rankedProducts(long outletId, Date from, Date to, String category,
+                                    Long productId, String productName, int limit, String orderBy) {
         List<String> terms = CategoryLexicon.searchTerms(category);
         List<Object> params = new ArrayList<>();
         params.add(outletId);
@@ -161,7 +168,13 @@ public class ReportTemplateRegistry {
         params.add(from);
         params.add(to);
         String categoryFilter = "";
-        if (!terms.isEmpty()) {
+        if (productId != null) {
+            categoryFilter = " AND p.id = ? ";
+            params.add(productId);
+        } else if (productName != null) {
+            categoryFilter = " AND p.name ILIKE ? ";
+            params.add("%" + productName + "%");
+        } else if (!terms.isEmpty()) {
             categoryFilter = " AND " + categoryPredicate("p", terms, params) + " ";
         }
         params.add(limit);
@@ -241,9 +254,64 @@ public class ReportTemplateRegistry {
         }
     }
 
-    private BoundSql sales(long outletId, Date from, Date to, String category, String metric) {
+    private static Long parseLong(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            long id = Long.parseLong(raw.trim());
+            return id > 0 ? id : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * FillReportSlotsNode has already separated a concrete item from a generic
+     * category.  This fallback also supports direct template callers.
+     */
+    private static String concreteProductName(Map<String, String> slots) {
+        if (slots == null) return null;
+        String name = blankToNull(slots.get("product_name"));
+        if (name == null && blankToNull(slots.get("category")) == null) {
+            String query = blankToNull(slots.get("query"));
+            if (query != null && !CategoryLexicon.isCategoryConcept(query)) name = query;
+        }
+        if (name == null || CategoryLexicon.isCategoryConcept(name)) return null;
+        if (blankToNull(slots.get("category")) != null) return null;
+        return name;
+    }
+
+    private BoundSql sales(long outletId, Date from, Date to, String category,
+                           Long productId, String productName, String metric) {
         String agg = "qty".equals(metric) ? "SUM(si.qty) AS qty" : "SUM(si.amount) AS sales";
         List<String> terms = CategoryLexicon.searchTerms(category);
+        if (productId != null || productName != null) {
+            List<Object> params = new ArrayList<>();
+            params.add(outletId);
+            params.add(outletId);
+            params.add(from);
+            params.add(to);
+            String productFilter;
+            if (productId != null) {
+                productFilter = "si.product_id = ?";
+                params.add(productId);
+            } else {
+                productFilter = "p.name ILIKE ?";
+                params.add("%" + productName + "%");
+            }
+            return BoundSql.ok("""
+                    SELECT si.business_date AS date, %s
+                    FROM ai_rpt_sale_item si
+                    JOIN ai_rpt_product p ON p.id = si.product_id
+                    WHERE si.outlet_id = ?
+                      AND p.outlet_id = ?
+                      AND si.business_date >= ?
+                      AND si.business_date < ?
+                      AND %s
+                    GROUP BY si.business_date
+                    ORDER BY date
+                    LIMIT 366
+                    """.formatted(agg, productFilter), params);
+        }
         if (!terms.isEmpty()) {
             List<Object> params = new ArrayList<>();
             params.add(outletId);

@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.pricing;
 
 import com.orithos.modules.ai.AssistantDisplayText;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.report.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -108,7 +109,7 @@ public class PricingChatBrief {
     }
 
     private static boolean isChinese(String text) {
-        return text != null && text.matches("(?s).*[\\u3400-\\u9fff].*");
+        return AssistantResponseLanguage.isChinese(text);
     }
 
     private static String productSearch(String question) {

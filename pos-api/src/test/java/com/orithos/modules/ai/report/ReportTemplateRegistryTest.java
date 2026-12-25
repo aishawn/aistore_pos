@@ -187,4 +187,60 @@ class ReportTemplateRegistryTest {
         assertTrue(bound.sql().contains("AS \"dataAsOf\""));
         assertEquals(List.of(87L, 87L, "%Shiraz%"), bound.params());
     }
+
+    @Test
+    void quantityReportCanFilterByExactProductIdInsteadOfReturningEveryProduct() {
+        TenantContext tenant = new TenantContext(
+                55L, 12L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
+        LocalDate day = LocalDate.of(2026, 12, 24);
+        ReportPeriodResolver.Window window = new ReportPeriodResolver.Window(
+                day.atStartOfDay(), day.plusDays(1).atStartOfDay(), 1);
+
+        ReportTemplateRegistry.BoundSql bound = registry.bind("report_qty", tenant, Map.of(
+                "product_id", "1396", "product_name", "PERONI NASTRO AZZURRO BTL330ML"), window);
+
+        assertNull(bound.error());
+        assertTrue(bound.sql().contains("AND si.product_id = ?"));
+        assertFalse(bound.sql().contains("category_name ILIKE"));
+        assertEquals(List.of(87L, 87L, java.sql.Date.valueOf(day), java.sql.Date.valueOf(day.plusDays(1)), 1396L),
+                bound.params());
+    }
+
+    @Test
+    void namedProductQuantityFiltersByNameInsteadOfIgnoringTheQuery() {
+        TenantContext tenant = new TenantContext(
+                55L, 12L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
+        LocalDate day = LocalDate.of(2026, 12, 24);
+        ReportPeriodResolver.Window window = new ReportPeriodResolver.Window(
+                day.atStartOfDay(), day.plusDays(1).atStartOfDay(), 1);
+
+        ReportTemplateRegistry.BoundSql bound = registry.bind(
+                "report_qty", tenant, Map.of("product_name", "Peroni"), window);
+
+        assertNull(bound.error());
+        assertTrue(bound.sql().contains("AND p.name ILIKE ?"));
+        assertEquals("%Peroni%", bound.params().get(bound.params().size() - 1));
+    }
+
+    @Test
+    void singleProductRevenueUsesAnExactIdOrNameInsteadOfARankingOfOneCategory() {
+        TenantContext tenant = new TenantContext(
+                55L, 12L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
+        LocalDate day = LocalDate.of(2026, 12, 24);
+        ReportPeriodResolver.Window window = new ReportPeriodResolver.Window(
+                day.atStartOfDay(), day.plusDays(1).atStartOfDay(), 1);
+
+        ReportTemplateRegistry.BoundSql byId = registry.bind(
+                "report_top_product_revenue", tenant,
+                Map.of("product_id", "1396", "product_name", "PERONI NASTRO AZZURRO BTL330ML", "limit", "1"),
+                window);
+        assertTrue(byId.sql().contains("AND p.id = ?"));
+        assertFalse(byId.sql().contains("category_name ILIKE"));
+        assertTrue(byId.params().contains(1396L));
+
+        ReportTemplateRegistry.BoundSql byName = registry.bind(
+                "report_top_product_revenue", tenant, Map.of("product_name", "Peroni", "limit", "1"), window);
+        assertTrue(byName.sql().contains("AND p.name ILIKE ?"));
+        assertTrue(byName.params().contains("%Peroni%"));
+    }
 }

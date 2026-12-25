@@ -36,6 +36,12 @@ public final class CategoryLexicon {
         return List.copyOf(out);
     }
 
+    /** True for a generic aisle/category word such as 啤酒 or red wine. */
+    public static boolean isCategoryConcept(String raw) {
+        String token = normalize(raw);
+        return token != null && INDEX.containsKey(token.toLowerCase(Locale.ROOT));
+    }
+
     /**
      * Rewrites {@code col LIKE '%啤酒%'} into {@code (col LIKE '%啤酒%' OR col LIKE '%beer%' ...)}
      * so NL2SQL that only emitted the Chinese token still hits English categories.
