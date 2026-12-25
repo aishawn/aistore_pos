@@ -169,6 +169,22 @@ class QueryAgentServiceTest {
     }
 
     @Test
+    void directClarifyWithoutCapabilityFallsBackToTheLegacyCandidateBeingReviewed() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("clarify", null,
+                        null, null, null, null, null, null, "time")));
+
+        QueryAgentOutcome outcome = service.evaluate(
+                "按销售额排前五的商品是什么？", "", Map.of(), tenant, System.nanoTime(),
+                "report_top_product_revenue");
+
+        assertEquals(QueryAgentOutcome.Status.CLARIFY, outcome.status());
+        assertEquals("report_top_product_revenue", outcome.intent(),
+                "a model may omit capability on clarify; the legacy candidate is only a continuity hint");
+        assertEquals("5", outcome.slots().get("limit"));
+    }
+
+    @Test
     void unitWordInQuantityQueryIsNotTreatedAsAProductName() {
         when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_qty", "2026-12-24", "2026-12-24",

@@ -610,7 +610,8 @@ public class ClassifyQueryNode implements NodeAction {
             // clarification/unsupported outcome. It cannot execute a query,
             // write data or open a UI route here.
             QueryAgentOutcome agentOutcome = queryAgentService.evaluate(
-                    question, lastIntent, lastSlots, queryAgentTenant, requestStartedNanos);
+                    question, lastIntent, lastSlots, queryAgentTenant, requestStartedNanos,
+                    result.intent());
             Map<String, Object> agentResult = queryAgentResult(agentOutcome, question);
             if (queryAgentService.isShadow()) {
                 // Shadow must be observed but must never change what the user sees.

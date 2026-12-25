@@ -43,7 +43,7 @@ class ClassifyQueryNodeQueryAgentTest {
                 "report_top_product_revenue", "Revenue ranking",
                 Map.of("category", "啤酒", "limit", "10"), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
-        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong()))
+        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
                 .thenReturn(QueryAgentOutcome.plan("report_top_category",
                         Map.of("from", "2026-12-24", "to", "2026-12-24")));
 
@@ -54,7 +54,7 @@ class ClassifyQueryNodeQueryAgentTest {
         assertEquals("query_agent", result.get("route_source"));
         assertEquals(Map.of("from", "2026-12-24", "to", "2026-12-24"), result.get("slots"));
         assertEquals("", result.get("ui_route"));
-        verify(h.agent).evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong());
+        verify(h.agent).evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString());
         verifyNoInteractions(h.chatClient, h.gateway);
     }
 
@@ -68,7 +68,7 @@ class ClassifyQueryNodeQueryAgentTest {
                 "report_top_product", "Product ranking",
                 Map.of("category", "啤酒", "limit", "1"), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
-        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong()))
+        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
                 .thenReturn(QueryAgentOutcome.notApplicable());
 
         Map<String, Object> result = h.node.apply(state(QUESTION));
@@ -89,7 +89,7 @@ class ClassifyQueryNodeQueryAgentTest {
                 "report_top_product_revenue", "Revenue ranking",
                 Map.of("category", "啤酒", "limit", "5"), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
-        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong()))
+        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
                 .thenReturn(QueryAgentOutcome.unavailable(
                         "查询规划服务暂时不可用，不会改用未经验证的报表。", "TIMEOUT"));
 
@@ -112,7 +112,7 @@ class ClassifyQueryNodeQueryAgentTest {
         when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
                 "report_top_product_revenue", "Revenue ranking", Map.of(), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
-        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong()))
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
                 .thenReturn(QueryAgentOutcome.clarify("要查哪个时间段？", "time",
                         "report_top_product_revenue", Map.of("limit", "5")));
 
@@ -135,14 +135,14 @@ class ClassifyQueryNodeQueryAgentTest {
                 Map.of("category", "啤酒", "limit", "1"), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
         when(h.agent.isShadow()).thenReturn(true);
-        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong()))
+        when(h.agent.evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
                 .thenReturn(QueryAgentOutcome.unsupported("不应覆盖", "CAPABILITY_NOT_REGISTERED"));
 
         Map<String, Object> result = h.node.apply(state(QUESTION));
 
         assertEquals("report_top_product", result.get("intent"));
         assertEquals("fast_intent_router", result.get("fast_path_id"));
-        verify(h.agent).evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong());
+        verify(h.agent).evaluate(eq(QUESTION), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString());
     }
 
     @Test
@@ -155,7 +155,7 @@ class ClassifyQueryNodeQueryAgentTest {
         when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
                 "report_adhoc", "Adhoc", Map.of("route", "/admin"), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
-        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong()))
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
                 .thenReturn(QueryAgentOutcome.unsupported(
                         "这个分析目前不在受支持的只读报表能力中。", "CAPABILITY_NOT_REGISTERED"));
 
@@ -182,7 +182,7 @@ class ClassifyQueryNodeQueryAgentTest {
         Map<String, Object> result = h.node.apply(state(QUESTION));
 
         assertEquals("fast_intent_router", result.get("fast_path_id"));
-        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong());
+        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong(), anyString());
     }
 
     @Test
@@ -195,7 +195,7 @@ class ClassifyQueryNodeQueryAgentTest {
         when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
                 "product_count", "Product count", Map.of(), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
-        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong()))
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
                 .thenReturn(QueryAgentOutcome.unsupported("该库存口径不在受支持能力中。", "CAPABILITY_NOT_REGISTERED"));
 
         Map<String, Object> result = h.node.apply(state(question));
@@ -219,7 +219,7 @@ class ClassifyQueryNodeQueryAgentTest {
         assertEquals("customer_directory", result.get("intent"));
         assertEquals("customer_directory", result.get("fast_path_id"));
         assertTrue(String.valueOf(result.get("intent_summary")).contains("手机号"));
-        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong());
+        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong(), anyString());
         verifyNoInteractions(h.fast, h.chatClient, h.gateway);
     }
 
@@ -237,7 +237,7 @@ class ClassifyQueryNodeQueryAgentTest {
         Map<String, Object> result = h.node.apply(state(question));
 
         assertEquals("unknown", result.get("intent"));
-        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong());
+        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong(), anyString());
     }
 
     private static class Harness {

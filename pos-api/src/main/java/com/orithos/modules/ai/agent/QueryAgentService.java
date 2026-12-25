@@ -85,13 +85,25 @@ public class QueryAgentService {
     public QueryAgentOutcome evaluate(String question, String lastIntent,
                                       Map<String, String> lastSlots, AiTenantContext tenant,
                                       long requestStartedNanos) {
+        return evaluate(question, lastIntent, lastSlots, tenant, requestStartedNanos, "");
+    }
+
+    /**
+     * @param candidateIntent the legacy semantic candidate that the agent is
+     * reviewing. It is only a continuity hint if the model's clarification
+     * omitted the capability and no previous tentative intent exists; it is
+     * never executable without the normal validator.
+     */
+    public QueryAgentOutcome evaluate(String question, String lastIntent,
+                                      Map<String, String> lastSlots, AiTenantContext tenant,
+                                      long requestStartedNanos, String candidateIntent) {
         if (!isActive(tenant) || question == null || question.isBlank()) {
             return QueryAgentOutcome.notApplicable();
         }
         long elapsedBeforePlannerMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
         long remainingMs = properties.getTotalBudgetMs() - elapsedBeforePlannerMs;
         QueryAgentOutcome outcome = withQuestionDerivedClarificationSlots(
-                decideWithin(question, lastIntent, lastSlots, tenant, remainingMs), question);
+                decideWithin(question, lastIntent, lastSlots, tenant, remainingMs, candidateIntent), question);
         long totalElapsedMs = Math.max(0, (System.nanoTime() - requestStartedNanos) / 1_000_000);
         log.info("Query agent outcome={} intent={} reason={} elapsedMs={} vendorId={} outletId={}",
                 outcome.status(), outcome.intent().isBlank() ? "-" : outcome.intent(),
@@ -124,7 +136,7 @@ public class QueryAgentService {
 
     private QueryAgentOutcome decideWithin(String question, String lastIntent,
                                            Map<String, String> lastSlots, AiTenantContext tenant,
-                                           long remainingMs) {
+                                           long remainingMs, String candidateIntent) {
         if (!planner.isConfigured()) {
             return unavailable(question, "PLANNER_NOT_CONFIGURED");
         }
@@ -180,7 +192,8 @@ public class QueryAgentService {
             }
             if (!validation.missing().isBlank()) {
                 return QueryAgentOutcome.clarify(clarificationMessage(question, validation.missing()),
-                        validation.missing(), tentativeIntent(decision, lastIntent), validation.slots());
+                        validation.missing(), tentativeIntent(decision, lastIntent, candidateIntent),
+                        validation.slots());
             }
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, validation.reasonCode()),
                     validation.reasonCode());
@@ -189,7 +202,7 @@ public class QueryAgentService {
             String missing = normalizeMissing(decision.missing());
             QueryAgentPlanValidator.Validation partial = validator.validate(decision);
             return QueryAgentOutcome.clarify(clarificationMessage(question, missing), missing,
-                    tentativeIntent(decision, lastIntent), partial.slots());
+                    tentativeIntent(decision, lastIntent, candidateIntent), partial.slots());
         }
         if ("unsupported".equals(action)) {
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, "CAPABILITY_NOT_REGISTERED"),
@@ -226,10 +239,12 @@ public class QueryAgentService {
         };
     }
 
-    private String tentativeIntent(QueryAgentDecision decision, String lastIntent) {
+    private String tentativeIntent(QueryAgentDecision decision, String lastIntent, String candidateIntent) {
         String fromDecision = validator.tentativeIntent(decision.capability());
         if (!fromDecision.isBlank()) return fromDecision;
-        return validator.tentativeIntent(lastIntent);
+        String fromLast = validator.tentativeIntent(lastIntent);
+        if (!fromLast.isBlank()) return fromLast;
+        return validator.tentativeIntent(candidateIntent);
     }
 
     /**
