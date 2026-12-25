@@ -51,6 +51,9 @@ public class WineKnowledgeClient {
 
     public boolean enabled() { return enabled; }
 
+    /** Knowledge-ranked recommendations share the wine-knowledge feature gate. */
+    public boolean recommendationRankingEnabled() { return enabled; }
+
     public Map<String, Object> recommend(TenantContext tenant, Map<String, Object> preferences,
                                          List<Map<String, Object>> candidates) {
         if (!enabled || candidates == null || candidates.isEmpty()) return null;
