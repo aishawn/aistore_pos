@@ -19,6 +19,10 @@ class FollowUpSupportTest {
         assertTrue(FollowUpSupport.isRelativeFollowUp("那再往前两天呢"));
         assertTrue(FollowUpSupport.isRelativeFollowUp("那前一天呢"));
         assertTrue(FollowUpSupport.isRelativeFollowUp("昨天"));
+        assertTrue(FollowUpSupport.isRelativeFollowUp("前天多少"));
+        assertTrue(FollowUpSupport.isRelativeFollowUp("今天的呢"));
+        assertTrue(FollowUpSupport.isRelativeFollowUp("今天怎么样"));
+        assertTrue(FollowUpSupport.isRelativeFollowUp("昨天多少"));
         assertFalse(FollowUpSupport.isRelativeFollowUp("今天销售额"));
         assertFalse(FollowUpSupport.isRelativeFollowUp("compare yesterday with today"));
     }

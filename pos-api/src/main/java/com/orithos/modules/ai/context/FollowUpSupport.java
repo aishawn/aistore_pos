@@ -17,7 +17,7 @@ public final class FollowUpSupport {
                     + "上周|上星期|last\\s+week|本周|this\\s+week|"
                     + "上个月|last\\s+month|本月|this\\s+month|"
                     + "(?:近|最近|过去)\\s*\\d+\\s*天|(?:last|past|previous)\\s+\\d+\\s+days?)"
-                    + "(?:呢|吗|啊)?[?.!。！？]*$",
+                    + "\\s*(?:的)?\\s*(?:呢|吗|啊|多少|怎么样|如何|怎样)?[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern PREVIOUS_DAY_FOLLOW_UP = Pattern.compile(
             "^(?:and\\s+|那|还有|再看|换成)?\\s*"
