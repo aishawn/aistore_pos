@@ -8,7 +8,7 @@ import { ArrowRight, Cable, FileUp, PackageSearch } from "lucide-react";
  */
 export default function ImportPosDataPage() {
   return (
-    <main className="mx-auto w-full max-w-5xl px-4 py-8 sm:px-6 lg:py-12">
+    <main className="mx-auto h-full min-h-0 w-full max-w-5xl overflow-y-auto px-4 py-8 sm:px-6 lg:py-12">
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--oh-primary)]">Getting started</p>
       <h1 className="mt-2 text-2xl font-semibold text-[var(--oh-text)] sm:text-3xl">Bring in your POS data</h1>
       <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
