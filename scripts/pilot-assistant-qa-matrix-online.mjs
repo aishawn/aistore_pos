@@ -96,13 +96,25 @@ async function isAssistantBusy(page) {
 async function readAssistantResultText(page) {
   return page.evaluate(() => {
     const chunks = [];
-    for (const section of document.querySelectorAll("section[aria-label]")) {
-      chunks.push(section.textContent ?? "");
+    for (const el of document.querySelectorAll("section[aria-label], article[data-assistant-brief]")) {
+      chunks.push(el.textContent ?? "");
     }
     const table = document.querySelector('table[aria-label="Assistant result table"]');
     if (table?.textContent) chunks.push(table.textContent);
     return chunks.join("\n").trim();
   });
+}
+
+async function dismissVersionRefreshBanner(page) {
+  const refresh = page.getByRole("button", { name: /^Refresh$/i });
+  if (await refresh.isVisible().catch(() => false)) {
+    await refresh.click().catch(() => undefined);
+    await page.waitForTimeout(400);
+  }
+}
+
+async function assistantResultLocator(page, label) {
+  return page.locator(`[aria-label="${label}"]`).first();
 }
 
 async function runUiChecks(page, record) {
@@ -112,7 +124,7 @@ async function runUiChecks(page, record) {
     let detail = null;
     try {
       if (id === "landing_hero") {
-        pass = await page.getByRole("heading", { name: /Hello, I’m Orithos AI/ }).isVisible();
+        pass = await page.getByRole("heading", { name: /Hello.*Orithos AI/i }).isVisible();
       } else if (id === "workflows_expanded") {
         pass = (await page.getByRole("button", { name: /Suggested workflows/i }).getAttribute("aria-expanded")) === "true";
       } else if (id === "composer_visible") {
@@ -121,7 +133,7 @@ async function runUiChecks(page, record) {
         pass = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
       } else if (id === "new_chat_resets_hero") {
         await page.getByRole("button", { name: "New chat" }).click();
-        pass = await page.getByRole("heading", { name: /Hello, I’m Orithos AI/ }).isVisible();
+        pass = await page.getByRole("heading", { name: /Hello.*Orithos AI/i }).isVisible();
       }
     } catch (error) {
       detail = error instanceof Error ? error.message : String(error);
@@ -150,7 +162,7 @@ async function waitForTurn(page, caseDef, started) {
       return { status: "FAIL", reason: "forbidden_copy", ms: Date.now() - started, snippet: lastSnippet };
     }
     if (caseDef.resultRegion) {
-      const region = page.getByRole("region", { name: caseDef.resultRegion });
+      const region = await assistantResultLocator(page, caseDef.resultRegion);
       if (await region.count()) {
         const text = await region.innerText().catch(() => "");
         if (text.length > 40 && matchesAny(text, caseDef.expectPatterns)) {
@@ -186,12 +198,15 @@ async function waitForTurn(page, caseDef, started) {
 }
 
 async function runCase(page, caseDef, record, slug) {
+  await dismissVersionRefreshBanner(page);
   await page.getByRole("button", { name: "New chat" }).click({ timeout: 15_000 }).catch(() => undefined);
-  await page.getByRole("heading", { name: /Hello, I.?m Orithos AI/ }).waitFor({ timeout: 20_000 }).catch(() => undefined);
+  await dismissVersionRefreshBanner(page);
+  await page.getByRole("heading", { name: /Hello.*Orithos AI/i }).waitFor({ timeout: 20_000 }).catch(() => undefined);
   const started = Date.now();
   if (caseDef.heroButton) {
     const hero = page.getByRole("button", { name: new RegExp(caseDef.heroButton, "i") });
     await hero.first().waitFor({ state: "visible", timeout: 15_000 });
+    await hero.first().scrollIntoViewIfNeeded();
     await hero.first().click();
   } else if (caseDef.question) {
     const input = page.getByRole("textbox", { name: /Ask Orithos AI/i });
@@ -261,6 +276,7 @@ try {
       const page = await context.newPage();
       page.on("pageerror", (error) => pageErrors.push(error.message));
       await page.goto(`${auth.base}/assistant`, { waitUntil: "domcontentloaded", timeout: 90_000 });
+      await dismissVersionRefreshBanner(page);
       await page.locator("[data-assistant-composer]").waitFor({ timeout: 45_000 });
       await runUiChecks(page, record);
       for (const caseDef of ASSISTANT_QA_UAT_CASES) {
