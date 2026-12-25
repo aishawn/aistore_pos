@@ -22,6 +22,26 @@ import java.util.stream.Collectors;
  */
 @Component
 public class CapabilityRegistry {
+    /**
+     * Slots the report pipeline adds or uses for anaphora/product focus. They
+     * are not Planner input fields, but are legitimate execution fields after a
+     * deterministic shortcut has selected a capability.
+     */
+    private static final Set<String> COMMON_EXECUTION_SLOTS =
+            Set.of("from", "to", "days", "focus_product_name", "focus_product_id", "focus_product_units");
+    /**
+     * Aliases produced by the deterministic follow-up normalisers. Planner
+     * output is intentionally narrower; these fields exist so deterministic
+     * product-scoped flows can be checked by the same execution contract.
+     */
+    private static final Map<String, Set<String>> EXECUTION_ALIASES = Map.of(
+            "report_sales", Set.of("product_name", "product_id", "query", "sales_tax_basis"),
+            "report_qty", Set.of("product_name", "product_id"),
+            "report_top_product", Set.of("product_name", "product_id"),
+            "report_top_product_revenue", Set.of("product_name", "product_id"),
+            "report_stock", Set.of("product_name", "product_id")
+    );
+
     private final List<CapabilityDefinition> definitions;
     private final Map<String, CapabilityDefinition> byId;
 
@@ -56,6 +76,21 @@ public class CapabilityRegistry {
 
     public Optional<CapabilityDefinition> find(String id) {
         return id == null ? Optional.empty() : Optional.ofNullable(byId.get(id.trim().toLowerCase()));
+    }
+
+    /**
+     * Execution-time allowlist for a capability. This is the same declaration
+     * used by the Planner for allowed input slots plus only the server-side
+     * aliases that the deterministic report normaliser may produce. Unknown
+     * filters never pass silently.
+     */
+    public Set<String> executionSlots(String id) {
+        Optional<CapabilityDefinition> found = find(id);
+        if (found.isEmpty()) return Set.of();
+        Set<String> allowed = new java.util.LinkedHashSet<>(found.get().allowedSlots());
+        allowed.addAll(COMMON_EXECUTION_SLOTS);
+        allowed.addAll(EXECUTION_ALIASES.getOrDefault(found.get().id(), Set.of()));
+        return Set.copyOf(allowed);
     }
 
     /**

@@ -44,6 +44,26 @@ class ReportPlanGateNodeTest {
     }
 
     @Test
+    void unknownFilterSlotIsRejectedInsteadOfBeingSilentlyDropped() {
+        Map<String, Object> result = gate.apply(state("report_sales",
+                Map.of("from", "2026-12-24", "to", "2026-12-24", "category", "啤酒", "customerId", "42")));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("report_plan_rejected", result.get("fast_path_id"));
+        assertEquals("UNSUPPORTED_SLOT:customerId", result.get("report_plan_error"));
+    }
+
+    @Test
+    void deterministicProductAliasStillPassesTheSameExecutionContract() {
+        assertTrue(gate.apply(state("report_sales", Map.of(
+                "from", "2026-12-24", "to", "2026-12-24",
+                "product_name", "Peroni", "product_id", "12", "sales_tax_basis", "inclusive"))).isEmpty());
+        assertTrue(gate.apply(state("report_top_product", Map.of(
+                "from", "2026-12-24", "to", "2026-12-24",
+                "limit", "5", "focus_product_name", "Peroni"))).isEmpty());
+    }
+
+    @Test
     void unsupportedAdhocStillReachesItsExistingRefusalPath() {
         assertTrue(gate.apply(state("report_adhoc", Map.of())).isEmpty());
     }

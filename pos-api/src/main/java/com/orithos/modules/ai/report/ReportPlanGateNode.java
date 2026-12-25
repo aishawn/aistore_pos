@@ -56,6 +56,18 @@ public class ReportPlanGateNode implements NodeAction {
         if (!missing.isEmpty()) {
             return rejected(state, "REQUIRED_SLOT_MISSING:" + missing);
         }
+        java.util.Set<String> allowedSlots = capabilities.executionSlots(capability.id());
+        String unexpected = slots.keySet().stream()
+                .filter(slot -> slot == null || !allowedSlots.contains(slot))
+                .map(String::valueOf)
+                .sorted()
+                .collect(Collectors.joining(","));
+        if (!unexpected.isEmpty()) {
+            // A model or old shortcut may invent a filter that the selected
+            // report cannot apply. Dropping it would answer a different
+            // question with the same-looking number, so refuse explicitly.
+            return rejected(state, "UNSUPPORTED_SLOT:" + unexpected);
+        }
         return Map.of();
     }
 
@@ -76,6 +88,7 @@ public class ReportPlanGateNode implements NodeAction {
         out.put("fast_path_id", "report_plan_rejected");
         out.put("route_source", "deterministic");
         out.put("llm_fallback", false);
+        out.put("report_plan_error", reason);
         return out;
     }
 }
