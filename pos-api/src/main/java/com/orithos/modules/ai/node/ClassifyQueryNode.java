@@ -703,7 +703,6 @@ public class ClassifyQueryNode implements NodeAction {
                 || "report_payment_mix".equals(reportIntent)
                 || "report_register_closures".equals(reportIntent)
                 || "report_inventory_health".equals(reportIntent)
-                || "report_stock_summary".equals(reportIntent)
                 || "report_purchase_summary".equals(reportIntent)
                 || "report_sales_by_day".equals(reportIntent)
                 || "report_dead_stock".equals(reportIntent)) {
@@ -729,8 +728,6 @@ public class ClassifyQueryNode implements NodeAction {
                         ? "正在查询关班现金对账。" : "Checking register close reconciliation.";
                 case "report_inventory_health" -> isChinese(question)
                         ? "正在查询库存健康概况。" : "Checking the inventory health summary.";
-                case "report_stock_summary" -> isChinese(question)
-                        ? "正在查询全店库存概况。" : "Checking the current stock summary.";
                 case "report_purchase_summary" -> isChinese(question)
                         ? "正在查询采购订单成本汇总。" : "Checking the purchase order cost summary.";
                 case "report_sales_by_day" -> isChinese(question)
