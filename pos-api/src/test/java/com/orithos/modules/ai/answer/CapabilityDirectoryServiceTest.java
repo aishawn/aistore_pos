@@ -35,6 +35,8 @@ class CapabilityDirectoryServiceTest {
         assertTrue(answer.contains("销售、利润与支付"));
         assertTrue(answer.contains("商品毛利额排行"));
         assertTrue(answer.contains("客户账面欠款"));
+        assertTrue(answer.contains("客户目录与欠款筛选"));
+        assertTrue(answer.contains("商品目录数量"));
         assertTrue(answer.contains("门店级销量或净销售额预测"));
         assertTrue(answer.contains("已核验竞品价格"));
         assertTrue(answer.contains("促销效果/生效状态"));

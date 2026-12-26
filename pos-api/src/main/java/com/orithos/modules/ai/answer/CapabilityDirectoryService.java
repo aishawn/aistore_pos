@@ -65,13 +65,22 @@ public class CapabilityDirectoryService {
                 ? "以下是我在当前门店和账号权限下能回答的只读问答能力（不是全部页面功能；写操作仍走页面确认）："
                 : "These are the read-only Q&A capabilities available to this account and store (not every page function; writes still use the confirmed page workflow):");
         for (Map.Entry<String, List<CapabilityDefinition>> group : groups.entrySet()) {
-            if (group.getValue().isEmpty()) continue;
+            boolean customerDirectory = "客户".equals(group.getKey()) && tenant != null && tenant.canViewCustomers();
+            if (group.getValue().isEmpty() && !customerDirectory) continue;
             out.append(chinese ? "\n\n【" + group.getKey() + "】" : "\n\n[" + englishGroup(group.getKey()) + "]");
             for (CapabilityDefinition capability : group.getValue()) {
                 out.append(chinese ? "\n- " + capability.title() + "：" + capability.description()
                         : "\n- " + capability.id() + ": " + capability.description());
             }
+            if (customerDirectory) {
+                out.append(chinese
+                        ? "\n- 客户目录与欠款筛选：按权限查询具名客户资料、欠款客户数量和筛选列表（现有确定性目录路径）"
+                        : "\n- Customer directory and owing filters: permission-scoped named profiles, owing counts and filtered lists");
+            }
         }
+        out.append(chinese
+                ? "\n\n另外还支持商品目录数量、商品名称/条码查找，以及常规页面帮助和导航。"
+                : "\n\nAlso available: catalogue product counts, product name/barcode lookup, and ordinary page help/navigation.");
         if (tenant != null && tenant.canQueryReport()) {
             out.append(chinese ? "\n\n【专用只读能力】" : "\n\n[Specialised read-only answers]");
             out.append(chinese

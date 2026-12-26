@@ -823,3 +823,32 @@ neighbouring metric is substituted for these unavailable balances.
 
 Verification for this slice: **332 suites / 2018 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P3 fourth slice — permission-aware capability directory (2026-12-26)
+
+- Added deterministic capability/role help before the general classifier.
+  “你能回答哪些问题？”、“我的角色能看到哪些功能？” and equivalent English
+  wording return the read-only Q&A capabilities available to the current
+  tenant and role, plus explicit known-unavailable boundaries. The message
+  states this is not a list of every page action; writes still require the
+  normal page confirmation.
+- The listing is filtered server-side: cost-only profit/stock-value answers
+  require cost permission, customer owing summary and customer directory
+  require customer-view permission, competitor prices require administrator,
+  and all report capabilities require report-query permission. A test covers a
+  report-only role not seeing cost, customer-owing or competitor capabilities,
+  and a role with no report permission receiving no capability list.
+- It also names the auxiliary deterministic paths that are easy to miss in a
+  registry-only description: customer directory/owing filters, product count,
+  product name/barcode lookup, and ordinary help/navigation.
+- Evidence now labels this answer `answerKind=help`; another surface must not
+  confuse it with a ledger fact. `capability_directory` maps to `answered` in
+  the evidence outcome.
+- Live SKR checks before/after: all three phrasings previously returned a
+  generic AI-unavailable or unrelated response; after deployment they return
+  `qa / capability_directory / answered / help` with the role-filtered list,
+  data gaps, forecast/competitor availability, and customer/product auxiliary
+  paths.
+
+Verification for this slice: **333 suites / 2022 tests / 0 failures / 0 errors /
+4 skipped**.
