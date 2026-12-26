@@ -288,6 +288,18 @@ public class ClassifyQueryNode implements NodeAction {
             log.info("Unsupported daily-sales scope refused before legacy/planner routing");
             return scopedDailySalesRefusal(question, Map.of());
         }
+        if (ReportAdhocRouter.asksForStockValueLimit(question)) {
+            log.info("Explicit stock-value row limit refused before legacy/planner routing");
+            Map<String, Object> refused = shortcutResult("qa",
+                    isChinese(question)
+                            ? "库存资金占用报表固定展示前 8 个商品，不支持自定义前几名。可以问“库存资金占用最高的商品有哪些”查看固定的前 8 个结果。"
+                            : "The inventory cash-usage report always shows the top eight products and does not accept a custom limit. Ask which products tie up the most inventory cash to see the fixed top eight.",
+                    Map.of(), "", "", "", "");
+            refused.put("fast_path_id", "query_agent_unsupported");
+            refused.put("route_source", "deterministic");
+            refused.put("llm_fallback", false);
+            return refused;
+        }
         // Purchase-cost phrases contain words that the fuzzy customer parser
         // previously mistook for a customer name ("昨天采购"). Keep the native
         // purchase report and its explicit unsupported boundaries ahead of it.
@@ -327,17 +339,39 @@ public class ClassifyQueryNode implements NodeAction {
                     isChinese(question) ? "这种采购/补货支出查询暂不支持。" : "That purchase or replenishment spend query is not supported yet.",
                     Map.of(), "", "", "", "");
         }
+        if ("report_payment_mix".equals(earlyPurchaseIntent)) {
+            return shortcutResult("report_payment_mix",
+                    isChinese(question) ? "正在查询支付方式汇总。" : "Checking the payment-method breakdown.",
+                    Map.of(), "", "", "", "");
+        }
+        if (earlyPurchaseIntent == null && ReportAdhocRouter.isPaymentMixQuestion(question)) {
+            boolean zh = isChinese(question);
+            Map<String, Object> clarify = shortcutResult("qa",
+                    zh ? "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+                            : "Which time period do you mean? For example today, yesterday or specific dates.",
+                    Map.of(), "", "", "", "");
+            clarify.put("fast_path_id", "query_agent_clarify");
+            clarify.put("continuity_intent", "report_payment_mix");
+            clarify.put("route_source", "deterministic");
+            clarify.put("llm_fallback", false);
+            return clarify;
+        }
+        // The directory parser also recognises a standalone "欠款"/"owing"
+        // field and used to answer an aggregate balance question with a raw
+        // customer list or an attribute-filter clarification. Keep concrete
+        // named/list queries in the directory, but route true balance-summary
+        // wording before it.
+        if ("report_customer_owing_summary".equals(ReportAdhocRouter.maybeOverride(question, null))) {
+            return shortcutResult("report_customer_owing_summary",
+                    isChinese(question) ? "正在查询客户账面欠款汇总。" : "Checking the customer ledger balance summary.",
+                    Map.of(), "", "", "", "");
+        }
         if (customerDirectoryService != null) {
             Optional<CustomerDirectoryService.Answer> directoryAnswer =
                     customerDirectoryService.tryAnswer(question, AssistantTenantContext.get());
             if (directoryAnswer.isPresent()) {
                 return customerDirectoryResult(directoryAnswer.get());
             }
-        }
-        if ("report_customer_owing_summary".equals(ReportAdhocRouter.maybeOverride(question, null))) {
-            return shortcutResult("report_customer_owing_summary",
-                    isChinese(question) ? "正在查询客户账面欠款汇总。" : "Checking the customer ledger balance summary.",
-                    Map.of(), "", "", "", "");
         }
         if (CustomerQuestionScope.isContactDetailsRequest(question)
                 && !WorkflowRouteRouter.hasWriteIntent(question)) {
@@ -599,6 +633,18 @@ public class ClassifyQueryNode implements NodeAction {
                     "products",
                     "",
                     ""), question);
+        }
+
+        // A named category can also look like a sommelier signal ("葡萄酒"/"wine").
+        // Product profit/margin rankings are reports, not recommendations, so keep
+        // these deterministic report routes ahead of wine navigation.
+        String earlyProfitIntent = ReportAdhocRouter.maybeOverride(question, null);
+        if ("report_top_product_profit".equals(earlyProfitIntent)
+                || "report_top_product_margin".equals(earlyProfitIntent)) {
+            log.info("Product profit report fast-path intent={} (before workflow routing)", earlyProfitIntent);
+            return shortcutResult(earlyProfitIntent,
+                    isChinese(question) ? "正在查询商品毛利排名。" : "Checking the product gross-profit ranking.",
+                    Map.of(), "", "", "", "");
         }
 
         // Explicit workflow requests are deterministic navigation intents. Resolve

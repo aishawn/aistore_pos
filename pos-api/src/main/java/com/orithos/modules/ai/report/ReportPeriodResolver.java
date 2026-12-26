@@ -53,15 +53,15 @@ public class ReportPeriodResolver {
                     + "jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
                     + "[\\s,./-]+(\\d{1,2})(?:st|nd|rd|th)?(?:[\\s,./-]+(\\d{4}))?\\b");
     private static final Pattern ENGLISH_RANGE = Pattern.compile(
-            "(?i)\\bfrom\\s+(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{1,2}(?:st|nd|rd|th)?[\\s,.-]+[a-z]+(?:[\\s,.-]+\\d{4})?)"
+            "(?i)(?:\\bfrom\\s+)?(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{1,2}(?:st|nd|rd|th)?[\\s,.-]+[a-z]+(?:[\\s,.-]+\\d{4})?)"
                     + "\\s+to\\s+(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{1,2}(?:st|nd|rd|th)?[\\s,.-]+[a-z]+(?:[\\s,.-]+\\d{4})?)\\b");
     private static final Pattern CHINESE_RANGE = Pattern.compile(
-            "(?i)(?:从|自)\\s*(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4})\\s*(?:到|至)\\s*(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4})");
+            "(?i)(?:从|自)?\\s*(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4})\\s*(?:到|至)\\s*(\\d{4}[-/.]\\d{1,2}[-/.]\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4})");
     private static final Pattern ENGLISH_MONTH_DAY_RANGE = Pattern.compile(
-            "(?i)\\bfrom\\s+([a-z]+[\\s,.-]+\\d{1,2}(?:st|nd|rd|th)?(?:[\\s,.-]+\\d{4})?)"
+            "(?i)(?:\\bfrom\\s+)?([a-z]+[\\s,.-]+\\d{1,2}(?:st|nd|rd|th)?(?:[\\s,.-]+\\d{4})?)"
                     + "\\s+to\\s+([a-z]+[\\s,.-]+\\d{1,2}(?:st|nd|rd|th)?(?:[\\s,.-]+\\d{4})?)\\b");
     private static final Pattern CHINESE_MONTH_DAY_RANGE = Pattern.compile(
-            "(?:从|自)\\s*(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})日\\s*(?:到|至)\\s*(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})日");
+            "(?:从|自)?\\s*(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})日\\s*(?:到|至)\\s*(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})日");
     private static final Pattern CHINESE_SINGLE_DATE = Pattern.compile(
             "(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})[日号]?");
     private static final Pattern ROLLING_PERIOD = Pattern.compile(
@@ -156,8 +156,10 @@ public class ReportPeriodResolver {
         }
         String q = question.toLowerCase(Locale.ROOT);
         // Must run before "上周" / "last week": "上周五" contains "上周".
-        if (contains(q, "上周五", "last friday")) {
-            LocalDate d = today.with(TemporalAdjusters.previous(DayOfWeek.FRIDAY));
+        // The same applies to every named weekday, not only Friday.
+        DayOfWeek namedWeekday = lastNamedWeekday(q);
+        if (namedWeekday != null) {
+            LocalDate d = today.with(TemporalAdjusters.previous(namedWeekday));
             return new Window(d.atStartOfDay(), d.plusDays(1).atStartOfDay(), 1);
         }
         if (contains(q, "上上个月", "上上月", "上上一个月", "month before last")) {
@@ -239,6 +241,35 @@ public class ReportPeriodResolver {
         Window namedMonth = namedMonth(question, q, today);
         if (namedMonth != null) {
             return namedMonth;
+        }
+        return null;
+    }
+
+    private static DayOfWeek lastNamedWeekday(String lowerQuestion) {
+        String[][] names = {
+                {"monday", "一"},
+                {"tuesday", "二"},
+                {"wednesday", "三"},
+                {"thursday", "四"},
+                {"friday", "五"},
+                {"saturday", "六"},
+                {"sunday", "日", "天"}
+        };
+        for (String[] row : names) {
+            String english = row[0];
+            if (lowerQuestion.contains("last " + english)) {
+                return DayOfWeek.valueOf(english.toUpperCase(Locale.ROOT));
+            }
+            for (int i = 1; i < row.length; i++) {
+                String day = row[i];
+                if (lowerQuestion.contains("上周" + day)
+                        || lowerQuestion.contains("上星期" + day)
+                        || lowerQuestion.contains("上个星期" + day)
+                        || lowerQuestion.contains("上礼拜" + day)
+                        || lowerQuestion.contains("上个礼拜" + day)) {
+                    return DayOfWeek.valueOf(english.toUpperCase(Locale.ROOT));
+                }
+            }
         }
         return null;
     }

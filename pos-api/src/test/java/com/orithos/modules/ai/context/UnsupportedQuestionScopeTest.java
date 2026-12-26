@@ -15,7 +15,9 @@ class UnsupportedQuestionScopeTest {
                 "下周哪个商品会卖得最好？",
                 "明天销售额会是多少？",
                 "Can you forecast tomorrow's sales?",
-                "Which product will sell best next week?"
+                "Which product will sell best next week?",
+                "帮我预测下个季度的利润",
+                "Forecast next quarter's profit"
         }) {
             assertEquals(UnsupportedQuestionScope.Kind.FORECAST,
                     UnsupportedQuestionScope.classify(question), question);
@@ -57,5 +59,38 @@ class UnsupportedQuestionScopeTest {
         }
         assertTrue(UnsupportedQuestionScope.message(UnsupportedQuestionScope.Kind.FORECAST, true).contains("不能预测"));
         assertTrue(UnsupportedQuestionScope.message(UnsupportedQuestionScope.Kind.BRAND_RANKING, false).contains("brand"));
+    }
+
+    @Test
+    void categoryProfitNetProfitSupplierRankingAndHourlyBreakdownHaveSpecificBoundaries() {
+        assertEquals(UnsupportedQuestionScope.Kind.CATEGORY_PROFIT,
+                UnsupportedQuestionScope.classify("2026-12-24 哪个品类利润最高？"));
+        assertEquals(UnsupportedQuestionScope.Kind.CATEGORY_PROFIT,
+                UnsupportedQuestionScope.classify("Which category has the highest profit?"));
+        assertEquals(UnsupportedQuestionScope.Kind.NET_PROFIT,
+                UnsupportedQuestionScope.classify("2026-12-24 按净利润给商品排行"));
+        assertEquals(UnsupportedQuestionScope.Kind.NET_PROFIT,
+                UnsupportedQuestionScope.classify("Which products had the highest net profit?"));
+        assertEquals(UnsupportedQuestionScope.Kind.SUPPLIER_RANKING,
+                UnsupportedQuestionScope.classify("上周哪个供应商销售额最高？"));
+        assertEquals(UnsupportedQuestionScope.Kind.SUPPLIER_RANKING,
+                UnsupportedQuestionScope.classify("Which supplier had the highest sales?"));
+        assertEquals(UnsupportedQuestionScope.Kind.HOURLY_BREAKDOWN,
+                UnsupportedQuestionScope.classify("2026-12-24 每小时销售额是多少？"));
+        assertEquals(UnsupportedQuestionScope.Kind.HOURLY_BREAKDOWN,
+                UnsupportedQuestionScope.classify("Show hourly sales for 2026-12-24"));
+    }
+
+    @Test
+    void categoryFilteredProductProfitAndSupplierPurchaseCostStaySupported() {
+        for (String question : new String[] {
+                "2026-12-24 啤酒里哪个商品毛利最高？",
+                "2026-12-24 最赚钱的葡萄酒是哪款？",
+                "上周毛利率最高的啤酒是哪款？",
+                "Which wine earned us the most profit last week?",
+                "上周按供应商汇总采购订单成本"
+        }) {
+            assertNull(UnsupportedQuestionScope.classify(question), question);
+        }
     }
 }

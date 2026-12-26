@@ -964,6 +964,9 @@ public final class AssistantFastPathRouter {
         if (query == null) return null;
         query = query.replaceFirst("(?i)^(?:demo|skr)\\s*(?:店|门店)(?:的)?\\s*", "").trim();
         query = query.replaceFirst("(?i)^(?:现在|目前|当前)\\s*", "").trim();
+        // "Peroni 现在还有多少库存？" captures "Peroni 现在" after the product;
+        // a trailing time word is not part of the product name.
+        query = query.replaceFirst("(?i)\\s*(?:现在|目前|当前)$", "").trim();
         // The broad "do we have <thing>" pattern also accepts a trailing
         // availability phrase. Never send "Peroni left in stock right now" to
         // the product-name lookup as if that were the product's name.

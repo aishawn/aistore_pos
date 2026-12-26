@@ -179,13 +179,18 @@ class ReportTemplateRegistryTest {
                 "report_stock", tenant, Map.of("query", "Shiraz"), window);
 
         assertNull(bound.error());
-        assertTrue(bound.sql().contains("p.name ILIKE ?"));
+        assertTrue(bound.sql().contains("regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE ?"));
         assertTrue(bound.sql().contains("i.updated_at"));
         assertTrue(bound.sql().contains("COUNT(*) OVER () = COUNT(i.updated_at) OVER ()"));
         assertTrue(bound.sql().contains("MIN(i.updated_at) OVER ()"));
         assertTrue(bound.sql().contains("current_setting('TimeZone')"));
         assertTrue(bound.sql().contains("AS \"dataAsOf\""));
         assertEquals(List.of(87L, 87L, "%Shiraz%"), bound.params());
+
+        ReportTemplateRegistry.BoundSql padded = registry.bind(
+                "report_stock", tenant, Map.of("query", "C/DRY     330ML"), window);
+        assertEquals(List.of(87L, 87L, "%C/DRY 330ML%"), padded.params(),
+                "legacy product names with repeated spaces must match the collapsed name shown in chat");
     }
 
     @Test

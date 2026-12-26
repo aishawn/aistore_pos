@@ -47,6 +47,32 @@ class ReportPeriodResolverTest {
     }
 
     @Test
+    void lastSaturdayIsASingleDayBeforeLastWeekSubstring() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-26T02:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixedResolver = new ReportPeriodResolver(clock);
+        ReportPeriodResolver.Window chinese = fixedResolver.resolve(Map.of(), "上周六的营业额是多少？");
+        ReportPeriodResolver.Window english = fixedResolver.resolve(Map.of(), "sales last saturday");
+        for (ReportPeriodResolver.Window window : List.of(chinese, english)) {
+            assertEquals(LocalDate.of(2026, 12, 19), window.from().toLocalDate());
+            assertEquals(LocalDate.of(2026, 12, 20), window.toExclusive().toLocalDate());
+            assertEquals(1, window.days());
+        }
+    }
+
+    @Test
+    void explicitDateRangeWithoutChinesePrefixDoesNotCollapseToFirstDate() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-26T02:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixedResolver = new ReportPeriodResolver(clock);
+        ReportPeriodResolver.Window chinese = fixedResolver.resolve(Map.of(), "2026-12-01 到 2026-12-07 的营业额是多少？");
+        assertEquals(LocalDate.of(2026, 12, 1), chinese.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 8), chinese.toExclusive().toLocalDate());
+        assertEquals(7, chinese.days());
+        ReportPeriodResolver.Window english = fixedResolver.resolve(Map.of(), "sales 2026-12-01 to 2026-12-07");
+        assertEquals(chinese.from(), english.from());
+        assertEquals(chinese.toExclusive(), english.toExclusive());
+    }
+
+    @Test
     void weekendSalesUseTheMostRecentCompleteSaturdayAndSundayInStoreTimezone() {
         Clock clock = Clock.fixed(Instant.parse("2026-11-24T02:00:00Z"), ZoneOffset.UTC);
         ReportPeriodResolver fixedResolver = new ReportPeriodResolver(clock);

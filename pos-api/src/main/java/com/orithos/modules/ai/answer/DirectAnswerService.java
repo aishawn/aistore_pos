@@ -486,7 +486,9 @@ public class DirectAnswerService {
             } else {
                 String exact = null;
                 for (Map<String, Object> row : found.rows()) {
-                    if (String.valueOf(row.get("name")).equalsIgnoreCase(productQuery.trim())) {
+                    String catalogueName = String.valueOf(row.get("name")).trim().replaceAll("\\s+", " ");
+                    String typedName = productQuery.trim().replaceAll("\\s+", " ");
+                    if (catalogueName.equalsIgnoreCase(typedName)) {
                         exact = String.valueOf(row.get("name"));
                         selected = row;
                         break;

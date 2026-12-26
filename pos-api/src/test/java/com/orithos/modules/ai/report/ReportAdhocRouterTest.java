@@ -430,4 +430,66 @@ class ReportAdhocRouterTest {
         assertEquals("report_stock_summary",
                 ReportAdhocRouter.maybeOverride("现在库存数量一共有多少件？", "unknown"));
     }
+
+    @Test
+    void missingPeriodIsClarifiedForUnitAndCategoryRankings() {
+        assertNull(ReportAdhocRouter.maybeOverride("销量前三的商品有哪些？", null));
+        assertNull(ReportAdhocRouter.maybeOverride("哪个品类销量最高？", null));
+        assertNull(ReportAdhocRouter.maybeOverride("哪个品类销售额最高？", null));
+        assertEquals("report_top_product",
+                ReportAdhocRouter.maybeOverride("2026-12-24 销量前三的商品有哪些？", null));
+        assertEquals("report_top_category",
+                ReportAdhocRouter.maybeOverride("2026-12-24 哪个品类销量最高？", null));
+        assertEquals("report_top_category_revenue",
+                ReportAdhocRouter.maybeOverride("2026-12-24 哪个品类销售额最高？", null));
+    }
+
+    @Test
+    void profitCategoryPhrasingsAndEnglishMostProfitStayOnTheProfitReport() {
+        for (String question : new String[]{
+                "上周哪种啤酒毛利最高？",
+                "上周毛利率最高的啤酒是哪款？",
+                "2026-12-24 最赚钱的葡萄酒是哪款？",
+                "Which wine earned us the most profit last week?",
+                "Which product had the highest gross margin last week?"
+        }) {
+            String intent = ReportAdhocRouter.maybeOverride(question, null);
+            assertTrue("report_top_product_profit".equals(intent)
+                    || "report_top_product_margin".equals(intent), question + " => " + intent);
+        }
+    }
+
+    @Test
+    void paymentMixEnglishAndCashCardWordingUseThePaymentReport() {
+        assertEquals("report_payment_mix",
+                ReportAdhocRouter.maybeOverride("What was the payment mix on 2026-12-23?", null));
+        assertEquals("report_payment_mix",
+                ReportAdhocRouter.maybeOverride("现金和刷卡各收了多少？", "qa"));
+        assertNull(ReportAdhocRouter.maybeOverride("现金和刷卡各收了多少？", null));
+    }
+
+    @Test
+    void explicitStockValueLimitIsRecognisedConsistentlyBeforePlannerRouting() {
+        assertTrue(ReportAdhocRouter.asksForStockValueLimit("库存资金占用前五的商品是哪些？"));
+        assertTrue(ReportAdhocRouter.asksForStockValueLimit("库存资金占用最高的前三个商品是哪些？"));
+        assertTrue(ReportAdhocRouter.asksForStockValueLimit("Top 5 products by inventory value"));
+        assertFalse(ReportAdhocRouter.asksForStockValueLimit("库存资金占用最高的商品有哪些？"));
+        assertFalse(ReportAdhocRouter.asksForStockValueLimit("哪些商品库存金额最高？"));
+    }
+
+    @Test
+    void customerBalanceSummaryWordingIsDistinctFromNamedCustomerLookups() {
+        for (String question : new String[]{
+                "客户欠款总额是多少？",
+                "客户账面欠款合计多少？",
+                "客户一共欠我们多少钱？",
+                "What is the total customer owing balance?",
+                "How much do customers owe us in total?"
+        }) {
+            assertEquals("report_customer_owing_summary",
+                    ReportAdhocRouter.maybeOverride(question, null), question);
+        }
+        assertNull(ReportAdhocRouter.maybeOverride("列出所有客户的欠款", null));
+        assertNull(ReportAdhocRouter.maybeOverride("哪些客户有欠款？", null));
+    }
 }

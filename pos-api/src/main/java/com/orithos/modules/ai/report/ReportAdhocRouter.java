@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.report;
 
+import com.orithos.modules.ai.agent.QueryAgentPlanValidator;
+
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -50,16 +52,6 @@ public final class ReportAdhocRouter {
                     + "|(?:最多|最高|最大|排名|排行|top\\s*\\d+|highest|most|largest|ranking).*(?:库存|存货|stock|inventory)).*");
     private static final Pattern STOCK_VALUE_CONTEXT = Pattern.compile(
             "(?i)资金|现金|金额|成本|价值|value|cash|capital|cost");
-    /** Period vocabulary used only to avoid an early revenue-ranking shortcut when time is missing. */
-    private static final Pattern REPORT_PERIOD_HINT = Pattern.compile(
-            "(?i)(?:今天|今日|昨天|昨日|前天|大前天|明天|后天|今晚|本周|这周|本星期|这个星期|上周|上星期|本月|这个月|这月|上个月|上月|今年|去年|最近|近期|过去"
-                    + "|\\d{4}\\s*[-/.年]\\s*\\d{1,2}|\\d{1,2}\\s*月\\s*\\d{1,2}|\\d{1,2}/\\d{1,2}/\\d{4}"
-                    + "|(?:\\d+|[一二两三四五六七八九十]+)\\s*(?:天|日|周|星期|个月|月)(?:前|内|里)?"
-                    + "|\\b(?:today|yesterday|tomorrow|tonight|this\\s+(?:week|month|year|morning|afternoon)"
-                    + "|last\\s+(?:night|week|month|year)|past\\s+\\d+\\s+days?"
-                    + "|(?:last|past|previous)\\s+(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|twelve|twenty|thirty)\\s+(?:days?|weeks?|months?)"
-                    + "|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\\b)");
-
     private static final Pattern SALES_COMPARISON = Pattern.compile(
             "(?is).*(?:对比|比较|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b).*"
                     + "(?:销售额|营业额|收入|sales|revenue|takings|turnover|profit|gross profit|毛利|利润).*"
@@ -140,6 +132,7 @@ public final class ReportAdhocRouter {
     private static final Pattern PRODUCT_PROFIT_RANKING = Pattern.compile(
             "(?is).*(?:利润|毛利|profit|margin).*(?:最高|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|highest|most profitable).*"
                     + "|.*(?:利润最高|毛利最高|最赚钱|利润排名|毛利排名|which products?.*(?:most profitable|highest profit)).*"
+                    + "|.*\\b(?:most|highest|greatest|best)\\s+(?:gross\\s+)?(?:profit|profits|margin)\\b.*"
     );
     private static final Pattern PRODUCT_MARGIN_RANKING = Pattern.compile(
             "(?is).*(?:毛利率|利润率|margin\\s*(?:rate|%|percent|percentage)).*(?:最高|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|highest|best|most).*"
@@ -155,6 +148,8 @@ public final class ReportAdhocRouter {
             "(?is).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?).*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total|by).*"
                     + "|.*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?).*"
                     + "|.*\\b(?:by|across)\\s+(?:payment\\s+methods?|tender\\s+types?)\\b.*"
+                    + "|.*\\bpayment\\s+(?:mix|mix\\s+breakdown|breakdown|composition)\\b.*"
+                    + "|.*(?:现金|刷卡|银行卡|信用卡|借记卡).{0,8}(?:和|与|、|及|或|跟).{0,8}(?:现金|刷卡|银行卡|信用卡|借记卡).{0,16}(?:各|分别|多少|收款|收了).*"
     );
     private static final Pattern REGISTER_CLOSURES = Pattern.compile(
             "(?is).*(?:关班|交班|收银.*(?:对账|差异)|现金.*(?:差异|对账)|register\\s+clos|closing\\s+report|cash\\s+(?:variance|reconciliation|discrepanc)|till\\s+(?:variance|reconciliation)).*"
@@ -183,6 +178,15 @@ public final class ReportAdhocRouter {
     private static final Pattern COST_COVERAGE = Pattern.compile(
             "(?is).*(?:成本覆盖|成本缺失|缺(?:少)?成本|没有成本|无成本|cost\\s+coverage|missing\\s+costs?|without\\s+costs?|lack(?:s|ing)?\\s+costs?|no\\s+cost).*"
     );
+    private static final Pattern STOCK_VALUE_SCOPE = Pattern.compile(
+            "(?is)(?:库存|存货).{0,12}(?:资金占用|占用资金|成本价值|价值|金额|值)"
+                    + "|\\b(?:inventory|stock)\\s+(?:value|cash|capital)\\b"
+                    + "|\\bcash\\s+tied\\s+up\\s+in\\s+(?:inventory|stock)\\b");
+    private static final Pattern EXPLICIT_STOCK_VALUE_LIMIT = Pattern.compile(
+            "(?is)(?:前\\s*(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:\\s*(?:名|个|款|件|位))?"
+                    + "|\\btop\\s*\\d+"
+                    + "|\\b(?:\\d+|[一二两三四五六七八九十]+)\\s+(?:products?|items?|skus?)"
+                    + "|(?:\\d+|[一二两三四五六七八九十]+)\\s*(?:个|款|件|名)\\s*(?:商品|产品|单品|products?|items?))");
     private static final Pattern DAILY_SALES_TREND = Pattern.compile(
             "(?is).*(?:每天|每日|逐日|按天|按日)(?:的)?(?:销售额?|营业额|流水|营收|业绩|销售情况|销售趋势|销售).*"
                     + "|.*(?:销售|营业额|流水|营收|业绩)(?:额|情况|趋势)?(?:按天|按日|每天|每日|逐日|的趋势|趋势).*"
@@ -288,6 +292,10 @@ public final class ReportAdhocRouter {
     );
 
     private ReportAdhocRouter() {}
+
+    private static boolean mentionsPeriod(String question) {
+        return QueryAgentPlanValidator.mentionsPeriod(question, java.util.Map.of());
+    }
 
     public static boolean shouldUseNl2Sql(String question) {
         if (question == null || question.isBlank()) {
@@ -408,13 +416,13 @@ public final class ReportAdhocRouter {
         }
         if (DAILY_SALES_TREND.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
-                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+                && (intent != null || mentionsPeriod(question))) {
             return "report_sales_by_day";
         }
         if (PURCHASE_SUMMARY.matcher(q).matches() && canOverride(intent)
                 && !UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches()
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
-                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+                && (intent != null || mentionsPeriod(question))) {
             return "report_purchase_summary";
         }
         if (INVENTORY_HEALTH.matcher(q).matches() && canOverride(intent)
@@ -423,17 +431,17 @@ public final class ReportAdhocRouter {
         }
         if (REGISTER_CLOSURES.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
-                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+                && (intent != null || mentionsPeriod(question))) {
             return "report_register_closures";
         }
         if (PAYMENT_MIX.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
-                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+                && (intent != null || mentionsPeriod(question))) {
             return "report_payment_mix";
         }
         if (SALES_ADJUSTMENTS.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
-                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+                && (intent != null || mentionsPeriod(question))) {
             return "report_sales_adjustments";
         }
         if ((PRODUCT_MARGIN_RANKING.matcher(q).matches() || PRODUCT_PROFIT_RANKING.matcher(q).matches())
@@ -443,12 +451,13 @@ public final class ReportAdhocRouter {
         }
         if (TOP_CATEGORY_REVENUE.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
-                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+                && (intent != null || mentionsPeriod(question))) {
             return "report_top_category_revenue";
         }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
                 && !isRawSqlStatement(question)
-                && !containsSqlMutation(question) && canOverride(intent)) {
+                && !containsSqlMutation(question) && canOverride(intent)
+                && (intent != null || mentionsPeriod(question))) {
             return "report_top_category";
         }
         if (isProductRevenueRanking(question) && !isRawSqlStatement(question)
@@ -457,7 +466,7 @@ public final class ReportAdhocRouter {
             // clarification gate, not this deterministic shortcut. A caller
             // that already has a classified intent is reviewing legacy output
             // and may keep the revenue route.
-            if (intent != null || REPORT_PERIOD_HINT.matcher(question).find()) {
+            if (intent != null || mentionsPeriod(question)) {
                 return "report_top_product_revenue";
             }
         }
@@ -466,7 +475,8 @@ public final class ReportAdhocRouter {
             return "report_dead_stock";
         }
         if (TOP_PRODUCT_SALES.matcher(q).matches() && !TOP_CATEGORY_SALES.matcher(q).matches()
-                && !isRawSqlStatement(question) && !containsSqlMutation(question) && canOverride(intent)) {
+                && !isRawSqlStatement(question) && !containsSqlMutation(question) && canOverride(intent)
+                && (intent != null || mentionsPeriod(question))) {
             return "report_top_product";
         }
         if (STOCK_SUMMARY.matcher(q).matches() && !isStockQuantityRanking(question) && canOverride(intent)) {
@@ -532,6 +542,18 @@ public final class ReportAdhocRouter {
         if (question == null || question.isBlank()) return false;
         String q = question.toLowerCase(Locale.ROOT);
         return PURCHASE_SUMMARY.matcher(q).matches() && !UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches();
+    }
+
+    /** Wording belongs to the payment-method report even when no period was supplied. */
+    public static boolean isPaymentMixQuestion(String question) {
+        if (question == null || question.isBlank()) return false;
+        return PAYMENT_MIX.matcher(question.toLowerCase(Locale.ROOT)).matches();
+    }
+
+    /** The stock-value report is fixed to eight rows; an explicit top-N is rejected, never truncated. */
+    public static boolean asksForStockValueLimit(String question) {
+        return question != null && STOCK_VALUE_SCOPE.matcher(question).find()
+                && EXPLICIT_STOCK_VALUE_LIMIT.matcher(question).find();
     }
 
     /** Include completed-sale transaction counts when the user asks for sales/profit and 笔数 in one answer. */

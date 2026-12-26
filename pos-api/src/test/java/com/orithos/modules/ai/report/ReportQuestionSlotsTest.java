@@ -68,6 +68,10 @@ class ReportQuestionSlotsTest {
         assertEquals("beer", ReportQuestionSlots.salesCategoryHint("What was the top-selling beer yesterday?"));
         assertEquals("cider", ReportQuestionSlots.salesCategoryHint("Top cider yesterday"));
         assertNull(ReportQuestionSlots.salesCategoryHint("昨天最畅销的酒是什么？"));
+        assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("上周哪种啤酒毛利最高？"));
+        assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("上周毛利率最高的啤酒是哪款？"));
+        assertEquals("葡萄酒", ReportQuestionSlots.salesCategoryHint("2026-12-24 最赚钱的葡萄酒是哪款？"));
+        assertEquals("wine", ReportQuestionSlots.salesCategoryHint("Which wine earned us the most profit last week?"));
     }
 
     @Test

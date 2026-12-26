@@ -8,15 +8,19 @@ import java.util.regex.Pattern;
  * limitation is more accurate than silently answering a related metric.
  */
 public final class UnsupportedQuestionScope {
-    public enum Kind { FORECAST, BRAND_RANKING, BOTTOM_RANKING, MAX_STOCK }
+    public enum Kind {
+        FORECAST, BRAND_RANKING, BOTTOM_RANKING, MAX_STOCK,
+        CATEGORY_PROFIT, NET_PROFIT, SUPPLIER_RANKING, HOURLY_BREAKDOWN
+    }
 
     private static final Pattern FORECAST_ZH = Pattern.compile(
-            "(?:预测|预计|预估|估计|forecast|predict|project).{0,24}(?:销|卖|营业|商品|客单|收入|revenue|sales)"
+            "(?:预测|预计|预估|估计|forecast|predict|project).{0,24}(?:销|卖|营业|商品|客单|收入|利润|毛利|盈利|成本|revenue|sales|profit|margin|earnings)"
                     + "|(?:明天|明日|后天|下周|下星期|下个月|明年|未来|接下来|tomorrow|next\\s+(?:week|month|year)|coming\\s+days?)"
-                    + ".{0,24}(?:卖得|卖最|销量|销售|营业额|客单|收入|会卖|能卖|涨跌|增长)"
+                    + ".{0,24}(?:卖得|卖最|销量|销售|营业额|客单|收入|会卖|能卖|涨跌|增长|利润|毛利|盈利)"
                     + "|(?:明天|明日|tomorrow).{0,12}(?:哪个商品|什么商品|商品).{0,8}(?:卖|销)"
                     + "|\\b(?:will|would|might)\\b.{0,16}\\b(?:sell|sales|revenue)\\b.{0,24}"
-                    + "\\b(?:tomorrow|next\\s+(?:week|month|year)|coming\\s+days?)\\b");
+                    + "\\b(?:tomorrow|next\\s+(?:week|month|year)|coming\\s+days?)\\b",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern BRAND_RANKING = Pattern.compile(
             "(?is).*(?:品牌|牌子).*(?:卖得|销量|销售|最高|最好|最多|畅销|受欢迎|排行|排名|前三|前\\s*\\d+|top|best|most|highest|sales|sold|selling|popular).*"
                     + "|.*\\bbrands?\\b.*\\b(?:best|top|most|highest|sales|sold|selling|popular|rank|ranking)\\b.*");
@@ -40,12 +44,38 @@ public final class UnsupportedQuestionScope {
                     + "|\\binventory\\s+value\\b|\\bstock\\s+value\\b|\\b(?:tie|ties|tied)\\s+up\\b"
                     + "|\\b(?:cash|capital|money)\\b.{0,20}\\b(?:inventory|stock)\\b"
                     + "|\\b(?:inventory|stock)\\b.{0,20}\\b(?:cash|capital|money)\\b).*");
+    private static final Pattern CATEGORY_PROFIT = Pattern.compile(
+            "(?is).*(?:哪个|哪类|哪一类|哪一?种|哪些|什么).{0,6}(?:品类|类别|类目|分类).{0,8}"
+                    + "(?:最赚钱|最盈利|利润|毛利|毛利率|利润率).*"
+                    + "|.*(?:哪个|哪类|哪一类).{0,6}(?:品类|类别|类目|分类).{0,12}"
+                    + "(?:利润|毛利|毛利率|利润率).{0,10}(?:最高|最大|最好).*"
+                    + "|.*\\b(?:which|what)\\s+(?:product\\s+)?categor(?:y|ies)\\b.{0,40}"
+                    + "\\b(?:profit|profitable|margin|most\\s+profit|highest\\s+profit)\\b.*"
+                    + "|.*\\b(?:highest|most|best)\\s+(?:profit|profitable|margin)\\b.{0,20}\\bcategor(?:y|ies)\\b.*");
+    private static final Pattern NET_PROFIT = Pattern.compile(
+            "(?is).*(?:净利润|净利率|净利|net\\s+(?:profit|income|margin)).*");
+    private static final Pattern SUPPLIER_RANKING = Pattern.compile(
+            "(?is).*(?:供应商|供货商|suppliers?|vendors?).{0,30}"
+                    + "(?:销售额|销量|营业收入|营业额|卖得|售出|销售排行|sales|revenue|units?\\s+sold|sold\\s+most|sales\\s+rank).*"
+                    + "|.*(?:销售额|销量|营业收入|营业额|卖得|售出|销售排行|sales|revenue).{0,30}"
+                    + "(?:供应商|供货商|suppliers?|vendors?).*");
+    private static final Pattern HOURLY_BREAKDOWN = Pattern.compile(
+            "(?is).*(?:每(?:一)?小时|按小时|逐小时|分小时|分时).{0,20}"
+                    + "(?:销售|营收|营业|流水|销量|卖|收入|数据|报表).*"
+                    + "|.*(?:小时|时段)(?:拆分|明细|趋势).*"
+                    + "|.*\\b(?:hourly|by\\s+hour|per\\s+hour|each\\s+hour|hour[- ]by[- ]hour)\\b.{0,24}"
+                    + "\\b(?:sales|revenue|turnover|takings|units?|sold|breakdown).*"
+                    + "|.*\\b(?:sales|revenue|turnover|takings)\\b.{0,24}\\b(?:hourly|by\\s+hour|per\\s+hour|hour[- ]by[- ]hour).*");
 
     private UnsupportedQuestionScope() {}
 
     public static Kind classify(String question) {
         if (question == null || question.isBlank()) return null;
         if (FORECAST_ZH.matcher(question).find()) return Kind.FORECAST;
+        if (CATEGORY_PROFIT.matcher(question).find()) return Kind.CATEGORY_PROFIT;
+        if (NET_PROFIT.matcher(question).find()) return Kind.NET_PROFIT;
+        if (SUPPLIER_RANKING.matcher(question).find()) return Kind.SUPPLIER_RANKING;
+        if (HOURLY_BREAKDOWN.matcher(question).find()) return Kind.HOURLY_BREAKDOWN;
         if (BRAND_RANKING.matcher(question).find()) return Kind.BRAND_RANKING;
         if (BOTTOM_RANKING.matcher(question).find()) return Kind.BOTTOM_RANKING;
         if (MAX_STOCK.matcher(question).find() && !STOCK_VALUE_TERMS.matcher(question).matches()) {
@@ -68,6 +98,18 @@ public final class UnsupportedQuestionScope {
             case MAX_STOCK -> chinese
                     ? "当前库存问答只支持全店库存汇总或指定商品的库存，不能自动找出库存最多的商品（刚才的汇总数字不是单个商品）。请在库存列表按库存排序查看。"
                     : "Stock questions currently support the store total or a named product, not the single product holding the most stock. The store total is not that item; sort Stock list by stock to inspect it.";
+            case CATEGORY_PROFIT -> chinese
+                    ? "目前没有按品类汇总利润或评选利润最高品类的报表。商品毛利额/毛利率排行只支持单品；可以指定一个品类，例如问“啤酒里毛利最高的商品”，或查看品类销售额/销量排行。"
+                    : "There is no category-profit aggregate or highest-profit category ranking. Product gross-profit and gross-margin rankings are per item only; name one category (for example, the most profitable beer product) or use category revenue/unit rankings.";
+            case NET_PROFIT -> chinese
+                    ? "目前只有商品毛利额/毛利率排行（折后去 GST 净销售额减成交成本），不是净利润。净利润还需要工资、房租、支付手续费、损耗等未在商品行归集的费用，因此不能按净利润排行。可以改问毛利额或毛利率。"
+                    : "Only product gross-profit and gross-margin rankings are available (discounted ex-GST net revenue minus recorded cost), not net profit. Net profit needs wages, rent, payment fees and shrinkage that are not attributed to sale lines. Ask for gross profit or gross margin instead.";
+            case SUPPLIER_RANKING -> chinese
+                    ? "销售账本没有稳定的供应商归属，不能按供应商汇总销售额、销量或排行，也不会改用商品排行代替。可以查看已收货采购订单成本汇总，或商品、品类销售排行。"
+                    : "The sales ledger has no reliable supplier attribution, so I cannot aggregate sales or rank suppliers and will not substitute a product ranking. Use received purchase-order cost summaries or product/category sales rankings.";
+            case HOURLY_BREAKDOWN -> chinese
+                    ? "销售报表目前只支持按营业日或期间汇总，不能拆分到小时或时段。全店当天合计不等于每小时销售额，我不会把它冒充当小时数据。"
+                    : "Sales reports support business-day or period totals only, not hourly or time-of-day breakdowns. A full-day total is not hourly sales, and I will not present it as one.";
         };
     }
 }
