@@ -973,3 +973,30 @@ Verification for this slice: **335 suites / 2028 tests / 0 failures / 0 errors /
 
 Verification for this slice: **335 suites / 2030 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P3 sixth slice — employee attribution boundary (2026-12-26)
+
+- Staff performance answers were not consistently directed: Chinese questions
+  returned generic unsupported, but “Which staff member sold the most?” was
+  misread as customer analytics and answered with the customer-linkage
+  disclaimer. An explicit `KnownDataGapGuard` kind now returns
+  `qa / unavailable_employee_attribution / unavailable` before customer
+  scope, customer directory and the classifier.
+- Live read-only sample: `/api/sales` reports 163,171 completed sales; pages
+  1, 50 and 200 with 100 rows each (300 sampled rows spanning 2026-12-26 back
+  to 2026-08-21) had **0** non-null `userId` and **0** non-null `userName`.
+  The code path confirms Shopfront import does not set employee attribution,
+  while POS checkout can set the signed-in `CurrentUser.id()`; the ledger is
+  therefore not a complete attributable population.
+- The answer reports that sampling evidence, explains why unattributed sales
+  cannot be counted as zero or split evenly, and refuses to rank until
+  attribution is verified. Ordinary non-performance employee/help questions
+  are not blocked. Capability-directory help now also lists employee sales
+  rankings among known unavailable boundaries.
+- Live SKR retest: “哪个员工卖得最多？”, “昨天每个员工的销售额是多少？”，
+  “员工销售排行” and “Which staff member sold the most?” all return
+  `unavailable_employee_attribution / unavailable`, with the correct boundary
+  and no borrowed customer/product ranking.
+
+Verification for this slice: **335 suites / 2030 tests / 0 failures / 0 errors /
+4 skipped**.
