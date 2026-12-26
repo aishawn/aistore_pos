@@ -40,6 +40,9 @@ public class PlatformLifecycleSchemaMigrator implements CommandLineRunner {
                 apply("db/migration_platform_operators.sql");
                 seedLegacyPlatformOperators();
             }
+            if (!tableExists("platform_data_operation")) {
+                apply("db/migration_platform_data_lifecycle.sql");
+            }
             if (!tableExists("platform_alert")) {
                 apply("db/migration_platform_alerts.sql");
             }

@@ -19,6 +19,7 @@ import { api, ApiError } from "@/lib/api";
 import { useApi } from "@/hooks/useApi";
 import { useAuth } from "@/lib/auth";
 import { PlatformStorePeople } from "@/components/platform/PlatformStorePeople";
+import { PlatformStoreDataLifecycle } from "@/components/platform/PlatformStoreDataLifecycle";
 import {
   formatPlatformDate,
   formatPlatformDateTime,
@@ -437,7 +438,14 @@ export default function PlatformStoreDetailPage() {
   );
 
   const dataTab = (
-    <div className="pf-grid-sidebar">
+    <div className="pf-stack">
+      <PlatformStoreDataLifecycle
+        storeId={id}
+        subdomain={data.subdomain}
+        protectedStore={Boolean(data.platformOperator)}
+        onStoreChanged={() => store.reload()}
+      />
+      <div className="pf-grid-sidebar">
       <section className="pf-panel">
         <div className="pf-panel-head">
           <div>
@@ -484,10 +492,11 @@ export default function PlatformStoreDetailPage() {
           <dl className="pf-dl" style={{ gridTemplateColumns: "1fr" }}>
             <div><dt>Removed on close</dt><dd>Store access for the subdomain; owner and staff accounts and their active sessions.</dd></div>
             <div><dt>Retained</dt><dd>Completed and non-completed sales records, stock history, and the platform audit log.</dd></div>
-            <div><dt>Not available here</dt><dd>Hard deletion of financial history or permanent test-data purge. Those need a separate, reviewed data operation.</dd></div>
+            <div><dt>Test-data purge</dt><dd>Only a store explicitly classified as test can enter the governed purge workflow. A second Owner must approve it, and unresolved legacy or object-storage copies block it.</dd></div>
           </dl>
         </div>
       </section>
+      </div>
     </div>
   );
 

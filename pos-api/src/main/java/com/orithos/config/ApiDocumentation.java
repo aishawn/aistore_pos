@@ -197,6 +197,7 @@ final class ApiDocumentation {
                 "PlatformAlertController", "PlatformCompetitorSourceController", "PlatformDemoSandboxController",
                 "PlatformFailureEventController", "PlatformOperationsController", "PlatformOperatorsController",
                 "PlatformOverviewController", "PlatformPeopleController", "PlatformPeopleDirectoryController",
+                "PlatformDataLifecycleController",
                 "PublicSignupController",
                 "BuildIdentityController", "TenantSampleDataController");
         return Map.copyOf(map);
