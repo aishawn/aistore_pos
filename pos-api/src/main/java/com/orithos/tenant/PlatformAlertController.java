@@ -16,12 +16,11 @@ public class PlatformAlertController {
     public PlatformAlertController(PlatformAlertService alerts, PlatformAccessService access, PlatformAdminAuditService audit) { this.alerts = alerts; this.access = access; this.audit = audit; }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<PageResult<PlatformAlert>> search(@RequestParam(required=false) String status,
                                                         @RequestParam(required=false) Long tenantId,
                                                         @RequestParam(defaultValue="1") int page,
                                                         @RequestParam(defaultValue="50") int size) {
-        access.requirePlatformAdmin();
+        access.requirePermission(PlatformPermission.OPERATIONS_READ);
         String normalized = status == null || status.isBlank() ? null : status.trim().toUpperCase(Locale.ROOT);
         if (normalized != null && !java.util.Set.of("OPEN", "ACKNOWLEDGED", "RESOLVED").contains(normalized)) throw new BusinessException(40000, "Invalid alert status filter");
         int safePage = Math.max(1, page), safeSize = Math.min(100, Math.max(1, size));
@@ -36,9 +35,8 @@ public class PlatformAlertController {
             @io.swagger.v3.oas.annotations.media.Schema(description = "Status note.")
             String note) {}
     @PostMapping("/{fingerprint}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Void> update(@PathVariable String fingerprint, @RequestBody StatusRequest request) {
-        access.requirePlatformAdmin();
+        access.requirePermission(PlatformPermission.OPERATIONS_WRITE);
         if (request == null) throw new BusinessException(40000, "Request body is required");
         String status = request.status() == null ? null : request.status().trim().toUpperCase(Locale.ROOT);
         String eventId = audit.begin(null, "ALERT_" + status, "PLATFORM_ALERT", fingerprint, request.note(), null);

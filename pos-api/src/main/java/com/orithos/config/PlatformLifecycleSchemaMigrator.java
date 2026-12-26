@@ -1,5 +1,6 @@
 package com.orithos.config;
 
+import com.orithos.tenant.TenantProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
@@ -22,9 +23,11 @@ public class PlatformLifecycleSchemaMigrator implements CommandLineRunner {
 
     private static final Logger log = LoggerFactory.getLogger(PlatformLifecycleSchemaMigrator.class);
     private final DataSource dataSource;
+    private final TenantProperties tenantProperties;
 
-    public PlatformLifecycleSchemaMigrator(DataSource dataSource) {
+    public PlatformLifecycleSchemaMigrator(DataSource dataSource, TenantProperties tenantProperties) {
         this.dataSource = dataSource;
+        this.tenantProperties = tenantProperties;
     }
 
     @Override
@@ -32,6 +35,10 @@ public class PlatformLifecycleSchemaMigrator implements CommandLineRunner {
         try {
             if (!tableExists("platform_admin_audit")) {
                 apply("db/migration_platform_admin_audit.sql");
+            }
+            if (!tableExists("platform_operator")) {
+                apply("db/migration_platform_operators.sql");
+                seedLegacyPlatformOperators();
             }
             if (!tableExists("platform_alert")) {
                 apply("db/migration_platform_alerts.sql");
@@ -46,6 +53,29 @@ public class PlatformLifecycleSchemaMigrator implements CommandLineRunner {
         } catch (Exception error) {
             // Startup remains available; the next restart retries the idempotent migrations.
             log.warn("Skipped platform lifecycle schema migration: {}", error.getMessage());
+        }
+    }
+
+    /**
+     * Preserve access for the people who already had platform access, then stop deriving
+     * platform authority from store-admin status. Later operator-store admins are not seeded.
+     */
+    private void seedLegacyPlatformOperators() throws Exception {
+        String sql = """
+                INSERT INTO platform_operator (user_id, role)
+                SELECT u.id, 'OWNER'
+                FROM app_user u
+                JOIN vendor v ON v.id = u.vendor_id
+                WHERE LOWER(v.subdomain) = LOWER(?)
+                  AND u.is_admin = 1
+                  AND u.deleted_at IS NULL
+                ON CONFLICT (user_id) DO NOTHING
+                """;
+        try (Connection connection = dataSource.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, tenantProperties.platformOperatorSlugNormalized());
+            int seeded = statement.executeUpdate();
+            log.info("Seeded {} legacy platform operator(s) as OWNER.", seeded);
         }
     }
 

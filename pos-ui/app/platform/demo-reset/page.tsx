@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/lib/auth";
+import { PlatformPageHeader } from "@/components/platform/PlatformBits";
 
 type StatusPayload = {
   business_day?: string;
@@ -15,8 +17,7 @@ type StatusPayload = {
   crawler_configured?: boolean;
 };
 
-const button =
-  "min-h-11 rounded-md border border-[var(--oh-border)] bg-white px-4 text-sm font-medium disabled:opacity-50";
+const button = "pf-btn pf-btn-secondary pf-btn-sm";
 
 async function readApi<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { cache: "no-store", ...init });
@@ -31,6 +32,10 @@ async function readApi<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export default function DemoResetPage() {
+  const { user, ready } = useAuth();
+  const permissions = new Set(user?.platformPermissions ?? []);
+  const canOperate = permissions.has("platform.operations.write");
+  const canBreakGlass = permissions.has("platform.store.break-glass");
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [preview, setPreview] = useState<{ limitations: string[] } | null>(null);
   const [confirm, setConfirm] = useState("");
@@ -44,8 +49,8 @@ export default function DemoResetPage() {
   }, []);
 
   useEffect(() => {
-    void refresh().catch((e) => setError(e instanceof Error ? e.message : "Could not load status"));
-  }, [refresh]);
+    if (ready && user?.platformOperator) void refresh().catch((e) => setError(e instanceof Error ? e.message : "Could not load status"));
+  }, [refresh, ready, user]);
 
   async function act(action: "preview" | "purge" | "queue" | "clone" | "rebaseline") {
     setBusy(true);
@@ -95,27 +100,24 @@ export default function DemoResetPage() {
   const otherSales = parity?.demo_other_sales ?? status?.demo?.other_transactions ?? 0;
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-col gap-5 p-4 sm:p-6">
-      <header>
-        <h1 className="text-2xl font-semibold">Demo sandbox</h1>
-        <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">
-          Test on demo.orithos.com.au, then rebaseline from Shopfront sync and SKR mappings. SKR stays read-only.
-        </p>
-      </header>
+    <div className="pf-stack" style={{ maxWidth: 1000 }}>
+      <PlatformPageHeader
+        title="Demo sandbox"
+        description="Test on demo.orithos.com.au, then rebaseline from Shopfront sync and SKR mappings. SKR stays read-only."
+      />
 
-      <p className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm">
+      <p className="pf-callout is-warning">
         Rebaseline removes non-Shopfront Demo sales, queues crawler sync for <code>store_key=demo</code>, clones product
         mappings from SKR, and verifies yesterday&apos;s Shopfront revenue parity.
       </p>
 
       {error && (
-        <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-800">
+        <p role="alert" className="pf-callout is-danger">
           {error}
         </p>
       )}
 
-      <section className="rounded-lg border p-4">
-        <h2 className="font-semibold">Drift snapshot</h2>
+      <section className="pf-panel"><div className="pf-panel-head"><h2 className="pf-section-title">Drift snapshot</h2></div><div className="pf-panel-body">
         <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">
           Business day {status?.business_day ?? "—"}
           {status?.crawler_configured === false ? " · Crawler URL not configured on API" : ""}
@@ -146,31 +148,29 @@ export default function DemoResetPage() {
           <button type="button" className={button} disabled={busy} onClick={() => void act("preview")}>
             Preview plan
           </button>
-          <button type="button" className={button} disabled={busy} onClick={() => void act("purge")}>
+          <button type="button" className={button} disabled={busy || !canBreakGlass} onClick={() => void act("purge")}>
             Purge local sales only
           </button>
-          <button type="button" className={button} disabled={busy} onClick={() => void act("queue")}>
+          <button type="button" className={button} disabled={busy || !canOperate} onClick={() => void act("queue")}>
             Queue demo sync
           </button>
-          <button type="button" className={button} disabled={busy} onClick={() => void act("clone")}>
+          <button type="button" className={button} disabled={busy || !canOperate} onClick={() => void act("clone")}>
             Repair mappings
           </button>
         </div>
-      </section>
+      </div></section>
 
       {preview && (
-        <section className="rounded-lg border p-4">
-          <h2 className="font-semibold">Rebaseline scope</h2>
+        <section className="pf-panel"><div className="pf-panel-head"><h2 className="pf-section-title">Rebaseline scope</h2></div><div className="pf-panel-body">
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
             {preview.limitations.map((text) => (
               <li key={text}>{text}</li>
             ))}
           </ul>
-        </section>
+        </div></section>
       )}
 
-      <section className="rounded-lg border p-4">
-        <h2 className="font-semibold">Full rebaseline</h2>
+      <section className="pf-panel"><div className="pf-panel-head"><h2 className="pf-section-title">Full rebaseline</h2></div><div className="pf-panel-body">
         <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">
           Runs purge → queue sync → mapping repair → verify. Type <strong>RESET DEMO</strong> to confirm.
         </p>
@@ -179,7 +179,7 @@ export default function DemoResetPage() {
         </label>
         <input
           id="reset-confirm"
-          className="mt-2 min-h-11 w-full rounded border px-3"
+          className="pf-input mt-2"
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
           autoComplete="off"
@@ -187,21 +187,21 @@ export default function DemoResetPage() {
         <button
           type="button"
           className={`${button} mt-3`}
-          disabled={busy || confirm !== "RESET DEMO"}
+          disabled={busy || confirm !== "RESET DEMO" || !canBreakGlass}
           onClick={() => void act("rebaseline")}
         >
           Rebaseline demo now
         </button>
-      </section>
+      </div></section>
 
       {lastRun && (
-        <section className="rounded-lg border p-4 text-sm">
-          <h2 className="font-semibold">Last action: {String(lastRun.action)}</h2>
+        <section className="pf-panel"><div className="pf-panel-head"><h2 className="pf-section-title">Last action: {String(lastRun.action)}</h2></div><div className="pf-panel-body">
           <pre className="mt-2 max-h-64 overflow-auto rounded bg-[var(--oh-bg-muted)] p-3 text-xs">
             {JSON.stringify(lastRun.result, null, 2)}
           </pre>
-        </section>
+        </div></section>
       )}
-    </main>
+      {!canOperate && canBreakGlass === false ? <p className="pf-help">Your platform role can inspect this page but cannot run demo actions.</p> : null}
+    </div>
   );
 }

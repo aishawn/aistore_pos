@@ -17,7 +17,8 @@ class PlatformAccessServiceTest {
     void setUp() {
         TenantProperties props = new TenantProperties();
         props.setPlatformOperatorSlug("demo");
-        service = new PlatformAccessService(props, mock(VendorMapper.class));
+        service = new PlatformAccessService(props, mock(VendorMapper.class),
+                mock(PlatformOperatorService.class));
     }
 
     @Test

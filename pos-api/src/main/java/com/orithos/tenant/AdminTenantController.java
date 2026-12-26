@@ -32,6 +32,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -66,6 +67,8 @@ public class AdminTenantController {
     private TenantProvisionAttemptService provisionAttempts;
     @Autowired
     private TenantSampleDataService sampleDataService;
+    @Autowired
+    private PlatformStoreMetricsService storeMetrics;
 
     public AdminTenantController(TenantProvisionService provisionService,
                                  PlatformAccessService platformAccess,
@@ -125,12 +128,11 @@ public class AdminTenantController {
             String reason) {}
 
     @GetMapping("/{id}/audit")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<PageResult<PlatformAdminAuditEntry>> auditHistory(
             @PathVariable Long id,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_READ);
         requireVendor(id);
         int safePage = Math.max(1, page);
         int safeSize = Math.min(100, Math.max(1, size));
@@ -139,12 +141,11 @@ public class AdminTenantController {
     }
 
     @GetMapping("/{id}/provision-attempts")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<PageResult<TenantProvisionAttemptDetails>> provisionAttempts(
             @PathVariable Long id,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "10") int size) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_READ);
         requireVendor(id);
         int safePage = Math.max(1, page);
         int safeSize = Math.min(50, Math.max(1, size));
@@ -153,13 +154,12 @@ public class AdminTenantController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<PageResult<Map<String, Object>>> list(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_READ);
         int safePage = Math.max(1, page);
         int safeSize = Math.min(100, Math.max(1, size));
         int offset = (safePage - 1) * safeSize;
@@ -170,21 +170,26 @@ public class AdminTenantController {
         }
         List<Vendor> vendors = vendorMapper.page(query, statusFilter, safeSize, offset);
         long total = vendorMapper.countFiltered(query, statusFilter);
-        List<Map<String, Object>> items = vendors.stream().map(this::toListItem).toList();
+        List<Map<String, Object>> items = new ArrayList<>(vendors.stream().map(this::toListItem).toList());
+        if (storeMetrics != null) {
+            List<Long> ids = vendors.stream().map(Vendor::getId).toList();
+            Map<Long, Map<String, Object>> usage = storeMetrics.summarize(ids);
+            for (Map<String, Object> item : items) {
+                item.put("usage", usage.getOrDefault((Long) item.get("id"), PlatformStoreMetricsService.empty()));
+            }
+        }
         return ApiResult.ok(PageResult.of(items, total, safePage, safeSize));
     }
 
     @GetMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> get(@PathVariable Long id) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_READ);
         return ApiResult.ok(toDetail(requireVendor(id)));
     }
 
     @PostMapping
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> create(@Valid @RequestBody AdminProvisionRequest req) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_CREATE);
         TenantProvisionService.ProvisionResult result = provisionService.provision(
                 new TenantProvisionService.ProvisionRequest(
                         req.organisationName(),
@@ -222,9 +227,8 @@ public class AdminTenantController {
     }
 
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> patchStatus(@PathVariable Long id, @Valid @RequestBody StatusBody body) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_WRITE);
         Vendor vendor = requireVendor(id);
         forbidOperatorLifecycle(vendor);
         forbidDeleted(vendor);
@@ -248,9 +252,8 @@ public class AdminTenantController {
     }
 
     @PatchMapping("/{id}/trial")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> patchTrial(@PathVariable Long id, @Valid @RequestBody TrialBody body) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_WRITE);
         Vendor vendor = requireVendor(id);
         forbidOperatorLifecycle(vendor);
         forbidDeleted(vendor);
@@ -274,16 +277,15 @@ public class AdminTenantController {
     }
 
     @PostMapping("/{id}/owner/reset-password")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> resetOwner(@PathVariable Long id,
                                                      @RequestBody(required = false) ReasonBody body) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.SUPPORT_RESET);
         Vendor vendor = requireVendor(id);
         forbidDeleted(vendor);
         User owner = userMapper.findPrimaryByVendor(id);
         return ApiResult.ok(audited(vendor, "OWNER_RESET_ISSUED", "store_owner", ownerId(vendor), reason(body),
                 summary("pendingPasswordReset", owner == null ? null : owner.getPendingPasswordReset()),
-                () -> accountLifecycle.issueOwnerResetForVendor(id),
+                () -> withoutSecretLinks(accountLifecycle.issueOwnerResetForVendor(id)),
                 result -> summary("pendingPasswordReset", true, "emailSent", result.get("emailSent"))));
     }
 
@@ -292,38 +294,32 @@ public class AdminTenantController {
     }
 
     @PostMapping("/{id}/owner/reinvite")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> reinviteOwner(@PathVariable Long id,
                                                          @RequestBody(required = false) ReasonBody body) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.SUPPORT_RESET);
         Vendor vendor = requireVendor(id);
         forbidDeleted(vendor);
         return ApiResult.ok(audited(vendor, "OWNER_REINVITED", "store_owner", ownerId(vendor), reason(body),
                 summary("ownerExists", true),
-                () -> accountLifecycle.reinviteOwnerForVendor(id),
+                () -> withoutSecretLinks(accountLifecycle.reinviteOwnerForVendor(id)),
                 result -> summary("ownerExists", true, "emailSent", result.get("emailSent"))));
     }
 
     /** One-time auto-login token for the store owner (platform ops / UAT). Does not change password. */
     @PostMapping("/{id}/owner/bootstrap")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> bootstrapOwner(@PathVariable Long id,
                                                           @RequestBody(required = false) ReasonBody body) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_BREAK_GLASS);
         Vendor vendor = requireVendor(id);
         forbidDeleted(vendor);
-        return ApiResult.ok(audited(vendor, "OWNER_BOOTSTRAP_ISSUED", "store_owner", ownerId(vendor), reason(body),
-                summary("ownerExists", true),
-                () -> accountLifecycle.issueOwnerBootstrapForVendor(vendor.getId()),
-                result -> summary("ownerExists", true, "tokenIssued", result.containsKey("bootstrapToken"))));
+        throw new BusinessException(41010, "One-time sign-in links are disabled. Send the owner a password reset instead.");
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     @Transactional
     public ApiResult<Map<String, Object>> deleteTrialStore(@PathVariable Long id,
                                                             @RequestBody(required = false) ReasonBody body) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.STORE_WRITE);
         Vendor vendor = requireVendor(id);
         forbidOperatorLifecycle(vendor);
         if (!"trial".equalsIgnoreCase(vendor.getStatus())) {
@@ -398,6 +394,21 @@ public class AdminTenantController {
         return result;
     }
 
+    /** Platform console responses must never contain a credential or a reset link. */
+    private static Map<String, Object> withoutSecretLinks(Map<String, Object> result) {
+        Map<String, Object> safe = new LinkedHashMap<>();
+        if (result != null) {
+            for (Map.Entry<String, Object> entry : result.entrySet()) {
+                if (entry.getKey() == null || entry.getKey().toLowerCase(Locale.ROOT).contains("url")
+                        || entry.getKey().toLowerCase(Locale.ROOT).contains("token")) {
+                    continue;
+                }
+                safe.put(entry.getKey(), entry.getValue());
+            }
+        }
+        return safe;
+    }
+
     private String ownerId(Vendor vendor) {
         User owner = userMapper.findPrimaryByVendor(vendor.getId());
         return owner == null ? null : String.valueOf(owner.getId());
@@ -453,6 +464,9 @@ public class AdminTenantController {
             body.put("owner", ownerBody);
         } else {
             body.put("owner", null);
+        }
+        if (storeMetrics != null) {
+            body.put("usage", storeMetrics.forVendor(vendor.getId()));
         }
         return body;
     }

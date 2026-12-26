@@ -29,7 +29,6 @@ public class PlatformFailureEventController {
     }
 
     @GetMapping("/events")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<PageResult<PlatformFailureEvent>> search(
             @RequestParam(required = false) Long tenantId,
             @RequestParam(required = false) String q,
@@ -39,7 +38,7 @@ public class PlatformFailureEventController {
             @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "50") int size) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.OPERATIONS_READ);
         if (tenantId != null && tenantId < 1) throw new BusinessException(40000, "Invalid store filter");
         if (httpStatus != null && httpStatus != 200 && (httpStatus < 500 || httpStatus > 599)) {
             throw new BusinessException(40000, "HTTP status filter must be 200 or a server error code");

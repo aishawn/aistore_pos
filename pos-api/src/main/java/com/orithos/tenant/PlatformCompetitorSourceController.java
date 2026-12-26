@@ -39,17 +39,15 @@ public class PlatformCompetitorSourceController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<List<CompetitorSourceView>> sources() {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.OPERATIONS_READ);
         return ApiResult.ok(mapper.listPlatformSources());
     }
 
     @PostMapping("/{sourceId}/reviews")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<List<CompetitorSourceView>> publishReview(@PathVariable Long sourceId,
                                                                @Valid @RequestBody ReviewRequest body) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.CONFIG_WRITE);
         reviewService.publish(sourceId, body.accessMode(), body.termsUrl(), body.reviewSummary(),
                 body.permittedFields(), body.retentionTerms(), body.rateLimitTerms(), CurrentUser.id());
         return ApiResult.ok(mapper.listPlatformSources());

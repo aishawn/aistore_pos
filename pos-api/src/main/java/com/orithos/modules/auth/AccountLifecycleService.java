@@ -250,6 +250,46 @@ public class AccountLifecycleService {
     }
 
     /**
+     * Platform-console reset for any staff user. The caller has already checked the
+     * platform permission and that the user belongs to the store; this method does not
+     * require the operator to be a member of the store in CurrentUser.
+     */
+    public Map<String, Object> issuePlatformResetForUser(Long vendorId, Long userId) {
+        Vendor vendor = vendorMapper.findById(vendorId);
+        if (vendor == null) throw new BusinessException(40410, "Store not found");
+        User user = userMapper.findById(userId);
+        if (user == null || user.getDeletedAt() != null || !vendorId.equals(user.getVendorId())) {
+            throw new BusinessException(40412, "Staff account not found in this store");
+        }
+        if (user.getOutletId() == null) {
+            throw new BusinessException(40104, "User is not bound to an outlet");
+        }
+        String token = accountTokens.issue(user.getId(), AccountTokenStore.PURPOSE_RESET, RESET_TTL);
+        String url = storeOriginUrl(vendor, "/reset-password?token=" + token + "&purpose=reset");
+        boolean emailSent = false;
+        if (user.getEmail() != null && !user.getEmail().isBlank()) {
+            emailSent = mailService.send(
+                    user.getEmail(),
+                    "Reset your Orithos password",
+                    "Hi " + displayName(user) + ",\n\n"
+                            + "Orithos platform support started a password reset for your account.\n"
+                            + "Choose a new password here (expires in 2 hours):\n"
+                            + url + "\n");
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("resetUrl", url);
+        if (emailSent) {
+            userService.markPendingPasswordReset(user.getId(), true);
+            body.put("emailSent", true);
+        } else {
+            accountTokens.revokeForUser(user.getId(), AccountTokenStore.PURPOSE_RESET);
+            body.put("emailSent", false);
+        }
+        body.put("mailConfigured", mailService.isConfigured());
+        return body;
+    }
+
+    /**
      * Platform-scoped owner reset: does not require CurrentUser.vendorId match.
      * Reset URL uses the tenant store origin so cookies land on {slug}.*
      */

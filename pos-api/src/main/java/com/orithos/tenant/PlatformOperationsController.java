@@ -50,9 +50,8 @@ public class PlatformOperationsController {
     }
 
     @GetMapping("/health")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> health() {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.OPERATIONS_READ);
         Instant checkedAt = Instant.now();
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("environment", environment == null || environment.isBlank() ? "unknown" : environment);

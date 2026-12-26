@@ -22,6 +22,10 @@ export interface AuthUser {
    * Can list all stores; distinct from store-scoped isAdmin.
    */
   platformOperator?: boolean;
+  /** Platform role: OWNER | ADMIN | SUPPORT | AUDITOR. */
+  platformRole?: string | null;
+  /** Capabilities granted to the platform role. Server checks remain authoritative. */
+  platformPermissions?: string[];
   /** Store / outlet id. Missing on sessions cached before this field existed. */
   outletId?: number;
   /** SaaS vendor id (subdomain tenant). */
@@ -42,13 +46,42 @@ interface LoginResponse {
 
 type CurrentUserResponse = Omit<AuthUser, "id"> & { id: string | number };
 
+const PLATFORM_ROLE_PERMISSIONS: Record<string, string[]> = {
+  OWNER: [
+    "platform.store.read", "platform.store.write", "platform.store.create", "platform.user.read",
+    "platform.support.reset", "platform.support.sessions", "platform.store.break-glass",
+    "platform.usage.read", "platform.audit.read", "platform.operations.read",
+    "platform.operations.write", "platform.config.write", "platform.data.request",
+    "platform.data.approve", "platform.operators.manage",
+  ],
+  ADMIN: [
+    "platform.store.read", "platform.store.write", "platform.store.create", "platform.user.read",
+    "platform.support.reset", "platform.support.sessions", "platform.usage.read",
+    "platform.audit.read", "platform.operations.read", "platform.operations.write",
+    "platform.config.write", "platform.data.request",
+  ],
+  SUPPORT: [
+    "platform.store.read", "platform.user.read", "platform.support.reset",
+    "platform.usage.read", "platform.audit.read", "platform.operations.read",
+  ],
+  AUDITOR: [
+    "platform.store.read", "platform.usage.read", "platform.audit.read", "platform.operations.read",
+  ],
+};
+
 function normalizeUser(user: CurrentUserResponse): AuthUser {
+  const derivedPlatformPermissions = user.platformRole
+    ? PLATFORM_ROLE_PERMISSIONS[user.platformRole] ?? []
+    : [];
   return {
     ...user,
     id: String(user.id),
     roleCode: user.roleCode ?? (user.isAdmin ? "ADMIN" : "NONE"),
     permissions: Array.isArray(user.permissions) ? user.permissions : [],
     workspaceMode: user.workspaceMode ?? "POS_ENABLED",
+    platformPermissions: Array.isArray(user.platformPermissions)
+      ? user.platformPermissions
+      : derivedPlatformPermissions,
   };
 }
 

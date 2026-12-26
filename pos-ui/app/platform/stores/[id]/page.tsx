@@ -1,16 +1,39 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Check, Copy, LoaderCircle, RefreshCw } from "lucide-react";
 import {
-  AdminPageLayout,
-  AdminSecondaryButton,
-} from "@/components/admin/AdminPageLayout";
-import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
+  ArrowLeft,
+  ArrowUpRight,
+  Clock3,
+  Database,
+  LoaderCircle,
+  RefreshCw,
+  ShieldCheck,
+  TriangleAlert,
+  Users,
+  Activity,
+} from "lucide-react";
+import { api, ApiError } from "@/lib/api";
+import { useApi } from "@/hooks/useApi";
 import { useAuth } from "@/lib/auth";
-import { api, ApiError, fetchPlatformStoreAiKpi, type PlatformStoreAiKpi } from "@/lib/api";
+import { PlatformStorePeople } from "@/components/platform/PlatformStorePeople";
+import {
+  formatPlatformDate,
+  formatPlatformDateTime,
+  humanizePlatformAction,
+  PlatformEmpty,
+  PlatformModal,
+  StatusBadge,
+} from "@/components/platform/PlatformBits";
+
+interface StoreUsage {
+  windowDays: number;
+  completedSales: number;
+  sellingStaff: number;
+  lastSaleAt: string | null;
+}
 
 interface StoreDetail {
   id: number;
@@ -23,16 +46,20 @@ interface StoreDetail {
   createdAt?: string | null;
   platformOperator?: boolean;
   outletId?: number | null;
-  owner?: {
-    id: number;
-    username: string;
-    name?: string | null;
-    email?: string | null;
-    isAdmin?: boolean;
-  } | null;
+  owner?: { id: number; username: string; name?: string | null; email?: string | null; isAdmin?: boolean } | null;
+  usage?: StoreUsage;
 }
 
-interface PlatformAuditEvent {
+interface AiKpi {
+  vendorId: number;
+  windowHours: number;
+  requests: number;
+  allowedRate: number;
+  p95LatencyMs: number | null;
+  lastSeenAt: string | null;
+}
+
+interface AuditEvent {
   id: number;
   eventId: string;
   tenantId: number;
@@ -45,8 +72,8 @@ interface PlatformAuditEvent {
   outcome: "IN_PROGRESS" | "SUCCEEDED" | "FAILED" | string;
   beforeSummary: string | null;
   afterSummary: string | null;
-  errorCode: number | null;
   errorType: string | null;
+  errorCode: number | null;
   correlationId: string | null;
   createdAt: string;
   completedAt: string | null;
@@ -55,7 +82,7 @@ interface PlatformAuditEvent {
 interface ProvisionStep {
   stepId: string;
   stepName: string;
-  outcome: "IN_PROGRESS" | "SUCCEEDED" | "FAILED" | string;
+  outcome: string;
   resourceRef: string | null;
   errorType: string | null;
   errorSummary: string | null;
@@ -65,14 +92,9 @@ interface ProvisionStep {
 
 interface ProvisionAttempt {
   attemptId: string;
-  tenantId: number;
-  tenantName: string | null;
-  tenantSlug: string | null;
   triggerType: string;
-  actorId: number | null;
   actorUsername: string | null;
-  correlationId: string | null;
-  outcome: "IN_PROGRESS" | "SUCCEEDED" | "FAILED" | string;
+  outcome: string;
   currentStep: string | null;
   errorType: string | null;
   errorSummary: string | null;
@@ -81,414 +103,582 @@ interface ProvisionAttempt {
   steps: ProvisionStep[];
 }
 
-type ConfirmAction = { title: string; message: string; reason: string } & (
-  | { kind: "status"; status: string }
-  | { kind: "trial"; days: number }
-  | { kind: "reset" }
-  | { kind: "reinvite" }
-  | { kind: "delete" }
-);
-type ConfirmRequest = ConfirmAction extends infer Action
-  ? Action extends ConfirmAction
-    ? Omit<Action, "reason">
-    : never
-  : never;
+type TabKey = "overview" | "usage" | "people" | "data" | "activity";
 
-const ACTION_LABELS: Record<string, string> = {
-  TENANT_STATUS_CHANGED: "Store status changed",
-  TENANT_TRIAL_EXTENDED: "Trial extended",
-  TRIAL_TENANT_DELETED: "Trial store deleted",
-  OWNER_RESET_ISSUED: "Owner reset issued",
-  OWNER_REINVITED: "Owner re-invited",
-  OWNER_BOOTSTRAP_ISSUED: "Owner sign-in link issued",
-  ODOO_PROVISION_RETRIED: "Legacy store setup retried",
-  ODOO_BINDING_CHANGED: "Legacy store mapping changed",
-};
+type ConfirmRequest =
+  | { kind: "status"; status: string; title: string; message: string; danger?: boolean }
+  | { kind: "trial"; title: string; message: string }
+  | { kind: "delete"; title: string; message: string };
 
-function utcDate(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`);
-  if (Number.isNaN(date.getTime())) return value;
-  return `${date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })} UTC`;
-}
+const TABS: Array<{ key: TabKey; label: string; icon: typeof Activity }> = [
+  { key: "overview", label: "Overview", icon: Activity },
+  { key: "usage", label: "Usage", icon: Clock3 },
+  { key: "people", label: "People & access", icon: Users },
+  { key: "data", label: "Data & retention", icon: Database },
+  { key: "activity", label: "Activity", icon: ShieldCheck },
+];
 
-function timestampMs(value: string | null | undefined): number | null {
-  if (!value) return null;
-  const date = new Date(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}Z`);
-  const milliseconds = date.getTime();
-  return Number.isNaN(milliseconds) ? null : milliseconds;
-}
-
-function formatAuditSummary(value: string | null): string {
+function formatSummary(value: string | null): string {
   if (!value) return "—";
   try {
     const parsed = JSON.parse(value) as Record<string, unknown>;
-    return Object.entries(parsed).map(([key, item]) => `${key}: ${String(item ?? "—")}`).join(" · ");
+    const entries = Object.entries(parsed);
+    return entries.length ? entries.map(([key, item]) => `${key.replaceAll("_", " ")}: ${String(item ?? "—")}`).join(" · ") : "No change details";
   } catch {
     return "Recorded";
   }
 }
 
-function statusTone(status: string | null | undefined): string {
-  const value = (status || "").toLowerCase();
-  if (value === "active") return "bg-emerald-50 text-emerald-800 border-emerald-200";
-  if (value === "trial") return "bg-sky-50 text-sky-800 border-sky-200";
-  if (value === "suspended" || value === "expired") return "bg-red-50 text-red-800 border-red-200";
-  if (value === "deleted") return "bg-slate-100 text-slate-600 border-slate-300";
-  return "bg-slate-50 text-slate-700 border-slate-200";
-}
-
-function formatDate(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+function errorMessage(cause: unknown): string {
+  if (cause instanceof ApiError) {
+    return `${cause.message}${cause.correlationId ? ` · Request ID ${cause.correlationId}` : ""}`;
+  }
+  return "The action could not be completed.";
 }
 
 export default function PlatformStoreDetailPage() {
   const params = useParams<{ id: string }>();
   const id = Number(params.id);
+  const validId = Number.isSafeInteger(id) && id > 0;
   const { user, ready } = useAuth();
-  const [store, setStore] = useState<StoreDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const permissions = useMemo(() => new Set(user?.platformPermissions ?? []), [user?.platformPermissions]);
+  const canView = ready && Boolean(user?.platformOperator) && permissions.has("platform.store.read");
+  const [tab, setTab] = useState<TabKey>("overview");
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [reason, setReason] = useState("");
+  const [typedName, setTypedName] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
-  const [linkResult, setLinkResult] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [aiKpi, setAiKpi] = useState<PlatformStoreAiKpi | null>(null);
-  const [audit, setAudit] = useState<PlatformAuditEvent[]>([]);
-  const [auditTotal, setAuditTotal] = useState(0);
+  const [notice, setNotice] = useState<string | null>(null);
   const [auditPage, setAuditPage] = useState(1);
-  const [auditError, setAuditError] = useState<string | null>(null);
-  const [auditLoading, setAuditLoading] = useState(false);
-  const [provisionAttempts, setProvisionAttempts] = useState<ProvisionAttempt[]>([]);
-  const [provisionTotal, setProvisionTotal] = useState(0);
   const [provisionPage, setProvisionPage] = useState(1);
-  const [provisionError, setProvisionError] = useState<string | null>(null);
-  const [provisionLoading, setProvisionLoading] = useState(false);
-  const requestSequence = useRef(0);
-
-  const load = useCallback(async () => {
-    const sequence = ++requestSequence.current;
-    if (!Number.isSafeInteger(id) || id < 1) {
-      setError("Invalid store id");
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await api.get<StoreDetail>(`/api/admin/tenants/${id}`);
-      if (sequence === requestSequence.current) setStore(data);
-      try {
-        const kpi = await fetchPlatformStoreAiKpi(id, 24);
-        if (sequence === requestSequence.current) setAiKpi(kpi);
-      } catch {
-        if (sequence === requestSequence.current) setAiKpi(null);
-      }
-      setAuditLoading(true);
-      try {
-        const result = await api.get<{ items: PlatformAuditEvent[]; total: number }>(
-          `/api/admin/tenants/${id}/audit`, { page: auditPage, size: 20 },
-        );
-        if (sequence === requestSequence.current) {
-          setAudit(result.items);
-          setAuditTotal(result.total);
-          setAuditError(null);
-        }
-      } catch (cause) {
-        if (sequence === requestSequence.current) {
-          setAuditError(cause instanceof ApiError
-            ? `${cause.message}${cause.correlationId ? ` · Request ID ${cause.correlationId}` : ""}`
-            : "Could not load operation history.");
-        }
-      } finally {
-        if (sequence === requestSequence.current) setAuditLoading(false);
-      }
-      setProvisionLoading(true);
-      try {
-        const result = await api.get<{ items: ProvisionAttempt[]; total: number }>(
-          `/api/admin/tenants/${id}/provision-attempts`, { page: provisionPage, size: 10 },
-        );
-        if (sequence === requestSequence.current) {
-          setProvisionAttempts(result.items);
-          setProvisionTotal(result.total);
-          setProvisionError(null);
-        }
-      } catch (cause) {
-        if (sequence === requestSequence.current) {
-          setProvisionError(cause instanceof ApiError
-            ? `${cause.message}${cause.correlationId ? ` · Request ID ${cause.correlationId}` : ""}`
-            : "Could not load provisioning attempts.");
-        }
-      } finally {
-        if (sequence === requestSequence.current) setProvisionLoading(false);
-      }
-    } catch (cause) {
-      if (sequence === requestSequence.current) {
-        setError(cause instanceof ApiError ? cause.message : "Failed to load store");
-      }
-    } finally {
-      if (sequence === requestSequence.current) setLoading(false);
-    }
-  }, [id, auditPage, provisionPage]);
 
   useEffect(() => {
-    if (ready && user) void load();
-  }, [ready, user, load]);
+    const requested = new URLSearchParams(window.location.search).get("tab");
+    if (requested && TABS.some((item) => item.key === requested)) setTab(requested as TabKey);
+  }, []);
 
-  async function runConfirm() {
-    if (!confirm || !store || busy) return;
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 7000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const store = useApi<StoreDetail>(canView && validId ? `/api/admin/tenants/${id}` : null);
+  const ai = useApi<AiKpi>(canView && validId ? `/api/platform/metrics/ai/stores/${id}` : null, { hours: 24 });
+  const activity = useApi<{ items: AuditEvent[]; total: number }>(
+    canView && validId && tab === "activity" ? `/api/admin/tenants/${id}/audit` : null,
+    { page: auditPage, size: 20 },
+  );
+  const provisioning = useApi<{ items: ProvisionAttempt[]; total: number }>(
+    canView && validId && tab === "activity" ? `/api/admin/tenants/${id}/provision-attempts` : null,
+    { page: provisionPage, size: 10 },
+  );
+
+  function switchTab(next: TabKey) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "overview") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}`);
+  }
+
+  function ask(request: ConfirmRequest) {
+    setConfirm(request);
+    setReason("");
+    setTypedName("");
+    setActionError(null);
+  }
+
+  async function runConfirmed() {
+    if (!confirm || !store.data || busy) return;
+    if (reason.trim().length < 4) {
+      setActionError("Add a short reason (at least 4 characters).");
+      return;
+    }
+    if (confirm.kind === "delete" && typedName.trim() !== store.data.subdomain) {
+      setActionError(`Type ${store.data.subdomain} exactly to confirm.`);
+      return;
+    }
     setBusy(true);
-    setError(null);
-    setLinkResult(null);
-    setCopied(false);
+    setActionError(null);
     try {
       if (confirm.kind === "status") {
-        setStore(await api.patch<StoreDetail>(`/api/admin/tenants/${store.id}/status`, { status: confirm.status, reason: confirm.reason }));
+        await api.patch(`/api/admin/tenants/${id}/status`, { status: confirm.status, reason: reason.trim() });
       } else if (confirm.kind === "trial") {
-        setStore(await api.patch<StoreDetail>(`/api/admin/tenants/${store.id}/trial`, { days: confirm.days, reason: confirm.reason }));
-      } else if (confirm.kind === "reset") {
-        const result = await api.post<{ resetUrl?: string; emailSent?: boolean }>(`/api/admin/tenants/${store.id}/owner/reset-password`, { reason: confirm.reason });
-        setLinkResult(result.resetUrl || "Reset issued.");
-      } else if (confirm.kind === "reinvite") {
-        const result = await api.post<{ inviteUrl?: string; resetUrl?: string }>(`/api/admin/tenants/${store.id}/owner/reinvite`, { reason: confirm.reason });
-        setLinkResult(result.inviteUrl || result.resetUrl || "Invite issued.");
-      } else if (confirm.kind === "delete") {
-        setStore(await api.del<StoreDetail>(`/api/admin/tenants/${store.id}`, { reason: confirm.reason }));
+        await api.patch(`/api/admin/tenants/${id}/trial`, { days: 14, reason: reason.trim() });
+      } else {
+        await api.del(`/api/admin/tenants/${id}`, { reason: reason.trim() });
       }
       setConfirm(null);
-      const resetHistoryPages = auditPage !== 1 || provisionPage !== 1;
-      if (auditPage !== 1) setAuditPage(1);
-      if (provisionPage !== 1) setProvisionPage(1);
-      if (!resetHistoryPages) await load();
+      setNotice(confirm.kind === "delete" ? "Trial store access removed." : "Store updated.");
+      store.reload();
+      ai.reload();
+      activity.reload();
+      provisioning.reload();
     } catch (cause) {
-      setError(cause instanceof ApiError
-        ? `${cause.message}${cause.correlationId ? ` · Request ID ${cause.correlationId}` : ""}`
-        : "Action failed");
+      setActionError(errorMessage(cause));
     } finally {
       setBusy(false);
     }
   }
 
-  function askConfirm(action: ConfirmRequest) {
-    setConfirm({ ...action, reason: "" });
+  if (!ready) return null;
+  if (!canView) {
+    return (
+      <div className="pf-panel">
+        <PlatformEmpty title="You cannot view stores" description="Your platform role does not include store read access." />
+      </div>
+    );
   }
 
-  async function copyLink() {
-    if (!linkResult || typeof navigator === "undefined" || !navigator.clipboard) return;
-    try {
-      await navigator.clipboard.writeText(linkResult);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      setError("Could not copy the link. Select and copy it manually.");
+  if (!validId) {
+    return (
+      <>
+        <Link href="/platform/stores" className="pf-backlink"><ArrowLeft size={14} aria-hidden="true" /> All stores</Link>
+        <div className="pf-panel"><PlatformEmpty title="Invalid store id" description="Open Stores and choose a store from the list." /></div>
+      </>
+    );
+  }
+
+  if (store.loading && !store.data) {
+    return (
+      <div className="pf-stack" role="status" aria-label="Loading store">
+        <div className="pf-skeleton pf-skeleton-line" style={{ width: 90 }} />
+        <div className="pf-skeleton" style={{ height: 46, width: "38%", maxWidth: 420 }} />
+        <div className="pf-skeleton" style={{ height: 42, width: "65%", maxWidth: 700 }} />
+        <div className="pf-panel" style={{ height: 290, marginTop: 12 }} />
+      </div>
+    );
+  }
+
+  if (store.error && !store.data) {
+    return (
+      <>
+        <Link href="/platform/stores" className="pf-backlink"><ArrowLeft size={14} aria-hidden="true" /> All stores</Link>
+        <div role="alert" className="pf-callout is-danger">
+          <TriangleAlert size={15} aria-hidden="true" />
+          <span>{store.error}</span><span className="pf-spacer" />
+          <button type="button" className="pf-row-action-link" onClick={() => store.reload()}>Try again</button>
+        </div>
+      </>
+    );
+  }
+
+  const data = store.data;
+  if (!data) return null;
+
+  const status = (data.status || "").toLowerCase();
+  const canWrite = permissions.has("platform.store.write");
+  const deleted = status === "deleted";
+  const refreshing = store.loading || ai.loading;
+  const refresh = () => {
+    store.reload();
+    ai.reload();
+    if (tab === "activity") {
+      activity.reload();
+      provisioning.reload();
     }
-  }
+  };
 
-  if (!ready || !user) return null;
+  const overview = (
+    <div className="pf-grid-sidebar">
+      <div className="pf-stack">
+        <section className="pf-panel" aria-labelledby="store-summary-title">
+          <div className="pf-panel-head">
+            <div>
+              <h2 id="store-summary-title" className="pf-section-title">Store summary</h2>
+              <p className="pf-section-desc">The facts that identify this store and its owner.</p>
+            </div>
+            <StatusBadge status={data.status} />
+          </div>
+          <div className="pf-panel-body">
+            <dl className="pf-dl">
+              <div><dt>Owner</dt><dd>{data.owner ? <>{data.owner.name || data.owner.username}<span className="pf-subline">@{data.owner.username}{data.owner.email ? ` · ${data.owner.email}` : ""}</span></> : <span className="pf-faint">No owner linked</span>}</dd></div>
+              <div><dt>Contact on store</dt><dd>{data.contactName || <span className="pf-faint">—</span>}</dd></div>
+              <div><dt>Trial ends</dt><dd>{formatPlatformDateTime(data.trialEndsAt)}</dd></div>
+              <div><dt>Created</dt><dd>{formatPlatformDateTime(data.createdAt)}</dd></div>
+              <div><dt>Store ID</dt><dd className="pf-mono">{data.id}</dd></div>
+              <div><dt>Primary outlet ID</dt><dd className="pf-mono">{data.outletId ?? "—"}</dd></div>
+            </dl>
+            <div className="pf-divider" />
+            <dl className="pf-dl">
+              <div><dt>Store URL</dt><dd>{data.storeUrl ? <a href={`${data.storeUrl.replace(/\/$/, "")}/login`} target="_blank" rel="noreferrer" className="pf-row-action-link">{data.storeUrl} <ArrowUpRight size={12} aria-hidden="true" style={{ display: "inline", verticalAlign: "-1px" }} /></a> : "—"}</dd></div>
+              <div><dt>Subdomain</dt><dd className="pf-mono">{data.subdomain}</dd></div>
+            </dl>
+            <p className="pf-small pf-faint" style={{ margin: "14px 0 0" }}>“Open store” opens the normal sign-in page in a new tab. It never injects a platform session.</p>
+          </div>
+        </section>
 
-  const status = (store?.status || "").toLowerCase();
+        <section className="pf-panel" aria-labelledby="store-lifecycle-title">
+          <div className="pf-panel-head">
+            <div>
+              <h2 id="store-lifecycle-title" className="pf-section-title">Lifecycle</h2>
+              <p className="pf-section-desc">Changes to access and trial time. Every change is audited with a reason.</p>
+            </div>
+          </div>
+          <div className="pf-panel-body">
+            {data.platformOperator ? (
+              <p className="pf-callout">Lifecycle changes are blocked on the operator store.</p>
+            ) : deleted ? (
+              <p className="pf-callout">Tenant access is removed. Retained sales and audit history are still visible for investigation.</p>
+            ) : !canWrite ? (
+              <p className="pf-callout">Your platform role can view this store but cannot change its lifecycle.</p>
+            ) : (
+              <div className="pf-action-list">
+                {(status === "active" || status === "trial") ? (
+                  <div className="pf-action-row">
+                    <div><p className="pf-action-name">Suspend store</p><p className="pf-action-help">Block sign-in on this subdomain until reactivated.</p></div>
+                    <button type="button" className="pf-btn pf-btn-danger pf-btn-sm" onClick={() => ask({ kind: "status", status: "suspended", title: "Suspend store?", message: "Staff and the owner cannot use this store until it is reactivated. Sales history is not changed.", danger: true })}>Suspend</button>
+                  </div>
+                ) : null}
+                {(status === "suspended" || status === "expired" || status === "trial") ? (
+                  <div className="pf-action-row">
+                    <div><p className="pf-action-name">Activate store</p><p className="pf-action-help">Restore access for this store URL.</p></div>
+                    <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" onClick={() => ask({ kind: "status", status: "active", title: "Activate store?", message: "Access is restored for this store URL. The trial date is preserved." })}>Activate</button>
+                  </div>
+                ) : null}
+                {(status === "active" || status === "trial") ? (
+                  <div className="pf-action-row">
+                    <div><p className="pf-action-name">Mark expired</p><p className="pf-action-help">Stop access without scheduling a future date.</p></div>
+                    <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" onClick={() => ask({ kind: "status", status: "expired", title: "Mark store expired?", message: "The store becomes unavailable. You can reactivate it later.", danger: true })}>Mark expired</button>
+                  </div>
+                ) : null}
+                <div className="pf-action-row">
+                  <div><p className="pf-action-name">Extend trial by 14 days</p><p className="pf-action-help">Extends from now. If the store was expired, it returns to Trial.</p></div>
+                  <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" onClick={() => ask({ kind: "trial", title: "Extend trial by 14 days?", message: "The trial clock starts again from now. This is recorded with the same reason field." })}>Extend trial</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
 
-  return (
-    <AdminPageLayout
-      title={store?.name || "Store"}
-      subtitle="Platform lifecycle, owner recovery, and Orithos binding"
-      actions={
-        <div className="flex flex-wrap gap-2">
-          <Link href="/platform/stores" className="inline-flex min-h-11 items-center rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)]">
-            All stores
-          </Link>
-          <AdminSecondaryButton onClick={() => void load()} disabled={loading}>
-            {loading ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
-            {loading ? "Refreshing…" : "Refresh"}
-          </AdminSecondaryButton>
+      <div className="pf-stack">
+        <section className="pf-panel" aria-labelledby="store-usage-preview-title">
+          <div className="pf-panel-head">
+            <div>
+              <h2 id="store-usage-preview-title" className="pf-section-title">Recent usage</h2>
+              <p className="pf-section-desc">Completed sale activity, last 30 days.</p>
+            </div>
+            <button type="button" className="pf-row-action-link" onClick={() => switchTab("usage")}>Details</button>
+          </div>
+          <div className="pf-panel-body">
+            <dl className="pf-dl" style={{ gridTemplateColumns: "1fr 1fr" }}>
+              <div><dt>Completed sale records</dt><dd className="pf-num" style={{ fontSize: 20, fontWeight: 600 }}>{data.usage ? data.usage.completedSales.toLocaleString("en-AU") : "—"}</dd></div>
+              <div><dt>Selling staff</dt><dd className="pf-num" style={{ fontSize: 20, fontWeight: 600 }}>{data.usage ? data.usage.sellingStaff.toLocaleString("en-AU") : "—"}</dd></div>
+            </dl>
+            <p className="pf-help" style={{ marginTop: 12 }}>Last completed sale: {formatPlatformDateTime(data.usage?.lastSaleAt)}</p>
+            <p className="pf-help" style={{ marginTop: 8 }}>A store is counted only when a completed sale exists. Login and page views are not counted.</p>
+          </div>
+        </section>
+
+        <section className="pf-panel" aria-labelledby="store-ai-preview-title">
+          <div className="pf-panel-head">
+            <div>
+              <h2 id="store-ai-preview-title" className="pf-section-title">AI usage</h2>
+              <p className="pf-section-desc">Allowed requests and latency, last 24 hours.</p>
+            </div>
+          </div>
+          <div className="pf-panel-body">
+            {ai.error ? <p className="pf-small pf-muted">AI aggregate is unavailable for this store.</p> : (
+              <dl className="pf-dl" style={{ gridTemplateColumns: "1fr 1fr" }}>
+                <div><dt>Requests</dt><dd className="pf-num" style={{ fontWeight: 600 }}>{ai.data ? ai.data.requests.toLocaleString("en-AU") : "—"}</dd></div>
+                <div><dt>Allowed rate</dt><dd className="pf-num" style={{ fontWeight: 600 }}>{ai.data ? `${ai.data.allowedRate.toFixed(1)}%` : "—"}</dd></div>
+                <div><dt>P95 latency</dt><dd className="pf-num" style={{ fontWeight: 600 }}>{ai.data?.p95LatencyMs != null ? `${ai.data.p95LatencyMs} ms` : "—"}</dd></div>
+                <div><dt>Last AI activity</dt><dd>{formatPlatformDateTime(ai.data?.lastSeenAt)}</dd></div>
+              </dl>
+            )}
+            <p className="pf-help" style={{ marginTop: 12 }}>Aggregates only. Chat text, prompts and answers are never shown here.</p>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+
+  const usage = (
+    <div className="pf-stack">
+      <div className="pf-metrics" aria-label="Store usage for the rolling 30 day window">
+        <article className="pf-metric"><p className="pf-metric-label">Completed sale records</p><p className="pf-metric-value">{data.usage ? data.usage.completedSales.toLocaleString("en-AU") : "—"}</p><p className="pf-metric-detail">rolling 30 days</p></article>
+        <article className="pf-metric"><p className="pf-metric-label">Selling staff</p><p className="pf-metric-value">{data.usage ? data.usage.sellingStaff.toLocaleString("en-AU") : "—"}</p><p className="pf-metric-detail">distinct staff with a completed sale</p></article>
+        <article className="pf-metric"><p className="pf-metric-label">Last completed sale</p><p className="pf-metric-value" style={{ fontSize: 20, paddingTop: 7 }}>{formatPlatformDate(data.usage?.lastSaleAt)}</p><p className="pf-metric-detail">{data.usage?.lastSaleAt ? formatPlatformDateTime(data.usage.lastSaleAt) : "No completed sale recorded"}</p></article>
+        <article className="pf-metric"><p className="pf-metric-label">AI requests · 24 hours</p><p className="pf-metric-value">{ai.data ? ai.data.requests.toLocaleString("en-AU") : "—"}</p><p className="pf-metric-detail">{ai.data ? `${ai.data.allowedRate.toFixed(1)}% allowed` : "AI aggregate unavailable"}</p></article>
+      </div>
+      <section className="pf-panel">
+        <div className="pf-panel-head">
+          <div>
+            <h2 className="pf-section-title">How these numbers are defined</h2>
+            <p className="pf-section-desc">The console reports facts, not a composite health score.</p>
+          </div>
+          <Link href="/platform/usage" className="pf-row-action-link">All stores <ArrowUpRight size={12} aria-hidden="true" style={{ display: "inline", verticalAlign: "-1px" }} /></Link>
         </div>
-      }
-    >
-      {loading ? (
-        <div role="status" aria-label="Loading store" className="space-y-4">
-          <div className="h-24 animate-pulse rounded-xl border border-[var(--oh-border)] bg-white" />
-          <div className="h-40 animate-pulse rounded-xl border border-[var(--oh-border)] bg-white" />
-          <div className="h-32 animate-pulse rounded-xl border border-[var(--oh-border)] bg-white" />
+        <div className="pf-panel-body">
+          <dl className="pf-dl">
+            <div><dt>Completed sale records</dt><dd>Records with status Completed. Voided, parked and other non-completed states are excluded.</dd></div>
+            <div><dt>Selling staff</dt><dd>Distinct staff user IDs attached to those completed sale records in the same 30-day window.</dd></div>
+            <div><dt>Not included</dt><dd>Page views, sign-ins without a sale, system jobs and exported data are not treated as usage.</dd></div>
+            <div><dt>AI requests</dt><dd>Request counts from AI audit events. Chat text is kept out of the platform console.</dd></div>
+          </dl>
         </div>
-      ) : error && !store ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">
-          <span>{error}</span>
-          <button type="button" onClick={() => void load()} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md border border-rose-300 bg-white px-3 font-semibold text-rose-900 hover:bg-rose-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-800">
-            Try again
+      </section>
+    </div>
+  );
+
+  const dataTab = (
+    <div className="pf-grid-sidebar">
+      <section className="pf-panel">
+        <div className="pf-panel-head">
+          <div>
+            <h2 className="pf-section-title">Data & retention</h2>
+            <p className="pf-section-desc">Closing a trial is an access change, not a wholesale data erase.</p>
+          </div>
+        </div>
+        <div className="pf-panel-body pf-stack">
+          <div className="pf-callout is-info">
+            <Database size={15} aria-hidden="true" />
+            <span>Sales records are the store&apos;s financial history. Removing a trial from service keeps those records and the platform audit trail available for investigation.</span>
+          </div>
+          <div>
+            <h3 className="pf-action-name">Close trial store access</h3>
+            <p className="pf-action-help" style={{ marginTop: 4 }}>Immediately blocks the store URL, removes owner and staff accounts and marks this tenant deleted. Sales history and platform audit records stay available. This action is only offered for stores currently in Trial.</p>
+          </div>
+          {status === "trial" && canWrite && !data.platformOperator ? (
+            <div>
+              <button
+                type="button"
+                className="pf-btn pf-btn-danger"
+                onClick={() => ask({
+                  kind: "delete",
+                  title: "Close this trial store?",
+                  message: "This immediately blocks the store, removes its owner and staff accounts and marks the tenant deleted. Sales records and audit history are retained. This is not a data-erasure operation.",
+                })}
+              >
+                Close trial store…
+              </button>
+            </div>
+          ) : (
+            <p className="pf-callout">{deleted ? "This store is already closed." : data.platformOperator ? "The operator store is protected." : "Closing a store requires the store-write platform permission and Trial status."}</p>
+          )}
+        </div>
+      </section>
+      <section className="pf-panel">
+        <div className="pf-panel-head">
+          <div>
+            <h2 className="pf-section-title">Retention notes</h2>
+            <p className="pf-section-desc">What remains after access is removed.</p>
+          </div>
+        </div>
+        <div className="pf-panel-body">
+          <dl className="pf-dl" style={{ gridTemplateColumns: "1fr" }}>
+            <div><dt>Removed on close</dt><dd>Store access for the subdomain; owner and staff accounts and their active sessions.</dd></div>
+            <div><dt>Retained</dt><dd>Completed and non-completed sales records, stock history, and the platform audit log.</dd></div>
+            <div><dt>Not available here</dt><dd>Hard deletion of financial history or permanent test-data purge. Those need a separate, reviewed data operation.</dd></div>
+          </dl>
+        </div>
+      </section>
+    </div>
+  );
+
+  const auditItems = activity.data?.items ?? [];
+  const auditTotal = activity.data?.total ?? 0;
+  const auditPages = Math.max(1, Math.ceil(auditTotal / 20));
+  const provisionItems = provisioning.data?.items ?? [];
+  const provisionTotal = provisioning.data?.total ?? 0;
+  const provisionPages = Math.max(1, Math.ceil(provisionTotal / 10));
+
+  const activityTab = (
+    <div className="pf-stack">
+      <section className="pf-panel">
+        <div className="pf-panel-head">
+          <div>
+            <h2 className="pf-section-title">Operation history</h2>
+            <p className="pf-section-desc">Platform actions for this store, newest first. Timestamps use Australian Eastern time.</p>
+          </div>
+          <button type="button" className="pf-icon-btn" onClick={() => activity.reload()} aria-label="Refresh operation history" title="Refresh operation history">
+            <RefreshCw size={15} className={activity.loading ? "animate-spin" : ""} aria-hidden="true" />
           </button>
         </div>
-      ) : store ? (
-        <div className="mx-auto max-w-3xl space-y-5">
-          {error && <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm text-rose-800">{error}</p>}
-          {linkResult && (
-            <div className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2.5 text-sm text-sky-950" aria-live="polite">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold">Owner link issued</p>
-                <button
-                  type="button"
-                  onClick={() => void copyLink()}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-md border border-sky-300 bg-white px-3 font-semibold text-sky-900 hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-60"
-                  aria-label={copied ? "Owner link copied" : "Copy owner link"}
-                >
-                  {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-                  {copied ? "Copied" : "Copy link"}
-                </button>
-              </div>
-              <p className="mt-1 break-all font-mono text-xs">{linkResult}</p>
-            </div>
+        <div className="pf-panel-body" style={{ paddingTop: 8 }}>
+          {activity.error ? <p role="alert" className="pf-callout is-danger">{activity.error}</p> : null}
+          {activity.loading && auditItems.length === 0 ? (
+            <div className="pf-stack" role="status" aria-label="Loading operation history">{[0, 1, 2].map((row) => <div className="pf-skeleton pf-skeleton-row" key={row} />)}</div>
+          ) : auditItems.length === 0 ? (
+            <PlatformEmpty title="No platform actions recorded" description="Lifecycle changes and account support actions for this store will appear here." />
+          ) : (
+            <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+              {auditItems.map((event) => (
+                <li key={event.eventId} style={{ padding: "14px 0", borderBottom: "1px solid #ebe9e3" }}>
+                  <div className="pf-inline" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="pf-inline">
+                        <h3 className="pf-action-name">{humanizePlatformAction(event.action)}</h3>
+                        <span className={`pf-badge ${event.outcome === "SUCCEEDED" ? "is-success" : event.outcome === "FAILED" ? "is-danger" : "is-warning"}`}>{event.outcome.toLowerCase()}</span>
+                      </div>
+                      <p className="pf-action-help" style={{ marginTop: 4 }}>Reason: {event.reason}</p>
+                      <p className="pf-action-help">Actor: {event.actorUsername || `User ${event.actorId ?? "unknown"}`} · Target: {event.targetType}{event.targetId ? ` #${event.targetId}` : ""}</p>
+                      {event.errorType ? <p className="pf-error-text" style={{ marginTop: 4 }}>{event.errorType}{event.errorCode ? ` · ${event.errorCode}` : ""}</p> : null}
+                      {event.correlationId ? <p className="pf-action-help pf-mono" style={{ marginTop: 4 }}>Request ID: {event.correlationId}</p> : null}
+                    </div>
+                    <time className="pf-small pf-muted" dateTime={event.createdAt} style={{ flex: "none", textAlign: "right" }}>{formatPlatformDateTime(event.createdAt)}</time>
+                  </div>
+                  {event.beforeSummary || event.afterSummary ? (
+                    <details style={{ marginTop: 6 }}>
+                      <summary className="pf-small pf-muted" style={{ cursor: "pointer" }}>Change details</summary>
+                      <p className="pf-help" style={{ marginTop: 6 }}>Before: {formatSummary(event.beforeSummary)}</p>
+                      <p className="pf-help">After: {formatSummary(event.afterSummary)}</p>
+                    </details>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
           )}
-
-          <section className="rounded-xl border border-[var(--oh-border)] bg-white p-5 shadow-[var(--oh-shadow-card)]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--oh-muted)]">AI usage (24h)</h2>
-              <Link href="/platform/usage" className="text-xs font-semibold text-[var(--oh-primary)] hover:underline">
-                All stores
-              </Link>
+          {auditTotal > 20 ? (
+            <div className="pf-pagination" style={{ paddingTop: 12 }}>
+              <span>{auditTotal} events</span>
+              <div className="pf-inline">
+                <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" disabled={auditPage <= 1 || activity.loading} onClick={() => setAuditPage((value) => Math.max(1, value - 1))}>Previous</button>
+                <span>Page {auditPage} of {auditPages}</span>
+                <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" disabled={auditPage >= auditPages || activity.loading} onClick={() => setAuditPage((value) => value + 1)}>Next</button>
+              </div>
             </div>
-            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-4">
-              <div>
-                <dt className="text-[var(--oh-muted)]">Requests</dt>
-                <dd className="mt-0.5 font-semibold tabular-nums text-[var(--oh-text)]">
-                  {aiKpi ? aiKpi.requests.toLocaleString() : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--oh-muted)]">Allow rate</dt>
-                <dd className="mt-0.5 font-semibold tabular-nums text-[var(--oh-text)]">
-                  {aiKpi ? `${aiKpi.allowedRate.toFixed(1)}%` : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--oh-muted)]">P95 latency</dt>
-                <dd className="mt-0.5 font-semibold tabular-nums text-[var(--oh-text)]">
-                  {aiKpi?.p95LatencyMs != null ? `${aiKpi.p95LatencyMs} ms` : "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[var(--oh-muted)]">Last seen</dt>
-                <dd className="mt-0.5 text-[var(--oh-text)]">{formatDate(aiKpi?.lastSeenAt)}</dd>
-              </div>
-            </dl>
-            <p className="mt-3 text-xs text-[var(--oh-muted)]">
-              Aggregates from AI audit events. Chat transcripts are not available on the control plane.
-            </p>
-          </section>
-
-          <section className="rounded-xl border border-[var(--oh-border)] bg-white p-5 shadow-[var(--oh-shadow-card)]">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Identity</h2>
-            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-[var(--oh-muted)]">Name</dt><dd className="mt-0.5 font-medium text-[var(--oh-text)]">{store.name}</dd></div>
-              <div><dt className="text-[var(--oh-muted)]">Subdomain</dt><dd className="mt-0.5 font-mono text-[var(--oh-text)]">{store.subdomain}</dd></div>
-              <div><dt className="text-[var(--oh-muted)]">Status</dt><dd className="mt-0.5"><span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium capitalize ${statusTone(store.status)}`}>{store.status}</span></dd></div>
-              <div><dt className="text-[var(--oh-muted)]">Trial ends</dt><dd className="mt-0.5 text-[var(--oh-text)]">{formatDate(store.trialEndsAt)}</dd></div>
-              <div><dt className="text-[var(--oh-muted)]">Created</dt><dd className="mt-0.5 text-[var(--oh-text)]">{formatDate(store.createdAt)}</dd></div>
-              <div><dt className="text-[var(--oh-muted)]">Store URL</dt><dd className="mt-0.5">{store.storeUrl ? <a href={`${store.storeUrl.replace(/\/$/, "")}/login`} target="_blank" rel="noreferrer" className="font-semibold text-[var(--oh-primary)] hover:underline">{store.storeUrl}</a> : "—"}</dd></div>
-            </dl>
-          </section>
-
-          <section className="rounded-xl border border-[var(--oh-border)] bg-white p-5 shadow-[var(--oh-shadow-card)]">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Owner</h2>
-            {store.owner ? (
-              <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-                <div><dt className="text-[var(--oh-muted)]">Username</dt><dd className="mt-0.5 text-[var(--oh-text)]">{store.owner.username}</dd></div>
-                <div><dt className="text-[var(--oh-muted)]">Name</dt><dd className="mt-0.5 text-[var(--oh-text)]">{store.owner.name || "—"}</dd></div>
-                <div><dt className="text-[var(--oh-muted)]">Email</dt><dd className="mt-0.5 text-[var(--oh-text)]">{store.owner.email || "—"}</dd></div>
-                <div><dt className="text-[var(--oh-muted)]">Admin</dt><dd className="mt-0.5 text-[var(--oh-text)]">{store.owner.isAdmin ? "Yes" : "No"}</dd></div>
-              </dl>
-            ) : (
-              <p className="mt-3 text-sm text-[var(--oh-muted)]">No owner user is linked to this store.</p>
-            )}
-          </section>
-
-          <section className="rounded-xl border border-[var(--oh-border)] bg-white p-5 shadow-[var(--oh-shadow-card)]">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Outlet & Orithos</h2>
-            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-              <div><dt className="text-[var(--oh-muted)]">Vendor id</dt><dd className="mt-0.5 text-[var(--oh-text)]">{store.id}</dd></div>
-              <div><dt className="text-[var(--oh-muted)]">Primary outlet id</dt><dd className="mt-0.5 text-[var(--oh-text)]">{store.outletId ?? "—"}</dd></div>
-            </dl>
-          </section>
-
-          <section className="rounded-xl border border-[var(--oh-border)] bg-white p-5 shadow-[var(--oh-shadow-card)]">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Actions</h2>
-            {store.platformOperator ? (
-              <p className="mt-3 text-sm text-[var(--oh-muted)]">Lifecycle changes are blocked on the platform operator store.</p>
-            ) : store.status.toLowerCase() === "deleted" ? (
-              <p className="mt-3 text-sm text-[var(--oh-muted)]">Tenant access is deleted. Orithos sales and audit history are retained.</p>
-            ) : (
-              <div className="mt-3 flex flex-wrap gap-2">
-{(status === "active" || status === "trial") && <button type="button" className="min-h-11 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]" onClick={() => askConfirm({ kind: "status", status: "suspended", title: "Suspend store?", message: "Store staff cannot use this subdomain until reactivated." })}>Suspend</button>}
-{(status === "suspended" || status === "expired" || status === "trial") && <button type="button" className="min-h-11 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]" onClick={() => askConfirm({ kind: "status", status: "active", title: "Activate store?", message: "Restores access for this store URL." })}>Activate</button>}
-{(status === "active" || status === "trial") && <button type="button" className="min-h-11 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]" onClick={() => askConfirm({ kind: "status", status: "expired", title: "Mark expired?", message: "Marks the store as expired; login should be blocked." })}>Mark expired</button>}
-<button type="button" className="min-h-11 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]" onClick={() => askConfirm({ kind: "trial", days: 14, title: "Extend trial by 14 days?", message: "Extends trial by 14 days from now." })}>Extend trial 14d</button>
-                {store.owner ? (
-                  <>
-<button type="button" className="min-h-11 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]" onClick={() => askConfirm({ kind: "reset", title: "Reset owner password?", message: "Issues a reset link for the store origin host." })}>Reset owner password</button>
-<button type="button" className="min-h-11 rounded-md border border-[var(--oh-border-strong)] px-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]" onClick={() => askConfirm({ kind: "reinvite", title: "Re-invite owner?", message: "Re-issues invite or reset link without creating a second user." })}>Re-invite owner</button>
-                  </>
-                ) : null}
-                {store.status.toLowerCase() === "trial" ? (
-<button type="button" className="min-h-11 rounded-md border border-rose-300 px-3 text-sm font-semibold text-rose-700 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700" onClick={() => askConfirm({ kind: "delete", title: "Delete trial store?", message: "This permanently removes tenant access and owner accounts. Orithos sales and audit history are retained." })}>Delete trial store</button>
-                ) : null}
-              </div>
-            )}
-          </section>
+          ) : null}
         </div>
-      ) : null}
+      </section>
 
-      {store ? <section className="mx-auto mb-6 max-w-3xl rounded-lg border border-[var(--oh-border)] bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="text-base font-semibold text-[var(--oh-text)]">Operation history</h2><p className="mt-1 text-xs text-[var(--oh-muted)]">Platform actions for this store, newest first · timestamps in UTC</p></div>
-<button type="button" onClick={() => void load()} disabled={auditLoading} aria-label="Refresh operation history" title="Refresh operation history" className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"><RefreshCw size={16} className={auditLoading ? "animate-spin" : ""} aria-hidden="true" /></button>
+      <section className="pf-panel">
+        <div className="pf-panel-head">
+          <div>
+            <h2 className="pf-section-title">Store setup attempts</h2>
+            <p className="pf-section-desc">Provisioning runs with their stages and request identity.</p>
+          </div>
         </div>
-        {auditError ? <p role="alert" className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">{auditError}</p> : null}
-        {auditLoading && audit.length === 0 ? <p role="status" className="py-8 text-center text-sm text-[var(--oh-muted)]">Loading operation history…</p> : audit.length === 0 ? <p className="py-8 text-center text-sm text-[var(--oh-muted)]">{auditError ? "Operation history is unavailable." : "No platform actions recorded for this store."}</p> : <ol className="mt-4 divide-y divide-[var(--oh-border)]">
-          {audit.map((event) => <li key={event.eventId} className="grid gap-2 py-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-medium text-[var(--oh-text)]">{ACTION_LABELS[event.action] || event.action}</h3><span className={`rounded border px-2 py-0.5 text-xs font-medium ${event.outcome === "SUCCEEDED" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : event.outcome === "FAILED" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>{event.outcome}</span></div>
-              <p className="mt-1 break-words text-sm text-[var(--oh-text-secondary)]">Reason: {event.reason}</p>
-              <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs text-[var(--oh-muted)] sm:grid-cols-2"><div><dt className="inline font-medium">Actor: </dt><dd className="inline">{event.actorUsername || `User ${event.actorId ?? "unknown"}`}</dd></div><div><dt className="inline font-medium">Target: </dt><dd className="inline">{event.targetType}{event.targetId ? ` #${event.targetId}` : ""}</dd></div><div><dt className="inline font-medium">Before: </dt><dd className="inline break-words">{formatAuditSummary(event.beforeSummary)}</dd></div><div><dt className="inline font-medium">After: </dt><dd className="inline break-words">{formatAuditSummary(event.afterSummary)}</dd></div>{event.errorType ? <div><dt className="inline font-medium">Error: </dt><dd className="inline">{event.errorType}{event.errorCode ? ` · ${event.errorCode}` : ""}</dd></div> : null}{event.correlationId ? <div className="sm:col-span-2"><dt className="inline font-medium">Request ID: </dt><dd className="inline break-all font-mono">{event.correlationId}</dd></div> : null}</dl>
-            </div><time className="text-xs text-[var(--oh-muted)] sm:text-right" dateTime={`${event.createdAt}Z`}>{utcDate(event.createdAt)}</time>
-          </li>)}
-        </ol>}
-{auditTotal > 20 ? <div className="mt-3 flex items-center justify-between border-t border-[var(--oh-border)] pt-3 text-sm"><span className="text-xs text-[var(--oh-muted)]">{auditTotal} events</span><div className="flex gap-2"><button type="button" onClick={() => setAuditPage((page) => Math.max(1, page - 1))} disabled={auditPage <= 1 || auditLoading} className="min-h-10 rounded-md border border-[var(--oh-border)] px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40">Previous</button><span className="flex min-h-10 items-center text-xs text-[var(--oh-muted)]">{auditPage} / {Math.ceil(auditTotal / 20)}</span><button type="button" onClick={() => setAuditPage((page) => page + 1)} disabled={auditPage >= Math.ceil(auditTotal / 20) || auditLoading} className="min-h-10 rounded-md border border-[var(--oh-border)] px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40">Next</button></div></div> : null}
-      </section> : null}
-      {store ? <section className="mx-auto mb-6 max-w-3xl rounded-lg border border-[var(--oh-border)] bg-white p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div><h2 className="text-base font-semibold text-[var(--oh-text)]">Orithos setup attempts</h2><p className="mt-1 text-xs text-[var(--oh-muted)]">Each retry is retained with stage results and request identity.</p></div>
-<button type="button" onClick={() => void load()} disabled={provisionLoading} aria-label="Refresh Orithos setup attempts" title="Refresh setup attempts" className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50"><RefreshCw size={16} className={provisionLoading ? "animate-spin" : ""} aria-hidden="true" /></button>
+        <div className="pf-panel-body" style={{ paddingTop: 8 }}>
+          {provisioning.error ? <p role="alert" className="pf-callout is-danger">{provisioning.error}</p> : null}
+          {provisioning.loading && provisionItems.length === 0 ? <div className="pf-skeleton pf-skeleton-row" /> : provisionItems.length === 0 ? <PlatformEmpty title="No setup attempts recorded" description="Store provisioning attempts are retained with their stage outcomes." /> : (
+            <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
+              {provisionItems.map((attempt) => (
+                <li key={attempt.attemptId} style={{ padding: "12px 0", borderBottom: "1px solid #ebe9e3" }}>
+                  <div className="pf-inline" style={{ justifyContent: "space-between" }}>
+                    <div className="pf-inline"><strong className="pf-action-name">{attempt.triggerType === "SIGNUP" ? "Signup setup" : "Platform retry"}</strong><span className={`pf-badge ${attempt.outcome === "SUCCEEDED" ? "is-success" : attempt.outcome === "FAILED" ? "is-danger" : "is-warning"}`}>{attempt.outcome.toLowerCase()}</span></div>
+                    <time className="pf-small pf-muted">{formatPlatformDateTime(attempt.startedAt)}</time>
+                  </div>
+                  <p className="pf-action-help">{attempt.actorUsername || "System-triggered"}{attempt.currentStep ? ` · Current step: ${attempt.currentStep}` : ""}</p>
+                  {attempt.errorSummary ? <p className="pf-error-text" style={{ marginTop: 4 }}>{attempt.errorType ? `${attempt.errorType}: ` : ""}{attempt.errorSummary}</p> : null}
+                </li>
+              ))}
+            </ol>
+          )}
+          {provisionTotal > 10 ? (
+            <div className="pf-pagination" style={{ paddingTop: 12 }}>
+              <span>{provisionTotal} attempts</span>
+              <div className="pf-inline">
+                <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" disabled={provisionPage <= 1 || provisioning.loading} onClick={() => setProvisionPage((value) => Math.max(1, value - 1))}>Previous</button>
+                <span>Page {provisionPage} of {provisionPages}</span>
+                <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" disabled={provisionPage >= provisionPages || provisioning.loading} onClick={() => setProvisionPage((value) => value + 1)}>Next</button>
+              </div>
+            </div>
+          ) : null}
         </div>
-        {provisionError ? <p role="alert" className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">{provisionError}</p> : null}
-        {provisionLoading && provisionAttempts.length === 0 ? <p role="status" className="py-8 text-center text-sm text-[var(--oh-muted)]">Loading setup attempts…</p> : provisionAttempts.length === 0 ? <p className="py-8 text-center text-sm text-[var(--oh-muted)]">{provisionError ? "Setup attempt history is unavailable." : "No setup attempts recorded."}</p> : <ol className="mt-4 divide-y divide-[var(--oh-border)]">
-          {provisionAttempts.map((attempt) => <li key={attempt.attemptId} className="py-4">
-            <div className="flex flex-wrap items-start justify-between gap-2"><div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h3 className="font-medium text-[var(--oh-text)]">{attempt.triggerType === "SIGNUP" ? "Signup setup" : "Platform retry"}</h3><span className={`rounded border px-2 py-0.5 text-xs font-medium ${attempt.outcome === "SUCCEEDED" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : attempt.outcome === "FAILED" ? "border-rose-200 bg-rose-50 text-rose-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>{attempt.outcome}</span></div><p className="mt-1 text-xs text-[var(--oh-muted)]">Started {utcDate(attempt.startedAt)}{attempt.actorUsername ? ` · ${attempt.actorUsername}` : " · System-triggered"}{attempt.currentStep ? ` · Current step: ${attempt.currentStep}` : ""}</p></div><code className="max-w-full break-all font-mono text-[11px] text-[var(--oh-muted)]">{attempt.attemptId}</code></div>
-            {attempt.correlationId ? <p className="mt-2 break-all text-xs text-[var(--oh-text-secondary)]">Request ID: <code className="font-mono">{attempt.correlationId}</code></p> : null}
-            {attempt.errorSummary ? <p role="alert" className="mt-2 break-words rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-900">{attempt.errorType ? `${attempt.errorType}: ` : ""}{attempt.errorSummary}</p> : null}
-            {attempt.steps.length ? <ol className="mt-3 border-l border-[var(--oh-border)] pl-3">{attempt.steps.map((step) => {
-              const startedMs = timestampMs(step.startedAt);
-              const completedMs = timestampMs(step.completedAt);
-              const durationMs = startedMs != null && completedMs != null ? completedMs - startedMs : null;
-              return <li key={step.stepId} className="relative pb-3 last:pb-0"><span className={`absolute -left-[17px] top-1 size-2 rounded-full ${step.outcome === "SUCCEEDED" ? "bg-emerald-500" : step.outcome === "FAILED" ? "bg-rose-500" : "bg-amber-500"}`} aria-hidden="true" /><div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1"><span className="text-xs font-medium text-[var(--oh-text)]">{step.stepName.replaceAll("_", " ")}</span><span className="text-[11px] text-[var(--oh-muted)]">{step.outcome}{durationMs != null && durationMs >= 0 ? ` · ${durationMs} ms` : " · in progress"}</span></div>{step.resourceRef ? <p className="mt-0.5 break-all font-mono text-[10px] text-[var(--oh-muted)]">{step.resourceRef}</p> : null}{step.errorSummary ? <p className="mt-1 break-words text-xs text-rose-800">{step.errorType ? `${step.errorType}: ` : ""}{step.errorSummary}</p> : null}</li>;
-            })}</ol> : <p className="mt-3 text-xs text-[var(--oh-muted)]">No stages recorded yet.</p>}
-          </li>)}
-        </ol>}
-{provisionTotal > 10 ? <div className="mt-3 flex items-center justify-between border-t border-[var(--oh-border)] pt-3 text-sm"><span className="text-xs text-[var(--oh-muted)]">{provisionTotal} attempts</span><div className="flex gap-2"><button type="button" onClick={() => setProvisionPage((page) => Math.max(1, page - 1))} disabled={provisionPage <= 1 || provisionLoading} className="min-h-10 rounded-md border border-[var(--oh-border)] px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40">Previous</button><span className="flex min-h-10 items-center text-xs text-[var(--oh-muted)]">{provisionPage} / {Math.ceil(provisionTotal / 10)}</span><button type="button" onClick={() => setProvisionPage((page) => page + 1)} disabled={provisionPage >= Math.ceil(provisionTotal / 10) || provisionLoading} className="min-h-10 rounded-md border border-[var(--oh-border)] px-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-40">Next</button></div></div> : null}
-      </section> : null}
-      <ConfirmDialog
+      </section>
+    </div>
+  );
+
+  return (
+    <>
+      <Link href="/platform/stores" className="pf-backlink"><ArrowLeft size={14} aria-hidden="true" /> All stores</Link>
+      <header className="pf-page-head">
+        <div style={{ minWidth: 0 }}>
+          <div className="pf-identity-title">
+            <h1 className="pf-title">{data.name}</h1>
+            <StatusBadge status={data.status} />
+            {data.platformOperator ? <span className="pf-badge is-warning">Operator store</span> : null}
+          </div>
+          <div className="pf-identity-meta">
+            <span className="pf-mono">{data.subdomain}</span>
+            <span>·</span>
+            <span>Store ID {data.id}</span>
+            {data.storeUrl ? (
+              <>
+                <span>·</span>
+                <a href={`${data.storeUrl.replace(/\/$/, "")}/login`} target="_blank" rel="noreferrer" className="pf-row-action-link">Open store sign-in <ArrowUpRight size={12} aria-hidden="true" style={{ display: "inline", verticalAlign: "-1px" }} /></a>
+              </>
+            ) : null}
+          </div>
+        </div>
+        <div className="pf-head-actions">
+          <button type="button" className="pf-btn pf-btn-secondary" onClick={refresh} disabled={refreshing}>
+            <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+      </header>
+
+      {notice ? <p role="status" className="pf-callout is-info" style={{ marginBottom: 14 }}>{notice}</p> : null}
+      {store.error ? <p role="alert" className="pf-callout is-danger" style={{ marginBottom: 14 }}>{store.error}</p> : null}
+
+      <div className="pf-tabs" role="tablist" aria-label="Store sections">
+        {TABS.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              id={`pf-tab-${item.key}`}
+              aria-selected={tab === item.key}
+              aria-controls={`pf-panel-${item.key}`}
+              className="pf-tab"
+              onClick={() => switchTab(item.key)}
+            >
+              <Icon size={14} aria-hidden="true" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      <div role="tabpanel" id={`pf-panel-${tab}`} aria-labelledby={`pf-tab-${tab}`}>
+        {tab === "overview" ? overview : null}
+        {tab === "usage" ? usage : null}
+        {tab === "people" ? <PlatformStorePeople storeId={id} /> : null}
+        {tab === "data" ? dataTab : null}
+        {tab === "activity" ? activityTab : null}
+      </div>
+
+      <PlatformModal
         open={Boolean(confirm)}
         title={confirm?.title || ""}
-        message={confirm?.message || ""}
-        confirmLabel={confirm?.kind === "delete" ? "Delete trial store" : "Confirm"}
+        description={confirm?.message}
+        onClose={() => { if (!busy) setConfirm(null); }}
         busy={busy}
-        reason={confirm?.reason || ""}
-        reasonLabel="Reason for this operation"
-        reasonRequired
-        onReasonChange={(reason) => setConfirm((current) => current ? { ...current, reason } : null)}
-        variant={(confirm?.kind === "status" && confirm.status === "suspended") || confirm?.kind === "delete" ? "danger" : "default"}
-        onCancel={() => !busy && setConfirm(null)}
-        onConfirm={() => void runConfirm()}
-      />
-    </AdminPageLayout>
+        footer={(
+          <>
+            <button type="button" className="pf-btn pf-btn-ghost" onClick={() => setConfirm(null)} disabled={busy}>Cancel</button>
+            <button type="button" className={`pf-btn ${confirm?.kind === "delete" || (confirm?.kind === "status" && confirm.danger) ? "pf-btn-danger-solid" : "pf-btn-primary"}`} onClick={() => void runConfirmed()} disabled={busy || (confirm?.kind === "delete" && typedName.trim() !== data.subdomain)}>
+              {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : null}
+              {busy ? "Working…" : confirm?.kind === "delete" ? "Close trial store" : confirm?.kind === "trial" ? "Extend trial" : confirm?.kind === "status" && confirm.status === "active" ? "Activate store" : confirm?.kind === "status" && confirm.status === "expired" ? "Mark expired" : "Suspend store"}
+            </button>
+          </>
+        )}
+      >
+        {confirm ? (
+          <>
+            {confirm.kind === "delete" ? (
+              <label className="pf-field">
+                <span className="pf-label">Type <span className="pf-mono">{data.subdomain}</span> to confirm</span>
+                <input className="pf-input" value={typedName} onChange={(event) => setTypedName(event.target.value)} autoComplete="off" spellCheck={false} aria-describedby="pf-delete-store-help" />
+                <span id="pf-delete-store-help" className="pf-help">This closes access and removes staff accounts. Sales history is retained.</span>
+              </label>
+            ) : null}
+            <label className="pf-field">
+              <span className="pf-label">Reason <span aria-hidden="true">*</span></span>
+              <textarea className="pf-textarea" value={reason} onChange={(event) => setReason(event.target.value)} required minLength={4} maxLength={500} placeholder={confirm.kind === "delete" ? "Example: QA trial finished; store no longer needed." : "Example: Customer requested a trial extension."} />
+              <span className="pf-help">Required. Written to the platform audit log with your operator account.</span>
+            </label>
+            {actionError ? <p role="alert" className="pf-error-text">{actionError}</p> : null}
+          </>
+        ) : null}
+      </PlatformModal>
+    </>
   );
 }

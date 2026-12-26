@@ -229,10 +229,12 @@ class AdminTenantLifecycleTest {
         Vendor store = vendor("acme", "active");
         store.setId(4L);
         when(vendorMapper.findById(4L)).thenReturn(store);
-        when(accountLifecycle.issueOwnerResetForVendor(4L)).thenReturn(Map.of("resetUrl", "https://acme.example/reset"));
+        when(accountLifecycle.issueOwnerResetForVendor(4L))
+                .thenReturn(Map.of("resetUrl", "https://acme.example/reset", "emailSent", true));
 
         var result = controller.resetOwner(4L);
-        assertEquals("https://acme.example/reset", result.data().get("resetUrl"));
+        assertFalse(result.data().containsKey("resetUrl"));
+        assertEquals(true, result.data().get("emailSent"));
     }
 
     private static Vendor vendor(String subdomain, String status) {

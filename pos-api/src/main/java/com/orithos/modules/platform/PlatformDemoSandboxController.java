@@ -2,8 +2,9 @@ package com.orithos.modules.platform;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.orithos.common.ApiResult;
+import com.orithos.tenant.PlatformAccessService;
+import com.orithos.tenant.PlatformPermission;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -22,34 +23,37 @@ import java.util.Map;
 public class PlatformDemoSandboxController {
 
     private final DemoSandboxService demoSandboxService;
+    private final PlatformAccessService platformAccess;
 
-    public PlatformDemoSandboxController(DemoSandboxService demoSandboxService) {
+    public PlatformDemoSandboxController(DemoSandboxService demoSandboxService,
+                                         PlatformAccessService platformAccess) {
         this.demoSandboxService = demoSandboxService;
+        this.platformAccess = platformAccess;
     }
 
     @GetMapping("/status")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> status() {
+        platformAccess.requirePermission(PlatformPermission.OPERATIONS_READ);
         return ApiResult.ok(demoSandboxService.status());
     }
 
     @PostMapping("/purge")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> purge() {
+        platformAccess.requirePermission(PlatformPermission.STORE_BREAK_GLASS);
         return ApiResult.ok(demoSandboxService.purgeLocalWrites());
     }
 
     @PostMapping("/queue-sync")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> queueSync() {
+        platformAccess.requirePermission(PlatformPermission.OPERATIONS_WRITE);
         return ApiResult.ok(demoSandboxService.queueDemoSync());
     }
 
     @PostMapping("/clone-mappings")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> cloneMappings(
             @RequestParam(required = false) String phase,
             @RequestParam(defaultValue = "1500") int limit) {
+        platformAccess.requirePermission(PlatformPermission.OPERATIONS_WRITE);
         if (phase == null || phase.isBlank()) {
             return ApiResult.ok(demoSandboxService.cloneMappingsAllPhases(limit));
         }
@@ -57,8 +61,8 @@ public class PlatformDemoSandboxController {
     }
 
     @PostMapping("/rebaseline")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> rebaseline(@RequestBody(required = false) JsonNode body) {
+        platformAccess.requirePermission(PlatformPermission.STORE_BREAK_GLASS);
         List<String> steps = new ArrayList<>();
         int limit = body == null ? 1500 : body.path("limit").asInt(1500);
         if (body != null && body.path("steps").isArray()) {
@@ -82,8 +86,8 @@ public class PlatformDemoSandboxController {
     }
 
     @GetMapping("/preview")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<Map<String, Object>> preview() {
+        platformAccess.requirePermission(PlatformPermission.OPERATIONS_READ);
         Map<String, Object> status = demoSandboxService.status();
         Map<String, Object> preview = new LinkedHashMap<>();
         preview.put("status", status);

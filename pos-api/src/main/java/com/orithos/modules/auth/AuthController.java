@@ -117,7 +117,7 @@ public class AuthController {
         }
         String redirectHost = tenantProperties.storeUrl(vendor.getSubdomain());
         if (onControlPlane && platformAccess.isPlatformOperatorVendor(vendor)
-                && Boolean.TRUE.equals(u.getIsAdmin())) {
+                && platformAccess.isPlatformAdmin(u.getId(), u.getVendorId())) {
             // Platform operators stay on app.* so they can manage all stores.
             TokenResponse tokens = issueTokens(u);
             return ApiResult.ok(new TokenResponse(
@@ -364,8 +364,10 @@ public class AuthController {
         body.put("isAdmin", Boolean.TRUE.equals(u.getIsAdmin()));
         body.put("roleCode", permissionAccess.roleCode(u));
         body.put("permissions", permissionAccess.permissionSafeNames(u));
-        body.put("platformOperator", platformAccess.isPlatformAdmin(
-                Boolean.TRUE.equals(u.getIsAdmin()), u.getVendorId()));
+        body.put("platformOperator", platformAccess.isPlatformAdmin(u.getId(), u.getVendorId()));
+        com.orithos.tenant.PlatformRole platformRole = platformAccess.roleFor(u.getId());
+        body.put("platformRole", platformRole == null ? null : platformRole.name());
+        body.put("platformPermissions", platformRole == null ? List.of() : platformRole.permissions());
         body.put("darkMode", u.getDarkMode() == null ? "default" : u.getDarkMode());
         body.put("outletId", CurrentUser.outletId() != null ? CurrentUser.outletId() : u.getOutletId());
         body.put("vendorId", u.getVendorId());
@@ -457,6 +459,7 @@ public class AuthController {
 
     private TokenResponse.UserInfo userInfo(User u, Long sessionOutletId) {
         boolean admin = Boolean.TRUE.equals(u.getIsAdmin());
+        com.orithos.tenant.PlatformRole platformRole = platformAccess.roleFor(u.getId());
         return new TokenResponse.UserInfo(
                 u.getId(),
                 u.getName(),
@@ -466,10 +469,12 @@ public class AuthController {
                 u.getVendorId(),
                 u.getEmail(),
                 Boolean.TRUE.equals(u.getPendingPasswordReset()),
-                platformAccess.isPlatformAdmin(admin, u.getVendorId()),
+                platformAccess.isPlatformAdmin(u.getId(), u.getVendorId()),
                 permissionAccess.roleCode(u),
                 permissionAccess.permissionSafeNames(u),
-                workspaceModeFor(sessionOutletId != null ? sessionOutletId : u.getOutletId(), u.getVendorId()));
+                workspaceModeFor(sessionOutletId != null ? sessionOutletId : u.getOutletId(), u.getVendorId()),
+                platformRole == null ? null : platformRole.name(),
+                platformRole == null ? List.of() : List.copyOf(platformRole.permissions()));
     }
 
     private String workspaceModeFor(Long outletId, Long vendorId) {

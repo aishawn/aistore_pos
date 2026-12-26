@@ -46,5 +46,9 @@ public record TokenResponse(
             @Schema(description = "Effective permission safe names.")
             List<String> permissions,
             @Schema(description = "Workspace mode for the selected outlet: AI_ONLY or POS_ENABLED.", example = "POS_ENABLED")
-            String workspaceMode) {}
+            String workspaceMode,
+            @Schema(description = "Platform role when this is a platform operator: OWNER, ADMIN, SUPPORT or AUDITOR.")
+            String platformRole,
+            @Schema(description = "Capabilities of the platform role.")
+            List<String> platformPermissions) {}
 }

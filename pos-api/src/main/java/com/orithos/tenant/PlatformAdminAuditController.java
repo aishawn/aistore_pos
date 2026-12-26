@@ -32,7 +32,6 @@ public class PlatformAdminAuditController {
     }
 
     @GetMapping("/events")
-    @PreAuthorize("hasAuthority('ROLE_ADMIN')")
     public ApiResult<PageResult<PlatformAdminAuditEntry>> search(
             @RequestParam(required = false) Long tenantId,
             @RequestParam(required = false) String q,
@@ -42,7 +41,7 @@ public class PlatformAdminAuditController {
             @RequestParam(required = false) String to,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "50") int size) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.AUDIT_READ);
         if (tenantId != null && tenantId < 1) throw new BusinessException(40000, "Invalid tenant filter");
         String query = bounded(q, 120, "Search query");
         String actionFilter = bounded(action, 80, "Action filter");

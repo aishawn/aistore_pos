@@ -5,6 +5,7 @@ import { isControlPlaneHost } from "@/lib/tenant-host";
 import { OrithosLogo } from "@/components/OrithosLogo";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import "./platform.css";
 
 export default function PlatformLayout({ children }: { children: React.ReactNode }) {
   const [controlPlane, setControlPlane] = useState<boolean | null>(null);

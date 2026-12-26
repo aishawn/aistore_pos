@@ -1,19 +1,27 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { LoaderCircle, RefreshCw } from "lucide-react";
-import {
-  AdminPageLayout,
-  AdminSearchInput,
-  AdminSecondaryButton,
-} from "@/components/admin/AdminPageLayout";
-import { ListTable } from "@/components/admin/ListTable";
-import { Pagination } from "@/components/admin/Pagination";
+import { RefreshCw, Search, X } from "lucide-react";
 import { useApiList, useDebouncedValue } from "@/hooks/useApi";
 import { useAuth } from "@/lib/auth";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
-import { brandSignupUrl } from "@/lib/tenant-host";
+import {
+  formatPlatformDate,
+  formatPlatformDateTime,
+  PlatformEmpty,
+  PlatformPageHeader,
+  StatusBadge,
+} from "@/components/platform/PlatformBits";
+
+const PAGE_SIZE = DEFAULT_PAGE_SIZE;
+
+interface StoreUsage {
+  windowDays: number;
+  completedSales: number;
+  sellingStaff: number;
+  lastSaleAt: string | null;
+}
 
 interface StoreRow {
   id: number;
@@ -25,24 +33,17 @@ interface StoreRow {
   trialEndsAt?: string | null;
   createdAt?: string | null;
   platformOperator?: boolean;
+  usage?: StoreUsage;
 }
 
-const PAGE_SIZE = DEFAULT_PAGE_SIZE;
-
-function statusTone(status: string | null | undefined): string {
-  const value = (status || "").toLowerCase();
-  if (value === "active") return "bg-emerald-50 text-emerald-800 border-emerald-200";
-  if (value === "trial") return "bg-sky-50 text-sky-800 border-sky-200";
-  if (value === "suspended" || value === "expired") return "bg-red-50 text-red-800 border-red-200";
-  if (value === "deleted") return "bg-slate-100 text-slate-600 border-slate-300";
-  return "bg-slate-50 text-slate-700 border-slate-200";
-}
-
-function formatDate(value: string | null | undefined): string {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+function UsageCell({ usage }: { usage?: StoreUsage }) {
+  if (!usage) return <span className="pf-faint">—</span>;
+  return (
+    <span>
+      <span className="pf-num">{usage.sellingStaff.toLocaleString("en-AU")}</span> staff
+      <span className="pf-subline pf-num">{usage.completedSales.toLocaleString("en-AU")} completed sales</span>
+    </span>
+  );
 }
 
 export default function PlatformStoresPage() {
@@ -50,8 +51,36 @@ export default function PlatformStoresPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
+  const [urlReady, setUrlReady] = useState(false);
   const debouncedSearch = useDebouncedValue(search, 300);
   const hasFilters = Boolean(search.trim() || status);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setSearch(params.get("q") ?? "");
+    setStatus(params.get("status") ?? "");
+    setUrlReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady) return;
+    const params = new URLSearchParams();
+    if (debouncedSearch.trim()) params.set("q", debouncedSearch.trim());
+    if (status) params.set("status", status);
+    const next = params.toString();
+    window.history.replaceState(null, "", next ? `/platform/stores?${next}` : "/platform/stores");
+  }, [debouncedSearch, status, urlReady]);
+
+  const canView = ready && Boolean(user?.platformOperator)
+    && Boolean(user?.platformPermissions?.includes("platform.store.read"));
+  const { items, total, loading, error, reload } = useApiList<StoreRow>(
+    canView ? "/api/admin/tenants" : null,
+    { q: debouncedSearch || undefined, status: status || undefined, page, size: PAGE_SIZE },
+  );
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const to = Math.min(total, page * PAGE_SIZE);
 
   function clearFilters() {
     setSearch("");
@@ -59,45 +88,46 @@ export default function PlatformStoresPage() {
     setPage(1);
   }
 
-  const { items, total, loading, error, reload } = useApiList<StoreRow>(
-    ready && user ? "/api/admin/tenants" : null,
-    {
-      q: debouncedSearch || undefined,
-      status: status || undefined,
-      page,
-      size: PAGE_SIZE,
-    },
-  );
-
-  if (!ready || !user) {
-    return null;
-  }
+  const loadingRows = useMemo(() => Array.from({ length: 6 }, (_, index) => index), []);
 
   return (
-    <AdminPageLayout
-      title="Stores"
-      subtitle="Platform admin view of every vendor. Store owners from brand signup manage staff only inside their own store URL."
-      count={total}
-      countLabel="Stores"
-      search={
-          <AdminSearchInput
-          value={search}
-            onChange={(value) => {
-              setSearch(value);
-              setPage(1);
-            }}
-          placeholder="Search name, subdomain, contact…"
-        />
-      }
-      filters={
+    <>
+      <PlatformPageHeader
+        title="Stores"
+        description="Every Orithos store, its lifecycle and recent activity. Open a store for people, data and lifecycle actions."
+        actions={(
+          <button type="button" className="pf-btn pf-btn-secondary" onClick={() => reload()} disabled={loading}>
+            <RefreshCw size={14} className={loading ? "animate-spin" : ""} aria-hidden="true" />
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        )}
+      />
+
+      {error ? (
+        <div role="alert" className="pf-callout is-danger" style={{ marginBottom: 14 }}>
+          <span>{error}</span>
+          <span className="pf-spacer" />
+          <button type="button" className="pf-row-action-link" onClick={() => reload()}>Try again</button>
+        </div>
+      ) : null}
+
+      <div className="pf-toolbar" role="search" aria-label="Filter stores">
+        <div className="pf-search">
+          <Search size={15} aria-hidden="true" />
+          <input
+            className="pf-input"
+            type="search"
+            value={search}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            placeholder="Search store, subdomain, contact"
+            aria-label="Search stores"
+          />
+        </div>
         <select
+          className="pf-select"
           value={status}
-          onChange={(event) => {
-            setStatus(event.target.value);
-            setPage(1);
-          }}
-          className="min-h-11 rounded-md border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-3 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)]"
-          aria-label="Filter by status"
+          onChange={(event) => { setStatus(event.target.value); setPage(1); }}
+          aria-label="Filter by lifecycle status"
         >
           <option value="">All statuses</option>
           <option value="trial">Trial</option>
@@ -106,51 +136,105 @@ export default function PlatformStoresPage() {
           <option value="expired">Expired</option>
           <option value="deleted">Deleted</option>
         </select>
-      }
-      actions={
-        <div className="flex flex-wrap gap-2">
-          <a
-            href={brandSignupUrl()}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-11 items-center rounded-md bg-[var(--oh-primary)] px-4 py-2.5 text-sm font-medium text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-          >
-            Start free trial
-          </a>
-          <AdminSecondaryButton onClick={() => reload()} disabled={loading}>
-            {loading ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
-            {loading ? "Refreshing…" : "Refresh"}
-          </AdminSecondaryButton>
+        {hasFilters ? (
+          <button type="button" className="pf-btn pf-btn-ghost" onClick={clearFilters}>
+            <X size={14} aria-hidden="true" /> Clear
+          </button>
+        ) : null}
+        <span className="pf-spacer" />
+        <span className="pf-small pf-muted" aria-live="polite">{total.toLocaleString("en-AU")} store{total === 1 ? "" : "s"}</span>
+      </div>
+
+      {loading && items.length === 0 ? (
+        <div className="pf-table-wrap" role="status" aria-label="Loading stores">
+          <div style={{ minHeight: 304, padding: "14px 16px" }} className="pf-stack">
+            {loadingRows.map((row) => (
+              <div key={row} className="pf-skeleton pf-skeleton-row" aria-hidden="true" />
+            ))}
+          </div>
         </div>
-      }
-    >
-      {loading ? (
-        <div role="status" aria-live="polite" aria-busy="true" aria-label="Loading stores" className="overflow-hidden rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
-          <div className="grid grid-cols-7 gap-3 bg-[var(--oh-surface)] px-4 py-3">{Array.from({ length: 7 }, (_, index) => <div key={index} className="h-3 animate-pulse rounded bg-[var(--oh-border)]" />)}</div>
-          {Array.from({ length: 6 }, (_, row) => <div key={row} className="grid grid-cols-7 gap-3 border-t border-[var(--oh-border)] px-4 py-4">{Array.from({ length: 7 }, (_, cell) => <div key={cell} className="h-4 animate-pulse rounded bg-[var(--oh-surface)]" />)}</div>)}
-        </div>
-      ) : error ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950"><span>{error}</span><button type="button" onClick={() => reload()} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-amber-300 bg-white px-3 font-semibold hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"><RefreshCw size={15} /> Retry</button></div>
       ) : items.length === 0 ? (
-        <section role="status" className="rounded-lg border border-dashed border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-4 py-12 text-center text-sm text-[var(--oh-muted)]">
-          <p>{hasFilters ? "No stores match the current filters." : "No stores found."}</p>
-          {hasFilters ? <button type="button" onClick={clearFilters} className="mt-4 inline-flex min-h-11 items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">Clear filters</button> : <a href={brandSignupUrl()} target="_blank" rel="noreferrer" className="mt-4 inline-flex min-h-11 items-center rounded-md bg-[var(--oh-primary)] px-3 font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">Start free trial</a>}
-        </section>
+        <div className="pf-panel" style={{ borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+          <PlatformEmpty
+            title={hasFilters ? "No stores match these filters" : "No stores found"}
+            description={hasFilters ? "Try a different search or clear the filters." : "Stores created through Orithos onboarding will appear here."}
+            action={hasFilters ? <button type="button" className="pf-btn pf-btn-secondary" onClick={clearFilters}>Clear filters</button> : undefined}
+          />
+        </div>
       ) : (
         <>
-          <div className="hidden md:block"><ListTable columns={[{ label: "Store", width: "w-[240px]" }, { label: "Subdomain", width: "w-[230px]" }, { label: "Status", width: "w-[120px]", align: "center" }, { label: "Contact", width: "w-[170px]" }, { label: "Trial ends", width: "w-[125px]" }, { label: "Created", width: "w-[125px]" }, { label: "Open", width: "w-[100px]", align: "center" }]} rows={items.map((store) => [
-            <div key={`${store.id}-name`} className="min-w-0"><Link href={`/platform/stores/${store.id}`} className="truncate font-medium text-[var(--oh-primary)] hover:underline">{store.name}</Link>{store.platformOperator ? <div className="text-xs text-[var(--oh-text-secondary)]">Platform operator</div> : null}</div>,
-            <code key={`${store.id}-slug`} title={store.subdomain} className="block truncate text-[12px] text-[var(--oh-text)]">{store.subdomain}</code>,
-            <span key={`${store.id}-status`} className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-medium capitalize ${statusTone(store.status)}`}>{store.status || "unknown"}</span>,
-            <span key={`${store.id}-contact`} title={store.contactName || undefined} className="block truncate text-[var(--oh-text-secondary)]">{store.contactName || "—"}</span>,
-            <span key={`${store.id}-trial`}>{formatDate(store.trialEndsAt)}</span>,
-            <span key={`${store.id}-created`}>{formatDate(store.createdAt)}</span>,
-            store.storeUrl ? <a key={`${store.id}-open`} href={`${store.storeUrl.replace(/\/$/, "")}/login`} target="_blank" rel="noreferrer" className="font-semibold text-[var(--oh-primary)] hover:underline">Login</a> : <span key={`${store.id}-open`}>—</span>,
-          ])} /></div>
-          <div role="list" className="space-y-2 md:hidden" aria-label="Stores list">{items.map((store) => <article role="listitem" key={store.id} className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><Link href={`/platform/stores/${store.id}`} className="break-words font-semibold text-[var(--oh-primary)] hover:underline">{store.name}</Link>{store.platformOperator ? <p className="mt-1 text-xs text-[var(--oh-muted)]">Platform operator</p> : null}</div><span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-medium capitalize ${statusTone(store.status)}`}>{store.status || "unknown"}</span></div><dl className="mt-3 grid grid-cols-2 gap-3 border-t border-[var(--oh-border)] pt-3 text-sm"><div><dt className="text-xs text-[var(--oh-muted)]">Subdomain</dt><dd className="mt-1 break-all font-mono text-xs text-[var(--oh-text-secondary)]">{store.subdomain}</dd></div><div><dt className="text-xs text-[var(--oh-muted)]">Contact</dt><dd className="mt-1 break-words text-[var(--oh-text-secondary)]">{store.contactName || "—"}</dd></div><div><dt className="text-xs text-[var(--oh-muted)]">Trial ends</dt><dd className="mt-1 text-[var(--oh-text-secondary)]">{formatDate(store.trialEndsAt)}</dd></div><div><dt className="text-xs text-[var(--oh-muted)]">Created</dt><dd className="mt-1 text-[var(--oh-text-secondary)]">{formatDate(store.createdAt)}</dd></div></dl>{store.storeUrl ? <a href={`${store.storeUrl.replace(/\/$/, "")}/login`} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-11 items-center justify-center rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)]">Open store</a> : null}</article>)}</div>
+          <div className="pf-table-wrap pf-responsive-table" style={{ borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
+            <table className="pf-table">
+              <caption className="sr-only">Orithos stores with lifecycle, contact and last 30 days of sales activity</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Store</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Contact</th>
+                  <th scope="col">Trial ends</th>
+                  <th scope="col">Usage · 30 days</th>
+                  <th scope="col">Last completed sale</th>
+                  <th scope="col">Created</th>
+                  <th scope="col" className="pf-col-actions"><span className="sr-only">Open store</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((store) => (
+                  <tr key={store.id}>
+                    <td className="pf-store-cell">
+                      <Link href={`/platform/stores/${store.id}`} className="pf-store-link">{store.name}</Link>
+                      <span className="pf-subline pf-mono">{store.subdomain}</span>
+                      {store.platformOperator ? <span className="pf-subline">Operator store</span> : null}
+                    </td>
+                    <td><StatusBadge status={store.status} /></td>
+                    <td>{store.contactName || <span className="pf-faint">—</span>}</td>
+                    <td className="pf-col-narrow">{formatPlatformDate(store.trialEndsAt)}</td>
+                    <td><UsageCell usage={store.usage} /></td>
+                    <td className="pf-col-narrow">{formatPlatformDateTime(store.usage?.lastSaleAt)}</td>
+                    <td className="pf-col-narrow">{formatPlatformDate(store.createdAt)}</td>
+                    <td className="pf-col-actions">
+                      <Link href={`/platform/stores/${store.id}`} className="pf-btn pf-btn-ghost pf-btn-sm">Open</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="pf-mobile-cards" aria-label="Stores">
+            {items.map((store) => (
+              <article className="pf-mobile-card" key={store.id}>
+                <div className="pf-mobile-card-head">
+                  <div style={{ minWidth: 0 }}>
+                    <h2 className="pf-mobile-card-title"><Link href={`/platform/stores/${store.id}`} className="pf-store-link">{store.name}</Link></h2>
+                    <span className="pf-subline pf-mono">{store.subdomain}</span>
+                  </div>
+                  <StatusBadge status={store.status} />
+                </div>
+                <dl className="pf-mobile-card-grid">
+                  <div><dt>Contact</dt><dd>{store.contactName || "—"}</dd></div>
+                  <div><dt>Trial ends</dt><dd>{formatPlatformDate(store.trialEndsAt)}</dd></div>
+                  <div><dt>Usage · 30 days</dt><dd>{store.usage ? `${store.usage.sellingStaff} staff · ${store.usage.completedSales} sales` : "—"}</dd></div>
+                  <div><dt>Last sale</dt><dd>{formatPlatformDateTime(store.usage?.lastSaleAt)}</dd></div>
+                  <div><dt>Created</dt><dd>{formatPlatformDate(store.createdAt)}</dd></div>
+                </dl>
+                <div style={{ marginTop: 12 }}>
+                  <Link href={`/platform/stores/${store.id}`} className="pf-btn pf-btn-secondary" style={{ width: "100%" }}>Open store</Link>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          <div className="pf-pagination">
+            <span>Showing {from}–{to} of {total.toLocaleString("en-AU")} · Usage = completed sale records, not page views</span>
+            <div className="pf-inline">
+              <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" disabled={page <= 1 || loading} onClick={() => setPage((current) => Math.max(1, current - 1))}>Previous</button>
+              <span>Page {page} of {pageCount}</span>
+              <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" disabled={page >= pageCount || loading} onClick={() => setPage((current) => Math.min(pageCount, current + 1))}>Next</button>
+            </div>
+          </div>
         </>
       )}
-        <Pagination page={page} size={PAGE_SIZE} total={total} onPage={setPage} />
-    </AdminPageLayout>
+    </>
   );
 }

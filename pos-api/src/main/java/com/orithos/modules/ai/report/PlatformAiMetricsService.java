@@ -4,6 +4,7 @@ import com.orithos.common.BusinessException;
 import com.orithos.modules.vendor.Vendor;
 import com.orithos.modules.vendor.VendorMapper;
 import com.orithos.tenant.PlatformAccessService;
+import com.orithos.tenant.PlatformPermission;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -29,7 +30,7 @@ public class PlatformAiMetricsService {
     }
 
     public Map<String, Object> usage(int requestedHours) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.USAGE_READ);
         int hours = Math.max(1, Math.min(requestedHours, 24 * 7));
         LocalDateTime generatedAt = LocalDateTime.now(ZoneOffset.UTC);
         LocalDateTime since = generatedAt.minusHours(hours);
@@ -92,7 +93,7 @@ public class PlatformAiMetricsService {
     }
 
     public Map<String, Object> storeKpi(long vendorId, int requestedHours) {
-        platformAccess.requirePlatformAdmin();
+        platformAccess.requirePermission(PlatformPermission.USAGE_READ);
         Vendor vendor = vendorMapper.findById(vendorId);
         if (vendor == null) {
             throw new BusinessException(40410, "Store not found");

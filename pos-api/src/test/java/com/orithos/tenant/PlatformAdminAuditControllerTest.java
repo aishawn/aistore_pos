@@ -41,14 +41,14 @@ class PlatformAdminAuditControllerTest {
                 "2026-10-20T11:00:00+11:00", "2026-10-21T11:00:00+11:00", 2, 500);
 
         assertEquals(new PageResult<>(List.of(), 134L, 2, 100), result.data());
-        verify(platformAccess).requirePlatformAdmin();
+        verify(platformAccess).requirePermission(PlatformPermission.AUDIT_READ);
     }
 
     @Test
     void rejectsInvalidOutcomeBeforeQuerying() {
         assertThrows(BusinessException.class,
                 () -> controller.search(null, null, null, "deleted", null, null, 1, 50));
-        verify(platformAccess).requirePlatformAdmin();
+        verify(platformAccess).requirePermission(PlatformPermission.AUDIT_READ);
         verifyNoInteractions(auditService);
     }
 

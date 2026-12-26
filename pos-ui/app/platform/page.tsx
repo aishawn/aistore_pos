@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
 
 export default function PlatformIndexPage() {
-  redirect("/platform/stores");
+  redirect("/platform/overview");
 }

@@ -8,18 +8,21 @@ import com.orithos.security.CurrentUser;
 import org.springframework.stereotype.Service;
 
 /**
- * Gates SaaS-wide tenant management to admins of the configured platform-operator store,
- * and only when the request Host is the control plane (app.* / localhost).
+ * Gates the control plane (app.* / localhost) to an explicit platform-operator membership.
+ * Store administration is not sufficient; permissions come from the live platform role.
  */
 @Service
 public class PlatformAccessService {
 
     private final TenantProperties tenantProperties;
     private final VendorMapper vendorMapper;
+    private final PlatformOperatorService operators;
 
-    public PlatformAccessService(TenantProperties tenantProperties, VendorMapper vendorMapper) {
+    public PlatformAccessService(TenantProperties tenantProperties, VendorMapper vendorMapper,
+                                 PlatformOperatorService operators) {
         this.tenantProperties = tenantProperties;
         this.vendorMapper = vendorMapper;
+        this.operators = operators;
     }
 
     public boolean isPlatformOperatorVendor(Vendor vendor) {
@@ -29,13 +32,13 @@ public class PlatformAccessService {
     }
 
     /**
-     * SaaS-wide platform admin: admin of the configured operator vendor (default {@code demo}).
-     * Distinct from store admins created by brand-site / public signup (store-scoped only).
+     * Platform access is an explicit membership plus the operator-vendor boundary.
+     * Store-admin status alone no longer grants access to the control plane.
      */
-    public boolean isPlatformAdmin(boolean isAdmin, Long vendorId) {
-        if (!isAdmin || vendorId == null) return false;
+    public boolean isPlatformAdmin(Long userId, Long vendorId) {
+        if (userId == null || vendorId == null) return false;
         Vendor platform = vendorMapper.findBySubdomain(tenantProperties.platformOperatorSlugNormalized());
-        return platform != null && vendorId.equals(platform.getId());
+        return platform != null && vendorId.equals(platform.getId()) && operators.isActiveMember(userId);
     }
 
     public Vendor requirePlatformOperatorVendor() {
@@ -47,13 +50,34 @@ public class PlatformAccessService {
     }
 
     public void requirePlatformAdmin() {
+        requireAnyPlatformRole();
+    }
+
+    public PlatformRole requireAnyPlatformRole() {
         TenantHolder.ResolvedTenant tenant = TenantHolder.get();
         if (tenant == null || !tenant.controlPlane()) {
             throw new BusinessException(40300, "Platform admin is only available on the control plane");
         }
         AuthUser user = CurrentUser.get();
-        if (user == null || !isPlatformAdmin(user.admin(), user.vendorId())) {
+        if (user == null || user.apiToken() || !isPlatformAdmin(user.id(), user.vendorId())) {
             throw new BusinessException(40300, "Platform operator access required");
         }
+        PlatformRole role = operators.roleFor(user.id());
+        if (role == null) {
+            throw new BusinessException(40300, "Platform operator access required");
+        }
+        return role;
+    }
+
+    public PlatformRole roleFor(Long userId) {
+        return operators.roleFor(userId);
+    }
+
+    public PlatformRole requirePermission(String permission) {
+        PlatformRole role = requireAnyPlatformRole();
+        if (!role.allows(permission)) {
+            throw new BusinessException(40300, "Your platform role does not allow this action");
+        }
+        return role;
     }
 }

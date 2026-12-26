@@ -41,14 +41,14 @@ class PlatformFailureEventControllerTest {
                 "2026-10-20T11:00:00+11:00", "2026-10-21T11:00:00+11:00", 2, 500);
 
         assertEquals(new PageResult<>(List.of(), 4L, 2, 100), result.data());
-        verify(platformAccess).requirePlatformAdmin();
+        verify(platformAccess).requirePermission(PlatformPermission.OPERATIONS_READ);
     }
 
     @Test
     void rejectsNonServerHttpStatusFiltersBeforeQuerying() {
         assertThrows(BusinessException.class,
                 () -> controller.search(null, null, 404, null, null, null, 1, 50));
-        verify(platformAccess).requirePlatformAdmin();
+        verify(platformAccess).requirePermission(PlatformPermission.OPERATIONS_READ);
         verifyNoInteractions(failureEvents);
     }
 
