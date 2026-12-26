@@ -1,0 +1,147 @@
+package com.orithos.modules.report;
+
+import com.orithos.modules.integration.connector.ConnectorReadinessService;
+import com.orithos.modules.workspace.AiTrialService;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+class OwnerFirstLookServiceTest {
+    private static final Instant NOW = Instant.parse("2026-12-26T10:00:00Z");
+
+    @Test
+    void waitUsesTheMeasuredBackfillWindowAndNeverInventsOnePastIt() {
+        OwnerFirstLookService.WaitInfo initial = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "backfilling", "backfillStartedAt", NOW,
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        assertTrue(initial.active());
+        assertEquals(6, initial.minutesMin());
+        assertEquals(8, initial.minutesMax());
+        assertEquals(NOW.plusSeconds(330), initial.earliestReadyAt());
+        assertEquals(NOW.plusSeconds(480), initial.latestReadyAt());
+
+        OwnerFirstLookService.WaitInfo underway = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "backfilling", "backfillStartedAt", NOW.minus(Duration.ofMinutes(1)),
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        assertEquals(5, underway.minutesMin());
+        assertEquals(7, underway.minutesMax());
+
+        OwnerFirstLookService.WaitInfo retry = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "retrying", "nextRunAt", NOW.plus(Duration.ofMinutes(2)),
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        assertEquals(8, retry.minutesMin());
+        assertEquals(10, retry.minutesMax());
+
+        OwnerFirstLookService.WaitInfo stalled = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "backfilling", "backfillStartedAt", NOW.minus(Duration.ofMinutes(9)),
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        assertTrue(stalled.active());
+        assertNull(stalled.minutesMin());
+        assertNull(stalled.minutesMax());
+    }
+
+    @Test
+    void waitingMessageIsAnHonestAnswerForBothLanguages() {
+        OwnerFirstLookService.WaitInfo wait = new OwnerFirstLookService.WaitInfo(
+                true, "backfilling", 5, 8, null, null, 1, 90);
+        String english = OwnerFirstLookService.waitingMessage(wait, "en", "What should I reorder?");
+        assertTrue(english.contains("first snapshot report"));
+        assertTrue(english.contains("about 5-8 more minutes"));
+        assertTrue(english.contains("will not guess from a single day"));
+        assertTrue(english.contains("detailed report"));
+
+        String chinese = OwnerFirstLookService.waitingMessage(wait, "auto", "哪些商品要补货？");
+        assertTrue(chinese.contains("第一份门店快照报告"));
+        assertTrue(chinese.contains("5-8 分钟"));
+        assertTrue(chinese.contains("详细报告"));
+        assertTrue(chinese.contains("不会只凭一天的数据猜测"));
+
+        OwnerFirstLookService.WaitInfo unknown = new OwnerFirstLookService.WaitInfo(
+                true, "limited", null, null, null, null, 1, 90);
+        String noEstimate = OwnerFirstLookService.waitingMessage(unknown, "en", "Who were my top sellers?");
+        assertTrue(noEstimate.contains("cannot give a reliable minute estimate"));
+        assertFalse(noEstimate.matches("(?s).*about \\d+(-\\d+)? more minutes.*"));
+    }
+
+    @Test
+    void firstLookMapsOnlyRealSnapshotFactsAndCarriesTheWait() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ConnectorReadinessService readiness = mock(ConnectorReadinessService.class);
+        ReportQueryService reports = mock(ReportQueryService.class);
+        AiTrialService trials = mock(AiTrialService.class);
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        OwnerFirstLookService service = new OwnerFirstLookService(jdbc, readiness, reports, trials, clock);
+
+        LocalDate day = LocalDate.of(2026, 12, 26);
+        AiTrialService.TrialView preview = new AiTrialService.TrialView(
+                "NOT_STARTED", null, null, null, null, true, true, true, "PREVIEW");
+        when(trials.describe(12L, 9L)).thenReturn(preview);
+        Map<String, Object> readinessView = new LinkedHashMap<>();
+        readinessView.put("sales", Map.of("lastBusinessDate", day, "coverageDays", 1));
+        readinessView.put("pricingCoverage", Map.of("mapped", 10, "costed", 0));
+        readinessView.put("sync", Map.of("stage", "backfilling",
+                "backfillStartedAt", NOW.minus(Duration.ofMinutes(1)),
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        when(readiness.readiness(4L, 9L, 12L)).thenReturn(readinessView);
+        when(jdbc.queryForList(anyString(), eq(Long.class), eq(12L), eq(9L))).thenReturn(List.of(4L));
+        Map<String, Object> overview = new LinkedHashMap<>();
+        overview.put("timeZone", "Australia/Melbourne");
+        overview.put("revenue", new BigDecimal("3201.71"));
+        overview.put("transactions", 62L);
+        overview.put("averageSale", new BigDecimal("51.64"));
+        overview.put("topProducts", List.of(Map.of(
+                "name", "C/DRY 330ML", "revenue", new BigDecimal("1000.00"), "quantity", 120)));
+        overview.put("inventoryUnits", 30611L);
+        overview.put("inventorySkuCount", 4539L);
+        overview.put("inventoryPositiveSkuCount", 811L);
+        overview.put("negativeStockProducts", 1172L);
+        overview.put("inventoryAvailable", true);
+        overview.put("inventoryStatus", "negative_stock");
+        overview.put("reportDataStatus", "incomplete");
+        overview.put("dataAsOf", "2026-12-26T21:00:00+11:00");
+        when(reports.nativeOverview(9L, 12L, day, day)).thenReturn(overview);
+
+        Map<String, Object> result = service.firstLook(9L, 12L);
+        assertEquals(true, result.get("available"));
+        assertEquals("PREVIEW", result.get("accessLevel"));
+        Map<?, ?> report = (Map<?, ?>) result.get("report");
+        assertEquals("2026-12-26", report.get("businessDate"));
+        assertEquals(new BigDecimal("3201.71"), report.get("revenue"));
+        assertEquals("AUD", report.get("currency"));
+        List<?> top = (List<?>) report.get("topProducts");
+        assertEquals(1, top.size());
+        assertEquals("C/DRY 330ML", ((Map<?, ?>) top.getFirst()).get("name"));
+        Map<?, ?> inventory = (Map<?, ?>) report.get("inventory");
+        assertEquals(4539L, inventory.get("activeSkus"));
+        assertEquals(2556L, inventory.get("zeroStockSkus"));
+        assertEquals(0, ((Map<?, ?>) report.get("costCoverage")).get("costedSkus"));
+        OwnerFirstLookService.WaitInfo wait = (OwnerFirstLookService.WaitInfo) result.get("wait");
+        assertTrue(wait.active());
+        assertEquals(5, wait.minutesMin());
+        assertEquals(7, wait.minutesMax());
+
+        when(trials.describe(12L, 9L)).thenReturn(new AiTrialService.TrialView(
+                "TRIAL", null, null, null, 14L, true, false, true, "FULL"));
+        Map<String, Object> full = service.firstLook(9L, 12L);
+        assertEquals("FULL", full.get("accessLevel"));
+        assertFalse(((OwnerFirstLookService.WaitInfo) full.get("wait")).active());
+    }
+}

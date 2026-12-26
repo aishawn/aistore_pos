@@ -10,6 +10,7 @@ import com.orithos.modules.ai.report.AiReportMetricsService;
 import com.orithos.modules.ai.report.AiReportSnapshotService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
+import com.orithos.modules.report.OwnerFirstLookService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -24,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -123,6 +125,39 @@ class AiAssistantControllerTest {
                   eq("deterministic"), eq("2026-11-12T07:30:00+10:30"), eq("orithos_ledger"),
                 eq("current_authenticated_store"), eq("2026-11-11"), eq("2026-11-11"),
                 eq("Australia/Melbourne"), eq("available"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void previewQuestionGetsTheEstimatedWaitWithoutCallingTheModelOrCountingAsAnAnswer() {
+        ObjectProvider<PosAssistantGraphService> graph = mock(ObjectProvider.class);
+        PosAssistantGraphService service = mock(PosAssistantGraphService.class);
+        when(graph.getIfAvailable()).thenReturn(service);
+        TenantContext tenant = new TenantContext(42L, 7L, 3L, java.util.List.of(3L),
+                java.util.Set.of(TenantContext.PERM_QUERY));
+        TenantContextFactory tenants = mock(TenantContextFactory.class);
+        when(tenants.fromSecurity()).thenReturn(tenant);
+        AiReportAuditService audit = mock(AiReportAuditService.class);
+        AiChatHistoryService history = mock(AiChatHistoryService.class);
+        OwnerFirstLookService firstLook = mock(OwnerFirstLookService.class);
+        when(firstLook.waitFor(42L, 3L)).thenReturn(new OwnerFirstLookService.WaitInfo(
+                true, "backfilling", 5, 8, null, null, 1, 90));
+        AiAssistantController controller = new AiAssistantController(
+                graph, mock(ObjectProvider.class), tenants, mock(AiReportSnapshotService.class),
+                mock(AiReportMetricsService.class), audit, history);
+        controller.setOwnerFirstLookService(firstLook);
+
+        ApiResult<com.orithos.modules.ai.dto.AssistantResponse> result = controller.assistant(
+                new AssistantRequest("What should I reorder?", null));
+
+        assertEquals("first_look_wait", result.data().intent());
+        assertEquals("first_look_wait", result.data().source());
+        assertTrue(result.data().answer().contains("about 5-8 more minutes"));
+        assertTrue(result.data().answer().contains("first snapshot report"));
+        assertEquals("5", result.data().slots().get("waitMinutesMin"));
+        assertEquals("8", result.data().slots().get("waitMinutesMax"));
+        assertEquals(0, result.data().cards().size());
+        verifyNoInteractions(service, audit, history);
     }
 
     @Test

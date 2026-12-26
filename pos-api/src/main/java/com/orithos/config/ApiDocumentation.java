@@ -169,6 +169,7 @@ final class ApiDocumentation {
         assign(map, "Reports & analytics", "ReportController");
         assign(map, "AI & insights",
                 "AiAssistantController", "AiAssistantReadOnlyReportController", "AiCommandController",
+                "OwnerFirstLookController",
                 "AiConfigController", "AiDecisionController", "AiInvoicePreviewController",
                 "AiManagerDailyBriefController", "ForecastController", "ForecastRiskController",
                 "StoreSalesForecastExplanationController", "StoreSalesForecastFinalizationController",

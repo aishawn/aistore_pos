@@ -192,28 +192,33 @@ public class ConnectorReadinessService {
     }
 
     /**
-     * Ordered, honest background-sync progress for the Shopfront bridge. There
-     * is no fabricated ETA: the coverage day count is the measurable unit while
-     * the 90-day backfill is running.
+     * Ordered background-sync progress for the Shopfront bridge. The explicit
+     * timestamps let the owner-facing first-look estimate its wait from the
+     * actual start of the running backfill; this method itself does not invent
+     * a countdown for an unknown or stalled stage.
      */
     private Map<String, Object> shopfrontSync(long sourceId, long coverageDays, boolean deepReady) {
         Map<String, Object> result;
         try {
             result = jdbc.query("""
                     SELECT c.pending_kind, c.pending_job_id, c.initial_sales_done, c.last_completed_at,
-                           c.last_full_snapshot_at, c.last_error_code, cs.next_run_at
+                           c.last_full_snapshot_at, c.last_error_code, cs.next_run_at,
+                           cr.started_at AS backfill_started_at
                       FROM shopfront_ai_connection c
                       JOIN connector_source cs ON cs.id = c.source_id
+                      LEFT JOIN connector_run cr ON cr.id = c.pending_run_id
                      WHERE c.source_id = ?
                     """, rs -> {
                 if (!rs.next()) return null;
                 String pendingKind = rs.getString("pending_kind");
                 boolean initialSalesDone = rs.getBoolean("initial_sales_done");
-                boolean snapshotDone = rs.getTimestamp("last_full_snapshot_at") != null;
+                Timestamp lastFullSnapshotAt = rs.getTimestamp("last_full_snapshot_at");
+                boolean snapshotDone = lastFullSnapshotAt != null;
                 String errorCode = rs.getString("last_error_code");
                 boolean pending = rs.getObject("pending_job_id") != null;
                 Timestamp completedAt = rs.getTimestamp("last_completed_at");
                 Timestamp nextRunAt = rs.getTimestamp("next_run_at");
+                Timestamp backfillStarted = rs.getTimestamp("backfill_started_at");
                 Map<String, Object> sync = new LinkedHashMap<>();
                 String stage;
                 int step;
@@ -242,6 +247,14 @@ public class ConnectorReadinessService {
                 sync.put("targetCoverageDays", 90);
                 sync.put("lastCompletedAt", completedAt == null ? null : completedAt.toInstant());
                 sync.put("nextRunAt", nextRunAt == null ? null : nextRunAt.toInstant());
+                // During the first backfill the managed run starts immediately
+                // after the snapshot. If its start timestamp is unavailable,
+                // the snapshot completion is the closest truthful fallback.
+                Instant backfillAt = backfillStarted != null
+                        ? backfillStarted.toInstant()
+                        : "backfilling".equals(stage) && lastFullSnapshotAt != null
+                            ? lastFullSnapshotAt.toInstant() : null;
+                sync.put("backfillStartedAt", backfillAt);
                 sync.put("lastErrorCode", errorCode);
                 return sync;
             }, sourceId);
@@ -261,6 +274,7 @@ public class ConnectorReadinessService {
         map.putIfAbsent("targetCoverageDays", 90);
         map.putIfAbsent("lastCompletedAt", null);
         map.putIfAbsent("nextRunAt", null);
+        map.putIfAbsent("backfillStartedAt", null);
         map.putIfAbsent("lastErrorCode", null);
         return map;
     }

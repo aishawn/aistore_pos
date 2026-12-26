@@ -75,7 +75,7 @@ public class WorkspaceWriteGuardFilter extends OncePerRequestFilter {
             if (generation && trial.previewActive()
                     && !AiTrialAccessPolicy.previewAllows(request.getMethod(), request.getRequestURI())) {
                 reject(response, HttpServletResponse.SC_PAYMENT_REQUIRED, 40252,
-                        "Basic questions are available now. Deeper AI briefs start when your full sales history is ready.");
+                        "Your first snapshot report is ready. Follow-up answers and detailed reports start when the full sales history is ready.");
                 return;
             }
             if (!generation && "EXPIRED".equals(trial.status())) {

@@ -20,9 +20,9 @@ public final class AiTrialAccessPolicy {
     }
 
     /**
-     * A preview may ask the read-only assistant about the quick snapshot. It
-     * must not trigger the deeper daily brief or advice mutations, which stay
-     * behind the full-data trial gate.
+     * During preview, only the read-only assistant entry may be reached. Its
+     * controller answers with the first-look wait instead of calling the AI;
+     * deeper daily briefs and advice mutations remain fully gated.
      */
     public static boolean previewAllows(String method, String rawPath) {
         if (!"POST".equalsIgnoreCase(method)) return false;

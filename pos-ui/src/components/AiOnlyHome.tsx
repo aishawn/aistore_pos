@@ -6,6 +6,7 @@ import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, Shie
 import { useAuth } from "@/lib/auth";
 import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
 import { FirstInsightReport } from "@/components/FirstInsightReport";
+import { OwnerFirstLookReport } from "@/components/OwnerFirstLookReport";
 import { api } from "@/lib/api";
 
 const ADVICE_LINKS = [
@@ -77,13 +78,13 @@ export function AiOnlyHome() {
     };
   }, []);
   useEffect(() => {
-    if (!canManageStore || !trial?.canUseAi) return;
+    if (!canManageStore || trial?.status !== "TRIAL") return;
     let active = true;
     void api.get<MigrationGuidance>("/api/pos-activation/guidance")
       .then((next) => { if (active) setGuidance(next); })
       .catch(() => { if (active) setGuidance(null); });
     return () => { active = false; };
-  }, [canManageStore, trial?.canUseAi, trial?.status]);
+  }, [canManageStore, trial?.status]);
   return (
     <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-5xl">
@@ -111,8 +112,8 @@ export function AiOnlyHome() {
                 </>
               ) : trial.status === "NOT_STARTED" && trial.canUseAi ? (
                 <>
-                  <span className="font-semibold text-[var(--oh-text)]">Early AI access active</span>
-                  <span>Sales and stock questions are ready now. Your 14-day trial starts when the 90-day history and deeper advice are ready.</span>
+                  <span className="font-semibold text-[var(--oh-text)]">Your first store snapshot is ready</span>
+                  <span>Full questions and the 90-day report start after the background history finishes. Your 14-day trial has not started yet.</span>
                 </>
               ) : trial.status === "EXPIRED" ? (
                 <>
@@ -129,7 +130,7 @@ export function AiOnlyHome() {
           ) : null}
         </header>
 
-        {trial?.status === "TRIAL" ? <FirstInsightReport /> : null}
+        {trial?.status === "TRIAL" ? <FirstInsightReport /> : trial?.previewActive ? <OwnerFirstLookReport /> : null}
 
         <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -169,7 +170,7 @@ export function AiOnlyHome() {
           </div>
         </section>
 
-        <section aria-labelledby="ai-areas" className="mt-7">
+        {!trial?.previewActive ? <section aria-labelledby="ai-areas" className="mt-7">
           <h2 id="ai-areas" className="text-base font-semibold">Your AI workspace</h2>
           <div className="mt-3 grid gap-3 md:grid-cols-3">
             {ADVICE_LINKS.map((item) => {
@@ -192,9 +193,9 @@ export function AiOnlyHome() {
               );
             })}
           </div>
-        </section>
+        </section> : null}
 
-        {canManageStore && guidance?.eligible && trial?.canUseAi ? (
+        {canManageStore && guidance?.eligible && trial?.status === "TRIAL" ? (
           <section
             aria-labelledby="migration-guidance-title"
             className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5"
