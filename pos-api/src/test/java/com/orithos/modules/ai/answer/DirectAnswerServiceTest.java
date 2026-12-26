@@ -3,6 +3,8 @@ package com.orithos.modules.ai.answer;
 import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
 import com.orithos.modules.ai.forecast.StoreSalesForecastService;
 import com.orithos.modules.ai.forecast.SkuDemandShadowService;
+import com.orithos.modules.tax.TaxRate;
+import com.orithos.modules.tax.TaxRateMapper;
 import com.orithos.modules.ai.agent.CapabilityRegistry;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
@@ -47,8 +49,9 @@ class DirectAnswerServiceTest {
     private final NativeAiReportQueryService reports = mock(NativeAiReportQueryService.class);
     private final CompetitorPriceMapper competitorPrices = mock(CompetitorPriceMapper.class);
     private final SkuDemandShadowService skuShadow = mock(SkuDemandShadowService.class);
+    private final TaxRateMapper taxRates = mock(TaxRateMapper.class);
     private final DirectAnswerService service = new DirectAnswerService(forecasts, reports, competitorPrices,
-            new CapabilityDirectoryService(new CapabilityRegistry()), skuShadow);
+            new CapabilityDirectoryService(new CapabilityRegistry()), skuShadow, taxRates);
 
     @AfterEach
     void clearSecurity() {
@@ -236,5 +239,43 @@ class DirectAnswerServiceTest {
         assertEquals("forecast_sku_unavailable", skuForecast.fastPathId());
         assertEquals("unavailable", skuForecast.dataStatus());
         verify(skuShadow, never()).report(any(TenantContext.class), anyInt());
+    }
+
+    @Test
+    void taxRateAnswerUsesConfiguredDefaultAndWarnsAboutNonDefaultRates() {
+        TaxRate defaultGst = new TaxRate();
+        defaultGst.setName("GST");
+        defaultGst.setAmount(new BigDecimal("10.0000"));
+        defaultGst.setIsDefault(true);
+        TaxRate other = new TaxRate();
+        other.setName("10.1% GST");
+        other.setAmount(new BigDecimal("10.1000"));
+        other.setIsDefault(false);
+        when(taxRates.findAllActiveAsc(OUTLET)).thenReturn(List.of(defaultGst, other));
+
+        DirectAnswerService.Answer answer = service.tryAnswer("我们的GST税率是多少？", TENANT).orElseThrow();
+
+        assertEquals("qa", answer.intent());
+        assertEquals("tax_rate_setting", answer.fastPathId());
+        assertEquals("available", answer.dataStatus());
+        assertTrue(answer.answer().contains("默认税率是「GST」：10%"));
+        assertTrue(answer.answer().contains("还启用了 1 个非默认税率"));
+        assertTrue(answer.answer().contains("10.1% GST：10.1%"));
+        assertTrue(answer.answer().contains("个别商品可能使用各自的 tax_rate_id"));
+        assertTrue(answer.answer().contains("不是税务或会计建议"));
+    }
+
+    @Test
+    void taxRateAnswerDoesNotAssumeTenPercentWithoutAResolvableDefault() {
+        when(taxRates.findAllActiveAsc(OUTLET)).thenReturn(List.of());
+        DirectAnswerService.Answer answer = service.tryAnswer("GST税率是多少？", TENANT).orElseThrow();
+        assertEquals("unavailable_tax_rate_config", answer.fastPathId());
+        assertEquals("unavailable", answer.dataStatus());
+        assertTrue(answer.answer().contains("不会假设税率为 10%"));
+
+        TenantContext noReport = new TenantContext(VENDOR, 99L, OUTLET, List.of(OUTLET), Set.of());
+        DirectAnswerService.Answer denied = service.tryAnswer("GST税率是多少？", noReport).orElseThrow();
+        assertEquals("tax_rate_denied", denied.fastPathId());
+        assertEquals("denied", denied.dataStatus());
     }
 }

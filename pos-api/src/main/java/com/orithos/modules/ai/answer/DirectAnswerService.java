@@ -5,6 +5,8 @@ import com.orithos.modules.ai.context.UnsupportedQuestionScope;
 import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
 import com.orithos.modules.ai.forecast.StoreSalesForecastService;
 import com.orithos.modules.ai.forecast.SkuDemandShadowService;
+import com.orithos.modules.tax.TaxRate;
+import com.orithos.modules.tax.TaxRateMapper;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.product.CompetitorPriceObservation;
@@ -71,21 +73,28 @@ public class DirectAnswerService {
                     + "(?:上线|启用|开放|准备|状态|门禁|回测|ready|status|gate|enabled|launch).*"
                     + "|.*(?:什么时候|何时|why|为什么|when|是否|能否|能不能).{0,16}(?:开放|启用|上线|推出|支持|可用|ready).{0,12}(?:sku|单品(?:级)?|商品级).{0,8}(?:预测|forecast).*"
     );
+    private static final Pattern TAX_RATE_QUESTION = Pattern.compile(
+            "(?is).*(?:gst|消费税).{0,8}(?:税率|百分|rate|percentage).*"
+                    + "|.*(?:税率|tax\\s+rate|tax\\s+percentage).{0,20}(?:多少|是什么|怎么算|what|how\\s+much|percent).*"
+                    + "|.*(?:what(?:'s|\\s+is)|whats).{0,16}(?:the\\s+)?(?:gst|tax)\\s*(?:rate|percentage).*"
+    );
 
     private final StoreSalesForecastService forecasts;
     private final NativeAiReportQueryService reports;
     private final CompetitorPriceMapper competitorPrices;
     private final CapabilityDirectoryService capabilityDirectory;
     private final SkuDemandShadowService skuShadow;
+    private final TaxRateMapper taxRates;
 
     public DirectAnswerService(StoreSalesForecastService forecasts, NativeAiReportQueryService reports,
                                CompetitorPriceMapper competitorPrices, CapabilityDirectoryService capabilityDirectory,
-                               SkuDemandShadowService skuShadow) {
+                               SkuDemandShadowService skuShadow, TaxRateMapper taxRates) {
         this.forecasts = forecasts;
         this.reports = reports;
         this.competitorPrices = competitorPrices;
         this.capabilityDirectory = capabilityDirectory;
         this.skuShadow = skuShadow;
+        this.taxRates = taxRates;
     }
 
     public record Answer(
@@ -110,6 +119,9 @@ public class DirectAnswerService {
         }
         if (FORECAST_READINESS.matcher(question).matches()) {
             return Optional.of(forecastReadiness(tenant, chinese));
+        }
+        if (TAX_RATE_QUESTION.matcher(question).matches()) {
+            return Optional.of(taxRateAnswer(tenant, chinese));
         }
         if (UnsupportedQuestionScope.classify(question) == UnsupportedQuestionScope.Kind.FORECAST
                 || looksLikeForecastRequest(question)) {
@@ -262,6 +274,57 @@ public class DirectAnswerService {
                             : "SKU forecasting remains unavailable; the administrator shadow status could not be read, and no other metric substitutes for the gate.",
                     "forecast_readiness", null, "sku_shadow_evaluation", null, null, null, "available");
         }
+    }
+
+    private Answer taxRateAnswer(TenantContext tenant, boolean chinese) {
+        if (!tenant.canQueryReport()) {
+            return new Answer("qa", chinese ? "当前账号没有查询报表的权限。"
+                            : "This account does not have report-query permission.",
+                    "tax_rate_denied", null, "tax_rate_config", null, null, null, "denied");
+        }
+        List<TaxRate> rates = taxRates.findAllActiveAsc(tenant.requireOutletId());
+        if (rates == null) rates = List.of();
+        TaxRate defaultRate = rates.stream().filter(rate -> Boolean.TRUE.equals(rate.getIsDefault())).findFirst().orElse(null);
+        TaxRate gstNamed = rates.stream().filter(rate -> "gst".equalsIgnoreCase(rate.getName() == null ? "" : rate.getName().trim()))
+                .findFirst().orElse(null);
+        TaxRate primary = defaultRate != null ? defaultRate : gstNamed != null ? gstNamed : rates.size() == 1 ? rates.get(0) : null;
+        if (primary == null || primary.getAmount() == null) {
+            return new Answer("qa", chinese
+                            ? "当前门店没有可确认的默认 GST 税率配置。请在 Tax rates 中核对默认税率；我不会假设税率为 10%。"
+                            : "No confirmable default GST tax rate is configured for this store. Check the default in Tax rates; I will not assume 10%.",
+                    "unavailable_tax_rate_config", null, "tax_rate_config", null, null, null, "unavailable");
+        }
+        String rateText = primary.getAmount().stripTrailingZeros().toPlainString();
+        StringBuilder answer = new StringBuilder(chinese
+                ? "当前门店的默认税率是「" + primary.getName() + "」：" + rateText
+                    + "%（税率配置值；Tax rates 的 is_default）。默认税率仅用于未单独指定其他税率的常规商品/换算；个别商品可能使用各自的 tax_rate_id。"
+                : "The store's default tax rate is \"" + primary.getName() + "\": " + rateText
+                    + "% (the Tax rates configuration value; is_default). It applies to ordinary products without a separate rate; individual products may carry their own tax_rate_id.");
+        answer.append(chinese
+                ? "\n按这个默认税率，含税价中的税额 = 含税价 × " + rateText + " ÷ (100 + " + rateText + ")，不含税销售额 = 含税价 − 税额。"
+                : "\nAt this default rate, tax embedded in a tax-inclusive price = price × " + rateText + " ÷ (100 + " + rateText + "), and ex-tax sales = price − tax.");
+        List<TaxRate> others = rates.stream().filter(rate -> rate != primary).toList();
+        if (!others.isEmpty()) {
+            answer.append(chinese ? "\n当前还启用了 " + others.size() + " 个非默认税率：" : "\nThere are also " + others.size() + " non-default active tax rate(s):");
+            int shown = 0;
+            for (TaxRate other : others) {
+                if (shown++ >= 12) break;
+                answer.append(chinese
+                        ? "\n- " + other.getName() + "：" + (other.getAmount() == null ? "金额未提供" : other.getAmount().stripTrailingZeros().toPlainString() + "%")
+                        : "\n- " + other.getName() + ": " + (other.getAmount() == null ? "amount unavailable" : other.getAmount().stripTrailingZeros().toPlainString() + "%"));
+            }
+            if (others.size() > 12) answer.append(chinese
+                    ? "\n另有 " + (others.size() - 12) + " 个税率未列出。"
+                    : "\n" + (others.size() - 12) + " more rate(s) are not listed.");
+            answer.append(chinese
+                    ? "\n这些非默认税率不等于当前销售都适用；逐项税额请以商品税率设置为准。这不是税务或会计建议。"
+                    : "\nThose non-default rates are not assumed to apply to all sales; check product tax mapping for individual lines. This is not tax or accounting advice.");
+        }
+        answer.append(chinese
+                ? "\n数据来源：Orithos Tax rates 当前启用配置。"
+                : "\nSource: active Orithos Tax rates configuration.");
+        return new Answer("qa", answer.toString(), "tax_rate_setting", null, "tax_rate_config",
+                null, null, null, "available");
     }
 
     private static String percent(double value) {

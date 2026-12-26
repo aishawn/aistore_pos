@@ -89,7 +89,8 @@ public record QueryAgentEvidence(
             coverage = new Coverage(complete, status, warnings);
         }
         String answerKind = "answered".equals(outcome)
-                ? ("capability_directory".equals(fastPath) || "forecast_readiness".equals(fastPath) ? "help"
+                ? ("capability_directory".equals(fastPath) || "forecast_readiness".equals(fastPath)
+                    || "tax_rate_setting".equals(fastPath) ? "help"
                     : DirectAnswerCapabilities.answerKind(capability) == null ? "fact"
                     : DirectAnswerCapabilities.answerKind(capability))
                 : null;
@@ -210,11 +211,12 @@ public record QueryAgentEvidence(
                 || "unavailable".equalsIgnoreCase(dataStatus)) {
             return "unavailable";
         }
-        if ("competitor_price_denied".equals(fastPathId)) return "denied";
+        if ("competitor_price_denied".equals(fastPathId) || "tax_rate_denied".equals(fastPathId)) return "denied";
         if ("forecast_store_sales".equals(fastPathId) || "competitor_price_observed".equals(fastPathId)) {
             return "answered";
         }
-        if ("capability_directory".equals(fastPathId) || "forecast_readiness".equals(fastPathId)) return "answered";
+        if ("capability_directory".equals(fastPathId) || "forecast_readiness".equals(fastPathId)
+                || "tax_rate_setting".equals(fastPathId)) return "answered";
         if ("query_agent".equals(fastPathId) || isReportCapability(intent)) {
             return "answered";
         }
