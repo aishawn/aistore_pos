@@ -57,6 +57,9 @@ public final class ReportQuestionSlots {
             "(?i)(" + CATEGORY_HINT + ")(?:类)?"
                     + "(?=.{0,24}(?:" + RANKING_CUE + "))"
     );
+    /** Any explicit Chinese category word, independent of ranking vocabulary. */
+    private static final Pattern EXPLICIT_CATEGORY = Pattern.compile(
+            "(?i)(" + CATEGORY_HINT + ")(?:类)?");
     private static final Pattern SALES_CATEGORY_AFTER = Pattern.compile(
             "(?i)(?:" + RANKING_CUE + ").{0,10}(" + CATEGORY_HINT + ")(?:类)?"
     );
@@ -203,6 +206,20 @@ public final class ReportQuestionSlots {
             String token = sales.group(1).trim();
             if (!token.isBlank()) return token;
         }
+        Matcher english = SALES_CATEGORY_EN.matcher(question);
+        if (english.find()) return english.group(1).toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        return null;
+    }
+
+    /**
+     * Canonical category actually written by the cashier, without applying a
+     * ranking-only lookahead. Quantity reports use this so a model guess such as
+     * "红酒" cannot narrow an explicit "葡萄酒" to red wine only.
+     */
+    public static String explicitCategoryHint(String question) {
+        if (question == null || question.isBlank()) return null;
+        Matcher chinese = EXPLICIT_CATEGORY.matcher(question);
+        if (chinese.find()) return chinese.group(1).trim();
         Matcher english = SALES_CATEGORY_EN.matcher(question);
         if (english.find()) return english.group(1).toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
         return null;
