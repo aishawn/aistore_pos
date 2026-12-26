@@ -61,7 +61,7 @@ class OpenRouterQueryAgentPlannerTest {
         // Registered capabilities now include profit, forecast/competitor
         // direct answers and the first P2 operating reports. Keep the
         // manifest bounded; a planner call must never grow with history.
-        assertTrue(prompt.length() < 6000, "prompt length=" + prompt.length());
+        assertTrue(prompt.length() < 6500, "prompt length=" + prompt.length());
     }
 
     @Test

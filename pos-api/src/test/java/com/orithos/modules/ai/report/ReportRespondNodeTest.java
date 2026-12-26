@@ -1172,6 +1172,25 @@ class ReportRespondNodeTest {
         assertTrue(trendAnswer.contains("- 2026-12-22：AUD 300.00（3 笔）"));
     }
 
+    @Test
+    void categoryRevenueRankingUsesSalesAmountNotUnitsOrder() {
+        OverAllState state = state("", List.of(
+                Map.of("category", "WINE", "sales_amount", new BigDecimal("9620.83"), "units_sold", 451),
+                Map.of("category", "BEER", "sales_amount", new BigDecimal("7554.12"), "units_sold", 2081)),
+                "2026-12-14", "2026-12-20");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_category_revenue"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("上周哪个品类销售额最高？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("品类销售额排名（按销售额，前 2 名）"));
+        assertTrue(answer.contains("1. WINE：销售额 AUD 9620.83，售出 451 件"));
+        assertTrue(answer.contains("2. BEER：销售额 AUD 7554.12，售出 2081 件"));
+        assertTrue(answer.contains("第 1 名比第 2 名销售额多 AUD 2066.71"));
+        assertTrue(answer.contains("不是按销量排序"));
+        assertTrue(answer.contains("销售额不是利润"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

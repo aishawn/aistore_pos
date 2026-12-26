@@ -648,6 +648,7 @@ public class ClassifyQueryNode implements NodeAction {
         String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
         if ("report_sales".equals(reportIntent) || "report_aov".equals(reportIntent)
                 || "report_top_category".equals(reportIntent)
+                || "report_top_category_revenue".equals(reportIntent)
                 || "report_top_product".equals(reportIntent)
                 || "report_top_product_revenue".equals(reportIntent)
                 || "report_top_product_profit".equals(reportIntent)
@@ -664,6 +665,8 @@ public class ClassifyQueryNode implements NodeAction {
                 case "report_sales" -> isChinese(question) ? "正在查询销售报表。" : "Opening the sales report.";
                 case "report_aov" -> isChinese(question) ? "正在查询客单价报表。" : "Opening the average-ticket report.";
                 case "report_top_category" -> isChinese(question) ? "正在查询品类销量报表。" : "Opening the category sales report.";
+                case "report_top_category_revenue" -> isChinese(question)
+                        ? "正在查询品类销售额排名。" : "Checking the category revenue ranking.";
                 case "report_top_product" -> isChinese(question) ? "正在查询单品销量排名。" : "Opening the product sales ranking.";
                 case "report_top_product_revenue" -> isChinese(question)
                         ? "正在查询单品销售额排名。" : "Opening the product revenue ranking.";
@@ -825,7 +828,7 @@ public class ClassifyQueryNode implements NodeAction {
             return scopedDailySalesRefusal(question, slots);
         }
         if (Set.of("report_sales_adjustments", "report_payment_mix", "report_register_closures",
-                "report_purchase_summary", "report_sales_by_day").contains(intent)
+                "report_purchase_summary", "report_sales_by_day", "report_top_category_revenue").contains(intent)
                 && !QueryAgentPlanValidator.mentionsPeriod(question, slots)) {
             // The planner may return NOT_APPLICABLE, leaving the legacy semantic
             // classification as the visible route. These new period reports

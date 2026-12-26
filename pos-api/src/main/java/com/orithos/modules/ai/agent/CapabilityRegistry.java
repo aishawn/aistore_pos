@@ -180,6 +180,11 @@ public class CapabilityRegistry {
                         "不是单个商品排名，也不能按客户、员工、品牌或供应商排行。",
                         Set.of("from", "to"), Set.of(), null, true, true),
                 new CapabilityDefinition(
+                        "report_top_category_revenue", "品类销售额排行",
+                        "按期间商品品类销售额（含 GST）从高到低排名前 10；不是销量排行。",
+                        "不是按销量、利润、品牌、员工或客户排行，也不能替代单个商品销售额排行。",
+                        Set.of("from", "to"), Set.of(), null, true, true),
+                new CapabilityDefinition(
                         "report_stock", "单品当前库存",
                         "查询一个具体商品的当前库存数量；必须提供商品名称或 SKU。",
                         "不是全店/品类库存汇总、库存价值或库存最多排行。",

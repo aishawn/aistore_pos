@@ -102,6 +102,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_top_category" -> chinese
                         ? "所选期间没有已完成销售记录，暂时无法比较品类销量。"
                         : "No completed sales were recorded for that period, so category sales cannot be ranked.";
+                case "report_top_category_revenue" -> chinese
+                        ? "所选期间没有已完成销售记录，暂时无法比较品类销售额。"
+                        : "No completed sales were recorded for that period, so category revenue cannot be ranked.";
                 case "report_top_product" -> {
                     String category = slots.get("category");
                     yield chinese
@@ -182,6 +185,7 @@ public class ReportRespondNode implements NodeAction {
             case "report_qty" -> formatQuantitySeries(
                     rows, from, to, slots.get("product_name"), slots.get("category"), chinese);
             case "report_top_category" -> formatTopCategories(rows, from, to, chinese);
+            case "report_top_category_revenue" -> formatTopCategoriesByRevenue(rows, from, to, chinese);
             case "report_top_product" -> formatTopProducts(rows, from, to, slots, chinese, question);
             case "report_top_product_revenue" ->
                     formatTopProductsByRevenue(rows, from, to, slots, chinese, question);
@@ -778,6 +782,35 @@ public class ReportRespondNode implements NodeAction {
         answer.append(chinese
                 ? "\n数据来源：Orithos POS 已完成销售记录；按销量排序，销售额含 GST，金额仅供参考。"
                 : "\nSource: completed Orithos POS sales; ranked by units. Sales values include GST and are for context only.");
+        return answer.toString();
+    }
+
+    private String formatTopCategoriesByRevenue(List<Map<String, Object>> rows, String from, String to, boolean chinese) {
+        StringBuilder answer = new StringBuilder(chinese
+                ? rangeText(from, to, true) + "品类销售额排名（按销售额，前 " + rows.size() + " 名）："
+                : "Top " + rows.size() + " categories by sales revenue for " + rangeText(from, to) + ":");
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            String category = String.valueOf(row.getOrDefault("category", "Uncategorised"));
+            String sales = money(ReportQueryService.toDecimal(row.get("sales_amount")));
+            String units = ReportQueryService.toDecimal(row.get("units_sold")).stripTrailingZeros().toPlainString();
+            answer.append("\n").append(i + 1).append(". ").append(category)
+                    .append(chinese ? "：销售额 AUD " : ": sales AUD ").append(sales)
+                    .append(chinese ? "，售出 " : ", ").append(units)
+                    .append(chinese ? " 件" : " units sold");
+        }
+        if (rows.size() >= 2) {
+            BigDecimal first = ReportQueryService.toDecimal(rows.get(0).get("sales_amount"));
+            BigDecimal second = ReportQueryService.toDecimal(rows.get(1).get("sales_amount"));
+            if (first.signum() > 0 && second.signum() >= 0) {
+                answer.append(chinese
+                        ? "\n第 1 名比第 2 名销售额多 AUD " + money(first.subtract(second)) + "。"
+                        : "\n#1 is ahead of #2 by AUD " + money(first.subtract(second)) + " in sales revenue.");
+            }
+        }
+        answer.append(chinese
+                ? "\n口径：按已完成销售记录的销售额（含 GST）从高到低排序，不是按销量排序；销售额不是利润，也不能归因到促销或顾客偏好。数据来源：Orithos POS 已报告销售账本。"
+                : "\nBasis: completed-sale sales amount including GST, sorted highest first; this is not a units ranking, not profit, and not promotion/customer-preference attribution. Source: reported Orithos POS sales ledger.");
         return answer.toString();
     }
 

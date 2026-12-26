@@ -84,6 +84,14 @@ public final class ReportAdhocRouter {
             "(?is).*(?:销量|售出件数).{0,10}(?:最高|最多|最好).{0,6}(?:品类|类别|类目|分类).*"
                     + "|.*(?:品类|类别|类目|分类).{0,8}(?:销量|售出件数).{0,8}(?:最高|最多|最好).*"
     );
+    private static final Pattern TOP_CATEGORY_REVENUE = Pattern.compile(
+            "(?is).*(?:品类|类别|类目|分类|categor(?:y|ies)).{0,24}(?:销售额|营收|营业额|收入|revenue|sales\\s+amount).{0,20}(?:最高|最多|最好|排行|排名|top|highest|best|most|by).*"
+                    + "|.*(?:销售额|营收|营业额|收入|revenue).{0,24}(?:最高|最多|最好|排行|排名|top|highest|best|most).{0,20}(?:品类|类别|类目|分类|categor(?:y|ies)).*"
+                    + "|.*(?:by|ranked\\s+by|sorted\\s+by|order(?:ed)?\\s+by).{0,10}(?:sales|revenue).{0,20}(?:categor(?:y|ies)|品类).*"
+                    + "|.*\\b(?:top|best|highest)[- ]?(?:revenue|sales)[- ]?categor(?:y|ies)\\b.*"
+                    + "|.*\\bcategor(?:y|ies)\\b.{0,30}\\b(?:highest|best|top|most)\\b.{0,30}\\b(?:sales|revenue)\\b.*"
+                    + "|.*\\b(?:highest|best|top|most)\\b.{0,30}\\b(?:sales|revenue)\\b.{0,30}\\bcategor(?:y|ies)\\b.*"
+    );
     private static final Pattern TOP_PRODUCT_SALES = Pattern.compile(
             "(?is)(?!.*滞销)(?!.*卖不动)(?!.*慢销)(?!.*(?:最差|卖得最少|销量最低|最不受欢迎|worst|least popular|bottom sellers?))"
                     + "(?!.*(?:员工|收银员|店员|营业员|staff|employee|cashier))"
@@ -303,6 +311,10 @@ public final class ReportAdhocRouter {
                 && !containsSqlMutation(question)) {
             return false;
         }
+        if (TOP_CATEGORY_REVENUE.matcher(q).matches() && !isRawSqlStatement(question)
+                && !containsSqlMutation(question)) {
+            return false;
+        }
         if (DEAD_STOCK_COLLOQUIAL.matcher(q).matches() && !isRawSqlStatement(question)
                 && !containsSqlMutation(question)) {
             return false;
@@ -428,6 +440,11 @@ public final class ReportAdhocRouter {
                 && canOverride(intent) && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
             return PRODUCT_MARGIN_RANKING.matcher(q).matches()
                     ? "report_top_product_margin" : "report_top_product_profit";
+        }
+        if (TOP_CATEGORY_REVENUE.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)
+                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+            return "report_top_category_revenue";
         }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
                 && !isRawSqlStatement(question)

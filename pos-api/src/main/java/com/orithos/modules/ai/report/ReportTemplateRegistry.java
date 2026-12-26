@@ -18,7 +18,7 @@ public class ReportTemplateRegistry {
             "report_top_product_revenue", "report_top_product_profit", "report_top_product_margin"
             , "report_sales_adjustments", "report_payment_mix", "report_register_closures",
             "report_inventory_health", "report_purchase_summary", "report_customer_owing_summary",
-            "report_cost_coverage", "report_sales_by_day"
+            "report_cost_coverage", "report_sales_by_day", "report_top_category_revenue"
     );
 
     /** Both product-profit variants share one ledger implementation in ReportQueryService. */
@@ -76,6 +76,23 @@ public class ReportTemplateRegistry {
                       AND si.business_date < ?
                     GROUP BY p.category_id, COALESCE(NULLIF(BTRIM(p.category_name), ''), 'Uncategorised')
                     ORDER BY SUM(si.qty) DESC, SUM(si.amount) DESC, category
+                    LIMIT 10
+                    """, List.of(outletId, outletId, fromDay, toDay));
+            case "report_top_category_revenue" -> BoundSql.ok("""
+                    SELECT COALESCE(NULLIF(BTRIM(p.category_name), ''), 'Uncategorised') AS category,
+                           SUM(si.qty) AS units_sold,
+                           SUM(si.amount) AS sales_amount,
+                           COUNT(DISTINCT si.product_id) AS products_sold,
+                           to_char(MAX(si.sold_at) AT TIME ZONE current_setting('TimeZone') AT TIME ZONE 'UTC',
+                                   'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "dataAsOf"
+                    FROM ai_rpt_sale_item si
+                    JOIN ai_rpt_product p ON p.id = si.product_id AND p.outlet_id = si.outlet_id
+                    WHERE si.outlet_id = ?
+                      AND p.outlet_id = ?
+                      AND si.business_date >= ?
+                      AND si.business_date < ?
+                    GROUP BY p.category_id, COALESCE(NULLIF(BTRIM(p.category_name), ''), 'Uncategorised')
+                    ORDER BY SUM(si.amount) DESC, SUM(si.qty) DESC, category
                     LIMIT 10
                     """, List.of(outletId, outletId, fromDay, toDay));
             case "report_top_product" ->
