@@ -69,6 +69,7 @@ public class DirectAnswerService {
                     + "(?:预测|forecast).{0,24}(?:上线|启用|打开|开放|准备|状态|门禁|回测|通过|为什么|什么时候|能不能|能否|可以|可用|ready|status|gate|enabled|available|why|pass|launch|when).*"
                     + "|.*(?:预测|forecast).{0,16}(?:模型|sku|单品|商品级).{0,24}"
                     + "(?:上线|启用|开放|准备|状态|门禁|回测|ready|status|gate|enabled|launch).*"
+                    + "|.*(?:什么时候|何时|why|为什么|when|是否|能否|能不能).{0,16}(?:开放|启用|上线|推出|支持|可用|ready).{0,12}(?:sku|单品(?:级)?|商品级).{0,8}(?:预测|forecast).*"
     );
 
     private final StoreSalesForecastService forecasts;

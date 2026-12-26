@@ -871,6 +871,10 @@ Verification for this slice: **333 suites / 2022 tests / 0 failures / 0 errors /
 - Non-administrators get only the gate-closed explanation (no model metrics
   or shadow details). The readiness answer is `answered/help`, not a
   forecast fact.
+- The first live pass showed “什么时候开放SKU预测？” (status words before SKU)
+  still missing the status pattern and falling to generic AI-unavailable.
+  Added the prefix-order phrasing and regression test; “SKU预测什么时候开放？”
+  and “什么时候开放SKU预测？” both return the same readiness evidence.
 - While adding the readiness tests, the existing SKU guard was found to miss
   a bare “SKU销量预测” wording (it only recognized phrases like 单品/按商品).
   Bare SKU is now included and still returns `forecast_sku_unavailable`; the

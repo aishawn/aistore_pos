@@ -209,15 +209,18 @@ class DirectAnswerServiceTest {
         when(skuShadow.report(any(TenantContext.class), anyInt())).thenReturn(new SkuDemandShadowService.Report(
                 "pooled_sku_residual_lgb_v2", "sku-residual-lgb-v2.0", List.of(latest, earliest), List.of()));
 
-        DirectAnswerService.Answer answer = service.tryAnswer("SKU预测准备好了吗？", TENANT).orElseThrow();
+        for (String question : new String[]{"SKU预测准备好了吗？", "什么时候开放SKU预测？",
+                "SKU预测什么时候开放？"}) {
+            DirectAnswerService.Answer answer = service.tryAnswer(question, TENANT).orElseThrow();
 
-        assertEquals("forecast_readiness", answer.intent());
-        assertEquals("forecast_readiness", answer.fastPathId());
-        assertTrue(answer.answer().contains("已评分 0 个、待实际值 2 个"));
-        assertTrue(answer.answer().contains("没有已评分运行"));
-        assertTrue(answer.answer().contains("生产门禁未通过"));
-        assertTrue(answer.answer().contains("最早一批影子窗口到 2026-12-29 结束"));
-        assertTrue(answer.answer().contains("不会把影子预测写入补货"));
+            assertEquals("forecast_readiness", answer.intent(), question);
+            assertEquals("forecast_readiness", answer.fastPathId(), question);
+            assertTrue(answer.answer().contains("已评分 0 个、待实际值 2 个"), question);
+            assertTrue(answer.answer().contains("没有已评分运行"), question);
+            assertTrue(answer.answer().contains("生产门禁未通过"), question);
+            assertTrue(answer.answer().contains("最早一批影子窗口到 2026-12-29 结束"), question);
+            assertTrue(answer.answer().contains("不会把影子预测写入补货"), question);
+        }
     }
 
     @Test
