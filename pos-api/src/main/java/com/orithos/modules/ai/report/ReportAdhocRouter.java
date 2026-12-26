@@ -26,6 +26,9 @@ public final class ReportAdhocRouter {
                     + "how many tickets|how many orders|how many transactions|ticket count|transaction count|number of (?:tickets|orders|sales|transactions)",
             Pattern.CASE_INSENSITIVE
     );
+    /** Explicit storewide English units wording is a quantity report, not an arbitrary SQL request. */
+    private static final Pattern ENGLISH_TOTAL_UNITS = Pattern.compile(
+            "(?is).*\\b(?:our\\s+)?total(?:\\s+number\\s+of)?\\s+(?:units?|quantity|qty)\\s+(?:sold|moved)\\b.*");
     private static final Pattern SALES_METRIC = Pattern.compile(
             "销售额|营业额|收入|sales|revenue|takings|turnover|profit|gross profit|毛利|利润|margin",
             Pattern.CASE_INSENSITIVE
@@ -492,6 +495,10 @@ public final class ReportAdhocRouter {
         }
         if (TICKET_COUNT.matcher(q).find() && canOverride(intent)) {
             return "report_aov";
+        }
+        if (ENGLISH_TOTAL_UNITS.matcher(q).matches() && canOverride(intent)
+                && (intent != null || mentionsPeriod(question))) {
+            return "report_qty";
         }
         // The native sales overview owns the audited gross-profit calculation.
         // Keep profit questions on that deterministic path instead of the
