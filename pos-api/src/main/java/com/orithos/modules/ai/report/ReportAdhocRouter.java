@@ -456,6 +456,13 @@ public final class ReportAdhocRouter {
                 && !STOCK_VALUE_CONTEXT.matcher(question).find();
     }
 
+    /** Purchase-cost wording that belongs to the received-order report, independent of whether a period was supplied. */
+    public static boolean isPurchaseSummaryQuestion(String question) {
+        if (question == null || question.isBlank()) return false;
+        String q = question.toLowerCase(Locale.ROOT);
+        return PURCHASE_SUMMARY.matcher(q).matches() && !UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches();
+    }
+
     /** Include completed-sale transaction counts when the user asks for sales/profit and 笔数 in one answer. */
     public static boolean includeSalesTransactionCount(String question) {
         if (question == null || question.isBlank()) {

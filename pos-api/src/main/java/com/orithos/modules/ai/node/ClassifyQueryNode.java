@@ -274,6 +274,35 @@ public class ClassifyQueryNode implements NodeAction {
             log.info("Store-qualified request rejected outside authenticated store scope");
             return restrictedRequestResult(question);
         }
+        // Purchase-cost phrases contain words that the fuzzy customer parser
+        // previously mistook for a customer name ("昨天采购"). Keep the native
+        // purchase report and its explicit unsupported boundaries ahead of it.
+        String earlyPurchaseIntent = ReportAdhocRouter.maybeOverride(question, null);
+        if ("report_purchase_summary".equals(earlyPurchaseIntent)) {
+            return shortcutResult("report_purchase_summary",
+                    isChinese(question) ? "正在查询采购订单成本汇总。" : "Checking the purchase order cost summary.",
+                    Map.of(), "", "", "", "");
+        }
+        if (ReportAdhocRouter.isPurchaseSummaryQuestion(question)) {
+            boolean zh = isChinese(question);
+            Map<String, Object> clarify = shortcutResult("qa",
+                    zh ? "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+                            : "Which time period do you mean? For example today, yesterday or specific dates.",
+                    Map.of(), "", "", "", "");
+            clarify.put("fast_path_id", "query_agent_clarify");
+            clarify.put("continuity_intent", "report_purchase_summary");
+            clarify.put("route_source", "deterministic");
+            clarify.put("llm_fallback", false);
+            return clarify;
+        }
+        String lowerQuestion = question.toLowerCase(Locale.ROOT);
+        if ("report_adhoc".equals(earlyPurchaseIntent)
+                && (question.contains("采购") || question.contains("补货")
+                || lowerQuestion.contains("replenish") || lowerQuestion.contains("purchase"))) {
+            return shortcutResult("report_adhoc",
+                    isChinese(question) ? "这种采购/补货支出查询暂不支持。" : "That purchase or replenishment spend query is not supported yet.",
+                    Map.of(), "", "", "", "");
+        }
         if (customerDirectoryService != null) {
             Optional<CustomerDirectoryService.Answer> directoryAnswer =
                     customerDirectoryService.tryAnswer(question, AssistantTenantContext.get());
