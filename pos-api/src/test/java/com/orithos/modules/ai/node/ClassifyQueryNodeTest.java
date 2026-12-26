@@ -1219,6 +1219,73 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void colloquialShortageAndExclusionQuestionsUseTheSharedRestockBrief() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ReplenishmentChatBrief> replenishmentProvider = mock(ObjectProvider.class);
+        ReplenishmentChatBrief brief = mock(ReplenishmentChatBrief.class);
+        when(replenishmentProvider.getIfAvailable()).thenReturn(brief);
+        String grounded = "建议补货（覆盖 21 天）：1 个商品需要补货。\n已按你的要求排除负库存商品；VB Cans — 建议订购 24";
+        when(brief.brief(anyString(), any())).thenReturn(grounded);
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, config, sanitizer, properties, null, null, replenishmentProvider, null);
+
+        for (String question : new String[]{
+                "最近缺什么货？",
+                "你建议补什么货物？除了那些负数的",
+                "哪些商品库存偏低？",
+                "What are we short on?",
+                "What should I reorder, excluding negative stock?"
+        }) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value("question", String.class)).thenReturn(Optional.of(question));
+
+            Map<String, Object> result = node.apply(state);
+
+            assertEquals("navigate", result.get("intent"), question);
+            assertEquals("/stock/replenishment", result.get("ui_route"), question);
+            assertEquals(grounded, result.get("intent_summary"), question);
+            assertEquals("workflow", result.get("fast_path_id"), question);
+            assertEquals("deterministic", result.get("route_source"), question);
+            assertFalse(Boolean.parseBoolean(String.valueOf(result.get("llm_fallback"))), question);
+        }
+
+        verify(brief, org.mockito.Mockito.times(5)).brief(anyString(), any());
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
+    void lowStockFastPathAlsoUsesRestockBriefAndScopesTheRoute() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ReplenishmentChatBrief> replenishmentProvider = mock(ObjectProvider.class);
+        ReplenishmentChatBrief brief = mock(ReplenishmentChatBrief.class);
+        when(replenishmentProvider.getIfAvailable()).thenReturn(brief);
+        String question = "Which products may stock out in the next 7 days?";
+        when(brief.brief(eq(question), any())).thenReturn(
+                "Top restock suggestions (7d cover): 3 items need order.\n+ VB Cans — order 12");
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, config, sanitizer, properties, null, null, replenishmentProvider, null);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of(question));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("navigate", result.get("intent"));
+        assertEquals("/stock/replenishment?coverageDays=7", result.get("ui_route"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("Top restock suggestions (7d cover)"));
+        assertFalse(String.valueOf(result.get("intent_summary")).contains("Opened replenishment review"));
+        verify(brief).brief(eq(question), any());
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void storeGrowthUtteranceSkipsClassifyModel() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

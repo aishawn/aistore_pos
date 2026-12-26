@@ -315,4 +315,69 @@ class ReplenishmentChatBriefTest {
         assertTrue(chinese.contains("部分商品因数据不全暂未纳入："));
         assertTrue(chinese.contains("Shiraz: supplier unavailable"));
     }
+
+    @Test
+    void shortageQuestionUsesGroundedRestockBriefAndExplainsNegativeStockExclusion() {
+        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+                21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
+                        0d, 0d, null, 6d))));
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        String chinese = brief.brief("最近缺什么货？", tenant);
+        assertTrue(chinese.startsWith("建议补货（覆盖 21 天）：1 个商品需要补货。"));
+        assertTrue(chinese.contains("按近期销售速度与 21 天覆盖目标估算，以下商品库存偏低或已缺货"));
+        assertTrue(chinese.contains("负库存属于数据异常，不按缺货处理，也不参与数量计算。"));
+        assertFalse(chinese.contains("已按你的要求排除负库存商品"));
+        assertTrue(chinese.contains("VB Cans"));
+        assertFalse(chinese.contains("暂不支持"));
+
+        String english = brief.brief("What are we short on?", tenant);
+        assertTrue(english.startsWith("Top restock suggestions (21d cover): 1 item need order."));
+        assertTrue(english.contains("low or out-of-stock items to prioritise"));
+        assertTrue(english.contains("Negative stock is a data anomaly, not a shortage"));
+        assertFalse(english.contains("excluded as requested"));
+        assertFalse(english.contains("not supported"));
+    }
+
+    @Test
+    void exclusionFollowUpIsAcknowledgedAndStillUsesOnlyVerifiableInventory() {
+        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+                21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
+                        0d, 0d, null, 6d))));
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        String chinese = brief.brief("你建议补什么货物？除了那些负数的", tenant);
+        assertTrue(chinese.contains("已按你的要求排除负库存商品；以下建议只使用库存数量可核验且未为负数的商品。"));
+        assertFalse(chinese.contains("按近期销售速度与 21 天覆盖目标估算"));
+        assertTrue(chinese.contains("VB Cans"));
+        assertFalse(chinese.contains("暂不支持"));
+
+        String english = brief.brief("What should I reorder, excluding negative stock?", tenant);
+        assertTrue(english.contains("Negative-stock products are excluded as requested."));
+        assertFalse(english.contains("low or out-of-stock items to prioritise"));
+        assertTrue(english.contains("VB Cans"));
+        assertFalse(english.contains("not supported"));
+    }
+
+    @Test
+    void ordinaryReorderBriefDoesNotAddShortageOrExclusionBoilerplate() {
+        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+                21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
+                        3d, 3d, null, 6d))));
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        String english = brief.brief("What should I restock?", tenant);
+        String chinese = brief.brief("哪些商品需要补货？", tenant);
+
+        assertFalse(english.contains("low or out-of-stock items to prioritise"));
+        assertFalse(english.contains("excluded as requested"));
+        assertFalse(chinese.contains("按近期销售速度与 21 天覆盖目标估算"));
+        assertFalse(chinese.contains("已按你的要求排除负库存商品"));
+    }
 }

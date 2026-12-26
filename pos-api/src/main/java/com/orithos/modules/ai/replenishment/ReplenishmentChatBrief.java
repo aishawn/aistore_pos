@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 
 /**
  * Builds a short in-chat restock summary so navigate intents return catalogue-aware
@@ -78,14 +79,27 @@ public class ReplenishmentChatBrief {
             StringBuilder sb = new StringBuilder();
             if (chinese) {
                 sb.append("建议补货（覆盖 ").append(plan.coverageDays()).append(" 天）：")
-                        .append(plan.itemsNeedingOrder()).append(" 个商品需要补货。\n")
-                        .append(sourceNote).append("\n");
+                        .append(plan.itemsNeedingOrder()).append(" 个商品需要补货。\n");
             } else {
                 sb.append("Top restock suggestions (").append(plan.coverageDays()).append("d cover): ")
                         .append(plan.itemsNeedingOrder()).append(" item")
-                        .append(plan.itemsNeedingOrder() == 1 ? "" : "s").append(" need order.\n")
-                        .append(sourceNote).append("\n");
+                        .append(plan.itemsNeedingOrder() == 1 ? "" : "s").append(" need order.\n");
             }
+            if (asksToExcludeNegativeStock(question)) {
+                sb.append(chinese
+                        ? "已按你的要求排除负库存商品；以下建议只使用库存数量可核验且未为负数的商品。\n"
+                        : "Negative-stock products are excluded as requested. The suggestions below use only products with verifiable, non-negative stock.\n");
+            }
+            if (asksAboutShortage(question)) {
+                sb.append(chinese
+                        ? "按近期销售速度与 " + plan.coverageDays()
+                                + " 天覆盖目标估算，以下商品库存偏低或已缺货，建议优先补货；"
+                                + "负库存属于数据异常，不按缺货处理，也不参与数量计算。\n"
+                        : "Based on the recent sales pace and a " + plan.coverageDays()
+                                + "-day cover target, these are the low or out-of-stock items to prioritise. "
+                                + "Negative stock is a data anomaly, not a shortage, and is not used for quantities.\n");
+            }
+            sb.append(sourceNote).append("\n");
             for (ReplenishmentSuggestion item : plan.top()) {
                 sb.append("\n• ").append(AssistantDisplayText.productName(item.name()))
                         .append(chinese ? " — 建议订购 " : " — order ").append(formatQty(item.suggestedQuantity()));
@@ -241,6 +255,27 @@ public class ReplenishmentChatBrief {
 
     static boolean asksForNextWeek(String text) {
         return text != null && text.matches("(?is).*(下周|未来一周|接下来一周|未来7天|未来 7 天|next week|coming week|next 7 days|next seven days).*");
+    }
+
+    /** True when the user asks which goods are short, not only "what should we order". */
+    static boolean asksAboutShortage(String text) {
+        return text != null && text.matches("(?is).*(?:"
+                + "缺货|缺(?:什么|啥|哪些|哪种|哪类|哪款)货|不够卖|断货|快(?:要)?断货|没货"
+                + "|(?:什么|啥|哪些|哪种|哪款)(?:商品|产品|货)?(?:缺了|缺货|不够卖|卖完了|卖光了|售罄了?)"
+                + "|(?:卖完了|卖光了|售罄了?)"
+                + "|out\\s+of\\s+stock|stock\\s*out|stockout|running\\s+low|low\\s+(?:in\\s+)?stock"
+                + "|short\\s+(?:on|of)|running\\s+out\\s+of|sold\\s+out|out\\s+of\\s+(?:stock|goods)"
+                + ").*");
+    }
+
+    /** The ledger already excludes negative stock; acknowledge that explicitly when asked. */
+    static boolean asksToExcludeNegativeStock(String text) {
+        if (text == null) return false;
+        String q = text.toLowerCase(Locale.ROOT).replace('？', '?').replace('，', ',');
+        return q.matches("(?is).*(?:除了|除开|排除|去掉|剔除|不要|不考虑|忽略|不包括|不含).{0,16}(?:负数|负库存|库存为负|负的).*")
+                || q.matches("(?is).*(?:负数|负库存|库存为负|负的).{0,8}(?:除外|不要|不考虑|排除|剔除|不计).*")
+                || q.matches("(?is).*(?:exclude|excluding|except|without|ignore|drop|remove|other than|apart from|aside from).{0,28}(?:negative\\s+(?:stock|inventory|on[- ]hand|items?|ones?)|negative).*")
+                || q.matches("(?is).*(?:negative\\s+(?:stock|inventory|on[- ]hand|items?|ones?)).{0,16}(?:excluded|exclude|ignored|not included|removed|drop).*");
     }
 
     private static String formatQty(double qty) {

@@ -17,7 +17,7 @@ final class AiReportIntentSeeder {
             Any create/edit/delete/import/merge/receive/save/confirm/price or inventory change → guided_action with a page route. The assistant never writes business data and writeRequests stays empty.
             For live numbers — sales/revenue/流水, quantity/销量, average ticket/客单价, on-hand stock/库存, dead stock/滞销 — use the matching report_* intent. Do NOT use qa for those. Aggregate stock totals (current positive units, number of negative-stock products, 库存总件数/负库存商品数) use report_stock_summary; do not use product_count.
             For inventory cash usage/value questions (inventory value, stock value, cash tied up in stock, inventory that ties up the most cash, 库存资金占用) use report_stock_value. This is read-only, requires the user's cost-report permission, and uses Orithos product cost; never invent a value.
-            For future stockout/low-stock risk questions (which products may stock out, running out in the next N days, 未来 N 天可能断货/缺货), use navigate with route /stock/replenishment so the user can review the read-only risk queue. Never create or confirm a purchase order from this question.
+            For shortage / low-stock / restock questions (which products are out of stock, low or running low, which items are short, 最近缺什么货, 哪些货不够卖, 哪些商品库存偏低, or a follow-up asking what to reorder while excluding negative stock), use navigate with route /stock/replenishment so the user can review the read-only replenishment queue. Replenishment quantities never use negative, missing or over-24-hour-old inventory. Never create or confirm a purchase order from this question.
             For workflow navigation, use intent navigate and only these routes: replenishment/reorder/补货 → /stock/replenishment; price review/调价 → /stock/capped-pricing; wine recommendation/推荐葡萄酒 → /sommelier; grocery/beer/snack/BBQ recommend → /recommend/grocery; vague product recommend → /recommend; invoice scan/发票识别 → /invoices.
             Product unit rankings (哪个货/商品卖得最好, top 5, 列出今天售卖的top5) use report_top_product (optional category, limit). Category rankings use report_top_category.
             Product revenue rankings (销售额/营业收入最高的商品, top products by revenue) use report_top_product_revenue (optional category, limit); never rank those by units with report_top_product.
@@ -102,6 +102,7 @@ final class AiReportIntentSeeder {
                 || !prompt.getContent().contains("entity_action only for list/search/view")
                 || !prompt.getContent().contains("guided_action")
                 || !prompt.getContent().contains("For workflow navigation")
+                || !prompt.getContent().contains("shortage / low-stock / restock questions")
                 || !prompt.getContent().contains("report_stock_summary")
                 || !prompt.getContent().contains("report_top_product_revenue"))) {
             prompt.setContent(CLASSIFY_PROMPT);

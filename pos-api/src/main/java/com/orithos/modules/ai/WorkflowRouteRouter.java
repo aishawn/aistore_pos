@@ -10,7 +10,11 @@ import java.util.regex.Pattern;
 public final class WorkflowRouteRouter {
 
     private static final Pattern REPLENISHMENT = Pattern.compile(
-            "reorder|replenish|restock|restock list|stock up|what should (?:i|we) buy|what should (?:i|we) purchase|what do (?:i|we) need to buy|what do (?:i|we) need to purchase|what should (?:i|we) restock|what should (?:i|we) order|what do (?:i|we) need to order|what should be ordered|what to order|what needs ordering|show (?:me )?(?:the )?replenishment|help me restock|purchase suggestion|suggested purchase|running low|what(?:'s| is) running low|low stock|show (?:me )?(?:the )?low[- ]stock|out of stock|almost sold out|nearly sold out|selling out|stock alert|which products? (?:need|should) (?:reordering|restocking|buy|purchase|buying|purchasing)|which products? should (?:i|we) buy|which items? (?:need|should) (?:restocking|reordering|buy|purchase|buying|purchasing)|what needs restocking|which items? (?:are )?low|what is low on stock|items? to order|products? to buy|补货|补货清单|补货建议|帮我补货|缺货|快没货|库存不足|库存预警|库存低|哪些商品需要补货|哪些商品要进货|哪些商品要补|哪些商品快没货|哪些商品库存不足|哪些商品该买|(?:酒|商品|库存).{0,6}(?:快卖完|快卖光|快没了|即将售罄|快售罄)|(?:下周|周末|节假日).{0,8}(?:进货|补货|订货|下单)|我(?:们)?(?:应该|该)买什么|需要补什么|该补什么|该进货|建议进货|采购建议",
+            "reorder|replenish|restock|restock list|stock up|what should (?:i|we) buy|what should (?:i|we) purchase|what do (?:i|we) need to buy|what do (?:i|we) need to purchase|what should (?:i|we) restock|what should (?:i|we) order|what do (?:i|we) need to order|what should be ordered|what to order|what needs ordering|show (?:me )?(?:the )?replenishment|help me restock|purchase suggestion|suggested purchase|running low|what(?:'s| is) running low|low stock|show (?:me )?(?:the )?low[- ]stock|out of stock|almost sold out|nearly sold out|selling out|stock alert|which products? (?:need|should) (?:reordering|restocking|buy|purchase|buying|purchasing)|which products? should (?:i|we) buy|which items? (?:need|should) (?:restocking|reordering|buy|purchase|buying|purchasing)|what needs restocking|which items? (?:are )?low|what is low on stock|items? to order|products? to buy|补货|补货清单|补货建议|帮我补货|缺货|缺(?:什么|啥|哪些|哪种|哪类|哪款)货|快(?:要)?断货|快没货|库存不足|库存预警|库存低|库存偏低|库存告急|库存紧张|哪些商品需要补货|哪些商品要进货|哪些商品要补|哪些商品快没货|哪些商品库存不足|哪些商品该买|(?:酒|商品|库存).{0,6}(?:快卖完|快卖光|快没了|即将售罄|快售罄)|(?:下周|周末|节假日).{0,8}(?:进货|补货|订货|下单)|我(?:们)?(?:应该|该)买什么|需要补什么|该补什么|该进货|建议进货|采购建议"
+                    + "|(?:什么|啥|哪些|哪种|哪款)(?:商品|产品|货)?(?:缺货|缺了|没货|不够卖|卖完了|卖光了|售罄了?)"
+                    + "|(?:补|进|备)(?:什么|哪些|啥)货|建议(?:补|进|备)(?:什么|哪些|啥)货?"
+                    + "|(?:which|what)\\s+(?:products?|items?|goods?)\\s+(?:are\\s+)?(?:low\\s+in\\s+stock|running\\s+low(?:\\s+in\\s+stock)?|out\\s+of\\s+stock|short(?:\\s+on\\s+stock)?)"
+                    + "|(?:what(?:'s| is| are)?\\s+(?:we\\s+|they\\s+)?(?:short|low)\\s+(?:on|of)|what(?:'s| is| are)?\\s+(?:we\\s+)?(?:running\\s+low\\s+on|out\\s+of|short\\s+of|low\\s+on))",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern REPLENISHMENT_NATURAL = Pattern.compile(
             "top up(?: (?:stock|inventory))?|what needs a reorder|帮我看(?:看)?哪些要补货",
@@ -364,6 +368,11 @@ public final class WorkflowRouteRouter {
             route.append("scope=alcohol");
         }
         return route.toString();
+    }
+
+    /** Shared route builder for fast paths that already know the user means replenishment. */
+    public static String replenishmentRouteFor(String question) {
+        return replenishmentRoute(question == null ? "" : question);
     }
 
     /**

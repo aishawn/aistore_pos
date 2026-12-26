@@ -119,7 +119,9 @@ export function ReplenishmentBriefCard({
                 </span>
               </div>
               <p className="mt-1 text-[13px] leading-5 text-[var(--ai-ink-soft,var(--oh-text-secondary))]">
-                {zh ? "按近期销量与当前库存生成补货建议。" : "Suggested from recent sales and current stock."}
+                {zh
+                  ? "按近期销量与当前库存生成补货建议；负库存、缺失或过期库存不参与数量计算。"
+                  : "Suggested from recent sales and verifiable stock; negative, missing or stale inventory is excluded from quantities."}
               </p>
             </div>
           </div>

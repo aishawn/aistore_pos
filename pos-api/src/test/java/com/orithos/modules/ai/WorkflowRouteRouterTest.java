@@ -70,6 +70,20 @@ class WorkflowRouteRouterTest {
         assertRoute("补货清单", "/stock/replenishment");
         assertRoute("Show me the suggested purchase lines", "/stock/replenishment");
         assertRoute("库存预警有哪些", "/stock/replenishment");
+        assertRoute("最近缺什么货？", "/stock/replenishment");
+        assertRoute("现在缺啥货", "/stock/replenishment");
+        assertRoute("店里缺哪些货", "/stock/replenishment");
+        assertRoute("哪些货不够卖", "/stock/replenishment");
+        assertRoute("哪些货卖完了？", "/stock/replenishment");
+        assertRoute("哪些货没货了？", "/stock/replenishment");
+        assertRoute("哪些商品库存偏低？", "/stock/replenishment");
+        assertRoute("哪些商品快断货了？", "/stock/replenishment");
+        assertRoute("你建议补什么货物？除了那些负数的", "/stock/replenishment");
+        assertRoute("建议补哪些货", "/stock/replenishment");
+        assertRoute("What are we short on?", "/stock/replenishment");
+        assertRoute("What are we out of?", "/stock/replenishment");
+        assertRoute("Which products are low in stock?", "/stock/replenishment");
+        assertRoute("Which items are short on stock?", "/stock/replenishment");
         assertRoute("帮我看看哪些商品需要调价", "/stock/price-suggestions");
         assertRoute("Can you review prices for me?", "/stock/price-suggestions");
         assertRoute("What should I charge for Shiraz?", "/stock/price-suggestions");
@@ -214,6 +228,9 @@ class WorkflowRouteRouterTest {
         assertNull(WorkflowRouteRouter.maybeOverride("上个月采购花了多少钱"));
         assertNull(WorkflowRouteRouter.maybeOverride("昨天的定价报告"));
         assertNull(WorkflowRouteRouter.maybeOverride("How many should I order?"));
+        assertNull(WorkflowRouteRouter.maybeOverride("How much stock is left?"));
+        assertNull(WorkflowRouteRouter.maybeOverride("当前库存有多少件？"));
+        assertNull(WorkflowRouteRouter.maybeOverride("负库存商品有多少个？"));
     }
 
     @Test
@@ -298,6 +315,9 @@ class WorkflowRouteRouterTest {
         assertFalse(WorkflowRouteRouter.hasWriteIntent("What did we send suppliers last week?"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("What should we buy before the weekend?"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("我应该买什么补货？"));
+        assertFalse(WorkflowRouteRouter.hasWriteIntent("最近缺什么货？"));
+        assertFalse(WorkflowRouteRouter.hasWriteIntent("你建议补什么货物？除了那些负数的"));
+        assertFalse(WorkflowRouteRouter.hasWriteIntent("What are we short on?"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("What price should I set for Shiraz?"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("AI会直接下单吗"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("AI 能自动下采购单吗"));

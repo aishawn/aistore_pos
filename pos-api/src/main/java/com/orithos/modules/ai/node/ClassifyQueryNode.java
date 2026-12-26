@@ -687,8 +687,17 @@ public class ClassifyQueryNode implements NodeAction {
                     && fast.slots().get("query") != null && !fast.slots().get("query").isBlank()) {
                 return productSearchShortcut(fast, question);
             }
-            return shortcutResult(fast.intent(), fast.summary(), fast.slots(), fast.panel(), fast.view(),
-                    fast.route(), fast.action());
+            String fastRoute = fast.route() == null ? "" : fast.route();
+            String fastSummary = fast.summary();
+            if ("/stock/replenishment".equals(fastRoute.split("\\?", 2)[0])) {
+                // LOW_STOCK is a real restock question. Do not return only
+                // "Opened replenishment review." while the richer workflow path
+                // returns the same answer with the shared grounded brief.
+                fastRoute = WorkflowRouteRouter.replenishmentRouteFor(question);
+                fastSummary = workflowChatSummary(fastRoute, question);
+            }
+            return shortcutResult(fast.intent(), fastSummary, fast.slots(), fast.panel(), fast.view(),
+                    fastRoute, fast.action());
         }
 
         String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
