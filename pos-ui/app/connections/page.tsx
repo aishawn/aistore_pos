@@ -6,14 +6,29 @@ import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
 import { ShopfrontAiConnectionCard } from "@/components/ShopfrontAiConnectionCard";
 import { useAuth } from "@/lib/auth";
 
+type PosProvider = "shopfront" | "portal";
+
+const PROVIDERS: { id: PosProvider; title: string; body: string }[] = [
+  {
+    id: "shopfront",
+    title: "Shopfront SCA",
+    body: "Guided read-only connection using your Shopfront store subdomain, username and password.",
+  },
+  {
+    id: "portal",
+    title: "Other POS portal",
+    body: "Read-only web sign-in for another store portal. Square, Tyro, Hike, Kounta and Vend do not have a dedicated connector yet.",
+  },
+];
+
 /**
- * Owner-facing home for connecting an existing POS. M1 exposes the existing
- * connector control plane inside an "advanced" section; the guided per-provider
- * flow replaces that section above it in the next slice.
+ * Owner-facing home for connecting an existing POS. Shopfront SCA has a guided
+ * flow; other portals use the existing generic connector.
  */
 export default function ConnectionsPage() {
   const { ready, user, hasPermission } = useAuth();
   const [refreshToken, setRefreshToken] = useState(0);
+  const [provider, setProvider] = useState<PosProvider>("shopfront");
   if (!ready) {
     return <p role="status" className="p-6 text-sm text-[var(--oh-muted)]">Loading connections…</p>;
   }
@@ -28,14 +43,54 @@ export default function ConnectionsPage() {
             Orithos reads the POS you already use. It does not replace its register in AI-only mode. Products, stock, sales
             and costs stay attributed to this connection so you can see where every number came from.
           </p>
-          <p className="mt-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
-            Shopfront SCA has a guided connection below. Other Australian web portals can use the read-only connector in
-            &ldquo;Other POS portals&rdquo; — same encrypted credential storage, scheduled sync, no data sent to the AI model.
-          </p>
         </header>
 
+        <fieldset className="mt-5">
+          <legend className="text-sm font-semibold text-[var(--oh-text)]">Choose your POS</legend>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {PROVIDERS.map((item) => {
+              const selected = provider === item.id;
+              return (
+                <label
+                  key={item.id}
+                  className={`cursor-pointer rounded-xl border p-4 ${selected
+                    ? "border-[var(--oh-primary)] bg-[var(--oh-primary)]/5"
+                    : "border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]"}`}
+                >
+                  <span className="flex items-start gap-3">
+                    <input
+                      type="radio"
+                      name="pos-provider"
+                      className="mt-1"
+                      checked={selected}
+                      onChange={() => setProvider(item.id)}
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold">{item.title}</span>
+                      <span className="mt-1 block text-sm leading-6 text-[var(--oh-text-secondary)]">{item.body}</span>
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
         <div className="mt-5">
-          <ShopfrontAiConnectionCard onChanged={() => setRefreshToken((value) => value + 1)} />
+          {provider === "shopfront" ? (
+            <ShopfrontAiConnectionCard onChanged={() => setRefreshToken((value) => value + 1)} />
+          ) : (
+            <section className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+              <h2 className="text-base font-semibold">Connect another POS portal</h2>
+              <p className="mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
+                Use a read-only username and password for the portal you already use. Credentials are stored encrypted by
+                the connector and are never shown again or sent to the AI model.
+              </p>
+              <div className="mt-4">
+                <ConnectorSourcesPanel canManage={canManage} />
+              </div>
+            </section>
+          )}
         </div>
 
         <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
@@ -48,28 +103,13 @@ export default function ConnectionsPage() {
         </section>
 
         <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
-          <h2 className="text-base font-semibold">Provider connection</h2>
-          <p className="mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
-            Shopfront SCA uses the existing Shopfront crawler sign-in and scheduler. The crawler reads on a schedule and
-            Orithos turns that data into AI facts. Other portal sources can still be configured in the advanced connector
-            section below.
-          </p>
+          <h2 className="text-base font-semibold">How the connection works</h2>
           <ul className="mt-3 space-y-1.5 text-sm text-[var(--oh-text-secondary)]">
             <li>• Use read-only access and the smallest scope that provides products, stock and sales.</li>
             <li>• Credentials are used by the sync worker and never shown again or sent to the AI model.</li>
             <li>• Imported data is marked with its source and is read-only while your existing POS remains the system of record.</li>
           </ul>
         </section>
-
-        <details className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]" open>
-          <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold">
-            Other POS portals
-            <span className="ml-2 text-xs font-normal text-[var(--oh-muted)]">Read-only web sign-in for non-Shopfront systems</span>
-          </summary>
-          <div className="border-t border-[var(--oh-border)] px-3 pb-4 pt-3 sm:px-5">
-            <ConnectorSourcesPanel canManage={canManage} />
-          </div>
-        </details>
       </div>
     </main>
   );
