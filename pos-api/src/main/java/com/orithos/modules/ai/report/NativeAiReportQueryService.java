@@ -82,6 +82,29 @@ public class NativeAiReportQueryService {
                         "report_top_product_margin".equals(intent));
                 return Result.ok(profit.rows(), profit.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
+            if ("report_payment_mix".equals(intent)) {
+                ReportQueryService.PaymentMixResult mix = reportQueryService.paymentMix(
+                        tenant.vendorId(), tenant.requireOutletId(), window.from().toLocalDate(),
+                        window.toExclusive().minusNanos(1).toLocalDate());
+                return Result.ok(mix.rows(), mix.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
+            if ("report_sales_adjustments".equals(intent)) {
+                Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
+                        tenant.requireOutletId(), window.from().toLocalDate(),
+                        window.toExclusive().minusNanos(1).toLocalDate());
+                String status = stringValue(overview.get("reportDataStatus"));
+                if (status == null) status = "incomplete";
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("netSalesInclGst", overview.get("revenue"));
+                row.put("grossSales", overview.get("grossSales"));
+                row.put("refunds", overview.get("refunds"));
+                row.put("refundTransactions", overview.get("refundTransactions"));
+                row.put("discount", overview.get("discount"));
+                row.put("transactions", overview.get("transactions"));
+                row.put("reportDataStatus", "unavailable".equals(status) ? "unavailable" : "available");
+                return Result.ok(List.of(row), stringValue(overview.get("dataAsOf")),
+                        stringValue(overview.get("dataSource")));
+            }
             if ("report_aov".equals(intent)) {
                 Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
                         tenant.requireOutletId(), window.from().toLocalDate(),

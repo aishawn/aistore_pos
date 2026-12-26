@@ -583,6 +583,8 @@ public class ClassifyQueryNode implements NodeAction {
                 || "report_top_product_revenue".equals(reportIntent)
                 || "report_top_product_profit".equals(reportIntent)
                 || "report_top_product_margin".equals(reportIntent)
+                || "report_sales_adjustments".equals(reportIntent)
+                || "report_payment_mix".equals(reportIntent)
                 || "report_dead_stock".equals(reportIntent)) {
             log.info("Report fast-path intent={} (skipped classify LLM)", reportIntent);
             String summary = switch (reportIntent) {
@@ -596,6 +598,10 @@ public class ClassifyQueryNode implements NodeAction {
                         ? "正在查询商品毛利额排名。" : "Checking product gross-profit ranking.";
                 case "report_top_product_margin" -> isChinese(question)
                         ? "正在查询商品毛利率排名。" : "Checking product gross-margin ranking.";
+                case "report_sales_adjustments" -> isChinese(question)
+                        ? "正在查询退款和折扣汇总。" : "Checking refunds and discounts.";
+                case "report_payment_mix" -> isChinese(question)
+                        ? "正在查询支付方式汇总。" : "Checking payment-method totals.";
                 case "report_dead_stock" -> isChinese(question) ? "正在查询滞销商品。" : "Opening the dead-stock report.";
                 default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
             };

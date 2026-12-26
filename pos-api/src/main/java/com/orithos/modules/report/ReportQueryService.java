@@ -658,6 +658,58 @@ public class ReportQueryService {
         return null;
     }
 
+    public record PaymentMixResult(List<Map<String, Object>> rows, BigDecimal total, String dataAsOf, long paymentRows) {}
+
+    /**
+     * Signed completed tender amounts by payment method for reportable sales.
+     * A split-paid sale can contribute to several methods; refunds are negative
+     * payment rows. Amounts are the applied sale tender amount and exclude
+     * cash-out and change. Shopfront-imported rows may have no payment-method
+     * id, so the recorded subtype is the explicit fallback.
+     */
+    public PaymentMixResult paymentMix(long vendorId, long outletId, LocalDate from, LocalDate to) {
+        requireReportOutlet(vendorId, outletId);
+        String timezone = timezoneFor(vendorId);
+        List<Map<String, Object>> raw = jdbc.queryForList("""
+                SELECT COALESCE(NULLIF(BTRIM(pm.name), ''), NULLIF(BTRIM(sp.subtype), ''), 'Unknown') AS payment_method,
+                       COALESCE(SUM(sp.amount), 0) AS amount,
+                       COUNT(*) AS payment_rows,
+                       COUNT(DISTINCT sp.sale_id) AS sale_count,
+                       MAX(s.updated_at) AS data_as_of
+                FROM sale_payment sp
+                JOIN sale s ON s.id = sp.sale_id AND s.outlet_id = sp.outlet_id
+                LEFT JOIN payment_method pm ON pm.id = sp.payment_method_id AND pm.outlet_id = sp.outlet_id
+                WHERE s.outlet_id = ?
+                  AND """ + REPORTABLE_SALE_STATUS_SQL + """
+                  AND UPPER(COALESCE(sp.status, 'COMPLETED')) = 'COMPLETED'
+                  AND COALESCE(s.business_date, DATE(s.local_sold_at),
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) >= CAST(? AS DATE)
+                  AND COALESCE(s.business_date, DATE(s.local_sold_at),
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= CAST(? AS DATE)
+                GROUP BY 1
+                ORDER BY amount DESC, payment_method
+                """, outletId, timezone, sqlDate(from), timezone, sqlDate(to));
+        BigDecimal total = BigDecimal.ZERO;
+        long paymentRows = 0;
+        Instant latest = null;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map<String, Object> rawRow : raw) {
+            BigDecimal amount = toDecimal(rawRow.get("amount")).setScale(2, RoundingMode.HALF_UP);
+            total = total.add(amount);
+            paymentRows += toDecimal(rawRow.get("payment_rows")).longValue();
+            Instant rowAsOf = instantValue(rawRow.get("data_as_of"));
+            if (rowAsOf != null && (latest == null || rowAsOf.isAfter(latest))) latest = rowAsOf;
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("payment_method", rawRow.get("payment_method"));
+            row.put("amount", amount);
+            row.put("payment_rows", toDecimal(rawRow.get("payment_rows")).longValue());
+            row.put("sale_count", toDecimal(rawRow.get("sale_count")).longValue());
+            rows.add(row);
+        }
+        return new PaymentMixResult(rows, total.setScale(2, RoundingMode.HALF_UP),
+                latest == null ? null : latest.toString(), paymentRows);
+    }
+
     private List<Map<String, Object>> nativeSalesByDay(long vendorId, long outletId, LocalDate from, LocalDate to) {
         String timezone = timezoneFor(vendorId);
         return jdbc.queryForList("""

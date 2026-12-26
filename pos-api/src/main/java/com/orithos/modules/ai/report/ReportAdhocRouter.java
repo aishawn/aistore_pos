@@ -139,6 +139,15 @@ public final class ReportAdhocRouter {
                     + "|.*\\b(?:highest|best|top|most)\\s+(?:gross\\s+|profit\\s+)?margin\\b.*"
                     + "|.*\\b(?:gross\\s+|profit\\s+)?margin\\b.*\\b(?:highest|best|top|ranking)\\b.*"
     );
+    private static final Pattern SALES_ADJUSTMENTS = Pattern.compile(
+            "(?is).*(?:退款|退货|折扣|优惠|refund|discount).*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|情况|amount|total|count|how\\s+much|how\\s+many|report).*"
+                    + "|.*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|how\\s+much|how\\s+many|total).*(?:退款|折扣|优惠|refund|discount).*"
+    );
+    private static final Pattern PAYMENT_MIX = Pattern.compile(
+            "(?is).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?).*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total|by).*"
+                    + "|.*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?).*"
+                    + "|.*\\b(?:by|across)\\s+(?:payment\\s+methods?|tender\\s+types?)\\b.*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -238,7 +247,8 @@ public final class ReportAdhocRouter {
             return false;
         }
         String q = question.toLowerCase(Locale.ROOT);
-        if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()) {
+        if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()
+                || SALES_ADJUSTMENTS.matcher(q).matches() || PAYMENT_MIX.matcher(q).matches()) {
             return false;
         }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
@@ -329,6 +339,16 @@ public final class ReportAdhocRouter {
             return intent;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        if (PAYMENT_MIX.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)
+                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+            return "report_payment_mix";
+        }
+        if (SALES_ADJUSTMENTS.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)
+                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+            return "report_sales_adjustments";
+        }
         if ((PRODUCT_MARGIN_RANKING.matcher(q).matches() || PRODUCT_PROFIT_RANKING.matcher(q).matches())
                 && canOverride(intent) && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
             return PRODUCT_MARGIN_RANKING.matcher(q).matches()

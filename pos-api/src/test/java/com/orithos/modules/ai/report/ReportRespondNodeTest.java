@@ -962,6 +962,48 @@ class ReportRespondNodeTest {
         assertFalse(answer.contains("覆盖完整"));
     }
 
+    @Test
+    void refundsAndDiscountsAreDisclosedAsSalesAdjustmentsNotNetProfit() {
+        OverAllState state = state("", List.of(Map.of(
+                "netSalesInclGst", BigDecimal.valueOf(500), "grossSales", BigDecimal.valueOf(550),
+                "refunds", BigDecimal.valueOf(50), "refundTransactions", 2,
+                "discount", BigDecimal.valueOf(20), "transactions", 18)),
+                "2026-12-18", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales_adjustments"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天退款和折扣多少？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("销售调整汇总"));
+        assertTrue(answer.contains("净销售额（含 GST、退款后）AUD 500.00"));
+        assertTrue(answer.contains("退款 AUD 50.00（2 笔）"));
+        assertTrue(answer.contains("折扣 AUD 20.00"));
+        assertTrue(answer.contains("不是优惠券/促销归因"));
+        assertFalse(answer.contains("净利润为"));
+    }
+
+    @Test
+    void paymentMixNamesTheSplitLimitsAndDoesNotCallPaymentRowsTransactions() {
+        OverAllState state = state("", List.of(
+                Map.of("payment_method", "Cash", "amount", BigDecimal.valueOf(80),
+                        "payment_rows", 2, "sale_count", 2),
+                Map.of("payment_method", "EFTPOS", "amount", BigDecimal.valueOf(20),
+                        "payment_rows", 1, "sale_count", 1)),
+                "2026-12-18", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_payment_mix"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天按支付方式的营业额是多少？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("按支付方式的已记录成交金额"));
+        assertTrue(answer.contains("1. Cash：AUD 80.00（占比 80.0%）"));
+        assertTrue(answer.contains("2. EFTPOS：AUD 20.00（占比 20.0%）"));
+        assertTrue(answer.contains("合计 AUD 100.00"));
+        assertTrue(answer.contains("一单可拆分多种支付"));
+        assertTrue(answer.contains("不是银行结算金额或支付手续费"));
+        assertFalse(answer.contains("销售交易 3 笔"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

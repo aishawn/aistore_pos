@@ -614,3 +614,28 @@ unsupported. It implements the first phased slice from
 
 Verification for this slice: **324 suites / 2000 tests / 0 failures / 0 errors /
 4 skipped**; frontend `tsc --noEmit` passed.
+
+## P2 first slice — refunds/discounts and payment method mix (2026-12-26)
+
+- `report_sales_adjustments` uses the same `nativeOverview` ledger source and
+  returns period net sales including GST after refunds, gross sales before
+  refunds, refund amount and refund transaction count, recorded discount total
+  and sale transaction count. It discloses that refunds are already negative
+  sales and discounts are recorded totals, not promotion attribution or net
+  profit.
+- `report_payment_mix` reads completed `sale_payment` rows for reportable
+  sales, sums signed tender amounts by configured payment-method name or the
+  imported subtype fallback, and returns each method's share. It discloses that
+  a sale can split across methods, so payment rows/linked sales are not
+  transaction counts; cash-out and change are excluded and it is not a bank
+  settlement or fee total.
+- Both are registered capabilities (`agentExposed`), carry the standard
+  period/evidence contract, and deterministic routing only fires when a period
+  is present. Missing-period questions still go through the planner
+  clarification instead of silently defaulting to today.
+- Added focused SQL/arithmetic tests for payment sign/fallback/totals and
+  renderer tests for adjustment and payment wording, plus router coverage for
+  natural Chinese/English phrasings and missing-period clarification.
+
+Verification for this slice: **325 suites / 2004 tests / 0 failures / 0 errors /
+4 skipped**.

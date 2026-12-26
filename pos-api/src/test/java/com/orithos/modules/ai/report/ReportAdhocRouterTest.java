@@ -240,6 +240,24 @@ class ReportAdhocRouterTest {
     }
 
     @Test
+    void refundsDiscountsAndPaymentMixHaveExplicitNativeReportRoutes() {
+        assertEquals("report_sales_adjustments",
+                ReportAdhocRouter.maybeOverride("昨天退款多少？", "unknown"));
+        assertEquals("report_sales_adjustments",
+                ReportAdhocRouter.maybeOverride("昨天的退款金额和折扣总额是多少？", "unknown"));
+        assertEquals("report_sales_adjustments",
+                ReportAdhocRouter.maybeOverride("How much was refunded yesterday?", "unknown"));
+        assertEquals("report_payment_mix",
+                ReportAdhocRouter.maybeOverride("昨天按支付方式看营业额", "unknown"));
+        assertEquals("report_payment_mix",
+                ReportAdhocRouter.maybeOverride("Yesterday's payment method breakdown", "unknown"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天退款多少？"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天按支付方式看营业额"));
+        assertNull(ReportAdhocRouter.maybeOverride("退款多少？", null));
+        assertNull(ReportAdhocRouter.maybeOverride("按支付方式看营业额", null));
+    }
+
+    @Test
     void mixedUnitAndCategoryChoiceComparisonsAreClarifiedInsteadOfGuessed() {
         for (String question : new String[]{
                 "昨天销量和营业额哪个更高？",

@@ -56,6 +56,8 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
               用户指定前 N 名数量时不要猜，按规则说明不支持自定义数量）。
             - 商品毛利额最高/最赚钱 → report_top_product_profit；商品毛利率最高 → report_top_product_margin。
               两者不是全店毛利，不是营业额或销量；未说时间时可直接 query，系统默认最近 7 个完整营业日并会在答案中说明。
+            - 退款金额/退款笔数/折扣金额 → report_sales_adjustments；按支付方式/付款方式的金额或占比 → report_payment_mix。
+              这两个都是期间报表，缺少时间时应 clarify(time)；不要用 report_sales 代替支付方式拆分。
             - 品类销售额排行、员工/供应商/品牌/客户排行、预测、原因分析等没有在上方注册 → unsupported。
             - “按销售额排前五的商品”如果没有说任何时间段 → clarify，missing=time。
 

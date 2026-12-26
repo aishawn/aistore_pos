@@ -130,6 +130,16 @@ public class CapabilityRegistry {
                         "不是销售额、客单价、购买人数或任何排行。",
                         Set.of("from", "to", "category", "query"), Set.of(), null, true, true),
                 new CapabilityDefinition(
+                        "report_sales_adjustments", "退款与折扣",
+                        "按期间汇总退款金额/笔数、折扣金额、净销售额（含 GST、退款后）。",
+                        "不是退款原因、支付方式拆分、商品退货明细、促销归因或净利润。",
+                        Set.of("from", "to"), Set.of(), null, true, true),
+                new CapabilityDefinition(
+                        "report_payment_mix", "支付方式汇总",
+                        "按期间和支付方式汇总已记录成交金额（含退款负数、不含找零或现金取现）。",
+                        "不是交易笔数、银行结算、支付手续费或净利润。",
+                        Set.of("from", "to"), Set.of(), null, true, true),
+                new CapabilityDefinition(
                         "report_aov", "平均客单价",
                         "按期间计算平均客单价和销售交易笔数；how many transactions/orders/tickets 也问交易笔数。",
                         "不是销售额、销量或排行。",

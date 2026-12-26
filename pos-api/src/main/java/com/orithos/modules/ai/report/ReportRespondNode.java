@@ -134,6 +134,12 @@ public class ReportRespondNode implements NodeAction {
                 case "report_top_product_profit", "report_top_product_margin" -> chinese
                         ? "所选期间没有可排名的商品毛利数据。"
                         : "No product gross-profit data was available to rank for that period.";
+                case "report_sales_adjustments" -> chinese
+                        ? "所选期间没有已报告的退款或折扣销售调整。"
+                        : "No reported refund or discount adjustments were found for that period.";
+                case "report_payment_mix" -> chinese
+                        ? "所选期间没有已完成的支付记录可汇总。"
+                        : "No completed payment records were available to summarise for that period.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -164,9 +170,56 @@ public class ReportRespondNode implements NodeAction {
                     formatProductProfit(rows, from, to, chinese, question, false);
             case "report_top_product_margin" ->
                     formatProductProfit(rows, from, to, chinese, question, true);
+            case "report_sales_adjustments" -> formatSalesAdjustments(rows.get(0), from, to, chinese);
+            case "report_payment_mix" -> formatPaymentMix(rows, from, to, chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
+    }
+
+    private String formatSalesAdjustments(Map<String, Object> row, String from, String to, boolean chinese) {
+        BigDecimal netSales = ReportQueryService.toDecimal(row.get("netSalesInclGst"));
+        BigDecimal grossSales = ReportQueryService.toDecimal(row.get("grossSales"));
+        BigDecimal refunds = ReportQueryService.toDecimal(row.get("refunds"));
+        BigDecimal discounts = ReportQueryService.toDecimal(row.get("discount"));
+        long refundCount = ReportQueryService.toDecimal(row.get("refundTransactions")).longValue();
+        long transactions = ReportQueryService.toDecimal(row.get("transactions")).longValue();
+        if (chinese) {
+            return rangeText(from, to, true) + "销售调整汇总：净销售额（含 GST、退款后）AUD " + money(netSales)
+                    + "；退款前销售额 AUD " + money(grossSales) + "；退款 AUD " + money(refunds)
+                    + "（" + refundCount + " 笔）；折扣 AUD " + money(discounts)
+                    + "；销售交易 " + transactions + " 笔。退款已按负向销售从净额冲回。"
+                    + "折扣是销售记录中的折扣总额，不是优惠券/促销归因。数据来源：Orithos POS 已报告销售账本。";
+        }
+        return "Sales adjustments for " + rangeText(from, to) + ": net sales including GST after refunds AUD "
+                + money(netSales) + "; gross sales before refunds AUD " + money(grossSales) + "; refunds AUD "
+                + money(refunds) + " across " + refundCount + " transactions; discounts AUD " + money(discounts)
+                + "; " + transactions + " sale transactions. Refunds are already included as negative sales in net sales. "
+                + "Discounts are the recorded sale discount total, not promotion attribution. Source: reported Orithos POS sales ledger.";
+    }
+
+    private String formatPaymentMix(List<Map<String, Object>> rows, String from, String to, boolean chinese) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (Map<String, Object> row : rows) total = total.add(ReportQueryService.toDecimal(row.get("amount")));
+        StringBuilder answer = new StringBuilder(chinese
+                ? rangeText(from, to, true) + "按支付方式的已记录成交金额（含退款负数）："
+                : "Recorded sale tender amounts by payment method for " + rangeText(from, to) + " (refunds negative):");
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            BigDecimal amount = ReportQueryService.toDecimal(row.get("amount"));
+            String share = total.signum() == 0 ? "—"
+                    : amount.multiply(new BigDecimal("100")).divide(total, 1, RoundingMode.HALF_UP).toPlainString() + "%";
+            answer.append("\n").append(i + 1).append(". ")
+                    .append(String.valueOf(row.getOrDefault("payment_method", "Unknown")))
+                    .append(chinese ? "：AUD " : ": AUD ").append(money(amount))
+                    .append(chinese ? "（占比 " : " (").append(share).append(chinese ? "）" : " share)");
+        }
+        answer.append(chinese
+                ? "\n合计 AUD " + money(total) + "。一单可拆分多种支付，因此支付笔数或涉及订单数不等于销售交易数；"
+                    + "金额不含现金取现和找零，不是银行结算金额或支付手续费。数据来源：Orithos POS 已完成支付记录。"
+                : "\nTotal AUD " + money(total) + ". A sale can be split across payment methods, so payment rows or linked sales are not transaction counts; "
+                    + "cash-out and change are excluded, and this is not a bank settlement or fee total. Source: completed Orithos POS payment records.");
+        return answer.toString();
     }
 
     private String formatStockSummary(Map<String, Object> row, boolean chinese) {
