@@ -30,7 +30,7 @@ class OwnerFirstLookServiceTest {
     @Test
     void waitUsesTheMeasuredBackfillWindowAndNeverInventsOnePastIt() {
         OwnerFirstLookService.WaitInfo initial = OwnerFirstLookService.estimateWait(NOW, Map.of(
-                "stage", "backfilling", "backfillStartedAt", NOW,
+                "stage", "backfilling", "pendingKind", "INITIAL_SALES", "backfillStartedAt", NOW,
                 "salesCoverageDays", 1, "targetCoverageDays", 90));
         assertTrue(initial.active());
         assertEquals(6, initial.minutesMin());
@@ -39,7 +39,8 @@ class OwnerFirstLookServiceTest {
         assertEquals(NOW.plusSeconds(480), initial.latestReadyAt());
 
         OwnerFirstLookService.WaitInfo underway = OwnerFirstLookService.estimateWait(NOW, Map.of(
-                "stage", "backfilling", "backfillStartedAt", NOW.minus(Duration.ofMinutes(1)),
+                "stage", "backfilling", "pendingKind", "INITIAL_SALES",
+                "backfillStartedAt", NOW.minus(Duration.ofMinutes(1)),
                 "salesCoverageDays", 1, "targetCoverageDays", 90));
         assertEquals(5, underway.minutesMin());
         assertEquals(7, underway.minutesMax());
@@ -51,11 +52,39 @@ class OwnerFirstLookServiceTest {
         assertEquals(10, retry.minutesMax());
 
         OwnerFirstLookService.WaitInfo stalled = OwnerFirstLookService.estimateWait(NOW, Map.of(
-                "stage", "backfilling", "backfillStartedAt", NOW.minus(Duration.ofMinutes(9)),
+                "stage", "backfilling", "pendingKind", "INITIAL_SALES",
+                "backfillStartedAt", NOW.minus(Duration.ofMinutes(9)),
                 "salesCoverageDays", 1, "targetCoverageDays", 90));
         assertTrue(stalled.active());
         assertNull(stalled.minutesMin());
         assertNull(stalled.minutesMax());
+    }
+
+    @Test
+    void queuedBackfillUsesTheObservedSnapshotToFullWindowInsteadOfCountingDownToZero() {
+        // Snapshot imported but scheduler has not created INITIAL_SALES yet.
+        OwnerFirstLookService.WaitInfo queued = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "backfilling", "pendingKind", "", "backfillStartedAt", NOW,
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        assertEquals(12, queued.minutesMin());
+        assertEquals(16, queued.minutesMax());
+        assertEquals(NOW.plusSeconds(720), queued.earliestReadyAt());
+        assertEquals(NOW.plusSeconds(960), queued.latestReadyAt());
+
+        // After six minutes of queueing it still leaves a realistic window.
+        OwnerFirstLookService.WaitInfo waitingLonger = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "backfilling", "pendingKind", "", "backfillStartedAt", NOW.minus(Duration.ofMinutes(6)),
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        assertEquals(6, waitingLonger.minutesMin());
+        assertEquals(10, waitingLonger.minutesMax());
+
+        // Once the managed run exists, use its actual start and measured duration.
+        OwnerFirstLookService.WaitInfo running = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "backfilling", "pendingKind", "INITIAL_SALES",
+                "backfillStartedAt", NOW.minus(Duration.ofMinutes(1)),
+                "salesCoverageDays", 1, "targetCoverageDays", 90));
+        assertEquals(5, running.minutesMin());
+        assertEquals(7, running.minutesMax());
     }
 
     @Test
@@ -97,7 +126,7 @@ class OwnerFirstLookServiceTest {
         Map<String, Object> readinessView = new LinkedHashMap<>();
         readinessView.put("sales", Map.of("lastBusinessDate", day, "coverageDays", 1));
         readinessView.put("pricingCoverage", Map.of("mapped", 10, "costed", 0));
-        readinessView.put("sync", Map.of("stage", "backfilling",
+        readinessView.put("sync", Map.of("stage", "backfilling", "pendingKind", "INITIAL_SALES",
                 "backfillStartedAt", NOW.minus(Duration.ofMinutes(1)),
                 "salesCoverageDays", 1, "targetCoverageDays", 90));
         when(readiness.readiness(4L, 9L, 12L)).thenReturn(readinessView);

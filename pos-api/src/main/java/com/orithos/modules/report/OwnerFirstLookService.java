@@ -28,12 +28,18 @@ import java.util.Map;
 @Service
 public class OwnerFirstLookService {
     /*
-     * Two real SCA initial backfills took 317s and 341s (2026-12-26). The
-     * forecast is intentionally a labelled window rather than false precision:
-     * normal 5.5-8 minute backfill from the managed run's start timestamp.
+     * Two real SCA initial backfills took 317s and 341s (2026-12-26), so once
+     * the INITIAL_SALES managed run exists its measured window is 330-480s.
+     * Before that run is created, the shared Spring scheduler can queue the
+     * work behind other jobs (the live run observed a 372s start delay).
+     * From the first snapshot completing to the full trial actually starting,
+     * the two observed live runs took about 12-16 minutes including queueing
+     * and the backfill. Both windows are deliberately labelled estimates.
      */
     static final long EXPECTED_BACKFILL_SECONDS = 330L;
     static final long UPPER_BACKFILL_SECONDS = 480L;
+    static final long EXPECTED_SNAPSHOT_TO_FULL_SECONDS = 720L;
+    static final long UPPER_SNAPSHOT_TO_FULL_SECONDS = 960L;
 
     private final JdbcTemplate jdbc;
     private final ConnectorReadinessService readiness;
@@ -129,12 +135,23 @@ public class OwnerFirstLookService {
         if ("backfilling".equals(stage)) {
             Instant started = instant(sync.get("backfillStartedAt"));
             if (started == null) started = now;
-            return estimateWindow(now, stage, started, coverage, target);
+            if ("INITIAL_SALES".equals(String.valueOf(sync.getOrDefault("pendingKind", "")))) {
+                // The managed backfill really exists. Use its own start and the
+                // measured 5.5-8 minute duration.
+                return estimateWindow(now, stage, started, coverage, target,
+                        EXPECTED_BACKFILL_SECONDS, UPPER_BACKFILL_SECONDS);
+            }
+            // Snapshot is imported but the INITIAL_SALES run is only scheduled.
+            // Do not count down to zero and then reset when the shared scheduler
+            // picks the work up. Use the observed first-snapshot-to-full window.
+            return estimateWindow(now, stage, started, coverage, target,
+                    EXPECTED_SNAPSHOT_TO_FULL_SECONDS, UPPER_SNAPSHOT_TO_FULL_SECONDS);
         }
         if ("retrying".equals(stage)) {
             Instant next = instant(sync.get("nextRunAt"));
             Instant start = next != null && next.isAfter(now) ? next : now;
-            WaitInfo window = estimateWindow(now, stage, start, coverage, target);
+            WaitInfo window = estimateWindow(now, stage, start, coverage, target,
+                    EXPECTED_BACKFILL_SECONDS, UPPER_BACKFILL_SECONDS);
             return new WaitInfo(true, stage, window.minutesMin(), window.minutesMax(),
                     window.earliestReadyAt(), window.latestReadyAt(), coverage, target);
         }
@@ -142,9 +159,10 @@ public class OwnerFirstLookService {
     }
 
     private static WaitInfo estimateWindow(Instant now, String stage, Instant startedAt,
-                                           long coverage, long target) {
-        Instant earliest = startedAt.plusSeconds(EXPECTED_BACKFILL_SECONDS);
-        Instant latest = startedAt.plusSeconds(UPPER_BACKFILL_SECONDS);
+                                           long coverage, long target,
+                                           long expectedSeconds, long upperSeconds) {
+        Instant earliest = startedAt.plusSeconds(expectedSeconds);
+        Instant latest = startedAt.plusSeconds(upperSeconds);
         if (!latest.isAfter(now)) {
             // Past the measured duration and still running: do not keep telling
             // the owner "one more minute" indefinitely.
