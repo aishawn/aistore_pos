@@ -146,6 +146,15 @@ class AssistantFastPathRouterTest {
         }
     }
 
+    @Test
+    void totalQuantityFastPathRequiresADateInsteadOfSilentlyUsingToday() {
+        AssistantFastPathRouter.Match bare = AssistantFastPathRouter.maybeMatch("卖了多少件商品？");
+        assertTrue(bare == null || !"report_qty".equals(bare.intent()));
+        AssistantFastPathRouter.Match dated = AssistantFastPathRouter.maybeMatch("昨天卖了多少件商品？");
+        assertNotNull(dated);
+        assertEquals("report_qty", dated.intent());
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "昨天销售额如何？",
