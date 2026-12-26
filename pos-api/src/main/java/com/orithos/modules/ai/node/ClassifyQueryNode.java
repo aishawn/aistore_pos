@@ -754,6 +754,10 @@ public class ClassifyQueryNode implements NodeAction {
                         result.intent(), agentOutcome.status(),
                         agentOutcome.intent().isBlank() ? "-" : agentOutcome.intent(),
                         agentOutcome.reasonCode().isBlank() ? "-" : agentOutcome.reasonCode());
+            } else if (ReportAdhocRouter.mentionsDailySalesWording(question)
+                    && hasSalesScopeSlot(agentOutcome.slots())) {
+                log.info("Scoped daily-sales planner result refused before it can substitute a different ranking");
+                return scopedDailySalesRefusal(question, agentOutcome.slots());
             } else if (agentResult != null) {
                 return agentResult;
             }
@@ -813,20 +817,8 @@ public class ClassifyQueryNode implements NodeAction {
             slots = new HashMap<>(slots);
             slots.keySet().removeAll(List.of("route", "view", "panel", "action", "entity", "op"));
         }
-        boolean scopedDailySales = ReportAdhocRouter.mentionsDailySalesWording(question)
-                && (slots.get("category") != null && !slots.get("category").isBlank()
-                || slots.get("product_id") != null && !slots.get("product_id").isBlank()
-                || slots.get("product_name") != null && !slots.get("product_name").isBlank());
-        if (scopedDailySales) {
-            boolean zh = isChinese(question);
-            Map<String, Object> refused = shortcutResult("qa",
-                    zh ? "目前按日销售只支持全店合计，不支持按品类、品牌或商品筛选的逐日销售。可以问“上周每天全店营业额”，或问该品类/商品的期间销售总额。"
-                            : "Daily sales currently support the whole-store total only, not a category, brand or product filter. Ask for whole-store daily sales, or for that category/product's period total.",
-                    slots, "", "", "", "");
-            refused.put("fast_path_id", "unsupported_daily_sales_filtered");
-            refused.put("route_source", "deterministic");
-            refused.put("llm_fallback", false);
-            return refused;
+        if (ReportAdhocRouter.mentionsDailySalesWording(question) && hasSalesScopeSlot(slots)) {
+            return scopedDailySalesRefusal(question, slots);
         }
         if (Set.of("report_sales_adjustments", "report_payment_mix", "report_register_closures",
                 "report_purchase_summary", "report_sales_by_day").contains(intent)
@@ -1473,6 +1465,24 @@ public class ClassifyQueryNode implements NodeAction {
         result.put("fast_path_id", "restricted_request");
         result.put("route_source", "deterministic");
         return result;
+    }
+
+    private static boolean hasSalesScopeSlot(Map<String, String> slots) {
+        return slots != null && (slots.get("category") != null && !slots.get("category").isBlank()
+                || slots.get("product_id") != null && !slots.get("product_id").isBlank()
+                || slots.get("product_name") != null && !slots.get("product_name").isBlank());
+    }
+
+    private Map<String, Object> scopedDailySalesRefusal(String question, Map<String, String> slots) {
+        boolean zh = isChinese(question);
+        Map<String, Object> refused = shortcutResult("qa",
+                zh ? "目前按日销售只支持全店合计，不支持按品类、品牌或商品筛选的逐日销售。可以问“上周每天全店营业额”，或问该品类/商品的期间销售总额。"
+                        : "Daily sales currently support the whole-store total only, not a category, brand or product filter. Ask for whole-store daily sales, or for that category/product's period total.",
+                slots, "", "", "", "");
+        refused.put("fast_path_id", "unsupported_daily_sales_filtered");
+        refused.put("route_source", "deterministic");
+        refused.put("llm_fallback", false);
+        return refused;
     }
 
     private Map<String, Object> customerInsightUnavailable(
