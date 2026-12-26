@@ -125,6 +125,7 @@ public class PosAssistantGraphService {
             initialState.put("outlet_ids", tenant.outletIds() == null ? List.of() : tenant.outletIds());
             initialState.put("can_report_query", tenant.canQueryReport());
             initialState.put("can_report_cost", tenant.canQueryCost());
+            initialState.put("can_view_customers", tenant.canViewCustomers());
         }
 
         AssistantResponseLanguage.bind(responseLanguage);

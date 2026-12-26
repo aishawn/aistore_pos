@@ -112,6 +112,7 @@ public class PosAssistantGraphConfig {
             strategies.put("outlet_ids", new ReplaceStrategy());
             strategies.put("can_report_query", new ReplaceStrategy());
             strategies.put("can_report_cost", new ReplaceStrategy());
+            strategies.put("can_view_customers", new ReplaceStrategy());
             strategies.put("sql", new ReplaceStrategy());
             strategies.put("sql_raw", new ReplaceStrategy());
             strategies.put("sql_path", new ReplaceStrategy());

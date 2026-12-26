@@ -779,11 +779,17 @@ Web UI returns:
 - The capability requires customer-view permission and returns
   `NO_CUSTOMER_PERMISSION` otherwise; it does not return contact details.
   Individual balances stay in the existing authorised directory workflow.
+- The first Web deploy showed that permission was present during
+  classification (the directory already worked) but lost when the graph
+  rebuilt its TenantContext for report execution, causing a false
+  `NO_CUSTOMER_PERMISSION`. `can_view_customers` is now copied through the
+  graph state and mapped to the existing customer-view authority; the
+  aggregate only runs when that authority survived both gates.
 - The deterministic route runs after the existing explicit owing count/list
   directory queries (so those remain unchanged) but before the broad
   linked-customer analytics refusal. Tests cover scope/parser wording, SQL
   aggregate and permission boundary, renderer caveat and Chinese/English
   routing.
 
-Verification for these P3 slices: **330 suites / 2015 tests / 0 failures /
+Verification for these P3 slices: **331 suites / 2016 tests / 0 failures /
 0 errors / 4 skipped**.

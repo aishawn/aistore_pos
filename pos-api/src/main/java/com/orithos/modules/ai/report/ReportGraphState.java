@@ -32,12 +32,16 @@ final class ReportGraphState {
         }
         boolean can = Boolean.TRUE.equals(state.value("can_report_query").orElse(false));
         boolean cost = Boolean.TRUE.equals(state.value("can_report_cost").orElse(false));
+        boolean customers = Boolean.TRUE.equals(state.value("can_view_customers").orElse(false));
         Set<String> auths = new LinkedHashSet<>();
         if (can) {
             auths.add(TenantContext.PERM_QUERY);
         }
         if (cost) {
             auths.add(TenantContext.PERM_COST);
+        }
+        if (customers) {
+            auths.add(TenantContext.PERM_CUSTOMERS_VIEW);
         }
         return new TenantContext(vendor, user, outlet, List.copyOf(ids), Set.copyOf(auths));
     }
