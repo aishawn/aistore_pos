@@ -2,6 +2,7 @@ package com.orithos.modules.ai.answer;
 
 import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
 import com.orithos.modules.ai.forecast.StoreSalesForecastService;
+import com.orithos.modules.ai.forecast.SkuDemandShadowService;
 import com.orithos.modules.ai.agent.CapabilityRegistry;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -44,8 +46,9 @@ class DirectAnswerServiceTest {
     private final StoreSalesForecastService forecasts = mock(StoreSalesForecastService.class);
     private final NativeAiReportQueryService reports = mock(NativeAiReportQueryService.class);
     private final CompetitorPriceMapper competitorPrices = mock(CompetitorPriceMapper.class);
+    private final SkuDemandShadowService skuShadow = mock(SkuDemandShadowService.class);
     private final DirectAnswerService service = new DirectAnswerService(forecasts, reports, competitorPrices,
-            new CapabilityDirectoryService(new CapabilityRegistry()));
+            new CapabilityDirectoryService(new CapabilityRegistry()), skuShadow);
 
     @AfterEach
     void clearSecurity() {
@@ -192,5 +195,43 @@ class DirectAnswerServiceTest {
         assertEquals("Peroni", DirectAnswerService.productQuery("Peroni 的竞品价是多少？", true));
         assertEquals("PURA FULL CREAM 2L", DirectAnswerService.productQuery("What is the competitor price for \"PURA FULL CREAM 2L\"?", false));
         assertEquals(null, DirectAnswerService.productQuery("竞品的定价情况怎么样？", true));
+    }
+
+    @Test
+    void adminForecastReadinessShowsUnscoredShadowEvidenceAndGateRemainsClosed() {
+        Instant generated = Instant.parse("2026-12-25T13:12:29Z");
+        var latest = new SkuDemandShadowService.RunScore(UUID.randomUUID(), OUTLET, LocalDate.parse("2026-12-25"),
+                7, "PENDING_ACTUAL", generated, 2145, 2144, "per_product_selected", "8",
+                null, null, null, null, null, null);
+        var earliest = new SkuDemandShadowService.RunScore(UUID.randomUUID(), OUTLET, LocalDate.parse("2026-12-22"),
+                7, "PENDING_ACTUAL", generated, 2137, 2136, "per_product_selected", "8",
+                null, null, null, null, null, null);
+        when(skuShadow.report(any(TenantContext.class), anyInt())).thenReturn(new SkuDemandShadowService.Report(
+                "pooled_sku_residual_lgb_v2", "sku-residual-lgb-v2.0", List.of(latest, earliest), List.of()));
+
+        DirectAnswerService.Answer answer = service.tryAnswer("SKU预测准备好了吗？", TENANT).orElseThrow();
+
+        assertEquals("forecast_readiness", answer.intent());
+        assertEquals("forecast_readiness", answer.fastPathId());
+        assertTrue(answer.answer().contains("已评分 0 个、待实际值 2 个"));
+        assertTrue(answer.answer().contains("没有已评分运行"));
+        assertTrue(answer.answer().contains("生产门禁未通过"));
+        assertTrue(answer.answer().contains("最早一批影子窗口到 2026-12-29 结束"));
+        assertTrue(answer.answer().contains("不会把影子预测写入补货"));
+    }
+
+    @Test
+    void nonAdminReadinessDoesNotReadShadowDetailsAndOrdinarySkuForecastStaysUnavailable() {
+        TenantContext reportOnly = new TenantContext(VENDOR, 99L, OUTLET, List.of(OUTLET),
+                Set.of("perm:ai.report.query"));
+        DirectAnswerService.Answer answer = service.tryAnswer("为什么SKU预测还没开放？", reportOnly).orElseThrow();
+        assertEquals("forecast_readiness", answer.fastPathId());
+        assertTrue(answer.answer().contains("只有管理员能查看影子回测状态"));
+        verify(skuShadow, never()).report(any(TenantContext.class), anyInt());
+
+        DirectAnswerService.Answer skuForecast = service.tryAnswer("明天SKU销量预测怎么样？", TENANT).orElseThrow();
+        assertEquals("forecast_sku_unavailable", skuForecast.fastPathId());
+        assertEquals("unavailable", skuForecast.dataStatus());
+        verify(skuShadow, never()).report(any(TenantContext.class), anyInt());
     }
 }

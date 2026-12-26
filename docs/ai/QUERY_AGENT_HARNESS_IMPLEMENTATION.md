@@ -852,3 +852,30 @@ Verification for this slice: **332 suites / 2018 tests / 0 failures / 0 errors /
 
 Verification for this slice: **333 suites / 2022 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P4 first slice — SKU forecast readiness evidence, still closed (2026-12-26)
+
+- Live read-only admin evidence on SKR: the latest eight
+  `ai_forecast_sku_shadow_run` rows (both 7- and 28-day horizons) were all
+  `PENDING_ACTUAL`; the `summaries` list was empty. No baseline or candidate
+  WAPE/Bias exists yet. The earliest 7-day shadow window ends 2026-12-29, so
+  actual-value scoring cannot occur before then. Store forecast itself is
+  VALID with history/backtest and remains the only production forecast.
+- Added an administrator readiness answer for “SKU预测准备好了吗/为什么还没开放/
+  什么时候开放”. It reads the same admin shadow report, filters to the
+  current store, and reports run counts, pending/scored state, earliest
+  window end and — when present — weighted baseline/candidate WAPE and Bias.
+  Current live answer: 8 recent runs, 0 scored, 8 pending actuals; gate not
+  passed; no SKU number is shown in chat and shadow output is not used for
+  replenishment.
+- Non-administrators get only the gate-closed explanation (no model metrics
+  or shadow details). The readiness answer is `answered/help`, not a
+  forecast fact.
+- While adding the readiness tests, the existing SKU guard was found to miss
+  a bare “SKU销量预测” wording (it only recognized phrases like 单品/按商品).
+  Bare SKU is now included and still returns `forecast_sku_unavailable`; the
+  readiness-status route is checked first so a status question does not get
+  mistaken for a numeric forecast request.
+
+Verification for this slice: **333 suites / 2024 tests / 0 failures / 0 errors /
+4 skipped**.

@@ -4,6 +4,7 @@ import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.context.UnsupportedQuestionScope;
 import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
 import com.orithos.modules.ai.forecast.StoreSalesForecastService;
+import com.orithos.modules.ai.forecast.SkuDemandShadowService;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.product.CompetitorPriceObservation;
@@ -47,7 +48,7 @@ public class DirectAnswerService {
     private static final Pattern FORECAST_WEEK_PHRASE = Pattern.compile(
             "(?i)(?:未来|接下来|今后|next|coming)\\s*(\\d+|[一二两三四五六七八九十]+)?\\s*(?:个)?\\s*(周|星期|礼拜|weeks?)");
     private static final Pattern SKU_FORECAST = Pattern.compile(
-            "(?is).*(?:哪个|哪款|哪些|哪一个|某[个款]|单个|单个商品|单品|每个|按商品|分商品|sku[- ]?level|per[- ]?product|by[- ]?product|which\\s+(?:products?|items?|skus?)|what\\s+(?:products?|items?)|each\\s+(?:product|item)|a\\s+specific\\s+product).*");
+            "(?is).*(?:哪个|哪款|哪些|哪一个|某[个款]|单个|单个商品|单品|每个|按商品|分商品|\\bskus?\\b|sku[- ]?level|per[- ]?product|by[- ]?product|which\\s+(?:products?|items?|skus?)|what\\s+(?:products?|items?)|each\\s+(?:product|item)|a\\s+specific\\s+product).*");
     private static final Pattern COMPETITOR_QUESTION = Pattern.compile(
             "(?is).*(?:竞品|竞争对手|对手|同行|别家|隔壁(?:店|家)?|其他店|其它店).{0,24}(?:价|价格|定价|报价|多少钱|便宜|贵|卖多少).*"
                     + "|.*(?:竞品价|竞品价格|竞品定价|竞品报价|comparison price|competitor(?:'s)?\\s+price|competition\\s+price|rival\\s+price|price\\s+comparison).*"
@@ -63,18 +64,27 @@ public class DirectAnswerService {
     private static final Set<String> LEADING_FILLER = Set.of(
             "请问", "帮我", "帮忙", "查一下", "看看", "告诉我", "我想知道", "想知道", "查", "what is", "what's",
             "how much is", "tell me", "show me", "please");
+    private static final Pattern FORECAST_READINESS = Pattern.compile(
+            "(?is).*(?:sku|单品(?:级)?|商品级|每个商品|按商品|每个\\s*sku|single[- ]?product).{0,18}"
+                    + "(?:预测|forecast).{0,24}(?:上线|启用|打开|开放|准备|状态|门禁|回测|通过|为什么|什么时候|能不能|能否|可以|可用|ready|status|gate|enabled|available|why|pass|launch|when).*"
+                    + "|.*(?:预测|forecast).{0,16}(?:模型|sku|单品|商品级).{0,24}"
+                    + "(?:上线|启用|开放|准备|状态|门禁|回测|ready|status|gate|enabled|launch).*"
+    );
 
     private final StoreSalesForecastService forecasts;
     private final NativeAiReportQueryService reports;
     private final CompetitorPriceMapper competitorPrices;
     private final CapabilityDirectoryService capabilityDirectory;
+    private final SkuDemandShadowService skuShadow;
 
     public DirectAnswerService(StoreSalesForecastService forecasts, NativeAiReportQueryService reports,
-                               CompetitorPriceMapper competitorPrices, CapabilityDirectoryService capabilityDirectory) {
+                               CompetitorPriceMapper competitorPrices, CapabilityDirectoryService capabilityDirectory,
+                               SkuDemandShadowService skuShadow) {
         this.forecasts = forecasts;
         this.reports = reports;
         this.competitorPrices = competitorPrices;
         this.capabilityDirectory = capabilityDirectory;
+        this.skuShadow = skuShadow;
     }
 
     public record Answer(
@@ -96,6 +106,9 @@ public class DirectAnswerService {
         if (CapabilityDirectoryService.matches(question)) {
             return Optional.of(new Answer("qa", capabilityDirectory.answer(question, tenant),
                     "capability_directory", null, "capability_registry", null, null, null, "available"));
+        }
+        if (FORECAST_READINESS.matcher(question).matches()) {
+            return Optional.of(forecastReadiness(tenant, chinese));
         }
         if (UnsupportedQuestionScope.classify(question) == UnsupportedQuestionScope.Kind.FORECAST
                 || looksLikeForecastRequest(question)) {
@@ -183,6 +196,75 @@ public class DirectAnswerService {
         return new Answer(DirectAnswerCapabilities.STORE_FORECAST, message,
                 skuRequested ? "forecast_sku_unavailable" : "forecast_store_unavailable",
                 null, "store_sales_forecast", null, null, null, "unavailable");
+    }
+
+    private Answer forecastReadiness(TenantContext tenant, boolean chinese) {
+        if (!tenant.canQueryReport()) {
+            return new Answer("qa", chinese ? "当前账号没有查询报表的权限。"
+                            : "This account does not have report-query permission.",
+                    "forecast_readiness", null, "sku_shadow_evaluation", null, null, null, "denied");
+        }
+        boolean admin = tenant.authorities() != null && tenant.authorities().contains("ROLE_ADMIN");
+        if (!admin) {
+            return new Answer("forecast_readiness", chinese
+                    ? "SKU 级预测还没有通过生产门禁，所以当前不提供。只有管理员能查看影子回测状态。可以先问门店级预测或查看已有销量报表。"
+                    : "SKU-level forecasting has not passed the production gate, so it is not offered. Only administrators can inspect the shadow evaluation. Use the store-level forecast or recorded sales reports for now.",
+                    "forecast_readiness", null, "sku_shadow_evaluation", null, null, null, "available");
+        }
+        try {
+            SkuDemandShadowService.Report report = skuShadow.report(tenant, 200);
+            long outletId = tenant.requireOutletId();
+            List<SkuDemandShadowService.RunScore> runs = report.runs().stream()
+                    .filter(run -> run.outletId() == outletId).toList();
+            long scored = runs.stream().filter(SkuDemandShadowService.RunScore::scored).count();
+            long pending = runs.stream().filter(run -> "PENDING_ACTUAL".equals(run.status())).count();
+            List<String> parts = new ArrayList<>();
+            parts.add(chinese
+                    ? "门店级预测可用；SKU 级预测尚未开放。管理员影子模型 " + report.model() + " / " + report.modelVersion()
+                        + " 在本门店最近 " + runs.size() + " 次运行中，已评分 " + scored + " 个、待实际值 " + pending + " 个。"
+                    : "The store-level forecast is available; SKU-level forecasting is not yet released. Administrator shadow model "
+                        + report.model() + " / " + report.modelVersion() + " has " + runs.size() + " recent run(s) for this store: "
+                        + scored + " scored and " + pending + " pending actuals.");
+            if (scored == 0) {
+                LocalDate earliestWindowEnd = runs.stream()
+                        .filter(run -> "PENDING_ACTUAL".equals(run.status()))
+                        .map(run -> run.originDate().plusDays(run.horizonDays()))
+                        .min(LocalDate::compareTo).orElse(null);
+                parts.add(chinese
+                        ? "没有已评分运行，因此目前没有可报告的基线/候选 WAPE 或 Bias，不能证明候选优于基线；生产门禁未通过。"
+                            + (earliestWindowEnd == null ? "" : "最早一批影子窗口到 " + earliestWindowEnd + " 结束，仍需等待实际销量回评。")
+                            + "等待期间聊天不会提供 SKU 数字，也不会把影子预测写入补货。"
+                        : "There are no scored runs yet, so there is no baseline/candidate WAPE or Bias evidence that the candidate beats the baseline; the production gate has not passed. "
+                            + (earliestWindowEnd == null ? "" : "The earliest shadow window ends on " + earliestWindowEnd + ", after actual sales can be scored. ")
+                            + "No SKU number is shown in chat while waiting, and shadow forecasts are not written into replenishment.");
+            } else {
+                parts.add(chinese
+                        ? "已出现的影子分数只用于管理员评估，不代表聊天可以给出 SKU 预测；仍需按约定阈值、分层回测与漂移监控审核，聊天不使用影子数字。"
+                        : "Observed shadow scores are for administrator evaluation only and do not enable SKU numbers in chat; agreed thresholds, stratified backtests and drift monitoring are still required.");
+            }
+            for (SkuDemandShadowService.Summary summary : report.summaries()) {
+                if (summary.outletId() != outletId || summary.scoredRuns() == 0 || summary.baselineWape() == null
+                        || summary.candidateWape() == null) continue;
+                parts.add(chinese
+                        ? summary.horizonDays() + " 天影子回测（" + summary.scoredRuns() + " 个已评分运行）：基线 WAPE "
+                            + percent(summary.baselineWape()) + "，候选 " + percent(summary.candidateWape())
+                            + "；基线 Bias " + percent(summary.baselineBias()) + "，候选 " + percent(summary.candidateBias()) + "。"
+                        : summary.horizonDays() + "-day shadow backtest (" + summary.scoredRuns() + " scored runs): baseline WAPE "
+                            + percent(summary.baselineWape()) + ", candidate " + percent(summary.candidateWape())
+                            + "; baseline Bias " + percent(summary.baselineBias()) + ", candidate " + percent(summary.candidateBias()) + ".");
+            }
+            return new Answer("forecast_readiness", String.join(chinese ? "" : " ", parts),
+                    "forecast_readiness", null, "sku_shadow_evaluation", null, null, null, "available");
+        } catch (RuntimeException failure) {
+            return new Answer("forecast_readiness", chinese
+                            ? "SKU 预测仍未开放；管理员影子评估状态暂时读取失败，不能用其他指标代替门禁结果。"
+                            : "SKU forecasting remains unavailable; the administrator shadow status could not be read, and no other metric substitutes for the gate.",
+                    "forecast_readiness", null, "sku_shadow_evaluation", null, null, null, "available");
+        }
+    }
+
+    private static String percent(double value) {
+        return String.format(Locale.ROOT, "%.1f%%", value * 100d);
     }
 
     private record ForecastRequest(int horizonDays, Integer targetOffset) {}
