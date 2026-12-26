@@ -934,6 +934,17 @@ Verification for this slice: **334 suites / 2026 tests / 0 failures / 0 errors /
   33,475.91 with chronological rows; December-to-date (25 recorded days) total
   AUD 132,050.66, lowest 2026-12-26 AUD 776.80. All final statuses `available`.
   A no-period “每天营业额怎么样？” returned `query_agent_clarify`.
+- A follow-up Web UI safety pass found that category-qualified daily wording
+  could fall through to `report_top_product_revenue` (for example “上周哪一天啤酒销售额最高？”
+  answered a beer category ranking). Two earlier guard placements were not
+  sufficient because the planner could return before them. A deterministic
+  pre-routing rule now refuses any daily-sales wording whose metric is not
+  the canonical whole-store revenue phrasing; it returns
+  `unsupported_daily_sales_filtered` and says daily sales support only
+  whole-store totals. Live retest: “上周每天啤酒销售额是多少？”,
+  “上周哪一天啤酒销售额最高？”, “上周哪一天啤酒营业额最高？” and
+  “上周哪一天啤酒销售最好？” all return this explicit refusal; canonical
+  whole-store daily queries still return `report_sales_by_day / available`.
 
 Verification for this slice: **335 suites / 2028 tests / 0 failures / 0 errors /
 4 skipped**.
