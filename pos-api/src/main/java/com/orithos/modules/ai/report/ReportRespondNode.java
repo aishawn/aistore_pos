@@ -11,6 +11,7 @@ import java.math.RoundingMode;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Comparator;
 import java.util.stream.Collectors;
 
 /** Builds report answers while preserving the language of the user's question. */
@@ -155,6 +156,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_cost_coverage" -> chinese
                         ? "当前没有活跃且跟踪库存的商品可用于成本覆盖统计。"
                         : "There are no active stock-tracked products available for cost coverage.";
+                case "report_sales_by_day" -> chinese
+                        ? "所选期间没有已记录的按日销售数据。"
+                        : "No recorded daily sales were found for that period.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -192,6 +196,7 @@ public class ReportRespondNode implements NodeAction {
             case "report_purchase_summary" -> formatPurchaseSummary(rows, from, to, chinese);
             case "report_customer_owing_summary" -> formatCustomerOwing(rows.get(0), chinese);
             case "report_cost_coverage" -> formatCostCoverage(rows.get(0), chinese);
+            case "report_sales_by_day" -> formatSalesByDay(rows, from, to, question, chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -437,6 +442,53 @@ public class ReportRespondNode implements NodeAction {
                     + "数据来源：Orithos POS 当前商品成本。"
                 : "\nBasis: active stock-tracked products, using a fallback of landed cost, average cost, cost or catalogue cost. This is current-field coverage, not an audit of historical sale-line cost snapshots and not proof that recorded costs are accurate. Missing cost limits gross-profit and inventory-value calculations, but this answer does not establish which historical sale line lacks a cost. Source: current Orithos POS product costs.");
         return answer.toString();
+    }
+
+    private String formatSalesByDay(List<Map<String, Object>> rows, String from, String to,
+                                    String question, boolean chinese) {
+        List<Map<String, Object>> sorted = new java.util.ArrayList<>(rows);
+        sorted.sort(Comparator.comparing(row -> String.valueOf(row.get("date"))));
+        Map<String, Object> best = sorted.stream()
+                .max(Comparator.comparing(row -> ReportQueryService.toDecimal(row.get("revenue")))).orElseThrow();
+        Map<String, Object> worst = sorted.stream()
+                .min(Comparator.comparing(row -> ReportQueryService.toDecimal(row.get("revenue")))).orElseThrow();
+        BigDecimal total = sorted.stream().map(row -> ReportQueryService.toDecimal(row.get("revenue")))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        String q = question == null ? "" : question.toLowerCase(Locale.ROOT);
+        boolean asksTrend = q.matches("(?is).*(每天|每日|逐日|按天|按日|趋势|daily|day[- ]by[- ]day|trend|by day|each day).*");
+        StringBuilder out = new StringBuilder(chinese
+                ? rangeText(from, to, true) + "有记录的营业日 " + sorted.size() + " 天，日营业额合计 AUD "
+                    + money(total) + "（含 GST、退款后）。"
+                    + "\n最高：" + best.get("date") + "，AUD " + money(ReportQueryService.toDecimal(best.get("revenue")))
+                    + "（" + ReportQueryService.toDecimal(best.get("transaction_count")).longValue() + " 笔销售交易）。"
+                    + "\n最低：" + worst.get("date") + "，AUD " + money(ReportQueryService.toDecimal(worst.get("revenue")))
+                    + "（" + ReportQueryService.toDecimal(worst.get("transaction_count")).longValue() + " 笔销售交易）。"
+                : "For " + rangeText(from, to) + ", " + sorted.size() + " recorded trading day(s) total AUD "
+                    + money(total) + " in daily revenue (GST-inclusive, after refunds)."
+                    + "\nHighest: " + best.get("date") + ", AUD " + money(ReportQueryService.toDecimal(best.get("revenue")))
+                    + " (" + ReportQueryService.toDecimal(best.get("transaction_count")).longValue() + " sales transaction(s))."
+                    + "\nLowest: " + worst.get("date") + ", AUD " + money(ReportQueryService.toDecimal(worst.get("revenue")))
+                    + " (" + ReportQueryService.toDecimal(worst.get("transaction_count")).longValue() + " sales transaction(s)).");
+        if (asksTrend) {
+            int show = Math.min(31, sorted.size());
+            List<Map<String, Object>> selected = sorted.subList(sorted.size() - show, sorted.size());
+            out.append(chinese ? "\n按日期（最近 " + show + " 个有销售记录的营业日）：" : "\nBy date (latest " + show + " recorded trading days):");
+            for (Map<String, Object> row : selected) {
+                out.append(chinese
+                        ? "\n- " + row.get("date") + "：AUD " + money(ReportQueryService.toDecimal(row.get("revenue")))
+                            + "（" + ReportQueryService.toDecimal(row.get("transaction_count")).longValue() + " 笔）"
+                        : "\n- " + row.get("date") + ": AUD " + money(ReportQueryService.toDecimal(row.get("revenue")))
+                            + " (" + ReportQueryService.toDecimal(row.get("transaction_count")).longValue() + " transaction(s))");
+            }
+            if (sorted.size() > show) out.append(chinese
+                    ? "\n其余 " + (sorted.size() - show) + " 个较早营业日未在聊天中列出。"
+                    : "\nThe earlier " + (sorted.size() - show) + " trading day(s) are not listed in chat.");
+        }
+        out.append(chinese
+                ? "\n口径：仅列已记录销售（含退款/冲回）的营业日，按门店当地日期；没有销售记录的日期不等同于停业；未按小时拆分。"
+                    + "数据来源：Orithos POS 原生销售账本。"
+                : "\nBasis: only business days with recorded sales/refunds, using the store's local date; a date with no recorded sales is not proof the store was closed. No hourly split. Source: native Orithos sales ledger.");
+        return out.toString();
     }
 
     private String formatStockSummary(Map<String, Object> row, boolean chinese) {

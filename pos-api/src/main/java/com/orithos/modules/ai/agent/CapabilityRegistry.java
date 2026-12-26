@@ -125,6 +125,11 @@ public class CapabilityRegistry {
                         "不是销量件数、平均客单价、订单笔数，也不是商品/品类/员工/客户/供应商排行；单品利润排行用 report_top_product_profit 或 report_top_product_margin。",
                         Set.of("from", "to", "category"), Set.of(), null, true, true),
                 new CapabilityDefinition(
+                        "report_sales_by_day", "按营业日销售额",
+                        "按营业日汇总营业额（含 GST、退款后）和交易数，可答每日趋势、哪一天最高或最低；仅全部商品合计。",
+                        "不是小时段、品类/商品日趋势、预测或利润；没有销售记录的日期不等于停业。",
+                        Set.of("from", "to"), Set.of(), null, true, true),
+                new CapabilityDefinition(
                         "report_qty", "售出件数",
                         "按期间统计已售件数，可按品类或单个商品名称过滤；bottles/cans/瓶/件等是计数单位，不是商品名。",
                         "不是销售额、客单价、购买人数或任何排行。",

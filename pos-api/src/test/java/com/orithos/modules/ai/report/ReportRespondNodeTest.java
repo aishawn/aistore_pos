@@ -1144,6 +1144,34 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("不能说明某一历史销售行是否缺成本"));
     }
 
+    @Test
+    void dailySalesShowsBestWorstAndRecordedDayTrendWithoutInventingClosedDays() {
+        List<Map<String, Object>> rows = List.of(
+                Map.of("date", "2026-12-21", "revenue", new BigDecimal("500.00"), "transaction_count", 5),
+                Map.of("date", "2026-12-20", "revenue", new BigDecimal("1200.00"), "transaction_count", 10),
+                Map.of("date", "2026-12-22", "revenue", new BigDecimal("300.00"), "transaction_count", 3));
+        OverAllState state = state("", rows, "2026-12-20", "2026-12-22");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales_by_day"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("上周哪一天营业额最高？"));
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("有记录的营业日 3 天"));
+        assertTrue(answer.contains("日营业额合计 AUD 2000.00"));
+        assertTrue(answer.contains("最高：2026-12-20，AUD 1200.00（10 笔销售交易）"));
+        assertTrue(answer.contains("最低：2026-12-22，AUD 300.00（3 笔销售交易）"));
+        assertTrue(answer.contains("没有销售记录的日期不等同于停业"));
+        assertTrue(answer.contains("未按小时拆分"));
+
+        OverAllState trend = state("", rows, "2026-12-20", "2026-12-22");
+        when(trend.value("intent", String.class)).thenReturn(Optional.of("report_sales_by_day"));
+        when(trend.value("question", String.class)).thenReturn(Optional.of("最近几天每天销售趋势"));
+        String trendAnswer = (String) node.apply(trend).get("answer");
+        assertTrue(trendAnswer.contains("按日期（最近 3 个有销售记录的营业日）"));
+        assertTrue(trendAnswer.contains("- 2026-12-20：AUD 1200.00（10 笔）"));
+        assertTrue(trendAnswer.contains("- 2026-12-21：AUD 500.00（5 笔）"));
+        assertTrue(trendAnswer.contains("- 2026-12-22：AUD 300.00（3 笔）"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

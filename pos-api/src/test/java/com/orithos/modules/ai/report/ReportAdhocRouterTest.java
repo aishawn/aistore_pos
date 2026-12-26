@@ -291,6 +291,14 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("Which products are missing cost?", "unknown"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("哪些商品没有成本？"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("成本覆盖率怎么样？"));
+        assertEquals("report_sales_by_day",
+                ReportAdhocRouter.maybeOverride("上周哪一天营业额最高？", "unknown"));
+        assertEquals("report_sales_by_day",
+                ReportAdhocRouter.maybeOverride("最近7天每天销售趋势", "unknown"));
+        assertEquals("report_sales_by_day",
+                ReportAdhocRouter.maybeOverride("Which day had the highest sales last week?", "unknown"));
+        assertNull(ReportAdhocRouter.maybeOverride("每天营业额怎么样？", null));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("上周哪一天营业额最高？"));
         assertNull(ReportAdhocRouter.maybeOverride("退款多少？", null));
         assertNull(ReportAdhocRouter.maybeOverride("按支付方式看营业额", null));
     }

@@ -293,6 +293,11 @@ public class ClassifyQueryNode implements NodeAction {
                     isChinese(question) ? "正在检查当前商品成本覆盖。" : "Checking current product cost coverage.",
                     Map.of(), "", "", "", "");
         }
+        if ("report_sales_by_day".equals(earlyPurchaseIntent)) {
+            return shortcutResult("report_sales_by_day",
+                    isChinese(question) ? "正在查询按营业日销售。" : "Checking sales by business day.",
+                    Map.of(), "", "", "", "");
+        }
         if ("report_purchase_summary".equals(earlyPurchaseIntent)) {
             return shortcutResult("report_purchase_summary",
                     isChinese(question) ? "正在查询采购订单成本汇总。" : "Checking the purchase order cost summary.",
@@ -648,6 +653,7 @@ public class ClassifyQueryNode implements NodeAction {
                 || "report_register_closures".equals(reportIntent)
                 || "report_inventory_health".equals(reportIntent)
                 || "report_purchase_summary".equals(reportIntent)
+                || "report_sales_by_day".equals(reportIntent)
                 || "report_dead_stock".equals(reportIntent)) {
             log.info("Report fast-path intent={} (skipped classify LLM)", reportIntent);
             String summary = switch (reportIntent) {
@@ -671,6 +677,8 @@ public class ClassifyQueryNode implements NodeAction {
                         ? "正在查询库存健康概况。" : "Checking the inventory health summary.";
                 case "report_purchase_summary" -> isChinese(question)
                         ? "正在查询采购订单成本汇总。" : "Checking the purchase order cost summary.";
+                case "report_sales_by_day" -> isChinese(question)
+                        ? "正在查询按营业日销售。" : "Checking sales by business day.";
                 case "report_dead_stock" -> isChinese(question) ? "正在查询滞销商品。" : "Opening the dead-stock report.";
                 default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
             };
@@ -806,7 +814,7 @@ public class ClassifyQueryNode implements NodeAction {
             slots.keySet().removeAll(List.of("route", "view", "panel", "action", "entity", "op"));
         }
         if (Set.of("report_sales_adjustments", "report_payment_mix", "report_register_closures",
-                "report_purchase_summary").contains(intent)
+                "report_purchase_summary", "report_sales_by_day").contains(intent)
                 && !QueryAgentPlanValidator.mentionsPeriod(question, slots)) {
             // The planner may return NOT_APPLICABLE, leaving the legacy semantic
             // classification as the visible route. These new period reports

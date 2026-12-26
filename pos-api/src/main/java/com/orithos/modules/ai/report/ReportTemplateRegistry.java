@@ -18,7 +18,7 @@ public class ReportTemplateRegistry {
             "report_top_product_revenue", "report_top_product_profit", "report_top_product_margin"
             , "report_sales_adjustments", "report_payment_mix", "report_register_closures",
             "report_inventory_health", "report_purchase_summary", "report_customer_owing_summary",
-            "report_cost_coverage"
+            "report_cost_coverage", "report_sales_by_day"
     );
 
     /** Both product-profit variants share one ledger implementation in ReportQueryService. */
@@ -87,7 +87,7 @@ public class ReportTemplateRegistry {
                     BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_sales_adjustments", "report_payment_mix", "report_register_closures",
                  "report_inventory_health", "report_purchase_summary", "report_customer_owing_summary",
-                 "report_cost_coverage" ->
+                 "report_cost_coverage", "report_sales_by_day" ->
                     BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_aov" -> BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_stock" -> {

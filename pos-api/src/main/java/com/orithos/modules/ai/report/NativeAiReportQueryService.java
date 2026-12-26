@@ -143,6 +143,30 @@ public class NativeAiReportQueryService {
                 row.put("reportDataStatus", "available");
                 return Result.ok(List.of(row), coverage.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
+            if ("report_sales_by_day".equals(intent)) {
+                if (slots != null && ((slots.get("category") != null && !slots.get("category").isBlank())
+                        || (slots.get("product_id") != null && !slots.get("product_id").isBlank())
+                        || (slots.get("product_name") != null && !slots.get("product_name").isBlank()))) {
+                    return Result.fail("NATIVE_REPORT_UNSUPPORTED");
+                }
+                Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
+                        tenant.requireOutletId(), window.from().toLocalDate(),
+                        window.toExclusive().minusNanos(1).toLocalDate());
+                if (!(overview.get("dailyTrend") instanceof List<?> source)) {
+                    return Result.fail("NATIVE_REPORT_UNAVAILABLE");
+                }
+                List<Map<String, Object>> rows = new ArrayList<>();
+                for (Object value : source) {
+                    if (value instanceof Map<?, ?> map) {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        for (Map.Entry<?, ?> entry : map.entrySet()) {
+                            if (entry.getKey() != null) row.put(String.valueOf(entry.getKey()), entry.getValue());
+                        }
+                        rows.add(row);
+                    }
+                }
+                return Result.ok(rows, null, AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
             if ("report_purchase_summary".equals(intent)) {
                 Map<String, Object> report = reportQueryService.nativePurchaseReport(
                         tenant.vendorId(), tenant.requireOutletId(), window.from().toLocalDate(),

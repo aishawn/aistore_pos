@@ -175,6 +175,12 @@ public final class ReportAdhocRouter {
     private static final Pattern COST_COVERAGE = Pattern.compile(
             "(?is).*(?:成本覆盖|成本缺失|缺(?:少)?成本|没有成本|无成本|cost\\s+coverage|missing\\s+costs?|without\\s+costs?|lack(?:s|ing)?\\s+costs?|no\\s+cost).*"
     );
+    private static final Pattern DAILY_SALES_TREND = Pattern.compile(
+            "(?is).*(?:每天|每日|逐日|按天|按日|各天|哪(?:一)?天|哪天|哪日|趋势|daily|day[- ]by[- ]day|by day|trend|each day|which\\s+day).{0,24}(?:销售|营业额|流水|营收|业绩|revenue|sales|trade).*"
+                    + "|.*(?:销售|营业额|流水|营收|业绩|revenue|sales|trade).{0,24}(?:每天|每日|逐日|按天|按日|趋势|哪(?:一)?天|哪天|daily|day[- ]by[- ]day|by day|trend|each day|which\\s+day).*"
+                    + "|.*\\b(?:best|worst|busiest|slowest|highest|lowest)\\s+(?:day|sales\\s+day|revenue\\s+day|trading\\s+day)\\b.*"
+                    + "|.*\\b(?:best|worst|busiest|slowest|highest|lowest)\\s+(?:sales|revenue|trading)\\s+day\\b.*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -277,7 +283,8 @@ public final class ReportAdhocRouter {
         if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()
                 || SALES_ADJUSTMENTS.matcher(q).matches() || PAYMENT_MIX.matcher(q).matches()
                 || REGISTER_CLOSURES.matcher(q).matches() || INVENTORY_HEALTH.matcher(q).matches()
-                || CUSTOMER_OWING_SUMMARY.matcher(q).matches() || COST_COVERAGE.matcher(q).matches()) {
+                || CUSTOMER_OWING_SUMMARY.matcher(q).matches() || COST_COVERAGE.matcher(q).matches()
+                || DAILY_SALES_TREND.matcher(q).matches()) {
             return false;
         }
         if (PURCHASE_SUMMARY.matcher(q).matches()) {
@@ -380,6 +387,11 @@ public final class ReportAdhocRouter {
         if (COST_COVERAGE.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
             return "report_cost_coverage";
+        }
+        if (DAILY_SALES_TREND.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)
+                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+            return "report_sales_by_day";
         }
         if (PURCHASE_SUMMARY.matcher(q).matches() && canOverride(intent)
                 && !UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches()
