@@ -105,6 +105,12 @@ public class NativeAiReportQueryService {
                 }
                 return Result.ok(rows, mix.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
+            if ("report_register_closures".equals(intent)) {
+                ReportQueryService.RegisterClosureResult closures = reportQueryService.registerClosures(
+                        tenant.vendorId(), tenant.requireOutletId(), window.from().toLocalDate(),
+                        window.toExclusive().minusNanos(1).toLocalDate());
+                return Result.ok(closures.rows(), closures.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
             if ("report_sales_adjustments".equals(intent)) {
                 Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
                         tenant.requireOutletId(), window.from().toLocalDate(),

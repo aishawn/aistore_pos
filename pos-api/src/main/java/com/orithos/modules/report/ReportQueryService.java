@@ -710,6 +710,80 @@ public class ReportQueryService {
                 latest == null ? null : latest.toString(), paymentRows);
     }
 
+    public record RegisterClosureResult(
+            List<Map<String, Object>> rows,
+            BigDecimal expected,
+            BigDecimal received,
+            BigDecimal variance,
+            int closureCount,
+            int missingAmountCount,
+            String dataAsOf) {}
+
+    /**
+     * Closed-register cash reconciliation for the store's recorded closures.
+     * RegisterClosureService stores movement as counted/received minus expected
+     * (despite the historical column comment); expected and received include
+     * the opening float. The session total_transactions field is deliberately
+     * not used because it includes PENDING/REFUNDED rows.
+     */
+    public RegisterClosureResult registerClosures(long vendorId, long outletId, LocalDate from, LocalDate to) {
+        requireReportOutlet(vendorId, outletId);
+        ZoneId zone = zoneForVendor(vendorId);
+        List<Map<String, Object>> raw = jdbc.queryForList("""
+                SELECT rc.id, rc.register_id, r.name AS register_name,
+                       rc.total_expected, rc.total_received, rc.movement, rc.closed_at
+                FROM register_closure rc
+                LEFT JOIN register r ON r.id = rc.register_id AND r.outlet_id = rc.outlet_id
+                WHERE rc.outlet_id = ?
+                  AND rc.closed_at >= ?
+                  AND rc.closed_at < ?
+                ORDER BY rc.closed_at DESC, rc.id DESC
+                """, outletId, Timestamp.valueOf(from.atStartOfDay()),
+                Timestamp.valueOf(to.plusDays(1).atStartOfDay()));
+        BigDecimal expected = BigDecimal.ZERO;
+        BigDecimal received = BigDecimal.ZERO;
+        BigDecimal variance = BigDecimal.ZERO;
+        int missing = 0;
+        Instant latest = null;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Map<String, Object> item : raw) {
+            Object expectedRaw = item.get("total_expected");
+            Object receivedRaw = item.get("total_received");
+            Object varianceRaw = item.get("movement");
+            boolean complete = expectedRaw != null && receivedRaw != null && varianceRaw != null;
+            if (!complete) missing++;
+            BigDecimal e = expectedRaw == null ? BigDecimal.ZERO : toDecimal(expectedRaw);
+            BigDecimal r = receivedRaw == null ? BigDecimal.ZERO : toDecimal(receivedRaw);
+            BigDecimal v = varianceRaw == null ? BigDecimal.ZERO : toDecimal(varianceRaw);
+            expected = expected.add(e);
+            received = received.add(r);
+            variance = variance.add(v);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("closure_id", item.get("id"));
+            row.put("register_id", item.get("register_id"));
+            row.put("register_name", item.get("register_name"));
+            row.put("expected", e.setScale(2, RoundingMode.HALF_UP));
+            row.put("received", r.setScale(2, RoundingMode.HALF_UP));
+            row.put("variance", v.setScale(2, RoundingMode.HALF_UP));
+            Object closedRaw = item.get("closed_at");
+            row.put("closed_at", closedRaw == null ? null : closedRaw.toString());
+            row.put("data_complete", complete);
+            rows.add(row);
+            LocalDateTime closedLocal = closedRaw instanceof Timestamp timestamp ? timestamp.toLocalDateTime()
+                    : closedRaw instanceof LocalDateTime local ? local : null;
+            if (closedLocal != null) {
+                // Closed_at is stored as store-local wall time by
+                // RegisterSessionService, unlike UTC transport timestamps.
+                Instant instant = closedLocal.atZone(zone).toInstant();
+                if (latest == null || instant.isAfter(latest)) latest = instant;
+            }
+            if (!complete) row.put("reportDataStatus", "incomplete");
+        }
+        return new RegisterClosureResult(rows, expected.setScale(2, RoundingMode.HALF_UP),
+                received.setScale(2, RoundingMode.HALF_UP), variance.setScale(2, RoundingMode.HALF_UP),
+                raw.size(), missing, latest == null ? null : latest.toString());
+    }
+
     private List<Map<String, Object>> nativeSalesByDay(long vendorId, long outletId, LocalDate from, LocalDate to) {
         String timezone = timezoneFor(vendorId);
         return jdbc.queryForList("""

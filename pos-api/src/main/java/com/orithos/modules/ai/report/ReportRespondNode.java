@@ -140,6 +140,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_payment_mix" -> chinese
                         ? "所选期间没有已完成的支付记录可汇总。"
                         : "No completed payment records were available to summarise for that period.";
+                case "report_register_closures" -> chinese
+                        ? "所选期间没有已记录的关班现金对账。"
+                        : "No recorded register close reconciliations were found for that period.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -172,6 +175,7 @@ public class ReportRespondNode implements NodeAction {
                     formatProductProfit(rows, from, to, chinese, question, true);
             case "report_sales_adjustments" -> formatSalesAdjustments(rows.get(0), from, to, chinese);
             case "report_payment_mix" -> formatPaymentMix(rows, from, to, chinese);
+            case "report_register_closures" -> formatRegisterClosures(rows, from, to, chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -237,6 +241,59 @@ public class ReportRespondNode implements NodeAction {
                             + ". These percentages therefore cover recorded payment details only, not the complete composition of store sales; review missing payment rows or rounding.");
             }
         }
+        return answer.toString();
+    }
+
+    private String formatRegisterClosures(List<Map<String, Object>> rows, String from, String to, boolean chinese) {
+        BigDecimal expected = BigDecimal.ZERO;
+        BigDecimal received = BigDecimal.ZERO;
+        BigDecimal variance = BigDecimal.ZERO;
+        int incomplete = 0;
+        java.util.List<Map<String, Object>> differences = new java.util.ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            if (Boolean.FALSE.equals(row.get("data_complete"))) incomplete++;
+            expected = expected.add(ReportQueryService.toDecimal(row.get("expected")));
+            received = received.add(ReportQueryService.toDecimal(row.get("received")));
+            BigDecimal rowVariance = ReportQueryService.toDecimal(row.get("variance"));
+            variance = variance.add(rowVariance);
+            if (rowVariance.abs().compareTo(new BigDecimal("0.01")) >= 0) differences.add(row);
+        }
+        differences.sort((left, right) -> ReportQueryService.toDecimal(right.get("variance")).abs()
+                .compareTo(ReportQueryService.toDecimal(left.get("variance")).abs()));
+        StringBuilder answer = new StringBuilder(chinese
+                ? rangeText(from, to, true) + "关班现金对账：" + rows.size() + " 个已记录班次，"
+                    + "应有合计 AUD " + money(expected) + "，实点合计 AUD " + money(received)
+                    + "，差异（实点−应有）AUD " + money(variance) + "。"
+                : "Register close reconciliation for " + rangeText(from, to) + ": " + rows.size()
+                    + " recorded closure(s), expected total AUD " + money(expected)
+                    + ", counted total AUD " + money(received)
+                    + ", variance (counted minus expected) AUD " + money(variance) + ".");
+        if (differences.isEmpty()) {
+            answer.append(chinese ? "未发现金额差异。" : " No monetary differences were found.");
+        } else {
+            answer.append(chinese ? "有差异的班次（最多 5 个）：" : " Closures with a difference (up to 5):");
+            for (int i = 0; i < Math.min(5, differences.size()); i++) {
+                Map<String, Object> row = differences.get(i);
+                String closedRaw = String.valueOf(row.getOrDefault("closed_at", ""));
+                String closed = closedRaw.length() >= 10 ? closedRaw.substring(0, 10) : closedRaw;
+                Object registerName = row.get("register_name");
+                String register = registerName == null || String.valueOf(registerName).isBlank()
+                        ? "Register #" + row.get("register_id") : String.valueOf(registerName);
+                answer.append("\n- ").append(closed).append(" ").append(register)
+                        .append(chinese ? "：应有 AUD " : ": expected AUD ").append(money(ReportQueryService.toDecimal(row.get("expected"))))
+                        .append(chinese ? "，实点 AUD " : ", counted AUD ").append(money(ReportQueryService.toDecimal(row.get("received"))))
+                        .append(chinese ? "，差异 AUD " : ", variance AUD ").append(money(ReportQueryService.toDecimal(row.get("variance"))));
+            }
+        }
+        if (incomplete > 0) {
+            answer.append(chinese
+                    ? " 另有 " + incomplete + " 个班次的金额字段不完整；合计只含已记录字段，请核对原始关班记录。"
+                    : " " + incomplete + " closure(s) had incomplete amount fields; totals only include recorded fields and need checking.");
+        }
+        answer.append(chinese
+                ? " 口径：差异=实点−应有，来自已保存关班记录；应有/实点总额含备用金及非现金方式。这不是当前在班现金或实时钱箱余额，也不使用班次交易数字段。数据来源：Orithos POS 关班记录。"
+                : " Variance is counted minus expected from saved closure records; expected/counted totals include the opening float and non-cash methods. "
+                    + "This is not the current live drawer or open-session cash, and the closure transaction-count field is not used. Source: Orithos POS register closure records.");
         return answer.toString();
     }
 

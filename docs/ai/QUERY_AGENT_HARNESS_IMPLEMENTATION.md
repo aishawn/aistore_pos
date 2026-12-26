@@ -652,3 +652,28 @@ Verification for this slice: **324 suites / 2000 tests / 0 failures / 0 errors /
 
 Verification for this slice: **325 suites / 2005 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P2 second slice — closed-register cash reconciliation (2026-12-26)
+
+- Added `report_register_closures`, exposed through the same registry and
+  evidence path. It reads typed `register_closure` rows for the current
+  outlet and period, joins the register name, and sums expected, received and
+  variance.
+- The stored `register_closure.movement` is received minus expected (the
+  close service sets it that way). Answers label it as “实点 − 应有”, include
+  the opening float and non-cash expected/counted totals, and consistently say
+  this is not live open-session cash.
+- The closure transaction-count column is deliberately not used because the
+  current mapper counts PENDING and REFUNDED sale rows. The answer reports
+  closure count and value differences, not a misleading sales transaction
+  count.
+- Answers list up to five closures with a difference (largest absolute
+  difference first), disclose missing amount fields as incomplete, and say
+  when no monetary difference was found. Closed-at wall times are interpreted
+  in the store timezone.
+- Tests cover SQL field choice, signed totals, incomplete rows, register names,
+  store-local timestamp conversion, renderer wording, English/Chinese routing
+  and missing-period clarification.
+
+Verification for this slice: **326 suites / 2008 tests / 0 failures / 0 errors /
+4 skipped**.

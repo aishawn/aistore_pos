@@ -140,6 +140,11 @@ public class CapabilityRegistry {
                         "不是交易笔数、银行结算、支付手续费或净利润。",
                         Set.of("from", "to"), Set.of(), null, true, true),
                 new CapabilityDefinition(
+                        "report_register_closures", "关班现金对账",
+                        "按期间汇总已记录关班：应有、实点、差异（实点−应有，含备用金），并列出有差异的班次。",
+                        "不是在班实时现金、销售流水、交易笔数或员工绩效。",
+                        Set.of("from", "to"), Set.of(), null, true, true),
+                new CapabilityDefinition(
                         "report_aov", "平均客单价",
                         "按期间计算平均客单价和销售交易笔数；how many transactions/orders/tickets 也问交易笔数。",
                         "不是销售额、销量或排行。",
@@ -156,13 +161,13 @@ public class CapabilityRegistry {
                         Set.of("from", "to", "category", "limit"), Set.of(), 50, true, true),
                 new CapabilityDefinition(
                         "report_top_product_profit", "商品毛利额排行",
-                        "按商品毛利额从高到低排行；毛利额=已报告商品销售行的折后净销售额（去 GST、含退款冲回）−成交时单位成本快照×净数量。可按品类过滤、默认最近 7 个完整营业日；不是营业额、销量或净利润。成本或税不完整时不会宣布最高。",
-                        "不是净利润、营业额、销量、毛利率排行或全店毛利；不能推断原因，也不适用于服务、礼品卡等不跟踪库存的商品。",
+                        "按商品毛利额排行（折后去 GST 净额含退款冲回 −成交成本快照×净数量）；可按品类，默认最近 7 完整营业日；覆盖不足不宣布全店第一。",
+                        "不是净利润、营业额、销量、毛利率排行或全店毛利；不推断原因，不含不跟踪库存的商品。",
                         Set.of("from", "to", "category", "limit"), Set.of(), 20, true, false),
                 new CapabilityDefinition(
                         "report_top_product_margin", "商品毛利率排行",
-                        "按商品毛利率（毛利额÷去 GST 净销售额×100）排行；只纳入期间售出至少 5 件且净销售额为正的商品，默认最近 7 个完整营业日。成本或税不完整时不会宣布最高。",
-                        "不是毛利额排行、净利润、营业额、销量；不能推荐低样本、负收入或数据不完整的商品为最高。",
+                        "按商品毛利率排行（期间至少售出 5 件且净销售额为正）；默认最近 7 完整营业日；覆盖不足不宣布全店第一。",
+                        "不是毛利额排行、净利润、营业额或销量；不推荐低样本或负收入商品。",
                         Set.of("from", "to", "category", "limit"), Set.of(), 20, true, false),
                 new CapabilityDefinition(
                         "report_top_category", "品类销量排行",

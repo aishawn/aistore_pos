@@ -148,6 +148,9 @@ public final class ReportAdhocRouter {
                     + "|.*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?).*"
                     + "|.*\\b(?:by|across)\\s+(?:payment\\s+methods?|tender\\s+types?)\\b.*"
     );
+    private static final Pattern REGISTER_CLOSURES = Pattern.compile(
+            "(?is).*(?:关班|交班|收银.*(?:对账|差异)|现金.*(?:差异|对账)|register\\s+clos|closing\\s+report|cash\\s+(?:variance|reconciliation|discrepanc)|till\\s+(?:variance|reconciliation)).*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -248,7 +251,8 @@ public final class ReportAdhocRouter {
         }
         String q = question.toLowerCase(Locale.ROOT);
         if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()
-                || SALES_ADJUSTMENTS.matcher(q).matches() || PAYMENT_MIX.matcher(q).matches()) {
+                || SALES_ADJUSTMENTS.matcher(q).matches() || PAYMENT_MIX.matcher(q).matches()
+                || REGISTER_CLOSURES.matcher(q).matches()) {
             return false;
         }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
@@ -339,6 +343,11 @@ public final class ReportAdhocRouter {
             return intent;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        if (REGISTER_CLOSURES.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)
+                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+            return "report_register_closures";
+        }
         if (PAYMENT_MIX.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
                 && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {

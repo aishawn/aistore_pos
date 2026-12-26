@@ -1023,6 +1023,45 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("不能当作全店销售的完整构成"));
     }
 
+    @Test
+    void registerClosureAnswersShowCountedMinusExpectedAndNameTheLargestDifference() {
+        OverAllState state = state("", List.of(
+                Map.of("register_id", 11, "register_name", "Front", "closed_at", "2026-12-24T18:00:00",
+                        "expected", BigDecimal.valueOf(500), "received", BigDecimal.valueOf(498),
+                        "variance", BigDecimal.valueOf(-2), "data_complete", true),
+                Map.of("register_id", 12, "register_name", "Back", "closed_at", "2026-12-24T19:00:00",
+                        "expected", BigDecimal.valueOf(300), "received", BigDecimal.valueOf(300),
+                        "variance", BigDecimal.ZERO, "data_complete", true)),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_register_closures"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天关班现金对账有没有差异？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("2 个已记录班次"));
+        assertTrue(answer.contains("应有合计 AUD 800.00，实点合计 AUD 798.00，差异（实点−应有）AUD -2.00"));
+        assertTrue(answer.contains("2026-12-24 Front：应有 AUD 500.00，实点 AUD 498.00，差异 AUD -2.00"));
+        assertFalse(answer.contains("Back：应有"));
+        assertTrue(answer.contains("这不是当前在班现金或实时钱箱余额"));
+        assertFalse(answer.contains("交易 10 笔"));
+    }
+
+    @Test
+    void registerClosureMissingAmountsAreDisclosedAndZeroDifferenceIsExplicit() {
+        OverAllState state = state("", List.of(
+                Map.of("register_id", 11, "register_name", "Front", "closed_at", "2026-12-24T18:00:00",
+                        "expected", BigDecimal.valueOf(500), "received", BigDecimal.valueOf(500),
+                        "variance", BigDecimal.ZERO, "data_complete", false)),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_register_closures"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天关班现金对账有没有差异？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("未发现金额差异"));
+        assertTrue(answer.contains("1 个班次的金额字段不完整"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

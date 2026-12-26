@@ -253,6 +253,12 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("Yesterday's payment method breakdown", "unknown"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天退款多少？"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天按支付方式看营业额"));
+        assertEquals("report_register_closures",
+                ReportAdhocRouter.maybeOverride("昨天关班现金对账有没有差异？", "unknown"));
+        assertEquals("report_register_closures",
+                ReportAdhocRouter.maybeOverride("Yesterday's cash variance report", "unknown"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天关班现金对账有没有差异？"));
+        assertNull(ReportAdhocRouter.maybeOverride("关班现金对账", null));
         assertNull(ReportAdhocRouter.maybeOverride("退款多少？", null));
         assertNull(ReportAdhocRouter.maybeOverride("按支付方式看营业额", null));
     }
