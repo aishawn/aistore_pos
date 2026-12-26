@@ -151,7 +151,7 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
       {
         label: "Store & checkout",
         items: [
-          { label: "Workspace & checkout", href: "/settings/workspace", permission: "settings.view" },
+          { label: "Store mode", href: "/settings/store-mode", permission: "settings.view", hint: "Switch between AI-only and Orithos POS" },
           { label: "Registers & Outlets", href: "/settings/registers-outlets", permission: "settings.view", matchHrefs: ["/settings/registers", "/settings/outlets"] },
           { label: "Payment Methods", href: "/settings/payment", permission: "settings.view" },
           { label: "Tax Rates", href: "/settings/tax", permission: "settings.view" },
@@ -278,7 +278,7 @@ export const SIDEBAR_AI_ONLY: (SidebarItem | SidebarGroup)[] = [
     icon: "settings",
     items: [
       { label: "Connect a POS", href: "/connections" },
-      { label: "Workspace & checkout", href: "/settings/workspace", permission: "settings.view" },
+      { label: "Store mode", href: "/settings/store-mode", permission: "settings.view", hint: "Switch between AI-only and Orithos POS" },
       { label: "Use Orithos POS", href: "/activate-pos", adminOnly: true },
       { label: "Account & billing", href: "/settings/account", permission: "settings.view" },
     ],

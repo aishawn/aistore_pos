@@ -53,7 +53,7 @@ const subscribeToHost = () => () => {};
 
 /** Client-side mirror of the AI-only navigation boundary. The API remains the authority. */
 function isAiOnlyPathAllowed(pathname: string): boolean {
-  const allowed = ["/ai", "/assistant", "/connections", "/activate-pos", "/settings/account", "/settings/workspace", "/stock/replenishment", "/stock/price-suggestions"];
+  const allowed = ["/ai", "/assistant", "/connections", "/activate-pos", "/settings/account", "/settings/store-mode", "/settings/workspace", "/stock/replenishment", "/stock/price-suggestions"];
   return allowed.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 

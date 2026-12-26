@@ -134,7 +134,7 @@ export function AiOnlyHome() {
         {nativePreview ? (
           <p className="mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
             <span className="font-semibold text-[var(--oh-text)]">AI-only preview</span>
-            <span>Read-only view of this outlet&apos;s Orithos data. Checkout stays in Orithos POS; switch back from Settings → Workspace &amp; checkout at any time.</span>
+            <span>Read-only view of this outlet&apos;s Orithos data. Checkout stays in Orithos POS; switch back from Settings → Store mode at any time.</span>
           </p>
         ) : trial ? (
           <p className="mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
@@ -297,7 +297,7 @@ export function AiOnlyHome() {
             {nativePreview ? (
               <p className="mt-1">
                 Checkout, refunds, stock adjustments and price changes are disabled in this preview. Your Orithos ledger is
-                unchanged — switch back to Orithos POS from Settings → Workspace &amp; checkout whenever you like.
+                unchanged — switch back to Orithos POS from Settings → Store mode whenever you like.
               </p>
             ) : (
               <p className="mt-1">

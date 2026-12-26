@@ -97,7 +97,7 @@ export default function ActivatePosPage() {
           <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">This outlet already uses the Orithos native ledger.</p>
           {!user?.isAdmin ? (
             <p className="mt-3 text-sm text-[var(--oh-text-secondary)]">
-              Only a store administrator can undo the switch or change the workspace mode.
+              Only a store administrator can undo the switch or change the store mode.
             </p>
           ) : latest?.status === "LIVE" ? (
             <div className="mt-4 rounded-lg border border-[var(--oh-border)] p-4">
@@ -133,12 +133,12 @@ export default function ActivatePosPage() {
         <div className="mx-auto max-w-3xl rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
           <h1 className="text-xl font-semibold">AI-only preview is on</h1>
           <p className="mt-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
-            This outlet is previewing the read-only AI-only workspace over its Orithos ledger. Checkout is still
+            This outlet is in a read-only AI-only preview over its Orithos ledger. Checkout is still
             handled by Orithos POS; switching back resumes it immediately on the same ledger.
           </p>
           {user?.isAdmin ? (
-            <Link href="/settings/workspace" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline">
-              Go to Workspace &amp; checkout
+            <Link href="/settings/store-mode" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline">
+              Go to Store mode
               <ArrowRight size={16} aria-hidden="true" />
             </Link>
           ) : (

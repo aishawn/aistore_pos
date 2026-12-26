@@ -30,7 +30,7 @@ test("AI-only navigation exposes only AI, connection and account destinations", 
   const hrefs = collectHrefs(nav);
   assert.ok(hrefs.includes("/ai"));
   assert.ok(hrefs.includes("/connections"));
-  assert.ok(hrefs.includes("/settings/workspace"));
+  assert.ok(hrefs.includes("/settings/store-mode"));
   for (const posPath of ["/", "/sell", "/products", "/purchases", "/close", "/manage-cash", "/orders"]) {
     assert.ok(!hrefs.includes(posPath), `AI-only navigation must not expose ${posPath}`);
   }
@@ -42,11 +42,11 @@ test("AI-only navigation keeps the POS switch entry and workspace page reachable
   );
 
   const adminHrefs = hrefsFor(true);
-  assert.ok(adminHrefs.includes("/settings/workspace"));
+  assert.ok(adminHrefs.includes("/settings/store-mode"));
   assert.ok(adminHrefs.includes("/activate-pos"));
 
   const staffHrefs = hrefsFor(false);
-  assert.ok(staffHrefs.includes("/settings/workspace"));
+  assert.ok(staffHrefs.includes("/settings/store-mode"));
   assert.ok(!staffHrefs.includes("/activate-pos"));
 });
 
@@ -58,5 +58,5 @@ test("POS navigation is unchanged when no workspace mode is supplied", () => {
 test("POS navigation exposes the workspace status page under Store & checkout", () => {
   const nav = getSidebarNavigation({ isAdmin: true, workspaceMode: "POS_ENABLED", hasPermission: () => true });
   const hrefs = collectHrefs(nav);
-  assert.ok(hrefs.includes("/settings/workspace"));
+  assert.ok(hrefs.includes("/settings/store-mode"));
 });
