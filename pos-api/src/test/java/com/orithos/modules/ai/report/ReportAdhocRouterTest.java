@@ -301,6 +301,10 @@ class ReportAdhocRouterTest {
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("上周哪一天营业额最高？"));
         assertFalse("report_sales_by_day".equals(
                 ReportAdhocRouter.maybeOverride("上周每天啤酒销售额是多少？", "report_sales")));
+        assertTrue(ReportAdhocRouter.mentionsDailySalesWording("上周每天啤酒销售额是多少？"));
+        assertTrue(ReportAdhocRouter.mentionsDailySalesWording("上周哪一天啤酒销售额最高？"));
+        assertTrue(ReportAdhocRouter.mentionsDailySalesWording("Which day had the highest beer sales?"));
+        assertTrue(ReportAdhocRouter.mentionsDailySalesWording("每天营业额怎么样？"));
         assertNull(ReportAdhocRouter.maybeOverride("退款多少？", null));
         assertNull(ReportAdhocRouter.maybeOverride("按支付方式看营业额", null));
     }

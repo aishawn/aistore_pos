@@ -178,14 +178,14 @@ public final class ReportAdhocRouter {
     private static final Pattern DAILY_SALES_TREND = Pattern.compile(
             "(?is).*(?:每天|每日|逐日|按天|按日)(?:的)?(?:销售额?|营业额|流水|营收|业绩|销售情况|销售趋势|销售).*"
                     + "|.*(?:销售|营业额|流水|营收|业绩)(?:额|情况|趋势)?(?:按天|按日|每天|每日|逐日|的趋势|趋势).*"
-                    + "|.*哪(?:一)?天.{0,8}(?:营业额|销售额?|流水|营收|业绩).*"
-                    + "|.*(?:营业额|销售额?|流水|营收|业绩).{0,8}哪(?:一)?天.*"
+                    + "|.*哪(?:一)?天(?:的)?(?:营业额|销售额?|流水|营收|业绩).*"
+                    + "|.*(?:营业额|销售额?|流水|营收|业绩).{0,2}哪(?:一)?天.*"
                     + "|.*\\bdaily.{0,12}(?:sales|revenue|trade|takings).*"
                     + "|.*\\b(?:sales|revenue|trade|takings).{0,12}(?:daily|day[- ]by[- ]day|each day|by day|trend).*"
-                    + "|.*\\bwhich\\s+day.{0,20}(?:sales|revenue|trade|takings).*"
-                    + "|.*\\b(?:sales|revenue|trade|takings).{0,20}which\\s+day.*"
-                    + "|.*\\b(?:best|worst|busiest|slowest|highest|lowest)\\s+(?:day|sales\\s+day|revenue\\s+day|trading\\s+day)\\b.*"
-                    + "|.*\\b(?:best|worst|busiest|slowest|highest|lowest)\\s+(?:sales|revenue|trading)\\s+day\\b.*"
+                    + "|.*\\bwhich\\s+day(?:\\s+(?:had|has|was|were|is|saw|with))?(?:\\s+the)?(?:\\s+(?:highest|lowest|best|worst|most|least))?\\s+(?:sales|revenue|trade|takings).*"
+    );
+    private static final Pattern DAILY_SALES_WORDING = Pattern.compile(
+            "(?is).*(?:每天|每日|逐日|按天|按日|哪(?:一)?天|哪天|daily|day[- ]by[- ]day|each day|which\\s+day|best\\s+.*day|worst\\s+.*day).*"
     );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
@@ -492,6 +492,10 @@ public final class ReportAdhocRouter {
         return question != null && !question.isBlank()
                 && STOCK_QUANTITY_RANKING.matcher(question).find()
                 && !STOCK_VALUE_CONTEXT.matcher(question).find();
+    }
+
+    public static boolean mentionsDailySalesWording(String question) {
+        return question != null && DAILY_SALES_WORDING.matcher(question).matches();
     }
 
     /** Purchase-cost wording that belongs to the received-order report, independent of whether a period was supplied. */
