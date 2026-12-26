@@ -974,6 +974,30 @@ Verification for this slice: **335 suites / 2028 tests / 0 failures / 0 errors /
 Verification for this slice: **335 suites / 2030 tests / 0 failures / 0 errors /
 4 skipped**.
 
+## P2 sixth slice — category revenue ranking, separate from units (2026-12-26)
+
+- Live QA caught a metric substitution: “上周哪个品类销售额最高？” was
+  answered with `report_top_category` sorted by units (BEER first), even
+  though WINE had higher sales revenue. Added `report_top_category_revenue`
+  using the same completed-sale category dataset but `ORDER BY
+  SUM(si.amount) DESC` (GST-inclusive sales amount, top 10).
+- The answer labels itself as a revenue ranking, shows sales first and units
+  as context, states it is not a units ranking, not profit, and not
+  promotion/customer attribution. The legacy `report_top_category` remains
+  the units ranking. Missing periods go through the clarification guard.
+- Planner manifest now declares the new capability and removes category
+  revenue from its unsupported examples; prompt budget test is now 6,500
+  chars for 21 registered capabilities. Routing, rendering, registry and
+  planner tests were added.
+- Live SKR 2026-12-14..20: `report_top_category_revenue` gives
+  **1 WINE AUD 9,620.83 (451 units), 2 BEER AUD 7,554.12 (2,081 units),
+  3 SPIRITS AUD 4,636.97, …**; #1 leads #2 by AUD 2,066.71. The units
+  question still returns `report_top_category` with **BEER 2,081 first**.
+  English revenue wording also returned `report_top_category_revenue`.
+
+Verification for this slice: **335 suites / 2031 tests / 0 failures / 0 errors /
+4 skipped**.
+
 ## P3 sixth slice — employee attribution boundary (2026-12-26)
 
 - Staff performance answers were not consistently directed: Chinese questions
