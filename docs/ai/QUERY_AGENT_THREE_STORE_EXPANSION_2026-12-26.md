@@ -39,13 +39,15 @@
 
 ## 实际结果
 
-本轮最终完整回归运行在代码树 `fa0d4c04` / `eaad4bbc` 上（两者后端源码树相同，`eaad4bbc` 仅回退了一个过宽的路由尝试），每店 137 条全部完成、无传输错误。之后又追加了只针对英文 `total units moved` 的确定性修复 `3b4915eb`；该项的部署后逐条复测见下文「最终补修」。
+完整回归共跑了 3 轮，每轮三店 137 条 = 411 条，全部完成、无传输错误。分类模型存在偶发的非确定性，三轮各自命中了不同的单点问题；这也属于扩充测试的发现，不能把某一次全量想当然地描述为无失败：
 
-第一轮完整逐条结果：**409 / 411 条通过，2 条被模型语义路由误判**。两条都是同一英文问法：
+| 完整轮次 | 运行版本 | 逐条通过 | 未通过项与处理 |
+|---|---|---:|---|
+| A | `fa0d4c04` | 409 / 411 | SCA `stock-summary` 偶发 `report_plan_rejected`；SKR `sales-missing-period` 偶发 `guided_action`。同问各立即重试 2 次均正确（库存概况 62,810 件；营业额先追问时间）。 |
+| B | `eaad4bbc` | 409 / 411 | SCA 与 Demo 的同一个英文问法 `What was our total units moved on 2026-12-24?` 被当 `report_adhoc`（SKR 通过）。修复 `3b4915eb` 加窄的确定性 store-wide total-units 路由；部署后在 `82f35b4d` 三店定向复测通过（1,278 / 1,468 / 636 件，与账本一致）。 |
+| C | `82f35b4d`（含 `3b4915eb` 与并发 `807c3b53`） | 409 / 411 | SKR/Demo 各 137/137 全过；SCA 有 2 条模型路由异常：`退款多少？` 一次进 `guided_action`（随后 3 次重试全部先追问时间）；`2026-12-24 葡萄酒卖了多少件？` 模型把类别槽写成更窄的「红酒」，答 33 件而不是全葡萄酒 78 件（随后重试 3 次仍有 2 次为 33，说明不是纯一次性噪声）。已在 `42b07d89` 对 `report_qty` 用问句中的明确类别词覆盖模型同义词；部署后 SCA 同问连测 3 次均为 78 件，SKR=144、Demo=17，与 DB oracle 一致。 |
 
-> `What was our total units moved on 2026-12-24?`
-
-在 SCA 与 Demo 被误送给 `report_adhoc` 的通用不支持回答（SKR 通过），而同一问法此前及后续重试均能返回 `report_qty`。这是路由稳定性问题，不是数字口径问题：修复为确定性匹配英文 `total units moved/sold`，并在 `3b4915eb` 加入回归测试。
+因此最终可核实的状态是：**411 条/轮均已实际执行；可量化的固定口径和历史金额与独立 oracle 一致；最后一处已确认的错答（`qty-wine` 的 33 vs 78）已修复并在最终部署 `42b07d89` 上三店复测通过**。剩余的是分类模型的偶发路由抖动，不应宣称系统已经具备零非确定性。
 
 各店预期状态分布（137 条/店）：
 
@@ -101,10 +103,12 @@
 
 ## 最终补修与剩余观察
 
-- `3b4915eb` 为英文 `total units moved/sold` 增加确定性 `report_qty` 路由（窄条件：明确的 store-wide `total ... units moved/sold` 且有时间），回归测试在干净 worktree 中通过。首次完整回归时该问法在 SCA/Demo 偶发走后端语义模型的 `report_adhoc`，此项修复后由确定性路径直接返回。
+- `3b4915eb` 为英文 `total units moved/sold` 增加确定性 `report_qty` 路由（窄条件：明确的 store-wide `total ... units moved/sold` 且有时间），回归测试在干净 worktree 中通过。完整回归 A/B 中该问法在 SCA/Demo 偶发走后端语义模型的 `report_adhoc`；在 `82f35b4d` 上定向复测通过，最终 `42b07d89` 上三店也均通过（1,278 / 1,468 / 636 件）。
+- `42b07d89` 修复 `report_qty` 的明确中文品类被模型收窄的问题：`ReportQuestionSlots.explicitCategoryHint` 不依赖 ranking cue，`FillReportSlotsNode` 对明确写出的「葡萄酒/啤酒」等规范词覆盖模型 `红酒` 等同义猜测。部署后 SCA `葡萄酒卖了多少件` 三次均 78 件（SKR 144、Demo 17），并回归了啤酒、英文 wine 与无品类商品查询。干净 worktree 在最终树上的全量为 **336 suites / 2,047 tests / 0 failures / 0 errors / 4 skipped**。
+- 最终 `42b07d89` 上还做了 7 个受影响/易抖动问法 × 3 店 = 21 条定向复测，全部通过：英文 total units（SCA/Demo）、`Total number of units sold yesterday`（SKR 正确 no_data）、中文总销量、葡萄酒销量、库存总件数/负库存、无周期营业额澄清、开多少张单。原始结果 `postfix-retest.json`。
 - 仍观察到少量**模型路由瞬态**，不是数值错答：
   - `目前库存总件数和负库存商品数？` 在 SCA 的一次完整跑里落到 `report_plan_rejected`；同问立即重试两次均正确返回 `report_stock_summary`（62,810 件、1,316 个正库存 SKU、0 负库存、5,073 有效商品）。尝试加入通用 deterministic allowlist 会拦截既有 `负库存/无库存` 专用边界并被现有测试捕获，已回退，没有以破坏旧边界换取“通过率”。
-  - 无关的 `营业额多少？` 在 SKR 一次完整跑里误入 `guided_action`，同问两次重试均正确先问时间段。
+  - `退款多少？` 在 SCA 一次完整跑里落入 `guided_action`；同一问句随后 3 次定向重试全部正确先追问时间段。`营业额多少？` 在 SKR 一次完整跑里也误入 `guided_action`，同问两次重试均正确。
   - 这些入口依赖语义路由模型，偶发后者分类抖动；回答数据层未发生错误。是否进一步把每种口语变体改成确定性规则需在监控中观察，不应盲目放宽 general allowlist。
 - 当前线上竞品新鲜报价为空（见上），因此**正向竞品报价**本轮没有 live 正样本；已测到的是：明确商品可解析、过期报价被拒、缺失/多匹配被澄清。正向路径由 `DirectAnswerServiceTest.competitorQuoteRequiresVerifiedObservationAndShowsItsProvenance` 等单测覆盖。
 - 当前期间三店都无 `register_closure` 记录，所以关班只验证了 `no_data`；Demo 无已收货采购单，采购仅 SCA/SKR 验证了正数，Demo 验证了 `no_data`。这是业务数据事实，不是接口失败。
@@ -113,17 +117,17 @@
 
 ## 代码与回归
 
-- 远端最终主干（本次测试提交）：`3b4915eb78a183cb7c9adecb38c3931e582c6252`（父提交还携带并发的 `807c3b53` assistant preview 改动）。
-- 本地验证树（已回退过宽 allowlist，树哈希与已测 `6ad013a8` 相同）：`4ab75057`。
-- 干净 worktree 全量后端：**336 个 surefire 测试套件文件 / 2,046 tests / 0 failures / 0 errors / 4 skipped**（`mvn -q test`，无本机未跟踪文件干扰）。
-- GitHub Actions `Backend Java 21 Verify` 在 `3b4915eb` 成功。`Offline Test Gates` 的 UI 子任务有 3 个与本任务无关的既有 E2E 失败（assistant voice 偏好持久化、Company Settings、登录无障碍/Linkly），未宣称通过；本次未修改 pos-ui。
+- 最终代码提交（主干，部署后运行时版本）：`42b07d89f9c27736056df510cdfc34e103d343f3`；其父链包含本任务的 `3b4915eb`、docs `82f35b4d`，以及他人并发的 `807c3b53`（assistant preview）和 `820bbd19`（Shopfront progress reading）。
+- 最终干净 worktree 全量后端：**336 个 surefire 测试套件文件 / 2,047 tests / 0 failures / 0 errors / 4 skipped**（`mvn -q test`，无本机未跟踪文件干扰）。`42b07d89` 部署后的 `version` 三店均为该 SHA，定向复测 21/21 通过。
+- GitHub Actions `Backend Java 21 Verify` 在 `3b4915eb` 成功；最终 `42b07d89` 的验证以本地同树全量测试 + 部署后真实 UI 定向复测为准。此前 `Offline Test Gates` 的 UI 子任务有 3 个与本任务无关的 E2E 失败（assistant voice 偏好持久化、Company Settings、登录无障碍/Linkly），未宣称通过；本次未修改 pos-ui。
 - 不新建本地构建；未直接写数据库业务表，所有 oracle 连接为只读事务。
 
 ## 本机证据索引（未提交，避免包含原始客户文本）
 
 - 逐条原始响应：`.local/query-agent-work/multistore/final-sca.json`、`final-skr.json`、`final-demo.json`
-- 完整 run 日志：`.local/query-agent-work/multistore/final-all-eaad4bbc.log`
-- 重跑瞬态证据：`retry-two-final.json`（SCA stock-summary、SKR sales-missing）
+- 完整 run 日志：`final-all-eaad4bbc.log`、`final-all-82f35b4d.log`；三轮存档 `final-fa0d4c04-*.json`、`final-eaad4bbc-*.json`、`final-*.json`
+- 重跑瞬态证据：`retry-two-final.json`（SCA stock-summary、SKR sales-missing）、`retry-sca-final.json`（SCA refund-no-period、qty-wine，最终42修复后三次均 78）
+- 最终定向复测：`postfix-retest.json`（最终 42b07d89 运行时，21/21）
 - 账本/接口 oracle：`oracle.json`、`post-api-oracle.json`、`oracle_build.py`、`post-api-oracle.mjs`
 - 校验与评分：`verify_final.py`、`final-scorecard.json`、`final-scorecard.csv`
 - 用例/驱动：`final-cases.mjs`、`variant-cases.mjs`、`runner-lib.mjs`、`final-runner.mjs`

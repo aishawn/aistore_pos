@@ -1,0 +1,856 @@
+{
+  "at": "2026-12-26T10:50:37.773Z",
+  "stores": {
+    "sca": {
+      "version": {
+        "frontend": {
+          "service": "orithos-frontend",
+          "commit": "42b07d89f9c27736056df510cdfc34e103d343f3",
+          "builtAt": "2026-12-26T10:45:43.704Z"
+        },
+        "backend": {
+          "service": "orithos-backend",
+          "commit": "42b07d89f9c27736056df510cdfc34e103d343f3",
+          "builtAt": "2026-12-26T10:47:02Z"
+        }
+      },
+      "rows": [
+        {
+          "id": "qty-en-units",
+          "q": "What was our total units moved on 2026-12-24?",
+          "store": "sca",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "Quantity sold for 2026-12-24 total 1278 units (1 day).",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26152,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:40:50.469463Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-en-total-sold",
+          "q": "Total number of units sold yesterday",
+          "store": "sca",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-25",
+          "reportPeriodTo": "2026-12-25",
+          "answer": "Quantity sold for 2026-12-25 total 781 units (1 day).",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-25",
+            "to": "2026-12-25"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26153,
+            "periodFrom": "2026-12-25",
+            "periodTo": "2026-12-25",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:40:50.469463Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-explicit",
+          "q": "2026-12-24 卖了多少件商品？",
+          "store": "sca",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24商品销量合计 1278 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26154,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:40:50.469463Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-wine",
+          "q": "2026-12-24 葡萄酒卖了多少件？",
+          "store": "sca",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "fast_intent_router",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24「葡萄酒」类商品售出 78 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24",
+            "category": "葡萄酒"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "fast_intent_router",
+            "reportId": 26155,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:40:50.469463Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "stock-summary",
+          "q": "目前库存总件数和负库存商品数？",
+          "store": "sca",
+          "status": "completed",
+          "intent": "report_stock_summary",
+          "fastPathId": "fast_intent_router",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-26",
+          "reportPeriodTo": "2026-12-26",
+          "answer": "当前有正库存 62810 件，涉及 1316 个商品；5073 个有效商品中有 0 个商品库存为负。数据来源：Orithos POS 当前门店库存；库存更新时间未提供，建议核实。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-26",
+            "to": "2026-12-26"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_stock_summary",
+            "fastPathId": "fast_intent_router",
+            "reportId": 26156,
+            "periodFrom": "2026-12-26",
+            "periodTo": "2026-12-26",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:40:50.469463Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "sales-missing-period",
+          "q": "营业额多少？",
+          "store": "sca",
+          "status": "completed",
+          "intent": "qa",
+          "fastPathId": "query_agent_clarify",
+          "outcome": "needs_clarification",
+          "reportDataStatus": "",
+          "reportPeriodFrom": null,
+          "reportPeriodTo": null,
+          "answer": "要查哪个时间段？例如“今天”“昨天”或具体日期。",
+          "slots": {
+            "category": "啤酒",
+            "query": "啤酒"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "needs_clarification",
+            "capability": "report_sales",
+            "fastPathId": "query_agent_clarify",
+            "reportId": null,
+            "periodFrom": null,
+            "periodTo": null,
+            "timeZone": null,
+            "dataAsOf": null,
+            "dataSource": null,
+            "storeScope": null,
+            "rowCount": null,
+            "coverage": null,
+            "answerKind": null
+          },
+          "rows": 0
+        },
+        {
+          "id": "tickets-explicit",
+          "q": "2026-12-24 一共开了多少张单？",
+          "store": "sca",
+          "status": "completed",
+          "intent": "report_aov",
+          "fastPathId": "report_aov",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24平均客单价 AUD 56.85，基于 148 笔销售交易。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_aov",
+            "fastPathId": "report_aov",
+            "reportId": 26157,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T02:40:58.695135+11:00",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        }
+      ]
+    },
+    "skr": {
+      "version": {
+        "frontend": {
+          "service": "orithos-frontend",
+          "commit": "42b07d89f9c27736056df510cdfc34e103d343f3",
+          "builtAt": "2026-12-26T10:45:43.704Z"
+        },
+        "backend": {
+          "service": "orithos-backend",
+          "commit": "42b07d89f9c27736056df510cdfc34e103d343f3",
+          "builtAt": "2026-12-26T10:47:02Z"
+        }
+      },
+      "rows": [
+        {
+          "id": "qty-en-units",
+          "q": "What was our total units moved on 2026-12-24?",
+          "store": "skr",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "Quantity sold for 2026-12-24 total 1468 units (1 day).",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26158,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:15:35.269157Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-en-total-sold",
+          "q": "Total number of units sold yesterday",
+          "store": "skr",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "no_data",
+          "reportPeriodFrom": "2026-12-25",
+          "reportPeriodTo": "2026-12-25",
+          "answer": "No matching quantity records were found for 2026-12-25. Source: Orithos POS report.",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-25",
+            "to": "2026-12-25"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": null,
+            "periodFrom": "2026-12-25",
+            "periodTo": "2026-12-25",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:15:35.269157Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": null,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "no_data",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 0
+        },
+        {
+          "id": "qty-explicit",
+          "q": "2026-12-24 卖了多少件商品？",
+          "store": "skr",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24商品销量合计 1468 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26159,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:15:35.269157Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-wine",
+          "q": "2026-12-24 葡萄酒卖了多少件？",
+          "store": "skr",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "query_agent",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24「葡萄酒」类商品售出 144 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24",
+            "category": "葡萄酒"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "query_agent",
+            "reportId": 26160,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:15:35.269157Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "stock-summary",
+          "q": "目前库存总件数和负库存商品数？",
+          "store": "skr",
+          "status": "completed",
+          "intent": "report_stock_summary",
+          "fastPathId": "query_agent",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-26",
+          "reportPeriodTo": "2026-12-26",
+          "answer": "当前有正库存 53175 件，涉及 3066 个商品；10882 个有效商品中有 0 个商品库存为负。数据来源：Orithos POS 当前门店库存；库存更新时间未提供，建议核实。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-26",
+            "to": "2026-12-26"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_stock_summary",
+            "fastPathId": "query_agent",
+            "reportId": 26161,
+            "periodFrom": "2026-12-26",
+            "periodTo": "2026-12-26",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T10:15:35.269157Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "sales-missing-period",
+          "q": "营业额多少？",
+          "store": "skr",
+          "status": "completed",
+          "intent": "qa",
+          "fastPathId": "query_agent_clarify",
+          "outcome": "needs_clarification",
+          "reportDataStatus": "",
+          "reportPeriodFrom": null,
+          "reportPeriodTo": null,
+          "answer": "要查哪个时间段？例如“今天”“昨天”或具体日期。",
+          "slots": {
+            "pending_clarification": "time"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "needs_clarification",
+            "capability": "report_sales",
+            "fastPathId": "query_agent_clarify",
+            "reportId": null,
+            "periodFrom": null,
+            "periodTo": null,
+            "timeZone": null,
+            "dataAsOf": null,
+            "dataSource": null,
+            "storeScope": null,
+            "rowCount": null,
+            "coverage": null,
+            "answerKind": null
+          },
+          "rows": 0
+        },
+        {
+          "id": "tickets-explicit",
+          "q": "2026-12-24 一共开了多少张单？",
+          "store": "skr",
+          "status": "completed",
+          "intent": "report_aov",
+          "fastPathId": "report_aov",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24平均客单价 AUD 56.21，基于 217 笔销售交易。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_aov",
+            "fastPathId": "report_aov",
+            "reportId": 26162,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T19:13:17.777926+11:00",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        }
+      ]
+    },
+    "demo": {
+      "version": {
+        "frontend": {
+          "service": "orithos-frontend",
+          "commit": "42b07d89f9c27736056df510cdfc34e103d343f3",
+          "builtAt": "2026-12-26T10:45:43.704Z"
+        },
+        "backend": {
+          "service": "orithos-backend",
+          "commit": "42b07d89f9c27736056df510cdfc34e103d343f3",
+          "builtAt": "2026-12-26T10:47:02Z"
+        }
+      },
+      "rows": [
+        {
+          "id": "qty-en-units",
+          "q": "What was our total units moved on 2026-12-24?",
+          "store": "demo",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "Quantity sold for 2026-12-24 total 636 units (1 day).",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26163,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T11:40:41.472684Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-en-total-sold",
+          "q": "Total number of units sold yesterday",
+          "store": "demo",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-25",
+          "reportPeriodTo": "2026-12-25",
+          "answer": "Quantity sold for 2026-12-25 total 519 units (1 day).",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-25",
+            "to": "2026-12-25"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26164,
+            "periodFrom": "2026-12-25",
+            "periodTo": "2026-12-25",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T11:40:41.472684Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-explicit",
+          "q": "2026-12-24 卖了多少件商品？",
+          "store": "demo",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "report_qty",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24商品销量合计 636 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "report_qty",
+            "reportId": 26165,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T11:40:41.472684Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "qty-wine",
+          "q": "2026-12-24 葡萄酒卖了多少件？",
+          "store": "demo",
+          "status": "completed",
+          "intent": "report_qty",
+          "fastPathId": "fast_intent_router",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24「葡萄酒」类商品售出 17 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24",
+            "category": "葡萄酒"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_qty",
+            "fastPathId": "fast_intent_router",
+            "reportId": 26166,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T11:40:41.472684Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "stock-summary",
+          "q": "目前库存总件数和负库存商品数？",
+          "store": "demo",
+          "status": "completed",
+          "intent": "report_stock_summary",
+          "fastPathId": "fast_intent_router",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-26",
+          "reportPeriodTo": "2026-12-26",
+          "answer": "当前有正库存 47717 件，涉及 954 个商品；5073 个有效商品中有 1292 个商品库存为负。负库存属于数据异常，建议核查库存记录。数据来源：Orithos POS 当前门店库存；库存更新时间未提供，建议核实。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-26",
+            "to": "2026-12-26"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_stock_summary",
+            "fastPathId": "fast_intent_router",
+            "reportId": 26167,
+            "periodFrom": "2026-12-26",
+            "periodTo": "2026-12-26",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T11:40:41.472684Z",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        },
+        {
+          "id": "sales-missing-period",
+          "q": "营业额多少？",
+          "store": "demo",
+          "status": "completed",
+          "intent": "qa",
+          "fastPathId": "query_agent_clarify",
+          "outcome": "needs_clarification",
+          "reportDataStatus": "",
+          "reportPeriodFrom": null,
+          "reportPeriodTo": null,
+          "answer": "要查哪个时间段？例如“今天”“昨天”或具体日期。",
+          "slots": {},
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "needs_clarification",
+            "capability": "report_sales",
+            "fastPathId": "query_agent_clarify",
+            "reportId": null,
+            "periodFrom": null,
+            "periodTo": null,
+            "timeZone": null,
+            "dataAsOf": null,
+            "dataSource": null,
+            "storeScope": null,
+            "rowCount": null,
+            "coverage": null,
+            "answerKind": null
+          },
+          "rows": 0
+        },
+        {
+          "id": "tickets-explicit",
+          "q": "2026-12-24 一共开了多少张单？",
+          "store": "demo",
+          "status": "completed",
+          "intent": "report_aov",
+          "fastPathId": "report_aov",
+          "outcome": "answered",
+          "reportDataStatus": "available",
+          "reportPeriodFrom": "2026-12-24",
+          "reportPeriodTo": "2026-12-24",
+          "answer": "2026-12-24平均客单价 AUD 48.11，基于 96 笔销售交易。数据来源：Orithos POS 报表。",
+          "slots": {
+            "days": "1",
+            "from": "2026-12-24",
+            "to": "2026-12-24"
+          },
+          "evidence": {
+            "schemaVersion": "tool-result.v1",
+            "outcome": "answered",
+            "capability": "report_aov",
+            "fastPathId": "report_aov",
+            "reportId": 26168,
+            "periodFrom": "2026-12-24",
+            "periodTo": "2026-12-24",
+            "timeZone": "Australia/Melbourne",
+            "dataAsOf": "2026-12-26T02:39:14.531933+11:00",
+            "dataSource": "orithos_ledger",
+            "storeScope": "current_authenticated_store",
+            "rowCount": 1,
+            "coverage": {
+              "complete": true,
+              "dataStatus": "available",
+              "warnings": []
+            },
+            "answerKind": "fact"
+          },
+          "rows": 1
+        }
+      ]
+    }
+  }
+}
