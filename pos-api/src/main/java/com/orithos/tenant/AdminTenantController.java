@@ -69,6 +69,8 @@ public class AdminTenantController {
     private TenantSampleDataService sampleDataService;
     @Autowired
     private PlatformStoreMetricsService storeMetrics;
+    @Autowired
+    private PlatformStepUpService stepUp;
 
     public AdminTenantController(TenantProvisionService provisionService,
                                  PlatformAccessService platformAccess,
@@ -111,21 +113,31 @@ public class AdminTenantController {
             @io.swagger.v3.oas.annotations.media.Schema(description = "Tenant status.", example = "ACTIVE")
             @NotBlank String status,
             @io.swagger.v3.oas.annotations.media.Schema(description = "Reason for the status change.")
-            String reason) {
-        public StatusBody(String status) { this(status, null); }
+            String reason,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "The operator's own password, checked again for this high-impact action.")
+            String currentPassword) {
+        public StatusBody(String status) { this(status, null, null); }
+        public StatusBody(String status, String reason) { this(status, reason, null); }
     }
 
     public record TrialBody(
             @io.swagger.v3.oas.annotations.media.Schema(description = "Trial length in days.", example = "14")
             @NotNull @Min(1) @Max(90) Integer days,
             @io.swagger.v3.oas.annotations.media.Schema(description = "Reason for the trial.")
-            String reason) {
-        public TrialBody(Integer days) { this(days, null); }
+            String reason,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "The operator's own password, checked again for this high-impact action.")
+            String currentPassword) {
+        public TrialBody(Integer days) { this(days, null, null); }
+        public TrialBody(Integer days, String reason) { this(days, reason, null); }
     }
 
     public record ReasonBody(
             @io.swagger.v3.oas.annotations.media.Schema(description = "Reason for the action.")
-            String reason) {}
+            String reason,
+            @io.swagger.v3.oas.annotations.media.Schema(description = "The operator's own password, checked again for this high-impact action.")
+            String currentPassword) {
+        public ReasonBody(String reason) { this(reason, null); }
+    }
 
     @GetMapping("/{id}/audit")
     public ApiResult<PageResult<PlatformAdminAuditEntry>> auditHistory(
@@ -229,6 +241,7 @@ public class AdminTenantController {
     @PatchMapping("/{id}/status")
     public ApiResult<Map<String, Object>> patchStatus(@PathVariable Long id, @Valid @RequestBody StatusBody body) {
         platformAccess.requirePermission(PlatformPermission.STORE_WRITE);
+        confirmPassword(body.currentPassword());
         Vendor vendor = requireVendor(id);
         forbidOperatorLifecycle(vendor);
         forbidDeleted(vendor);
@@ -254,6 +267,7 @@ public class AdminTenantController {
     @PatchMapping("/{id}/trial")
     public ApiResult<Map<String, Object>> patchTrial(@PathVariable Long id, @Valid @RequestBody TrialBody body) {
         platformAccess.requirePermission(PlatformPermission.STORE_WRITE);
+        confirmPassword(body.currentPassword());
         Vendor vendor = requireVendor(id);
         forbidOperatorLifecycle(vendor);
         forbidDeleted(vendor);
@@ -280,6 +294,7 @@ public class AdminTenantController {
     public ApiResult<Map<String, Object>> resetOwner(@PathVariable Long id,
                                                      @RequestBody(required = false) ReasonBody body) {
         platformAccess.requirePermission(PlatformPermission.SUPPORT_RESET);
+        confirmPassword(body == null ? null : body.currentPassword());
         Vendor vendor = requireVendor(id);
         forbidDeleted(vendor);
         User owner = userMapper.findPrimaryByVendor(id);
@@ -297,6 +312,7 @@ public class AdminTenantController {
     public ApiResult<Map<String, Object>> reinviteOwner(@PathVariable Long id,
                                                          @RequestBody(required = false) ReasonBody body) {
         platformAccess.requirePermission(PlatformPermission.SUPPORT_RESET);
+        confirmPassword(body == null ? null : body.currentPassword());
         Vendor vendor = requireVendor(id);
         forbidDeleted(vendor);
         return ApiResult.ok(audited(vendor, "OWNER_REINVITED", "store_owner", ownerId(vendor), reason(body),
@@ -320,6 +336,7 @@ public class AdminTenantController {
     public ApiResult<Map<String, Object>> deleteTrialStore(@PathVariable Long id,
                                                             @RequestBody(required = false) ReasonBody body) {
         platformAccess.requirePermission(PlatformPermission.STORE_WRITE);
+        confirmPassword(body == null ? null : body.currentPassword());
         Vendor vendor = requireVendor(id);
         forbidOperatorLifecycle(vendor);
         if (!"trial".equalsIgnoreCase(vendor.getStatus())) {
@@ -392,6 +409,12 @@ public class AdminTenantController {
         Map<String, Object> result = new LinkedHashMap<>();
         for (int i = 0; i < values.length; i += 2) result.put((String) values[i], values[i + 1]);
         return result;
+    }
+
+    private void confirmPassword(String currentPassword) {
+        // Direct unit tests construct this controller with mock services; Spring always
+        // injects the step-up service in the running application.
+        if (stepUp != null) stepUp.requirePassword(currentPassword);
     }
 
     /** Platform console responses must never contain a credential or a reset link. */

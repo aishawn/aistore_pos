@@ -13,6 +13,7 @@ import com.orithos.security.TokenStore;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -65,8 +66,13 @@ public class PlatformPeopleController {
 
     public record ReasonBody(
             @NotBlank @Size(min = 4, max = 500) String reason,
-            @Size(max = 80) String ticketRef) {
+            @Size(max = 80) String ticketRef,
+            String currentPassword) {
+        public ReasonBody(String reason, String ticketRef) { this(reason, ticketRef, null); }
     }
+
+    @Autowired
+    private PlatformStepUpService stepUp;
 
     @GetMapping
     public ApiResult<Map<String, Object>> list(@PathVariable Long storeId,
@@ -110,6 +116,7 @@ public class PlatformPeopleController {
                                                             @PathVariable Long userId,
                                                             @Valid @RequestBody ReasonBody body) {
         platformAccess.requirePermission(PlatformPermission.SUPPORT_RESET);
+        confirmPassword(body.currentPassword());
         Vendor vendor = requireStore(storeId);
         User user = requirePerson(vendor, userId);
         if (user.getEmail() == null || user.getEmail().isBlank()) {
@@ -137,6 +144,7 @@ public class PlatformPeopleController {
                                                          @PathVariable Long userId,
                                                          @Valid @RequestBody ReasonBody body) {
         platformAccess.requirePermission(PlatformPermission.SUPPORT_SESSIONS);
+        confirmPassword(body.currentPassword());
         Vendor vendor = requireStore(storeId);
         User user = requirePerson(vendor, userId);
         audited(vendor, "PEOPLE_SESSIONS_REVOKED", "store_user", String.valueOf(userId), body, () -> {
@@ -153,6 +161,7 @@ public class PlatformPeopleController {
                                                                @PathVariable Long userId,
                                                                @Valid @RequestBody ReasonBody body) {
         platformAccess.requirePermission(PlatformPermission.SUPPORT_SESSIONS);
+        confirmPassword(body.currentPassword());
         Vendor vendor = requireStore(storeId);
         requirePerson(vendor, userId);
         audited(vendor, "PEOPLE_PASSWORD_CHANGE_REQUIRED", "store_user", String.valueOf(userId), body, () -> {
@@ -187,6 +196,10 @@ public class PlatformPeopleController {
             throw new BusinessException(40410, "Store not found");
         }
         return vendor;
+    }
+
+    private void confirmPassword(String currentPassword) {
+        if (stepUp != null) stepUp.requirePassword(currentPassword);
     }
 
     private User requirePerson(Vendor vendor, Long userId) {

@@ -66,6 +66,7 @@ export function PlatformStorePeople({ storeId }: { storeId: number }) {
   );
   const [pending, setPending] = useState<PendingAction>(null);
   const [reason, setReason] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
   const [ticketRef, setTicketRef] = useState("");
   const [busy, setBusy] = useState(false);
   const [modalError, setModalError] = useState<string | null>(null);
@@ -80,6 +81,7 @@ export function PlatformStorePeople({ storeId }: { storeId: number }) {
   function openAction(kind: ActionKind, person: Person) {
     setPending({ kind, person });
     setReason("");
+    setCurrentPassword("");
     setTicketRef("");
     setModalError(null);
   }
@@ -90,13 +92,17 @@ export function PlatformStorePeople({ storeId }: { storeId: number }) {
       setModalError("Add a short reason (at least 4 characters).");
       return;
     }
+    if (!currentPassword.trim()) {
+      setModalError("Confirm your own password to continue.");
+      return;
+    }
     setBusy(true);
     setModalError(null);
     try {
       const copy = ACTION_COPY[pending.kind];
       const result = await api.post<{ message?: string }>(
         `/api/platform/stores/${storeId}/people/${pending.person.id}/${copy.endpoint}`,
-        { reason: reason.trim(), ticketRef: ticketRef.trim() || undefined },
+        { reason: reason.trim(), ticketRef: ticketRef.trim() || undefined, currentPassword },
       );
       setNotice(result.message || `${copy.confirm} completed.`);
       setPending(null);
@@ -303,6 +309,19 @@ export function PlatformStorePeople({ storeId }: { storeId: number }) {
                 maxLength={80}
                 placeholder="Optional, e.g. SUPPORT-1428"
               />
+            </label>
+            <label className="pf-field">
+              <span className="pf-label">Confirm your password <span aria-hidden="true">*</span></span>
+              <input
+                className="pf-input"
+                type="password"
+                value={currentPassword}
+                onChange={(event) => setCurrentPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+                placeholder="Your own Orithos password"
+              />
+              <span className="pf-help">Account-support actions require your own password. It is checked once, never stored or written to the audit log.</span>
             </label>
             {modalError ? <p className="pf-error-text" role="alert">{modalError}</p> : null}
           </>

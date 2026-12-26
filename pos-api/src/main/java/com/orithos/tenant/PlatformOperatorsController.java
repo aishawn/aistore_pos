@@ -6,6 +6,7 @@ import com.orithos.security.CurrentUser;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,14 +41,19 @@ public class PlatformOperatorsController {
     public record GrantRequest(
             @NotBlank @Size(max = 160) String identifier,
             @NotBlank String role,
-            @NotBlank @Size(min = 4, max = 500) String reason) {
+            @NotBlank @Size(min = 4, max = 500) String reason,
+            String currentPassword) {
     }
 
     public record UpdateRequest(
             @NotBlank String role,
             boolean active,
-            @NotBlank @Size(min = 4, max = 500) String reason) {
+            @NotBlank @Size(min = 4, max = 500) String reason,
+            String currentPassword) {
     }
+
+    @Autowired
+    private PlatformStepUpService stepUp;
 
     @GetMapping
     public ApiResult<Map<String, Object>> list() {
@@ -58,6 +64,7 @@ public class PlatformOperatorsController {
     @PostMapping
     public ApiResult<Map<String, Object>> grant(@Valid @RequestBody GrantRequest request) {
         platformAccess.requirePermission(PlatformPermission.OPERATORS_MANAGE);
+        stepUp.requirePassword(request.currentPassword());
         PlatformRole role = PlatformRole.parse(request.role());
         if (role == null) throw new BusinessException(40000, "role must be OWNER, ADMIN, SUPPORT or AUDITOR");
         Map<String, Object> user = operators.findOperatorStoreUser(
@@ -89,6 +96,7 @@ public class PlatformOperatorsController {
     public ApiResult<Map<String, Object>> update(@PathVariable Long userId,
                                                  @Valid @RequestBody UpdateRequest request) {
         platformAccess.requirePermission(PlatformPermission.OPERATORS_MANAGE);
+        stepUp.requirePassword(request.currentPassword());
         PlatformOperatorService.Membership membership = operators.membership(userId);
         if (membership == null) throw new BusinessException(40413, "Platform operator not found");
         if (userId.equals(CurrentUser.id())) {

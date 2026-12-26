@@ -146,6 +146,7 @@ export default function PlatformStoreDetailPage() {
   const [tab, setTab] = useState<TabKey>("overview");
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [reason, setReason] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [typedName, setTypedName] = useState("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -186,6 +187,7 @@ export default function PlatformStoreDetailPage() {
   function ask(request: ConfirmRequest) {
     setConfirm(request);
     setReason("");
+    setConfirmPassword("");
     setTypedName("");
     setActionError(null);
   }
@@ -196,6 +198,10 @@ export default function PlatformStoreDetailPage() {
       setActionError("Add a short reason (at least 4 characters).");
       return;
     }
+    if (!confirmPassword.trim()) {
+      setActionError("Confirm your own password to continue.");
+      return;
+    }
     if (confirm.kind === "delete" && typedName.trim() !== store.data.subdomain) {
       setActionError(`Type ${store.data.subdomain} exactly to confirm.`);
       return;
@@ -204,11 +210,17 @@ export default function PlatformStoreDetailPage() {
     setActionError(null);
     try {
       if (confirm.kind === "status") {
-        await api.patch(`/api/admin/tenants/${id}/status`, { status: confirm.status, reason: reason.trim() });
+        await api.patch(`/api/admin/tenants/${id}/status`, {
+          status: confirm.status, reason: reason.trim(), currentPassword: confirmPassword,
+        });
       } else if (confirm.kind === "trial") {
-        await api.patch(`/api/admin/tenants/${id}/trial`, { days: 14, reason: reason.trim() });
+        await api.patch(`/api/admin/tenants/${id}/trial`, {
+          days: 14, reason: reason.trim(), currentPassword: confirmPassword,
+        });
       } else {
-        await api.del(`/api/admin/tenants/${id}`, { reason: reason.trim() });
+        await api.del(`/api/admin/tenants/${id}`, {
+          reason: reason.trim(), currentPassword: confirmPassword,
+        });
       }
       setConfirm(null);
       setNotice(confirm.kind === "delete" ? "Trial store access removed." : "Store updated.");
@@ -674,6 +686,19 @@ export default function PlatformStoreDetailPage() {
               <span className="pf-label">Reason <span aria-hidden="true">*</span></span>
               <textarea className="pf-textarea" value={reason} onChange={(event) => setReason(event.target.value)} required minLength={4} maxLength={500} placeholder={confirm.kind === "delete" ? "Example: QA trial finished; store no longer needed." : "Example: Customer requested a trial extension."} />
               <span className="pf-help">Required. Written to the platform audit log with your operator account.</span>
+            </label>
+            <label className="pf-field">
+              <span className="pf-label">Confirm your password <span aria-hidden="true">*</span></span>
+              <input
+                className="pf-input"
+                type="password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                autoComplete="current-password"
+                required
+                placeholder="Your own Orithos password"
+              />
+              <span className="pf-help">High-impact changes ask you to confirm your own password. It is checked once, never stored or written to the audit log.</span>
             </label>
             {actionError ? <p role="alert" className="pf-error-text">{actionError}</p> : null}
           </>

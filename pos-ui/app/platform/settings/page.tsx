@@ -43,12 +43,14 @@ export default function PlatformSettingsPage() {
   const [grantIdentifier, setGrantIdentifier] = useState("");
   const [grantRole, setGrantRole] = useState("SUPPORT");
   const [grantReason, setGrantReason] = useState("");
+  const [grantPassword, setGrantPassword] = useState("");
   const [grantBusy, setGrantBusy] = useState(false);
   const [grantError, setGrantError] = useState<string | null>(null);
   const [editing, setEditing] = useState<OperatorRow | null>(null);
   const [editRole, setEditRole] = useState("SUPPORT");
   const [editActive, setEditActive] = useState(true);
   const [editReason, setEditReason] = useState("");
+  const [editPassword, setEditPassword] = useState("");
   const [editBusy, setEditBusy] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -56,6 +58,7 @@ export default function PlatformSettingsPage() {
     setGrantIdentifier("");
     setGrantRole("SUPPORT");
     setGrantReason("");
+    setGrantPassword("");
     setGrantError(null);
     setGrantOpen(true);
   }
@@ -65,6 +68,7 @@ export default function PlatformSettingsPage() {
     setEditRole(operator.role);
     setEditActive(operator.active);
     setEditReason("");
+    setEditPassword("");
     setEditError(null);
   }
 
@@ -74,11 +78,16 @@ export default function PlatformSettingsPage() {
       setGrantError("Username or email and a reason are required.");
       return;
     }
+    if (!grantPassword.trim()) {
+      setGrantError("Confirm your own password to continue.");
+      return;
+    }
     setGrantBusy(true);
     setGrantError(null);
     try {
       await api.post("/api/platform/operators", {
         identifier: grantIdentifier.trim(), role: grantRole, reason: grantReason.trim(),
+        currentPassword: grantPassword,
       });
       setGrantOpen(false);
       setNotice("Platform access granted. The change is in the audit log.");
@@ -96,11 +105,15 @@ export default function PlatformSettingsPage() {
       setEditError("Add a short reason (at least 4 characters).");
       return;
     }
+    if (!editPassword.trim()) {
+      setEditError("Confirm your own password to continue.");
+      return;
+    }
     setEditBusy(true);
     setEditError(null);
     try {
       await api.patch(`/api/platform/operators/${editing.userId}`, {
-        role: editRole, active: editActive, reason: editReason.trim(),
+        role: editRole, active: editActive, reason: editReason.trim(), currentPassword: editPassword,
       });
       setEditing(null);
       setNotice("Operator access updated.");
@@ -250,6 +263,11 @@ export default function PlatformSettingsPage() {
           <span className="pf-label">Reason <span aria-hidden="true">*</span></span>
           <textarea className="pf-textarea" value={grantReason} onChange={(event) => setGrantReason(event.target.value)} placeholder="Why does this person need platform access?" maxLength={500} />
         </label>
+        <label className="pf-field">
+          <span className="pf-label">Confirm your password <span aria-hidden="true">*</span></span>
+          <input className="pf-input" type="password" value={grantPassword} onChange={(event) => setGrantPassword(event.target.value)} autoComplete="current-password" placeholder="Your own Orithos password" />
+          <span className="pf-help">Required for access changes. Your password is checked once and never stored or audited.</span>
+        </label>
         {grantError ? <p className="pf-error-text" role="alert">{grantError}</p> : null}
       </PlatformModal>
 
@@ -284,6 +302,11 @@ export default function PlatformSettingsPage() {
           <span className="pf-label">Reason <span aria-hidden="true">*</span></span>
           <textarea className="pf-textarea" value={editReason} onChange={(event) => setEditReason(event.target.value)} placeholder="Example: Role changed after support rota update." maxLength={500} />
           <span className="pf-help">Required and kept in the platform audit log.</span>
+        </label>
+        <label className="pf-field">
+          <span className="pf-label">Confirm your password <span aria-hidden="true">*</span></span>
+          <input className="pf-input" type="password" value={editPassword} onChange={(event) => setEditPassword(event.target.value)} autoComplete="current-password" placeholder="Your own Orithos password" />
+          <span className="pf-help">Required for access changes. Your password is checked once and never stored or audited.</span>
         </label>
         {editError ? <p className="pf-error-text" role="alert">{editError}</p> : null}
       </PlatformModal>
