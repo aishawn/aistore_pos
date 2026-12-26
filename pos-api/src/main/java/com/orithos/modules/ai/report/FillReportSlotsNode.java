@@ -41,6 +41,15 @@ public class FillReportSlotsNode implements NodeAction {
         } else {
             slots.put("category", category);
         }
+        if ("report_qty".equals(intent)) {
+            // The semantic model sometimes narrows an explicit generic category
+            // (葡萄酒 → 红酒). Prefer the word the cashier actually used so a
+            // filtered quantity cannot silently become a subset.
+            String explicitCategory = ReportQuestionSlots.explicitCategoryHint(question);
+            if (explicitCategory != null) {
+                slots.put("category", explicitCategory);
+            }
+        }
         // A counting unit ("件"/"瓶"/"units") is never a product category. Some model
         // predictions placed it in the category slot for "卖了多少件", yielding an empty
         // filtered quantity report even though the unfiltered series was available.

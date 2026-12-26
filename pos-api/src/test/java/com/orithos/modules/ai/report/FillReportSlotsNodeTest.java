@@ -303,4 +303,22 @@ class FillReportSlotsNodeTest {
         assertEquals("Peroni", slots.get("product_name"));
         assertFalse(slots.containsKey("category"));
     }
+
+    @Test
+    void explicitGenericWineCategoryOverridesANarrowerModelSlotForQuantity() {
+        FillReportSlotsNode node = new FillReportSlotsNode(
+                new ReportPeriodResolver(), mock(AiReportQuotaService.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-24", "to", "2026-12-24", "category", "红酒")));
+        when(state.value("question", String.class)).thenReturn(Optional.of("2026-12-24 葡萄酒卖了多少件？"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_qty"));
+
+        Map<String, Object> result = node.apply(state);
+        @SuppressWarnings("unchecked")
+        Map<String, String> slots = (Map<String, String>) result.get("slots");
+
+        assertEquals("葡萄酒", slots.get("category"));
+    }
 }

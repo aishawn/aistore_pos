@@ -74,6 +74,10 @@ class ReportQuestionSlotsTest {
         assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("上周毛利率最高的啤酒是哪款？"));
         assertEquals("葡萄酒", ReportQuestionSlots.salesCategoryHint("2026-12-24 最赚钱的葡萄酒是哪款？"));
         assertEquals("wine", ReportQuestionSlots.salesCategoryHint("Which wine earned us the most profit last week?"));
+        assertEquals("葡萄酒", ReportQuestionSlots.explicitCategoryHint("2026-12-24 葡萄酒卖了多少件？"));
+        assertEquals("啤酒", ReportQuestionSlots.explicitCategoryHint("2026-12-24 啤酒卖了多少件？"));
+        assertEquals("wine", ReportQuestionSlots.explicitCategoryHint("How many bottles of wine did we sell on 2026-12-24?"));
+        assertNull(ReportQuestionSlots.explicitCategoryHint("2026-12-24 Peroni 卖了多少件？"));
     }
 
     @Test
