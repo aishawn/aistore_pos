@@ -35,9 +35,11 @@ public final class ReportQuestionSlots {
     );
     private static final Pattern BEST_SINGLE = Pattern.compile(
             "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠|最抢手|最走俏"
-                    + "|卖得最火|卖最火|最火爆|最走量|最跑量|卖爆(?:了)?|卖疯(?:了)?|抢疯(?:了)?"
-                    + "|best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|sold (?:the )?(?:most|best)|hottest|most popular|number one seller"
-                    + "|销售额最高|营业收入最高|营收最高",
+             + "|卖得最火|卖最火|最火爆|最走量|最跑量|卖爆(?:了)?|卖疯(?:了)?|抢疯(?:了)?"
+             + "|best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|sold (?:the )?(?:most|best)|hottest|most popular|number one seller"
+             + "|销售额最高|营业收入最高|营收最高"
+             + "|利润最高|毛利最高|毛利率最高|利润率最高|最赚钱|最会赚钱"
+             + "|most profitable|highest (?:gross )?profit|highest (?:gross )?margin",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern DEAD_WINE = Pattern.compile(
             "(?i)(?:哪款|哪一款|哪些|什么).{0,12}(?:葡萄酒|红酒|白酒|啤酒|威士忌|酒)",

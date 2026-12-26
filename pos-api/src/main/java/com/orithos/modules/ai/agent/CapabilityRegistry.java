@@ -121,8 +121,8 @@ public class CapabilityRegistry {
         return List.of(
                 new CapabilityDefinition(
                         "report_sales", "销售额汇总",
-                        "按期间汇总销售额/营业额/流水（金额，含 GST）；含 How did we do / How was trade 等营业额问法。",
-                        "不是销量件数、平均客单价、订单笔数，也不是商品/品类/员工/客户/供应商排行或利润。",
+                        "按期间汇总销售额/营业额/流水（金额，含 GST）；也可给出全店已记录商品毛利（去 GST 净销售减成本）以及 How did we do / How was trade 等营业额问法。",
+                        "不是销量件数、平均客单价、订单笔数，也不是商品/品类/员工/客户/供应商排行；单品利润排行用 report_top_product_profit 或 report_top_product_margin。",
                         Set.of("from", "to", "category"), Set.of(), null, true, true),
                 new CapabilityDefinition(
                         "report_qty", "售出件数",
@@ -144,6 +144,16 @@ public class CapabilityRegistry {
                         "按销售额（金额）从高到低给商品排名，可按品类过滤；默认 10、最多 50。",
                         "不是按售出件数排名，也不是品类、库存、员工、客户或品牌排行。",
                         Set.of("from", "to", "category", "limit"), Set.of(), 50, true, true),
+                new CapabilityDefinition(
+                        "report_top_product_profit", "商品毛利额排行",
+                        "按商品毛利额从高到低排行；毛利额=已报告商品销售行的折后净销售额（去 GST、含退款冲回）−成交时单位成本快照×净数量。可按品类过滤、默认最近 7 个完整营业日；不是营业额、销量或净利润。成本或税不完整时不会宣布最高。",
+                        "不是净利润、营业额、销量、毛利率排行或全店毛利；不能推断原因，也不适用于服务、礼品卡等不跟踪库存的商品。",
+                        Set.of("from", "to", "category", "limit"), Set.of(), 20, true, false),
+                new CapabilityDefinition(
+                        "report_top_product_margin", "商品毛利率排行",
+                        "按商品毛利率（毛利额÷去 GST 净销售额×100）排行；只纳入期间售出至少 5 件且净销售额为正的商品，默认最近 7 个完整营业日。成本或税不完整时不会宣布最高。",
+                        "不是毛利额排行、净利润、营业额、销量；不能推荐低样本、负收入或数据不完整的商品为最高。",
+                        Set.of("from", "to", "category", "limit"), Set.of(), 20, true, false),
                 new CapabilityDefinition(
                         "report_top_category", "品类销量排行",
                         "按售出件数从高到低给商品品类排名。",

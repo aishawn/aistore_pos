@@ -15,7 +15,12 @@ public class ReportTemplateRegistry {
     public static final Set<String> TEMPLATE_INTENTS = Set.of(
             "report_sales", "report_qty", "report_aov", "report_stock", "report_stock_summary",
             "report_dead_stock", "report_stock_value", "report_top_category", "report_top_product",
-            "report_top_product_revenue"
+            "report_top_product_revenue", "report_top_product_profit", "report_top_product_margin"
+    );
+
+    /** Both product-profit variants share one ledger implementation in ReportQueryService. */
+    public static final Set<String> PRODUCT_PROFIT_INTENTS = Set.of(
+            "report_top_product_profit", "report_top_product_margin"
     );
 
     /** Classifier often stuffs the metric word into category ("销量"), which matches no product. */
@@ -75,6 +80,8 @@ public class ReportTemplateRegistry {
             case "report_top_product_revenue" ->
                     topProductsByRevenue(outletId, fromDay, toDay, category, productId, productName,
                             parseLimit(slots));
+            case "report_top_product_profit", "report_top_product_margin" ->
+                    BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_aov" -> BoundSql.fail("AUTHORITATIVE_REPORT_REQUIRED");
             case "report_stock" -> {
                 if (query == null) {

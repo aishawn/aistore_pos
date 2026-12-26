@@ -131,6 +131,9 @@ public class ReportRespondNode implements NodeAction {
                             : "No completed sales were recorded for products in \"" + category
                             + "\" during that period, so this category's revenue cannot be ranked.";
                 }
+                case "report_top_product_profit", "report_top_product_margin" -> chinese
+                        ? "所选期间没有可排名的商品毛利数据。"
+                        : "No product gross-profit data was available to rank for that period.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -157,6 +160,10 @@ public class ReportRespondNode implements NodeAction {
             case "report_top_product" -> formatTopProducts(rows, from, to, slots, chinese, question);
             case "report_top_product_revenue" ->
                     formatTopProductsByRevenue(rows, from, to, slots, chinese, question);
+            case "report_top_product_profit" ->
+                    formatProductProfit(rows, from, to, chinese, question, false);
+            case "report_top_product_margin" ->
+                    formatProductProfit(rows, from, to, chinese, question, true);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -552,6 +559,85 @@ public class ReportRespondNode implements NodeAction {
             answer.append(chinese
                     ? " 我只能根据账本销售额说明排名和差距，无法推断陈列、促销或顾客偏好等原因。"
                     : " Ranking and revenue gaps come from the ledger only; I cannot infer display, promotion, or customer-preference causes.");
+        }
+        return answer.toString();
+    }
+
+    /**
+     * Renders the shared product-profit result. Coverage is decided by the
+     * query service before this method: an incomplete result is a single
+     * summary row and must never be presented as a ranking with a winner.
+     */
+    private String formatProductProfit(List<Map<String, Object>> rows, String from, String to,
+                                       boolean chinese, String question, boolean byMargin) {
+        Map<String, Object> first = rows.get(0);
+        if ("incomplete".equalsIgnoreCase(String.valueOf(first.get("reportDataStatus")))) {
+            long missingCost = ReportQueryService.toDecimal(first.get("missingCostLines")).longValue();
+            long missingTax = ReportQueryService.toDecimal(first.get("missingTaxLines")).longValue();
+            long totalLines = ReportQueryService.toDecimal(first.get("totalLines")).longValue();
+            if (chinese) {
+                return (byMargin ? rangeText(from, to, true) + "暂不能确定毛利率最高的商品"
+                        : rangeText(from, to, true) + "暂不能确定毛利额最高的商品")
+                        + "：共 " + totalLines + " 条商品销售行中，"
+                        + (missingCost > 0 ? missingCost + " 条缺少可验证的成交单位成本" : "成本完整")
+                        + (missingTax > 0 ? "，" + missingTax + " 条缺少销售税额" : "")
+                        + "。缺失数据不会按 0 或当前成本回填，因此现在不宣布最高。"
+                        + "请先补齐成本/税额后重试；这是商品毛利，不是净利润。数据来源：Orithos POS 已报告销售行。";
+            }
+            return (byMargin ? "I cannot yet identify the highest gross-margin product for "
+                    : "I cannot yet identify the highest gross-profit product for ")
+                    + rangeText(from, to) + ": "
+                    + missingCost + " of " + totalLines + " product sale lines lack a verifiable recorded unit cost"
+                    + (missingTax > 0 ? " and " + missingTax + " lack tax" : "")
+                    + ". Missing data is not treated as zero or replaced with today's cost, so I will not announce a winner. "
+                    + "Complete the cost/tax data and ask again. This is merchandise gross profit, not net profit.";
+        }
+        boolean margin = byMargin;
+        String title = chinese
+                ? rangeText(from, to, true)
+                    + (margin
+                    ? "商品毛利率排名（期间售出至少 5 件且净销售额为正；前 " + rows.size() + " 名）："
+                    : "商品毛利额排名（按已记录毛利额；前 " + rows.size() + " 名）：")
+                : (margin
+                    ? "Top " + rows.size() + " products by gross margin for " + rangeText(from, to)
+                        + " (at least 5 units sold and positive net revenue):"
+                    : "Top " + rows.size() + " products by gross profit for " + rangeText(from, to) + ":");
+        StringBuilder answer = new StringBuilder(title);
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            String name = String.valueOf(row.getOrDefault("name", ""));
+            BigDecimal profit = ReportQueryService.toDecimal(row.get("gross_profit"));
+            BigDecimal marginPct = row.get("gross_margin_pct") == null ? null
+                    : ReportQueryService.toDecimal(row.get("gross_margin_pct"));
+            String units = ReportQueryService.toDecimal(row.get("units_sold")).stripTrailingZeros().toPlainString();
+            String netRevenue = money(ReportQueryService.toDecimal(row.get("net_revenue_ex_gst")));
+            answer.append("\n").append(i + 1).append(". ").append(name);
+            if (chinese) {
+                answer.append("：毛利额 AUD ").append(money(profit))
+                        .append("，毛利率 ").append(marginPct == null ? "不适用"
+                                : marginPct.setScale(1, RoundingMode.HALF_UP).toPlainString() + "%")
+                        .append("，净销售额 AUD ").append(netRevenue)
+                        .append("，售出 ").append(units).append(" 件");
+            } else {
+                answer.append(": gross profit AUD ").append(money(profit))
+                        .append(", gross margin ").append(marginPct == null ? "not applicable"
+                                : marginPct.setScale(1, RoundingMode.HALF_UP).toPlainString() + "%")
+                        .append(", net revenue AUD ").append(netRevenue)
+                        .append(", ").append(units).append(" units sold");
+            }
+        }
+        answer.append(chinese
+                ? "\n口径：毛利额 = 折后净销售额（去 GST，含退款冲回）− 成交时单位成本快照 × 净数量。"
+                    + "覆盖完整；这是商品毛利，不含工资、房租、支付手续费或损耗，不是净利润。"
+                    + "数据来源：Orithos POS 已报告商品销售行。"
+                : "\nBasis: gross profit = discounted net sales excluding GST, including refund reversals, "
+                    + "less the recorded unit cost snapshot at sale time times net quantity. Coverage is complete. "
+                    + "This is merchandise gross profit, not net profit: wages, rent, payment fees and shrinkage "
+                    + "are excluded. Source: reported Orithos POS product sale lines.");
+        if (ReportQuestionSlots.asksWhy(question)) {
+            answer.append(chinese
+                    ? " 这份结果只能说明毛利排名和差额，不能证明促销、陈列、供应商或顾客偏好等原因。"
+                    : " This result describes the ranking and gap only; it does not establish causes such as promotions, display, suppliers or customer preference.");
         }
         return answer.toString();
     }

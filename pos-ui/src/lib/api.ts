@@ -1056,6 +1056,8 @@ export interface QueryAgentEvidence {
   storeScope?: string | null;
   rowCount?: number | null;
   coverage?: QueryAgentEvidenceCoverage | null;
+  /** Distinguishes ledger facts from model forecasts and dated external observations. */
+  answerKind?: "fact" | "forecast" | "external_observation" | string | null;
 }
 
 /** One independently answered clause of a compound user message. */

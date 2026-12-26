@@ -131,6 +131,18 @@ public class ReportPeriodResolver {
         return overlayDays(new Window(from.atStartOfDay(), to.plusDays(1).atStartOfDay(), spanDays), days);
     }
 
+    /**
+     * The last {@code days} completed store business days, ending yesterday.
+     * Profit rankings use this documented default when the user gives no time
+     * range, so an in-progress trading day does not make the comparison move
+     * every time it is asked.
+     */
+    public Window lastCompletedDays(int days) {
+        int span = Math.max(1, days);
+        LocalDate today = LocalDate.now(clock.withZone(AustraliaTime.ZONE));
+        return new Window(today.minusDays(span).atStartOfDay(), today.atStartOfDay(), span);
+    }
+
     private Window overlayDays(Window w, Integer days) {
         if (days == null) {
             return w;

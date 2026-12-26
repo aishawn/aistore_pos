@@ -133,6 +133,12 @@ public final class ReportAdhocRouter {
             "(?is).*(?:利润|毛利|profit|margin).*(?:最高|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|highest|most profitable).*"
                     + "|.*(?:利润最高|毛利最高|最赚钱|利润排名|毛利排名|which products?.*(?:most profitable|highest profit)).*"
     );
+    private static final Pattern PRODUCT_MARGIN_RANKING = Pattern.compile(
+            "(?is).*(?:毛利率|利润率|margin\\s*(?:rate|%|percent|percentage)).*(?:最高|最大|排行|排名|前\\s*\\d+|top\\s*\\d+|highest|best|most).*"
+                    + "|.*(?:最高|最大|排行|排名|top\\s*\\d+|highest|best|most).*(?:毛利率|利润率|margin\\s*(?:rate|%|percent|percentage)).*"
+                    + "|.*\\b(?:highest|best|top|most)\\s+(?:gross\\s+|profit\\s+)?margin\\b.*"
+                    + "|.*\\b(?:gross\\s+|profit\\s+)?margin\\b.*\\b(?:highest|best|top|ranking)\\b.*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -232,8 +238,8 @@ public final class ReportAdhocRouter {
             return false;
         }
         String q = question.toLowerCase(Locale.ROOT);
-        if (PRODUCT_PROFIT_RANKING.matcher(q).matches()) {
-            return true;
+        if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()) {
+            return false;
         }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
                 && !isRawSqlStatement(question)
@@ -323,14 +329,15 @@ public final class ReportAdhocRouter {
             return intent;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        if ((PRODUCT_MARGIN_RANKING.matcher(q).matches() || PRODUCT_PROFIT_RANKING.matcher(q).matches())
+                && canOverride(intent) && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
+            return PRODUCT_MARGIN_RANKING.matcher(q).matches()
+                    ? "report_top_product_margin" : "report_top_product_profit";
+        }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
                 && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {
             return "report_top_category";
-        }
-        if (PRODUCT_PROFIT_RANKING.matcher(q).matches() && canOverride(intent)
-                && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
-            return "report_adhoc";
         }
         if (isProductRevenueRanking(question) && !isRawSqlStatement(question)
                 && !containsSqlMutation(question) && canOverride(intent)) {

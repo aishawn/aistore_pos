@@ -54,7 +54,9 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
             常见边界提示：
             - 库存资金占用、库存价值、占用现金/成本最多的库存 → report_stock_value（固定最多展示前 8 个；
               用户指定前 N 名数量时不要猜，按规则说明不支持自定义数量）。
-            - 品类销售额排行、员工/供应商/品牌/客户排行、毛利排行、预测、原因分析等没有在上方注册 → unsupported。
+            - 商品毛利额最高/最赚钱 → report_top_product_profit；商品毛利率最高 → report_top_product_margin。
+              两者不是全店毛利，不是营业额或销量；未说时间时可直接 query，系统默认最近 7 个完整营业日并会在答案中说明。
+            - 品类销售额排行、员工/供应商/品牌/客户排行、预测、原因分析等没有在上方注册 → unsupported。
             - “按销售额排前五的商品”如果没有说任何时间段 → clarify，missing=time。
 
             输出格式（字段必须全部出现，不需要的填 null）：
@@ -64,11 +66,12 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
             规则：
             1. 只有某个已注册能力可以精确回答最新问题时，decision 才能是 query。
                capability 必须是上面列出的 id；不要选择不同指标、不同主体或不同时间的相邻能力。
-            2. 没有精确能力（例如客户购买排行、员工排行、供应商排行、品牌排行、毛利排行、未来预测、原因分析等）
+            2. 没有精确能力（例如客户购买排行、员工排行、供应商排行、品牌排行、未来预测、原因分析等）
                时，decision=unsupported。不要把不支持的问法硬套到商品销量/销售额排行。
             3. 信息不足或对象不明确时 decision=clarify；missing 只能是 time、product、category、general 之一。
                report_stock 缺少具体商品时必须 clarify，missing=product。
-               销售、销量、客单、商品/品类排行等期间报表（report_dead_stock 已有默认 30 天除外）
+               销售、销量、客单、商品/品类排行等期间报表（report_dead_stock 已有默认 30 天、
+               report_top_product_profit / report_top_product_margin 已有默认最近 7 个完整营业日除外）
                如果用户完全没有说明任何时间段，必须 clarify，missing=time，不要默认今天或昨天；
                用户说了今天/昨天/上周/本月等相对时间仍是 query，from/to 留 null 让系统解析。
             4. 不是只读数据分析问题（问候、操作教程、导航、写操作、页面操作等）时 decision=not_applicable。

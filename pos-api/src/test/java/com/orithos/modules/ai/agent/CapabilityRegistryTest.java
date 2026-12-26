@@ -25,7 +25,7 @@ class CapabilityRegistryTest {
             assertFalse(definition.notFor().isBlank());
         }
         assertEquals(ReportTemplateRegistry.TEMPLATE_INTENTS, ids);
-        assertEquals(10, registry.agentCapabilities().size());
+        assertEquals(12, registry.agentCapabilities().size());
     }
 
     @Test

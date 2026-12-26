@@ -58,11 +58,30 @@ public class NativeAiReportQueryService {
         if ("report_stock_value".equals(intent) && !tenant.canQueryCost()) {
             return Result.fail("NO_COST_PERMISSION");
         }
+        if (ReportTemplateRegistry.PRODUCT_PROFIT_INTENTS.contains(intent) && !tenant.canQueryCost()) {
+            return Result.fail("NO_COST_PERMISSION");
+        }
         if (!ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)) {
             return Result.fail("UNKNOWN_TEMPLATE");
         }
 
         try {
+            if (ReportTemplateRegistry.PRODUCT_PROFIT_INTENTS.contains(intent)) {
+                int limit = 5;
+                try {
+                    if (slots != null && slots.get("limit") != null && !slots.get("limit").isBlank()) {
+                        limit = Math.max(1, Math.min(20, Integer.parseInt(slots.get("limit").trim())));
+                    }
+                } catch (NumberFormatException ignored) {
+                    limit = 5;
+                }
+                ReportQueryService.ProductProfitResult profit = reportQueryService.productGrossProfit(
+                        tenant.vendorId(), tenant.requireOutletId(), window.from().toLocalDate(),
+                        window.toExclusive().minusNanos(1).toLocalDate(),
+                        slots == null ? null : slots.get("category"), limit,
+                        "report_top_product_margin".equals(intent));
+                return Result.ok(profit.rows(), profit.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
             if ("report_aov".equals(intent)) {
                 Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
                         tenant.requireOutletId(), window.from().toLocalDate(),

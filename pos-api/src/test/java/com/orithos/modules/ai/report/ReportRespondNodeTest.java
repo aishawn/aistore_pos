@@ -905,6 +905,43 @@ class ReportRespondNodeTest {
         assertFalse(answer.contains("排名"));
     }
 
+    @Test
+    void productGrossProfitAnswerNamesTheMetricPeriodAndItsNotNetProfitBoundary() {
+        OverAllState state = state("", List.of(Map.of(
+                "id", 2, "name", "Beta Lager", "units_sold", 8,
+                "net_revenue_ex_gst", BigDecimal.valueOf(80), "gross_profit", BigDecimal.valueOf(50),
+                "gross_margin_pct", BigDecimal.valueOf(62.50))), "2026-12-18", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product_profit"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("最近一周哪件商品利润最高？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.startsWith("2026-12-18 至 2026-12-24商品毛利额排名"), answer);
+        assertTrue(answer.contains("1. Beta Lager：毛利额 AUD 50.00，毛利率 62.5%"));
+        assertTrue(answer.contains("净销售额 AUD 80.00"));
+        assertTrue(answer.contains("这是商品毛利，不含工资、房租"));
+        assertTrue(answer.contains("不是净利润"));
+        assertTrue(answer.contains("覆盖完整"));
+    }
+
+    @Test
+    void incompleteProductProfitCoverageNeverAnnouncesAHighProfitWinner() {
+        OverAllState state = state("", List.of(Map.of(
+                "reportDataStatus", "incomplete", "profitUnavailableReason", "cost",
+                "missingCostLines", 3, "missingTaxLines", 1, "totalLines", 10)),
+                "2026-12-18", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product_profit"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("哪件商品利润最高？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("暂不能确定毛利额最高的商品"), answer);
+        assertTrue(answer.contains("3 条缺少可验证的成交单位成本"));
+        assertTrue(answer.contains("1 条缺少销售税额"));
+        assertFalse(answer.contains("第 1 名"));
+        assertFalse(answer.contains("毛利额 AUD"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

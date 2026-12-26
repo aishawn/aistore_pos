@@ -15,6 +15,7 @@ import com.orithos.config.CorrelationIdContext;
 import com.orithos.modules.ai.AiProperties;
 import com.orithos.modules.ai.PosAssistantTools;
 import com.orithos.modules.ai.agent.QueryAgentService;
+import com.orithos.modules.ai.answer.DirectAnswerService;
 import com.orithos.modules.ai.gateway.AiGateway;
 import com.orithos.modules.ai.customer.CustomerDirectoryService;
 import com.orithos.modules.ai.configstore.IntentConfigService;
@@ -154,13 +155,16 @@ public class PosAssistantGraphConfig {
             FastIntentRouter fastIntentRouter,
             QueryAgentService queryAgentService,
             CustomerDirectoryService customerDirectoryService,
+            DirectAnswerService directAnswerService,
             @Value("${spring.ai.openai.chat.options.model:qwen-plus}") String primaryModel) throws GraphStateException {
 
-        var classify = node_async(withCorrelationContext(new ClassifyQueryNode(
+        ClassifyQueryNode classifyNode = new ClassifyQueryNode(
                 posAssistantChatClient, intentConfigService, intentSanitizeService, properties,
                 nativeReportQueryService, sommelierChatBriefProvider,
                 replenishmentChatBriefProvider, pricingChatBriefProvider, groceryChatBriefProvider, aiGateway,
-                fastIntentRouter, queryAgentService, customerDirectoryService)));
+                fastIntentRouter, queryAgentService, customerDirectoryService);
+        classifyNode.setDirectAnswerService(directAnswerService);
+        var classify = node_async(withCorrelationContext(classifyNode));
         var respond = node_async(withCorrelationContext(new GenerateResponseNode(
                 posAssistantChatClient, intentConfigService, properties, posAssistantTools, primaryModel, aiGateway)));
         return new StateGraph(properties.graphName(), posAssistantKeyStrategyFactory)

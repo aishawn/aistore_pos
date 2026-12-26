@@ -21,11 +21,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ReportQueryServiceReportableSaleTest {
 
     @Test
-    void reportableSaleIncludesCompletedAndIncompleteOnly() {
+    void reportableSaleIncludesSignedLedgerRowsButExcludesParkedAndVoided() {
         assertTrue(ReportQueryService.isReportableSale("COMPLETED", null));
         assertTrue(ReportQueryService.isReportableSale("COMPLETED", "shopfront"));
         assertTrue(ReportQueryService.isReportableSale("INCOMPLETE", "shopfront"));
         assertTrue(ReportQueryService.isReportableSale("incomplete", null));
+        // The refund service keeps the original and writes a negative linked
+        // refund row. Both sides must be in the signed report so a full refund
+        // nets to zero instead of leaving only the negative row.
+        assertTrue(ReportQueryService.isReportableSale("REFUNDED", null));
+        assertTrue(ReportQueryService.isReportableSale("REFUNDED", "shopfront"));
 
         assertFalse(ReportQueryService.isReportableSale("PARKED", "shopfront"));
         assertFalse(ReportQueryService.isReportableSale("PARKED", null));
@@ -50,6 +55,7 @@ class ReportQueryServiceReportableSaleTest {
         String query = sql.getValue();
         assertTrue(query.contains(ReportQueryService.REPORTABLE_SALE_STATUS_SQL));
         assertTrue(query.contains("s.status = 'INCOMPLETE'"));
+        assertTrue(query.contains("s.status = 'REFUNDED'"));
         assertTrue(query.contains("COALESCE(p.cost_percentage, 0) = 0"));
         assertFalse(query.contains("s.status = 'PARKED'"));
     }

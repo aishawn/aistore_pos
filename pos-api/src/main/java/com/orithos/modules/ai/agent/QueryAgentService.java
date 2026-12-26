@@ -41,9 +41,6 @@ public class QueryAgentService {
                     + "|\\btop\\s*\\d+"
                     + "|\\b(?:\\d+|[一二两三四五六七八九十]+)\\s+(?:products?|items?|skus?)"
                     + "|(?:\\d+|[一二两三四五六七八九十]+)\\s*(?:个|款|件|名)\\s*(?:商品|产品|单品|products?|items?))");
-    private static final Pattern PRODUCT_PROFIT_RANKING = Pattern.compile(
-            "(?is).*(?:赚(?:的|到)?钱|挣钱|赚钱|利润|毛利|profit|margin).{0,20}(?:最多|最高|最大|最好|排名|排行|top|highest|most).*"
-                    + "|.*(?:最多|最高|最赚钱|最盈利).{0,16}(?:赚(?:的|到)?钱|利润|毛利|profit|margin).*");
     private static final Pattern SINGULAR_TOP_QUESTION = Pattern.compile(
             "(?is).*(?:\\b(?:which|what)\\s+(?:was|is|were|are)?\\s*(?:the\\s+)?"
                     + "(?:top|best|best[- ]selling|number[- ]?one|no\\.?\\s*1|hottest|most\\s+popular)\\s+"
@@ -51,7 +48,8 @@ public class QueryAgentService {
                     + "|\\b(?:best[- ]?seller|top seller|number one seller|the top product)\\b"
                     + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢|火|旺|火爆|走量|跑量)|卖爆|卖疯|抢疯|销冠|銷冠|冠军|冠軍)).*");
     private static final java.util.Set<String> TOP_RANKING_CAPABILITIES =
-            java.util.Set.of("report_top_product", "report_top_product_revenue");
+            java.util.Set.of("report_top_product", "report_top_product_revenue",
+                    "report_top_product_profit", "report_top_product_margin");
 
     private final QueryAgentProperties properties;
     private final QueryAgentPlanner planner;
@@ -155,10 +153,6 @@ public class QueryAgentService {
         }
         if (remainingMs < 100) {
             return unavailable(question, "TIME_BUDGET");
-        }
-        if (PRODUCT_PROFIT_RANKING.matcher(question).find()) {
-            return QueryAgentOutcome.unsupported(
-                    unsupportedMessage(question, "PROFIT_RANKING_UNSUPPORTED"), "PROFIT_RANKING_UNSUPPORTED");
         }
         if (asksForStockValueLimit(question)) {
             // The report always shows the fixed top eight. Reject before the

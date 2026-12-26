@@ -523,3 +523,85 @@ envelope does not label those explicit outcomes as `not_applicable`.
 Verification after these changes: **321 suites / 1985 tests / 0 failures /
 0 errors / 4 skipped** in the merged snapshot, and the frontend TypeScript
 `tsc --noEmit` check passed.
+
+## P0/P1 full-coverage slice — product gross profit, store forecast, competitor observations (2026-12-26)
+
+This supersedes the earlier boundary that product-level profit was always
+unsupported. It implements the first phased slice from
+[the full-coverage design](QUERY_AGENT_FULL_COVERAGE_DESIGN.md).
+
+### P0 — one signed ledger basis
+
+- `ReportQueryService.REPORTABLE_SALE_STATUS_SQL` now includes `REFUNDED`
+  alongside `COMPLETED` and `INCOMPLETE`. A full refund keeps the original and
+  inserts a linked negative refund sale; including both makes the pair net to
+  zero. Previously the original was excluded as soon as its status changed to
+  `REFUNDED`, leaving only the negative refund row in reports.
+- Product gross profit has one shared read implementation
+  (`ReportQueryService.productGrossProfit`) for both rankings. Net revenue is
+  line `total_price - tax` (line discounts already reflected); cost is the
+  recorded sale-line unit-cost snapshot times signed quantity. No second
+  discount subtraction, no today's cost backfill, no missing-as-zero.
+- A line with missing/non-positive recorded cost or missing tax makes the
+  ranking incomplete: the answer gives the counts and refuses to announce a
+  winner. Merchandise gross profit explicitly excludes rent, wages, payment
+  fees and shrinkage and is not net profit.
+- `report_top_product_profit` ranks by gross profit, includes both gross
+  profit and margin on each row, supports a category and `limit <= 20`.
+  `report_top_product_margin` ranks by margin percentage, requires at least
+  5 units sold and positive net revenue, and also limits to 20 rows.
+  With no stated period both default to the last **7 completed trading days**
+  and echo the resolved dates. Wording such as “利润最高/最赚钱” chooses the
+  amount ranking; “毛利率最高/利润率最高” chooses the margin ranking.
+- Missing cost or tax permission returns the existing `NO_COST_PERMISSION`
+  answer. Costs are read by the main report service, not from the AI
+  read-only views that deliberately omit cost.
+
+### P1 — store-level forecast in chat
+
+- `DirectAnswerService` intercepts forecast questions before the old
+  `UnsupportedQuestionScope.FORECAST` refusal and returns the existing
+  `StoreSalesForecastService.forecast` response. No model or calculator was
+  reimplemented for chat.
+- Answers include the target date(s), P50 net units and P50 net sales, P80/P90
+  planning upper bounds, completed-through date, history days, model/version,
+  data quality, confidence and completed backtest WAPE/Bias. They say that
+  P80/P90 are planning upper bounds, not guarantees or calibrated intervals.
+- `INSUFFICIENT_HISTORY` is unavailable; it is not replaced with today or a
+  simple extrapolation. SKU-level forecast wording returns
+  `forecast_sku_unavailable`, since that model is not production-cleared.
+  The store forecast is never apportioned to a product.
+
+### P1 — verified competitor observations in chat
+
+- `competitor_price_lookup` uses the existing
+  `CompetitorPriceMapper.verifiedForProducts(..., includePending=false)` gate:
+  authorised source terms, matching store postcode/fulfilment, GST-inclusive,
+  known timezone, evidence URL, product/price review PASS and 14-day freshness.
+- Admin access is still required. A non-admin gets a denied outcome before any
+  product or observation lookup. Admin-only pending/rejected/stale quotes are
+  never used as answers.
+- A product name is resolved through the existing bounded product search; one
+  match is used, multiple matches ask for the exact product. Successful
+  answers list source, pack size, observed pack price, per-litre equivalent
+  where computable, price type, observation date and evidence URL. They do not
+  claim market-wide coverage, recommend a price or change a price.
+- With no verified quote the outcome is `unavailable` (not zero and not an
+  approximate price). With no product context it asks which product.
+
+### Evidence
+
+- `QueryAgentEvidence.answerKind` distinguishes `fact`, `forecast` and
+  `external_observation`; the optional field is mirrored in the frontend API
+  type. Direct capabilities are recognized as capabilities in the evidence
+  envelope, and forecast/competitor unavailable, clarification and denied
+  paths map to their truthful outcomes.
+- New regression coverage: product profit arithmetic/sorting/margin sample
+  threshold/missing-cost or tax/availability; renderer wording for full and
+  incomplete results; forecast uses existing service and refuses SKU/history
+  gaps; competitor verified provenance/no-data/non-admin; direct answer routing
+  happens before the old refusal. Updated existing tests for the broader
+  reportable-status predicate and the newly supported profit capabilities.
+
+Verification for this slice: **324 suites / 1999 tests / 0 failures / 0 errors /
+4 skipped**; frontend `tsc --noEmit` passed.

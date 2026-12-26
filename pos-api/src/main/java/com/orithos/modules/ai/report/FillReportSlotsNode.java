@@ -3,6 +3,7 @@ package com.orithos.modules.ai.report;
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.action.NodeAction;
 import com.orithos.common.AustraliaTime;
+import com.orithos.modules.ai.agent.QueryAgentPlanValidator;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import org.springframework.stereotype.Component;
 
@@ -56,13 +57,18 @@ public class FillReportSlotsNode implements NodeAction {
         }
         int defaultDays = "report_dead_stock".equals(intent) ? 30 : 1;
         TenantContext tenant = ReportGraphState.tenant(state);
-        ReportPeriodResolver.Window window = periodResolver.resolve(slots, question, defaultDays, AustraliaTime.ZONE);
+        boolean profitDefault = ReportTemplateRegistry.PRODUCT_PROFIT_INTENTS.contains(intent)
+                && !QueryAgentPlanValidator.mentionsPeriod(question, slots);
+        ReportPeriodResolver.Window window = profitDefault
+                ? periodResolver.lastCompletedDays(7)
+                : periodResolver.resolve(slots, question, defaultDays, AustraliaTime.ZONE);
         slots.put("from", window.from().toLocalDate().format(ISO));
         slots.put("to", window.toExclusive().minusSeconds(1).toLocalDate().format(ISO));
         int days = (int) (window.toExclusive().toLocalDate().toEpochDay()
                 - window.from().toLocalDate().toEpochDay());
         slots.put("days", String.valueOf(Math.max(1, days)));
-        if ("report_top_product".equals(intent) || "report_top_product_revenue".equals(intent)) {
+        if ("report_top_product".equals(intent) || "report_top_product_revenue".equals(intent)
+                || ReportTemplateRegistry.PRODUCT_PROFIT_INTENTS.contains(intent)) {
             slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, slots.get("limit"))));
             String categoryHint = ReportQuestionSlots.salesCategoryHint(question);
             if (categoryHint != null) {

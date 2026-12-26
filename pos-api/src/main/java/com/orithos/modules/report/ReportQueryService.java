@@ -5,6 +5,7 @@ import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.config.CompanySettingsKeys;
 import com.orithos.modules.config.CompanySettingsService;
 import com.orithos.security.CurrentUser;
+import com.orithos.modules.ai.report.CategoryLexicon;
 import com.orithos.modules.ai.report.TenantContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.Collections;
 import java.util.UUID;
 
 /**
@@ -45,11 +47,17 @@ public class ReportQueryService {
     public record Period(LocalDateTime from, LocalDateTime toExclusive) {}
 
     /**
-     * Shopfront sales-report parity: COMPLETED plus INCOMPLETE.
-     * Local / Shopfront PARKED carts stay excluded.
+     * Rows that belong in the signed net-sales ledger: COMPLETED, INCOMPLETE
+     * and fully refunded originals.
+     *
+     * <p>A full refund keeps the original sale and inserts a separate negative
+     * refund sale linked through {@code linked_sale_id}. Excluding the original
+     * as soon as its status became REFUNDED left only the negative row in
+     * reports. Including both makes the signed pair net to zero; PARKED/VOIDED
+     * carts stay excluded.</p>
      */
-    static final String REPORTABLE_SALE_STATUS_SQL =
-            "(s.status = 'COMPLETED' OR s.status = 'INCOMPLETE')";
+    public static final String REPORTABLE_SALE_STATUS_SQL =
+            "(s.status = 'COMPLETED' OR s.status = 'INCOMPLETE' OR s.status = 'REFUNDED')";
 
     private final JdbcTemplate jdbc;
     private final Clock clock;
@@ -100,7 +108,9 @@ public class ReportQueryService {
             return false;
         }
         String normalized = status.trim().toUpperCase(Locale.ROOT);
-        return "COMPLETED".equals(normalized) || "INCOMPLETE".equals(normalized);
+        return "COMPLETED".equals(normalized)
+                || "INCOMPLETE".equals(normalized)
+                || "REFUNDED".equals(normalized);
     }
 
     public Period defaultPeriod(Grain grain) {
@@ -471,6 +481,164 @@ public class ReportQueryService {
         payload.put("dataAsOf", nativeOverviewDataAsOf(daily));
         cache(nativeSalesOverviewCache, cacheKey, now, payload);
         return copyOverviewPayload(payload);
+    }
+
+    /** Result of the bounded, cost-permissioned product gross-profit query. */
+    public record ProductProfitResult(
+            List<Map<String, Object>> rows,
+            String dataAsOf,
+            boolean complete,
+            long missingCostLines,
+            long missingTaxLines,
+            long totalLines) {
+    }
+
+    /**
+     * Product gross-profit report over signed, reportable sale lines.
+     *
+     * <p>This is the one read implementation for both the amount and margin
+     * rankings. Net revenue is line total after discounts excluding line GST;
+     * cost is the recorded unit cost snapshot multiplied by the signed
+     * quantity. Refunds are already negative rows; a fully refunded original
+     * stays reportable so its linked negative refund row nets it to zero.
+     * Nothing is inferred when a line lacks a positive cost or a tax amount.
+     * In that case the caller gets a single summary row marked incomplete and
+     * must not announce a top product.</p>
+     *
+     * <p>This is merchandise gross profit, not net profit: rent, wages,
+     * payment fees, shrinkage and other operating costs are not included.</p>
+     */
+    public ProductProfitResult productGrossProfit(long vendorId, long outletId, LocalDate from, LocalDate to,
+                                                   String category, int requestedLimit, boolean byMargin) {
+        requireReportOutlet(vendorId, outletId);
+        int limit = Math.max(1, Math.min(requestedLimit, 20));
+        String timezone = timezoneFor(vendorId);
+        List<Object> params = new ArrayList<>();
+        List<String> categoryPredicate = new ArrayList<>();
+        StringBuilder categorySql = new StringBuilder();
+        List<String> terms = CategoryLexicon.searchTerms(category);
+        if (!terms.isEmpty()) {
+            categorySql.append(" AND (");
+            for (int i = 0; i < terms.size(); i++) {
+                if (i > 0) categorySql.append(" OR ");
+                categorySql.append("COALESCE(c.name, '') ILIKE ? OR p.name ILIKE ?");
+                String like = "%" + terms.get(i) + "%";
+                categoryPredicate.add(like);
+                categoryPredicate.add(like);
+            }
+            categorySql.append(") ");
+        }
+        params.add(outletId);
+        params.add(timezone);
+        params.add(sqlDate(from));
+        params.add(timezone);
+        params.add(sqlDate(to));
+        params.addAll(categoryPredicate);
+        List<Map<String, Object>> raw = jdbc.queryForList("""
+                SELECT p.id AS product_id, p.name,
+                       COALESCE(SUM(si.quantity), 0) AS units_sold,
+                       COALESCE(SUM(CASE WHEN si.tax IS NOT NULL THEN si.total_price - si.tax ELSE 0 END), 0) AS net_revenue_ex_gst,
+                       COALESCE(SUM(CASE WHEN si.cost IS NOT NULL AND si.cost > 0 THEN si.cost * si.quantity ELSE 0 END), 0) AS recorded_cogs,
+                       COUNT(*) AS total_lines,
+                       COUNT(*) FILTER (WHERE si.cost IS NULL OR si.cost <= 0) AS missing_cost_lines,
+                       COUNT(*) FILTER (WHERE si.tax IS NULL) AS missing_tax_lines,
+                       MAX(s.updated_at) AS data_as_of
+                FROM sale s
+                JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                JOIN product p ON p.id = si.product_id AND p.outlet_id = si.outlet_id
+                LEFT JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id
+                WHERE s.outlet_id = ?
+                  AND """ + REPORTABLE_SALE_STATUS_SQL + """
+                  AND COALESCE(p.track_inventory, 0) = 1
+                  AND COALESCE(s.business_date, DATE(s.local_sold_at),
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) >= CAST(? AS DATE)
+                  AND COALESCE(s.business_date, DATE(s.local_sold_at),
+                               DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) <= CAST(? AS DATE)
+                """ + categorySql + """
+                GROUP BY p.id, p.name
+                ORDER BY p.name, p.id
+                """, params.toArray());
+
+        long totalLines = 0;
+        long missingCost = 0;
+        long missingTax = 0;
+        BigDecimal knownNetRevenue = BigDecimal.ZERO;
+        Instant latest = null;
+        List<Map<String, Object>> computed = new ArrayList<>();
+        for (Map<String, Object> row : raw) {
+            long rowLines = toDecimal(row.get("total_lines")).longValue();
+            long rowMissingCost = toDecimal(row.get("missing_cost_lines")).longValue();
+            long rowMissingTax = toDecimal(row.get("missing_tax_lines")).longValue();
+            totalLines += rowLines;
+            missingCost += rowMissingCost;
+            missingTax += rowMissingTax;
+            BigDecimal net = toDecimal(row.get("net_revenue_ex_gst"));
+            BigDecimal cogs = toDecimal(row.get("recorded_cogs"));
+            BigDecimal units = toDecimal(row.get("units_sold"));
+            knownNetRevenue = knownNetRevenue.add(net);
+            Instant rowAsOf = instantValue(row.get("data_as_of"));
+            if (rowAsOf != null && (latest == null || rowAsOf.isAfter(latest))) latest = rowAsOf;
+            BigDecimal profit = net.subtract(cogs);
+            BigDecimal margin = net.signum() > 0
+                    ? profit.multiply(new BigDecimal("100")).divide(net, 2, RoundingMode.HALF_UP)
+                    : null;
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("id", row.get("product_id"));
+            out.put("name", row.get("name"));
+            out.put("units_sold", units);
+            out.put("net_revenue_ex_gst", net.setScale(2, RoundingMode.HALF_UP));
+            out.put("recorded_cogs", cogs.setScale(2, RoundingMode.HALF_UP));
+            out.put("gross_profit", profit.setScale(2, RoundingMode.HALF_UP));
+            out.put("gross_margin_pct", margin);
+            computed.add(out);
+        }
+        String dataAsOf = latest == null ? null : latest.toString();
+        if (totalLines > 0 && (missingCost > 0 || missingTax > 0)) {
+            Map<String, Object> incomplete = new LinkedHashMap<>();
+            incomplete.put("reportDataStatus", "incomplete");
+            incomplete.put("profitUnavailableReason", missingCost > 0 ? "cost" : "tax");
+            incomplete.put("missingCostLines", missingCost);
+            incomplete.put("missingTaxLines", missingTax);
+            incomplete.put("totalLines", totalLines);
+            incomplete.put("knownNetRevenueExGst", knownNetRevenue.setScale(2, RoundingMode.HALF_UP));
+            for (Map<String, Object> item : computed) {
+                item.put("reportDataStatus", "incomplete");
+                item.put("costAvailable", false);
+            }
+            return new ProductProfitResult(List.of(incomplete), dataAsOf, false, missingCost, missingTax, totalLines);
+        }
+        if (byMargin) {
+            // A tiny denominator can turn one stray sale into a 100% margin.
+            // Keep the threshold explicit and echo it in the rendered answer.
+            computed.removeIf(row -> toDecimal(row.get("units_sold")).compareTo(new BigDecimal("5")) < 0
+                    || toDecimal(row.get("net_revenue_ex_gst")).signum() <= 0
+                    || row.get("gross_margin_pct") == null);
+            computed.sort((left, right) -> {
+                int cmp = toDecimal(right.get("gross_margin_pct")).compareTo(toDecimal(left.get("gross_margin_pct")));
+                if (cmp != 0) return cmp;
+                cmp = toDecimal(right.get("gross_profit")).compareTo(toDecimal(left.get("gross_profit")));
+                if (cmp != 0) return cmp;
+                return String.valueOf(left.get("name")).compareToIgnoreCase(String.valueOf(right.get("name")));
+            });
+        } else {
+            computed.sort((left, right) -> {
+                int cmp = toDecimal(right.get("gross_profit")).compareTo(toDecimal(left.get("gross_profit")));
+                if (cmp != 0) return cmp;
+                cmp = toDecimal(right.get("net_revenue_ex_gst")).compareTo(toDecimal(left.get("net_revenue_ex_gst")));
+                if (cmp != 0) return cmp;
+                return String.valueOf(left.get("name")).compareToIgnoreCase(String.valueOf(right.get("name")));
+            });
+        }
+        List<Map<String, Object>> limited = computed.size() <= limit ? computed : new ArrayList<>(computed.subList(0, limit));
+        return new ProductProfitResult(limited, dataAsOf, true, 0, 0, totalLines);
+    }
+
+    private static Instant instantValue(Object value) {
+        if (value == null) return null;
+        if (value instanceof Timestamp timestamp) return timestamp.toInstant();
+        if (value instanceof java.time.OffsetDateTime offset) return offset.toInstant();
+        if (value instanceof LocalDateTime local) return local.toInstant(java.time.ZoneOffset.UTC);
+        return null;
     }
 
     private List<Map<String, Object>> nativeSalesByDay(long vendorId, long outletId, LocalDate from, LocalDate to) {

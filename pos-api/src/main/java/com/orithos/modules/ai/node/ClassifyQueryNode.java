@@ -12,6 +12,7 @@ import com.orithos.modules.ai.WorkflowRouteRouter;
 import com.orithos.modules.ai.agent.QueryAgentOutcome;
 import com.orithos.modules.ai.agent.QueryAgentService;
 import com.orithos.modules.ai.agent.QueryAgentPendingState;
+import com.orithos.modules.ai.answer.DirectAnswerService;
 import com.orithos.modules.ai.configstore.AiIntent;
 import com.orithos.modules.ai.configstore.AiSlot;
 import com.orithos.modules.ai.configstore.IntentConfigService;
@@ -86,6 +87,7 @@ public class ClassifyQueryNode implements NodeAction {
     private final FastIntentRouter fastIntentRouter;
     private final QueryAgentService queryAgentService;
     private final CustomerDirectoryService customerDirectoryService;
+    private DirectAnswerService directAnswerService;
 
     public ClassifyQueryNode(ChatClient chatClient,
                              IntentConfigService configService,
@@ -187,6 +189,11 @@ public class ClassifyQueryNode implements NodeAction {
         this.fastIntentRouter = fastIntentRouter;
         this.queryAgentService = queryAgentService;
         this.customerDirectoryService = customerDirectoryService;
+    }
+
+    /** Wired by the graph config; kept as a setter so the many test constructors remain source compatible. */
+    public void setDirectAnswerService(DirectAnswerService directAnswerService) {
+        this.directAnswerService = directAnswerService;
     }
 
     public ClassifyQueryNode(ChatClient chatClient,
@@ -345,6 +352,14 @@ public class ClassifyQueryNode implements NodeAction {
             // native report when the ledger cannot support the requested meaning.
             log.info("Linked-customer question kept on deterministic data-limitation path kind={}", customerScope);
             return customerInsightUnavailable(question, customerScope, lastIntent, lastSlots);
+        }
+        if (directAnswerService != null && !WorkflowRouteRouter.hasWriteIntent(question)) {
+            Optional<DirectAnswerService.Answer> direct =
+                    directAnswerService.tryAnswer(question, AssistantTenantContext.get());
+            if (direct.isPresent()) {
+                log.info("Direct read-only answer intent={} fastPath={}", direct.get().intent(), direct.get().fastPathId());
+                return directAnswerResult(direct.get());
+            }
         }
         UnsupportedQuestionScope.Kind unsupportedScope = UnsupportedQuestionScope.classify(question);
         if (unsupportedScope != null) {
@@ -566,6 +581,8 @@ public class ClassifyQueryNode implements NodeAction {
                 || "report_top_category".equals(reportIntent)
                 || "report_top_product".equals(reportIntent)
                 || "report_top_product_revenue".equals(reportIntent)
+                || "report_top_product_profit".equals(reportIntent)
+                || "report_top_product_margin".equals(reportIntent)
                 || "report_dead_stock".equals(reportIntent)) {
             log.info("Report fast-path intent={} (skipped classify LLM)", reportIntent);
             String summary = switch (reportIntent) {
@@ -575,6 +592,10 @@ public class ClassifyQueryNode implements NodeAction {
                 case "report_top_product" -> isChinese(question) ? "正在查询单品销量排名。" : "Opening the product sales ranking.";
                 case "report_top_product_revenue" -> isChinese(question)
                         ? "正在查询单品销售额排名。" : "Opening the product revenue ranking.";
+                case "report_top_product_profit" -> isChinese(question)
+                        ? "正在查询商品毛利额排名。" : "Checking product gross-profit ranking.";
+                case "report_top_product_margin" -> isChinese(question)
+                        ? "正在查询商品毛利率排名。" : "Checking product gross-margin ranking.";
                 case "report_dead_stock" -> isChinese(question) ? "正在查询滞销商品。" : "Opening the dead-stock report.";
                 default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
             };
@@ -785,6 +806,21 @@ public class ClassifyQueryNode implements NodeAction {
             guarded.put("continuity_intent", outcome.intent());
         }
         return guarded;
+    }
+
+    private static Map<String, Object> directAnswerResult(DirectAnswerService.Answer answer) {
+        Map<String, Object> out = shortcutResult(answer.intent(), answer.answer(), Map.of(), "", "", "", "");
+        out.put("fast_path_id", answer.fastPathId());
+        out.put("route_source", "deterministic");
+        out.put("llm_fallback", false);
+        if (answer.dataAsOf() != null && !answer.dataAsOf().isBlank()) out.put("report_data_as_of", answer.dataAsOf());
+        if (answer.dataSource() != null && !answer.dataSource().isBlank()) out.put("report_data_source", answer.dataSource());
+        out.put("report_store_scope", "current_authenticated_store");
+        if (answer.periodFrom() != null) out.put("report_period_from", answer.periodFrom());
+        if (answer.periodTo() != null) out.put("report_period_to", answer.periodTo());
+        if (answer.timeZone() != null) out.put("report_time_zone", answer.timeZone());
+        out.put("report_data_status", answer.dataStatus());
+        return out;
     }
 
     /**

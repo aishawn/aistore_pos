@@ -1,0 +1,514 @@
+package com.orithos.modules.ai.answer;
+
+import com.orithos.common.BusinessException;
+import com.orithos.modules.ai.context.UnsupportedQuestionScope;
+import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
+import com.orithos.modules.ai.forecast.StoreSalesForecastService;
+import com.orithos.modules.ai.report.NativeAiReportQueryService;
+import com.orithos.modules.ai.report.TenantContext;
+import com.orithos.modules.product.CompetitorPriceObservation;
+import com.orithos.modules.product.mapper.CompetitorPriceMapper;
+import com.orithos.security.AdminAccess;
+import org.springframework.stereotype.Service;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Read-only answers that do not execute a report-template SQL.
+ *
+ * <p>The forecast branch returns the already-existing store outlook with its
+ * model, quality, backtest and limitations. The competitor branch returns only
+ * observations that pass the existing verified-for-store gate. Neither branch
+ * lets the LLM compute, browse for, or invent a number.</p>
+ */
+@Service
+public class DirectAnswerService {
+    private static final Pattern FORECAST_DAYS = Pattern.compile(
+            "(?i)(?:未来|接下来|今后|next|coming|over\\s+the\\s+next)\\s*"
+                    + "(\\d+|[一二两三四五六七八九十]+)\\s*(?:个)?\\s*(天|日|days?)");
+    private static final Pattern FORECAST_WEEK_PHRASE = Pattern.compile(
+            "(?i)(?:未来|接下来|今后|next|coming)\\s*(\\d+|[一二两三四五六七八九十]+)?\\s*(?:个)?\\s*(周|星期|礼拜|weeks?)");
+    private static final Pattern SKU_FORECAST = Pattern.compile(
+            "(?is).*(?:哪个|哪款|哪些|哪一个|某[个款]|单个|单个商品|单品|每个|按商品|分商品|sku[- ]?level|per[- ]?product|by[- ]?product|which\\s+(?:products?|items?|skus?)|what\\s+(?:products?|items?)|each\\s+(?:product|item)|a\\s+specific\\s+product).*");
+    private static final Pattern COMPETITOR_QUESTION = Pattern.compile(
+            "(?is).*(?:竞品|竞争对手|对手|同行|别家|隔壁(?:店|家)?|其他店|其它店).{0,24}(?:价|价格|定价|报价|多少钱|便宜|贵|卖多少).*"
+                    + "|.*(?:竞品价|竞品价格|竞品定价|竞品报价|comparison price|competitor(?:'s)?\\s+price|competition\\s+price|rival\\s+price|price\\s+comparison).*"
+                    + "|.*\\b(?:dan\\s*murphy(?:'s)?|bws|liquorland|first\\s*choice|vintage\\s*cellars|boozebud|different\\s*drop)\\b.{0,50}(?:price|prices|pricing|charge|how\\s*much|cost|quote).*"
+                    + "|.*(?:price|prices|pricing|charge|how\\s*much|quote).{0,50}\\b(?:dan\\s*murphy(?:'s)?|bws|liquorland|first\\s*choice|vintage\\s*cellars|boozebud|different\\s*drop)\\b.*");
+    private static final Pattern QUOTED_PRODUCT = Pattern.compile(
+            "[\"'“”‘’「」『』]([^\"'“”‘’「」『』]{2,80})[\"'“”‘’「」『』]");
+    private static final Pattern ENGLISH_PRODUCT_OF = Pattern.compile(
+            "(?is)(?:competitor|competition|rival)\\s+(?:price|pricing|quote)s?\\s+(?:for|of)\\s+(.+?)(?:\\s+(?:at|from|vs|versus)\\b|\\?|$)"
+                    + "|(?:price|pricing|charge)\\s+(?:for|of)\\s+(.+?)(?:\\s+(?:at|from)\\b|\\?|$)");
+    private static final Pattern ENGLISH_AFTER_SOURCE = Pattern.compile(
+            "(?is)(?:what|how\\s*much).{0,70}\\b(?:dan\\s*murphy(?:'s)?|bws|liquorland|first\\s*choice|vintage\\s*cellars|boozebud|different\\s*drop)\\b.{0,20}(?:charge|price|prices|cost)\\s+(?:for|of)\\s+(.+?)(?:\\?|$)");
+    private static final Set<String> LEADING_FILLER = Set.of(
+            "请问", "帮我", "帮忙", "查一下", "看看", "告诉我", "我想知道", "想知道", "查", "what is", "what's",
+            "how much is", "tell me", "show me", "please");
+
+    private final StoreSalesForecastService forecasts;
+    private final NativeAiReportQueryService reports;
+    private final CompetitorPriceMapper competitorPrices;
+
+    public DirectAnswerService(StoreSalesForecastService forecasts, NativeAiReportQueryService reports,
+                               CompetitorPriceMapper competitorPrices) {
+        this.forecasts = forecasts;
+        this.reports = reports;
+        this.competitorPrices = competitorPrices;
+    }
+
+    public record Answer(
+            String intent,
+            String answer,
+            String fastPathId,
+            String dataAsOf,
+            String dataSource,
+            String periodFrom,
+            String periodTo,
+            String timeZone,
+            String dataStatus
+    ) {
+    }
+
+    public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
+        if (question == null || question.isBlank() || tenant == null) return Optional.empty();
+        boolean chinese = containsChinese(question);
+        if (UnsupportedQuestionScope.classify(question) == UnsupportedQuestionScope.Kind.FORECAST
+                || looksLikeForecastRequest(question)) {
+            return Optional.of(forecastAnswer(question, tenant, chinese));
+        }
+        if (COMPETITOR_QUESTION.matcher(question).matches() || looksLikeCompetitorRequest(question)) {
+            return Optional.of(competitorAnswer(question, tenant, chinese));
+        }
+        return Optional.empty();
+    }
+
+    private static boolean looksLikeForecastRequest(String question) {
+        String q = question.toLowerCase(Locale.ROOT);
+        return (q.contains("预测") || q.contains("预计") || q.contains("预估") || q.contains("forecast"))
+                && (q.contains("销量") || q.contains("销售") || q.contains("营业额") || q.contains("sales")
+                || q.contains("revenue") || q.contains("units") || q.contains("卖多少"));
+    }
+
+    private static boolean looksLikeCompetitorRequest(String question) {
+        String q = question.toLowerCase(Locale.ROOT);
+        return (q.contains("竞品") || q.contains("竞争对手") || q.contains("对手") || q.contains("同行")
+                || q.contains("competitor") || q.contains("rival"))
+                && (q.contains("价") || q.contains("price") || q.contains("pricing")
+                || q.contains("charge") || q.contains("quote"));
+    }
+
+    private Answer forecastAnswer(String question, TenantContext tenant, boolean chinese) {
+        if (SKU_FORECAST.matcher(question).matches()) return forecastUnavailable(tenant, chinese, true, null, null);
+        Integer horizon = forecastHorizon(question);
+        if (horizon == null) {
+            return new Answer("qa",
+                    chinese
+                            ? "可以预测门店级的未来净销售额和净销量；请说明时间范围，例如“明天销量预测”或“未来 7 天销售预测”。目前门店预测支持 1–28 天。"
+                            : "I can forecast store-level net sales and net units. Tell me the horizon, for example \"tomorrow's sales forecast\" or \"next 7 days\". The store outlook supports 1–28 days.",
+                    "forecast_clarification", null, null, null, null, null, "needs_clarification");
+        }
+        try {
+            StoreSalesForecastDtos.Response response = forecasts.forecast(tenant, horizon);
+            if (!"VALID".equalsIgnoreCase(response.status()) || response.forecast() == null || response.forecast().isEmpty()) {
+                return forecastUnavailable(tenant, chinese, false, response, null);
+            }
+            return new Answer(DirectAnswerCapabilities.STORE_FORECAST,
+                    formatStoreForecast(response, horizon, chinese),
+                    "forecast_store_sales", response.generatedAt() == null ? null : response.generatedAt().toString(),
+                    "store_sales_forecast", response.forecastStartDate() == null ? null : response.forecastStartDate().toString(),
+                    response.forecastEndDate() == null ? null : response.forecastEndDate().toString(),
+                    response.timezone(), "available");
+        } catch (RuntimeException failure) {
+            return new Answer(DirectAnswerCapabilities.STORE_FORECAST,
+                    chinese
+                            ? "门店销售预测暂时不可用；我没有用历史销量或其他数字替代预测。"
+                            : "The store sales forecast is temporarily unavailable; I have not substituted historical sales or another metric.",
+                    "forecast_store_unavailable", null, "store_sales_forecast", null, null, null, "unavailable");
+        }
+    }
+
+    private Answer forecastUnavailable(TenantContext tenant, boolean chinese, boolean skuRequested,
+                                       StoreSalesForecastDtos.Response response, String ignored) {
+        String message;
+        if (skuRequested) {
+            message = chinese
+                    ? "目前聊天只支持门店级的净销售额/净销量预测；SKU 级预测还没有通过生产门禁，不能用门店预测按占比推算某个商品。可以问门店明天或未来几天的预测，或到 Reports → Sales forecast 查看门店展望。"
+                    : "Chat currently supports only the store-level net sales and net units outlook. SKU-level forecasts have not passed the production gate, and I will not apportion the store forecast to a product. Ask for a store forecast or open Reports → Sales forecast.";
+        } else if (response != null && "INSUFFICIENT_HISTORY".equalsIgnoreCase(response.status())) {
+            message = chinese
+                    ? "可用于门店预测的完整营业日历史只有 " + response.historyDaysUsed()
+                        + " 天，不足以给出可靠的门店预测；我不会用今天的销售或简单外推冒充预测。"
+                    : "There are only " + response.historyDaysUsed()
+                        + " completed store days available, not enough for a reliable forecast; I will not present today's sales or a simple extrapolation as a forecast.";
+        } else {
+            message = chinese
+                    ? "门店销售预测暂时不可用；我没有用历史销量或其他数字替代预测。"
+                    : "The store sales forecast is temporarily unavailable; I have not substituted historical sales or another metric.";
+        }
+        return new Answer(DirectAnswerCapabilities.STORE_FORECAST, message,
+                skuRequested ? "forecast_sku_unavailable" : "forecast_store_unavailable",
+                null, "store_sales_forecast", null, null, null, "unavailable");
+    }
+
+    private static Integer forecastHorizon(String question) {
+        String q = question.toLowerCase(Locale.ROOT);
+        if (q.contains("后天") || q.contains("day after tomorrow")) return 2;
+        if (q.contains("明天") || q.contains("明日") || q.contains("tomorrow")) return 1;
+        Matcher days = FORECAST_DAYS.matcher(q);
+        if (days.find()) {
+            Integer n = parseLooseNumber(days.group(1));
+            return n != null && n >= 1 && n <= 28 ? n : null;
+        }
+        Matcher weeks = FORECAST_WEEK_PHRASE.matcher(q);
+        if (weeks.find()) {
+            Integer n = weeks.group(1) == null ? 1 : parseLooseNumber(weeks.group(1));
+            if (n != null && n * 7 <= 28) return n * 7;
+        }
+        if (q.contains("下个月") || q.contains("next month")) return null;
+        if (q.contains("下一周") || q.contains("下周") || q.contains("next week")) return 7;
+        return null;
+    }
+
+    private static Integer parseLooseNumber(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String token = raw.trim().toLowerCase(Locale.ROOT);
+        if (token.matches("\\d+")) {
+            try { return Integer.parseInt(token); } catch (NumberFormatException ignored) { return null; }
+        }
+        return switch (token) {
+            case "一", "one" -> 1;
+            case "二", "两", "two" -> 2;
+            case "三", "three" -> 3;
+            case "四", "four" -> 4;
+            case "五", "five" -> 5;
+            case "六", "six" -> 6;
+            case "七", "seven" -> 7;
+            case "八", "eight" -> 8;
+            case "九", "nine" -> 9;
+            case "十", "ten" -> 10;
+            case "十四", "fourteen" -> 14;
+            case "二十一", "twenty-one", "twenty one" -> 21;
+            case "二十八", "twenty-eight", "twenty eight" -> 28;
+            default -> null;
+        };
+    }
+
+    private static String formatStoreForecast(StoreSalesForecastDtos.Response response, int horizon, boolean chinese) {
+        StoreSalesForecastDtos.ForecastDay first = response.forecast().getFirst();
+        StoreSalesForecastDtos.ForecastTotals totals = response.totals();
+        boolean singleDay = horizon == 1 || response.forecast().size() == 1;
+        Double revP50 = singleDay ? first.netRevenueP50() : (totals == null || totals.netRevenue() == null ? null : totals.netRevenue().p50());
+        Double revP80 = singleDay ? first.netRevenueP80() : (totals == null || totals.netRevenue() == null ? null : totals.netRevenue().p80());
+        Double revP90 = singleDay ? first.netRevenueP90() : (totals == null || totals.netRevenue() == null ? null : totals.netRevenue().p90());
+        Double unitsP50 = singleDay ? first.unitsP50() : (totals == null || totals.units() == null ? null : totals.units().p50());
+        Double unitsP80 = singleDay ? first.unitsP80() : (totals == null || totals.units() == null ? null : totals.units().p80());
+        Double unitsP90 = singleDay ? first.unitsP90() : (totals == null || totals.units() == null ? null : totals.units().p90());
+        String range = singleDay ? first.date().toString()
+                : response.forecastStartDate() + " 至 " + response.forecastEndDate();
+        String hist = "截至 " + response.completeThrough() + "（已完成营业日）";
+        String model = response.model() + "/" + response.modelVersion();
+        String quality = response.dataQuality() + "，置信度 " + response.confidence();
+        String backtest = backtestText(response.backtest(), chinese);
+        if (chinese) {
+            StringBuilder out = new StringBuilder();
+            out.append(singleDay ? "门店级预测（" + range + "）："
+                            : "门店级预测（未来 " + response.horizonDays() + " 天，" + range + "）：")
+                    .append("预计净销量 P50 ").append(whole(unitsP50)).append(" 件")
+                    .append("（P80 规划上界 ").append(whole(unitsP80))
+                    .append("，P90 上界 ").append(whole(unitsP90)).append("）；")
+                    .append("预计净销售额 P50 AUD ").append(money(revP50))
+                    .append("（P80 上界 AUD ").append(money(revP80))
+                    .append("，P90 上界 AUD ").append(money(revP90)).append("）。")
+                    .append("\n依据：").append(hist).append("，历史 ").append(response.historyDaysUsed())
+                    .append(" 天，模型 ").append(model).append("，数据质量 ").append(quality).append("。")
+                    .append(backtest.isEmpty() ? "当前没有可用的完成回测折。" : backtest)
+                    .append(" 净销售额口径为零售净额（去 GST）；P80/P90 是计划上界，不是保证或已校准置信区间。")
+                    .append("预测不是已发生事实，也不包含未入模的临时活动、天气或突发缺货。");
+            return out.toString();
+        }
+        return (singleDay ? "Store-level forecast for " + range + ": "
+                        : "Store-level forecast for the next " + response.horizonDays() + " days (" + range + "): ")
+                + "P50 net units " + whole(unitsP50) + " (P80 planning upper bound " + whole(unitsP80)
+                + ", P90 " + whole(unitsP90) + "); P50 net sales AUD " + money(revP50)
+                + " (P80 upper bound AUD " + money(revP80) + ", P90 AUD " + money(revP90) + "). "
+                + "Basis: completed trading days through " + response.completeThrough() + "; "
+                + response.historyDaysUsed() + " days of history; model " + model
+                + "; data quality " + quality + ". "
+                + (backtest.isEmpty() ? "No completed backtest folds are available. " : backtest + " ")
+                + "Net sales are retail net excluding GST. P80/P90 are planning upper bounds, not guarantees or calibrated confidence intervals. "
+                + "This is a statistical forecast, not an observed result, and unmodelled events, weather or stock-outs are not included.";
+    }
+
+    private static String backtestText(StoreSalesForecastDtos.Backtest backtest, boolean chinese) {
+        if (backtest == null || backtest.folds() <= 0) return "";
+        return "回测（" + backtest.folds() + " 个已完成折）：" + metricError(backtest.netRevenue(), "净销售额", chinese)
+                + "；" + metricError(backtest.units(), "净销量", chinese) + "。";
+    }
+
+    private static String metricError(StoreSalesForecastDtos.MetricBacktest metric, String label, boolean chinese) {
+        if (metric == null || (metric.wape() == null && metric.bias() == null)) return label + "无足够误差样本";
+        String wape = metric.wape() == null ? "不可用" : pct(metric.wape());
+        String bias = metric.bias() == null ? "不可用" : pct(metric.bias());
+        return label + " WAPE " + wape + "，Bias " + bias + (chinese ? "（正为高估）" : " (positive means over-forecast)");
+    }
+
+    private Answer competitorAnswer(String question, TenantContext tenant, boolean chinese) {
+        try {
+            AdminAccess.requireAdmin();
+        } catch (BusinessException denied) {
+            return new Answer(DirectAnswerCapabilities.COMPETITOR_PRICE,
+                    chinese
+                            ? "当前账号没有查看竞品价格观察的管理员权限。"
+                            : "Your account does not have administrator access to competitor price observations.",
+                    "competitor_price_denied", null, "competitor_price_observation", null, null, null, "denied");
+        }
+        Long outletId = tenant.requireOutletId();
+        if (outletId == null) {
+            return new Answer(DirectAnswerCapabilities.COMPETITOR_PRICE,
+                    chinese ? "当前账号未绑定门店。" : "Your account is not bound to a store.",
+                    "competitor_price_unavailable", null, "competitor_price_observation", null, null, null, "unavailable");
+        }
+        String productQuery = productQuery(question, chinese);
+        if (productQuery == null) {
+            return new Answer(DirectAnswerCapabilities.COMPETITOR_PRICE,
+                    chinese
+                            ? "要查哪款商品的竞品价？请说出具体商品名，例如“Peroni 的竞品价是多少”。我只回答已审核、含 GST、规格匹配且在有效期内的报价。"
+                            : "Which product's competitor price do you want? Name a product, for example \"competitor price for Peroni\". I only answer verified, GST-inclusive, matched and current quotes.",
+                    "competitor_price_clarification", null, "competitor_price_observation", null, null, null, "needs_clarification");
+        }
+        try {
+            NativeAiReportQueryService.ProductSearchResult found =
+                    reports.searchProducts(tenant, productQuery, 8);
+            if (found == null || found.error() != null) {
+                return competitorUnavailable(chinese, "暂时无法查询商品目录，因此没有给出竞品价。",
+                        "The product catalogue is temporarily unavailable, so I have not quoted a competitor price.");
+            }
+            if (found.rows().isEmpty()) {
+                return competitorUnavailable(chinese,
+                        "没有找到本店在售商品「" + productQuery + "」。请使用完整商品名或条码。",
+                        "I could not find an active product matching \"" + productQuery + "\". Use the full product name or barcode.");
+            }
+            Map<String, Object> selected = null;
+            if (found.rows().size() == 1) {
+                selected = found.rows().getFirst();
+            } else {
+                String exact = null;
+                for (Map<String, Object> row : found.rows()) {
+                    if (String.valueOf(row.get("name")).equalsIgnoreCase(productQuery.trim())) {
+                        exact = String.valueOf(row.get("name"));
+                        selected = row;
+                        break;
+                    }
+                }
+                if (selected == null) {
+                    List<String> names = found.rows().stream().limit(5)
+                            .map(row -> String.valueOf(row.get("name"))).toList();
+                    return new Answer(DirectAnswerCapabilities.COMPETITOR_PRICE,
+                            chinese ? "找到多个匹配商品：" + String.join("；", names) + "。请说出完整商品名，我不会猜是哪一款。"
+                                    : "Multiple products match: " + String.join("; ", names) + ". Name the exact product; I will not guess.",
+                            "competitor_price_clarification", null, "competitor_price_observation", null, null, null, "needs_clarification");
+                }
+            }
+            long productId = ((Number) selected.get("id")).longValue();
+            String productName = String.valueOf(selected.get("name"));
+            List<CompetitorPriceObservation> observations = competitorPrices.verifiedForProducts(
+                    tenant.vendorId(), outletId, List.of(productId), false);
+            if (observations == null || observations.isEmpty()) {
+                return competitorUnavailable(chinese,
+                        "目前没有「" + productName + "」可用的已核验竞品价：仅有通过授权来源、商品匹配与价格审核、含 GST、规格匹配且在有效期内的报价才会被采用。待审核、拒审、过期或来源未授权的报价不能回答。",
+                        "There is no verified current competitor quote for \"" + productName + "\" available to answer. Only quotes from authorised sources that passed product-match and price review, include GST, are comparable and are still within the observation window are used. Pending, rejected, stale or unauthorised quotes cannot answer.");
+            }
+            List<CompetitorPriceObservation> latest = latestPerSourcePack(observations);
+            String answer = formatCompetitorQuotes(productName, latest, chinese);
+            String latestAt = observations.stream().map(CompetitorPriceObservation::getObservedAt)
+                    .filter(java.util.Objects::nonNull).max(LocalDateTime::compareTo)
+                    .map(value -> value.toInstant(ZoneOffset.UTC).toString()).orElse(null);
+            return new Answer(DirectAnswerCapabilities.COMPETITOR_PRICE, answer,
+                    "competitor_price_observed", latestAt, "competitor_price_observation",
+                    null, null, "UTC", "available");
+        } catch (RuntimeException failure) {
+            return competitorUnavailable(chinese, "竞品价格数据暂时不可用；我没有用本店价格或推测值替代。",
+                    "Competitor price data is temporarily unavailable; I have not substituted our own price or a guess.");
+        }
+    }
+
+    private static Answer competitorUnavailable(boolean chinese, String zh, String en) {
+        return new Answer(DirectAnswerCapabilities.COMPETITOR_PRICE, chinese ? zh : en,
+                "competitor_price_unavailable", null, "competitor_price_observation",
+                null, null, "UTC", "unavailable");
+    }
+
+    private static List<CompetitorPriceObservation> latestPerSourcePack(List<CompetitorPriceObservation> observations) {
+        Map<String, CompetitorPriceObservation> unique = new LinkedHashMap<>();
+        List<CompetitorPriceObservation> sorted = new ArrayList<>(observations);
+        sorted.sort(Comparator.comparing(CompetitorPriceObservation::getObservedAt,
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        for (CompetitorPriceObservation item : sorted) {
+            String key = item.getSourceId() + "|" + item.getPackSize() + "|" + item.getVolumeMl()
+                    + "|" + item.getPriceType() + "|" + item.getUnitPriceBasis();
+            unique.putIfAbsent(key, item);
+            if (unique.size() >= 8) break;
+        }
+        return List.copyOf(unique.values());
+    }
+
+    private static String formatCompetitorQuotes(String productName, List<CompetitorPriceObservation> quotes,
+                                                 boolean chinese) {
+        Set<String> sources = new LinkedHashSet<>();
+        for (CompetitorPriceObservation q : quotes) if (q.getCompetitor() != null) sources.add(q.getCompetitor());
+        StringBuilder out = new StringBuilder(chinese
+                ? "「" + productName + "」的已核验竞品报价（" + sources.size() + " 个来源，最多显示最近 " + quotes.size() + " 条可比观察）："
+                : "Verified competitor quotes for \"" + productName + "\" (" + sources.size()
+                    + " source(s), up to the latest " + quotes.size() + " comparable observations):");
+        for (CompetitorPriceObservation q : quotes) {
+            String competitor = q.getCompetitor() == null ? "Unknown source" : q.getCompetitor();
+            String observed = q.getObservedAt() == null ? "未知" : q.getObservedAt().toLocalDate().toString();
+            String pack = q.getPackSize() == null ? "?" : String.valueOf(q.getPackSize());
+            String volume = q.getVolumeMl() == null ? null : q.getVolumeMl() + " mL";
+            String perLitre = perLitre(q);
+            if (chinese) {
+                out.append("\n- ").append(competitor).append("：AUD ").append(money(q.getObservedPrice()))
+                        .append(" / ").append(pack).append(" 件装");
+                if (volume != null) out.append("（").append(volume).append("）");
+                if (perLitre != null) out.append("，约 AUD ").append(money(Double.parseDouble(perLitre))).append("/L");
+                out.append("；").append(q.getPriceType() == null ? "STANDARD" : q.getPriceType())
+                        .append("，观察于 ").append(observed);
+                if (q.getEvidenceUrl() != null && !q.getEvidenceUrl().isBlank()) {
+                    out.append("；证据：").append(q.getEvidenceUrl());
+                }
+            } else {
+                out.append("\n- ").append(competitor).append(": AUD ").append(money(q.getObservedPrice()))
+                        .append(" for a ").append(pack).append("-unit pack");
+                if (volume != null) out.append(" (").append(volume).append(")");
+                if (perLitre != null) out.append(", about AUD ").append(money(Double.parseDouble(perLitre))).append("/L");
+                out.append("; ").append(q.getPriceType() == null ? "STANDARD" : q.getPriceType())
+                        .append(", observed ").append(observed);
+                if (q.getEvidenceUrl() != null && !q.getEvidenceUrl().isBlank()) {
+                    out.append("; evidence: ").append(q.getEvidenceUrl());
+                }
+            }
+        }
+        out.append(chinese
+                ? "\n口径：仅列通过来源授权、商品匹配与价格审核、含 GST、规格可比且在观察有效期内的记录；这是已观察到的竞品报价，不代表所有竞争对手，也不是我店建议价或已执行改价。数据来源：Orithos 竞品价格观察。"
+                : "\nBasis: only observations from authorised sources that passed product-match and price review, include GST, are comparable and are current. These are observed competitor quotes, not every competitor in the market, not our recommended price and not an executed price change. Source: Orithos competitor price observations.");
+        return out.toString();
+    }
+
+    private static String perLitre(CompetitorPriceObservation q) {
+        if (q.getObservedPrice() == null || q.getPackSize() == null || q.getPackSize() <= 0
+                || q.getVolumeMl() == null || q.getVolumeMl() <= 0) return null;
+        BigDecimal litres = BigDecimal.valueOf(q.getVolumeMl())
+                .multiply(BigDecimal.valueOf(q.getPackSize())).divide(BigDecimal.valueOf(1000));
+        if (litres.signum() <= 0) return null;
+        return q.getObservedPrice().divide(litres, 2, RoundingMode.HALF_UP).toPlainString();
+    }
+
+    /**
+     * Extracts only a product phrase; it never turns the rest of the sentence
+     * into a database search. Quoted names are strongest, then the phrase
+     * immediately before "的竞品/对手价", then common English "price for X".
+     */
+    static String productQuery(String question, boolean chinese) {
+        Matcher quoted = QUOTED_PRODUCT.matcher(question);
+        if (quoted.find()) return cleanProduct(quoted.group(1));
+        String q = question.trim();
+        int cut = firstPositiveIndex(q, "的竞品", "的竞争", "的对手", "的同行", "的别家");
+        if (cut > 0) return cleanProduct(q.substring(0, cut));
+        for (String suffix : List.of("的竞品价", "的竞品价格", "的对手价", "的同行价")) {
+            int idx = q.toLowerCase(Locale.ROOT).indexOf(suffix.toLowerCase(Locale.ROOT));
+            if (idx > 0) return cleanProduct(q.substring(0, idx));
+        }
+        Matcher english = ENGLISH_PRODUCT_OF.matcher(q);
+        if (english.find()) return cleanProduct(firstNonBlank(english.group(1), english.group(2)));
+        Matcher source = ENGLISH_AFTER_SOURCE.matcher(q);
+        if (source.find()) return cleanProduct(source.group(1));
+        String lower = q.toLowerCase(Locale.ROOT);
+        for (String sourceName : List.of("dan murphy's", "dan murphys", "dan murphy", "bws", "liquorland",
+                "first choice", "vintage cellars", "boozebud", "different drop")) {
+            int start = lower.indexOf(sourceName);
+            if (start >= 0 && lower.matches("(?s).*(?:price|prices|pricing|charge|how\\s*much|cost|quote).*")) {
+                String candidate = (q.substring(0, start) + " " + q.substring(start + sourceName.length()))
+                        .replaceAll("(?i)\\b(?:what\\s+is|what's|how\\s+much\\s+is|price|prices|pricing|charge|cost|quote|at|from|the|for|of|is|are)\\b", " ")
+                        .replace("?", " ");
+                candidate = cleanProduct(candidate);
+                if (candidate != null) return candidate;
+            }
+        }
+        return null;
+    }
+
+    private static int firstPositiveIndex(String text, String... needles) {
+        int best = -1;
+        for (String needle : needles) {
+            int idx = text.indexOf(needle);
+            if (idx > 0 && (best < 0 || idx < best)) best = idx;
+        }
+        return best;
+    }
+
+    private static String cleanProduct(String raw) {
+        if (raw == null) return null;
+        String value = raw.trim();
+        String lower = value.toLowerCase(Locale.ROOT);
+        for (String filler : LEADING_FILLER) {
+            if (lower.startsWith(filler.toLowerCase(Locale.ROOT))) {
+                value = value.substring(filler.length()).trim();
+                break;
+            }
+        }
+        value = value.replaceAll("(?i)^(?:for|of|about|on)\\s+", "")
+                .replaceAll("(?i)\\s+(?:的?竞品|的?对手|的?同行)?(?:价格|定价|报价|多少钱|是多少|怎么样|如何|呢|price|prices|pricing|cost|charge|quote)\\s*[?？。.!！]*$", "")
+                .replaceAll("^[\\s:：,，]+|[\\s:：,，?？。.!！]+$", "").trim();
+        if (value.length() < 2 || value.length() > 120) return null;
+        if (Set.of("竞品", "竞争对手", "对手", "同行", "别家", "价格", "定价", "情况", "price", "prices", "pricing").contains(value.toLowerCase(Locale.ROOT))) {
+            return null;
+        }
+        return value;
+    }
+
+    private static String firstNonBlank(String first, String second) {
+        return first != null && !first.isBlank() ? first : second;
+    }
+
+    private static boolean containsChinese(String value) {
+        return value != null && value.chars().anyMatch(ch -> Character.UnicodeScript.of(ch) == Character.UnicodeScript.HAN);
+    }
+
+    private static String whole(Double value) {
+        if (value == null || !Double.isFinite(value)) return "—";
+        return new DecimalFormat("#,##0", DecimalFormatSymbols.getInstance(Locale.US)).format(value);
+    }
+
+    private static String money(BigDecimal value) {
+        if (value == null) return "—";
+        return new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.US)).format(value);
+    }
+
+    private static String money(Double value) {
+        if (value == null || !Double.isFinite(value)) return "—";
+        return new DecimalFormat("#,##0.00", DecimalFormatSymbols.getInstance(Locale.US)).format(value);
+    }
+
+    private static String pct(Double value) {
+        if (value == null || !Double.isFinite(value)) return "—";
+        return new DecimalFormat("0.0%", DecimalFormatSymbols.getInstance(Locale.US)).format(value);
+    }
+}

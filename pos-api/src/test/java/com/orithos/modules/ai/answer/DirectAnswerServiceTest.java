@@ -1,0 +1,192 @@
+package com.orithos.modules.ai.answer;
+
+import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
+import com.orithos.modules.ai.forecast.StoreSalesForecastService;
+import com.orithos.modules.ai.report.NativeAiReportQueryService;
+import com.orithos.modules.ai.report.TenantContext;
+import com.orithos.modules.product.CompetitorPriceObservation;
+import com.orithos.modules.product.mapper.CompetitorPriceMapper;
+import com.orithos.security.AuthUser;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class DirectAnswerServiceTest {
+    private static final long VENDOR = 55L;
+    private static final long OUTLET = 87L;
+    private static final TenantContext TENANT =
+            new TenantContext(VENDOR, 99L, OUTLET, List.of(OUTLET), Set.of("ROLE_ADMIN", "perm:ai.report.query"));
+
+    private final StoreSalesForecastService forecasts = mock(StoreSalesForecastService.class);
+    private final NativeAiReportQueryService reports = mock(NativeAiReportQueryService.class);
+    private final CompetitorPriceMapper competitorPrices = mock(CompetitorPriceMapper.class);
+    private final DirectAnswerService service = new DirectAnswerService(forecasts, reports, competitorPrices);
+
+    @AfterEach
+    void clearSecurity() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static void authenticate(boolean admin) {
+        AuthUser user = new AuthUser(99L, "tester", admin, OUTLET, VENDOR);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(user, null, List.of()));
+    }
+
+    private static StoreSalesForecastDtos.Response forecastResponse(String status, int historyDays,
+                                                                    List<StoreSalesForecastDtos.ForecastDay> days,
+                                                                    StoreSalesForecastDtos.ForecastTotals totals) {
+        LocalDate start = LocalDate.of(2026, 12, 27);
+        LocalDate end = start.plusDays(Math.max(1, days.size()) - 1L);
+        StoreSalesForecastDtos.Backtest backtest = new StoreSalesForecastDtos.Backtest(
+                8, 28, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 12, 1),
+                new StoreSalesForecastDtos.MetricBacktest(0.124, 0.032),
+                new StoreSalesForecastDtos.MetricBacktest(0.095, -0.021));
+        return new StoreSalesForecastDtos.Response(
+                status, "store_weekday_harmonic_ridge_v4", "store-weekly-4", "source-sha", "AUD",
+                "Australia/Melbourne", Instant.parse("2026-12-26T00:30:00Z"), LocalDate.of(2026, 12, 26),
+                start, end, Math.max(1, days.size()), historyDays, "VALID", "MEDIUM",
+                List.of(), new StoreSalesForecastDtos.TodaySales(LocalDate.of(2026, 12, 26), 100.0, 20.0),
+                days, List.of(), List.of(), totals, backtest, new StoreSalesForecastDtos.Comparisons(null, null),
+                List.of("Statistical estimate; not a guarantee."), StoreSalesForecastDtos.Publication.provisional());
+    }
+
+    private static StoreSalesForecastDtos.ForecastDay day(int offset) {
+        return new StoreSalesForecastDtos.ForecastDay(LocalDate.of(2026, 12, 27).plusDays(offset),
+                1234.56, 1450.00, 1600.00, 321.0, 390.0, 430.0, false);
+    }
+
+    @Test
+    void tomorrowForecastUsesTheExistingStoreForecastAndExposesItsLimits() {
+        StoreSalesForecastDtos.Response response = forecastResponse("VALID", 720, List.of(day(0)),
+                new StoreSalesForecastDtos.ForecastTotals(
+                        new StoreSalesForecastDtos.MetricTotal(1234.56, 1450, 1600),
+                        new StoreSalesForecastDtos.MetricTotal(321, 390, 430)));
+        when(forecasts.forecast(TENANT, 1)).thenReturn(response);
+
+        DirectAnswerService.Answer answer = service.tryAnswer("明天销量预测如何？", TENANT).orElseThrow();
+
+        assertEquals(DirectAnswerCapabilities.STORE_FORECAST, answer.intent());
+        assertEquals("forecast_store_sales", answer.fastPathId());
+        assertEquals("available", answer.dataStatus());
+        assertTrue(answer.answer().contains("门店级预测（2026-12-27）"));
+        assertTrue(answer.answer().contains("预计净销量 P50 321 件"));
+        assertTrue(answer.answer().contains("store_weekday_harmonic_ridge_v4/store-weekly-4"));
+        assertTrue(answer.answer().contains("WAPE 12.4%"));
+        assertTrue(answer.answer().contains("P80/P90 是计划上界，不是保证"));
+        verify(forecasts).forecast(TENANT, 1);
+    }
+
+    @Test
+    void skuForecastIsNeverApportionedFromTheStoreForecast() {
+        DirectAnswerService.Answer answer = service.tryAnswer("明天哪个商品销量最高？预测一下", TENANT).orElseThrow();
+
+        assertEquals("forecast_sku_unavailable", answer.fastPathId());
+        assertEquals("unavailable", answer.dataStatus());
+        assertTrue(answer.answer().contains("SKU 级预测还没有通过生产门禁"));
+        verify(forecasts, never()).forecast(any(TenantContext.class), anyInt());
+    }
+
+    @Test
+    void insufficientHistoryIsAnHonestForecastUnavailable() {
+        StoreSalesForecastDtos.Response response = forecastResponse("INSUFFICIENT_HISTORY", 12, List.of(), null);
+        when(forecasts.forecast(TENANT, 1)).thenReturn(response);
+
+        DirectAnswerService.Answer answer = service.tryAnswer("明天销量预测如何？", TENANT).orElseThrow();
+
+        assertEquals("forecast_store_unavailable", answer.fastPathId());
+        assertEquals("unavailable", answer.dataStatus());
+        assertTrue(answer.answer().contains("12 天"), answer.answer());
+    }
+
+    @Test
+    void competitorQuoteRequiresVerifiedObservationAndShowsItsProvenance() {
+        authenticate(true);
+        when(reports.searchProducts(TENANT, "Peroni", 8)).thenReturn(
+                new NativeAiReportQueryService.ProductSearchResult(List.of(
+                        Map.of("id", 42, "name", "PERONI NASTRO AZZURRO 330ML", "barcode", "9300000000000")), null));
+        CompetitorPriceObservation quote = new CompetitorPriceObservation();
+        quote.setProductId(42L);
+        quote.setSourceId(3L);
+        quote.setSourceKey("dan-murphys");
+        quote.setCompetitor("Dan Murphy's");
+        quote.setPackSize(6);
+        quote.setVolumeMl(330);
+        quote.setPriceType("STANDARD");
+        quote.setPriceTaxBasis("INCLUDES_GST");
+        quote.setObservedPrice(new BigDecimal("24.99"));
+        quote.setObservedAt(LocalDateTime.of(2026, 12, 20, 10, 0));
+        quote.setEvidenceUrl("https://example.test/evidence/42");
+        when(competitorPrices.verifiedForProducts(VENDOR, OUTLET, List.of(42L), false))
+                .thenReturn(List.of(quote));
+
+        DirectAnswerService.Answer answer = service.tryAnswer("Peroni 的竞品价是多少？", TENANT).orElseThrow();
+
+        assertEquals(DirectAnswerCapabilities.COMPETITOR_PRICE, answer.intent());
+        assertEquals("competitor_price_observed", answer.fastPathId());
+        assertEquals("available", answer.dataStatus());
+        assertTrue(answer.answer().contains("Dan Murphy's"));
+        assertTrue(answer.answer().contains("AUD 24.99"));
+        assertTrue(answer.answer().contains("https://example.test/evidence/42"));
+        assertTrue(answer.answer().contains("不代表所有竞争对手"));
+        verify(competitorPrices).verifiedForProducts(VENDOR, OUTLET, List.of(42L), false);
+    }
+
+    @Test
+    void competitorLookupWithoutVerifiedQuotesDoesNotBorrowOurOrPendingPrice() {
+        authenticate(true);
+        when(reports.searchProducts(TENANT, "Peroni", 8)).thenReturn(
+                new NativeAiReportQueryService.ProductSearchResult(List.of(
+                        Map.of("id", 42, "name", "PERONI NASTRO AZZURRO 330ML")), null));
+        when(competitorPrices.verifiedForProducts(VENDOR, OUTLET, List.of(42L), false)).thenReturn(List.of());
+
+        DirectAnswerService.Answer answer = service.tryAnswer("Peroni 的竞品价是多少？", TENANT).orElseThrow();
+
+        assertEquals("competitor_price_unavailable", answer.fastPathId());
+        assertEquals("unavailable", answer.dataStatus());
+        assertTrue(answer.answer().contains("没有「PERONI NASTRO AZZURRO 330ML」可用的已核验竞品价"));
+        assertFalse(answer.answer().contains("24.99"));
+    }
+
+    @Test
+    void nonAdminCannotReadCompetitorObservations() {
+        authenticate(false);
+
+        DirectAnswerService.Answer answer = service.tryAnswer("Peroni 的竞品价是多少？", TENANT).orElseThrow();
+
+        assertEquals("competitor_price_denied", answer.fastPathId());
+        assertEquals("denied", answer.dataStatus());
+        verify(reports, never()).searchProducts(any(TenantContext.class), any(), anyInt());
+        verify(competitorPrices, never()).verifiedForProducts(anyLong(), anyLong(), anyList(), anyBoolean());
+    }
+
+    @Test
+    void productPhraseExtractionDoesNotSearchTheWholeQuestion() {
+        assertEquals("Peroni", DirectAnswerService.productQuery("Peroni 的竞品价是多少？", true));
+        assertEquals("PURA FULL CREAM 2L", DirectAnswerService.productQuery("What is the competitor price for \"PURA FULL CREAM 2L\"?", false));
+        assertEquals(null, DirectAnswerService.productQuery("竞品的定价情况怎么样？", true));
+    }
+}

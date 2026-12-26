@@ -297,13 +297,16 @@ class QueryAgentServiceTest {
     }
 
     @Test
-    void colloquialProductProfitRankingIsRejectedBeforeThePlannerTurnsItIntoRevenue() {
+    void colloquialProductProfitRankingUsesTheRegisteredProfitCapability() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_top_product_profit", "2026-12-24", "2026-12-24",
+                        null, null, null, "1", null)));
+
         QueryAgentOutcome outcome = service.evaluate("2026-12-24 哪款商品赚的钱最多？", "", Map.of(), tenant);
 
-        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, outcome.status());
-        assertEquals("PROFIT_RANKING_UNSUPPORTED", outcome.reasonCode());
-        assertTrue(outcome.message().contains("不会把销售额或销量"));
-        verify(planner, never()).plan(anyString(), any(), any(), any(), anyLong());
+        assertEquals(QueryAgentOutcome.Status.PLAN, outcome.status());
+        assertEquals("report_top_product_profit", outcome.intent());
+        verify(planner).plan(anyString(), any(), any(), eq(tenant), anyLong());
     }
 
     @Test

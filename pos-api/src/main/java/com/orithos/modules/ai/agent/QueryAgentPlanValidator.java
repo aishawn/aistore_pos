@@ -146,7 +146,7 @@ public class QueryAgentPlanValidator {
     }
 
     /** Whether the utterance names any time scope; used only to prevent a silent today default. */
-    static boolean mentionsPeriod(String question, Map<String, String> slots) {
+    public static boolean mentionsPeriod(String question, Map<String, String> slots) {
         if (slots != null && (!slots.getOrDefault("from", "").isBlank()
                 || !slots.getOrDefault("to", "").isBlank())) {
             return true;

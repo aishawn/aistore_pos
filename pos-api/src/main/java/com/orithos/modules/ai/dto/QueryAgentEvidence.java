@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.dto;
 
 import com.orithos.modules.ai.PosAssistantGraphService;
+import com.orithos.modules.ai.answer.DirectAnswerCapabilities;
 import com.orithos.modules.ai.report.ReportTemplateRegistry;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -46,9 +47,20 @@ public record QueryAgentEvidence(
         @Schema(description = "Number of report rows for an answered report result.")
         Integer rowCount,
         @Schema(description = "Coverage details for report-backed answers; null for non-report outcomes.")
-        Coverage coverage
+        Coverage coverage,
+        @Schema(description = "What kind of answer this is: fact, forecast, external_observation. Null for non-answered outcomes.")
+        String answerKind
 ) {
     public static final String SCHEMA_VERSION = "tool-result.v1";
+
+    /** Backward-compatible constructor for callers/tests created before answerKind was added. */
+    public QueryAgentEvidence(String schemaVersion, String outcome, String capability, String fastPathId,
+                              Long reportId, String periodFrom, String periodTo, String timeZone,
+                              String dataAsOf, String dataSource, String storeScope, Integer rowCount,
+                              Coverage coverage) {
+        this(schemaVersion, outcome, capability, fastPathId, reportId, periodFrom, periodTo, timeZone,
+                dataAsOf, dataSource, storeScope, rowCount, coverage, null);
+    }
 
     public QueryAgentEvidence {
         coverage = coverage == null ? null : new Coverage(coverage.complete(), coverage.dataStatus(),
@@ -76,10 +88,14 @@ public record QueryAgentEvidence(
             if (!complete) warnings.add("REPORT_DATA_" + status.toUpperCase(Locale.ROOT));
             coverage = new Coverage(complete, status, warnings);
         }
+        String answerKind = "answered".equals(outcome)
+                ? (DirectAnswerCapabilities.answerKind(capability) == null ? "fact"
+                    : DirectAnswerCapabilities.answerKind(capability))
+                : null;
         return new QueryAgentEvidence(SCHEMA_VERSION, outcome, capability, fastPath, result.reportId(),
                 emptyToNull(result.reportPeriodFrom()), emptyToNull(result.reportPeriodTo()),
                 emptyToNull(result.reportTimeZone()), emptyToNull(result.dataAsOf()),
-                emptyToNull(result.dataSource()), emptyToNull(result.storeScope()), rows, coverage);
+                emptyToNull(result.dataSource()), emptyToNull(result.storeScope()), rows, coverage, answerKind);
     }
 
     /** Evidence for a compound clause whose isolated execution failed. */
@@ -178,16 +194,25 @@ public record QueryAgentEvidence(
                 || "reference_clarification".equals(fastPathId)
                 || "product_reference_clarification".equals(fastPathId)
                 || "pack_quantity_clarification".equals(fastPathId)
-                || "customer_directory_clarify".equals(fastPathId)) return "needs_clarification";
+                || "customer_directory_clarify".equals(fastPathId)
+                || "forecast_clarification".equals(fastPathId)
+                || "competitor_price_clarification".equals(fastPathId)) return "needs_clarification";
         if ("query_agent_unsupported".equals(fastPathId) || "report_plan_rejected".equals(fastPathId)
                 || fastPathId.startsWith("unsupported_")
                 || "report_adhoc".equals(intent)) return "unsupported";
         if ("query_agent_unavailable".equals(fastPathId) || "compound_part_unavailable".equals(fastPathId)
                 || "historical_stock_unavailable".equals(fastPathId)
+                || "forecast_store_unavailable".equals(fastPathId)
+                || "forecast_sku_unavailable".equals(fastPathId)
+                || "competitor_price_unavailable".equals(fastPathId)
                 || "unavailable".equalsIgnoreCase(dataStatus)) {
             return "unavailable";
         }
-        if ("query_agent".equals(fastPathId) || ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)) {
+        if ("competitor_price_denied".equals(fastPathId)) return "denied";
+        if ("forecast_store_sales".equals(fastPathId) || "competitor_price_observed".equals(fastPathId)) {
+            return "answered";
+        }
+        if ("query_agent".equals(fastPathId) || isReportCapability(intent)) {
             return "answered";
         }
         if ("restricted_request".equals(fastPathId)) return "denied";
@@ -195,7 +220,8 @@ public record QueryAgentEvidence(
     }
 
     private static boolean isReportCapability(String intent) {
-        return ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent);
+        return ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)
+                || DirectAnswerCapabilities.isDirect(intent);
     }
 
     private static String emptyToNull(String value) {
