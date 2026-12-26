@@ -208,6 +208,11 @@ public class CapabilityRegistry {
                         "report_customer_owing_summary", "客户账面欠款",
                         "当前客户账户余额汇总：客户数、正欠款账户数与合计、负余额账户数与合计。",
                         "不是可收回的应收账款、账龄/坏账、单客户资料或购买排行；含未剔除的内部/记账账户。",
+                        Set.of(), Set.of(), null, true, false),
+                new CapabilityDefinition(
+                        "report_cost_coverage", "当前商品成本覆盖",
+                        "当前活跃且跟踪库存商品的单位成本覆盖：有成本/缺成本数量、覆盖率及最多10个缺成本商品名。",
+                        "不是历史销售行成本快照缺口审计，不证明成本准确；无成本权限不可查，不是采购支出或毛利排行。",
                         Set.of(), Set.of(), null, true, false)
         );
     }

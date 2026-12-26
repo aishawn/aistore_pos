@@ -859,6 +859,55 @@ public class ReportQueryService {
                 toDecimal(row.get("negative_balance_total")));
     }
 
+    public record CostCoverage(
+            long activeTracked,
+            long withCost,
+            long missingCost,
+            BigDecimal coveragePercent,
+            List<String> missingProducts,
+            String dataAsOf) {}
+
+    /**
+     * Current catalogue-cost coverage, not a historical sale-line snapshot
+     * audit. Uses the same unit-cost fallback order as inventory valuation.
+     */
+    public CostCoverage costCoverage(long outletId) {
+        Map<String, Object> totals = jdbc.queryForMap("""
+                WITH active AS (
+                    SELECT p.id, COALESCE(pc.landed_cost, pc.average_cost, pc.cost, p.cost) AS unit_cost,
+                           p.updated_at
+                    FROM product p
+                    LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
+                    WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+                      AND COALESCE(p.track_inventory, 0) = 1
+                )
+                SELECT COUNT(*) AS active_tracked,
+                       COUNT(*) FILTER (WHERE unit_cost > 0) AS with_cost,
+                       COUNT(*) FILTER (WHERE unit_cost IS NULL OR unit_cost <= 0) AS missing_cost,
+                       MAX(updated_at) AS latest_updated
+                FROM active
+                """, outletId);
+        List<String> missingProducts = jdbc.query("""
+                WITH active AS (
+                    SELECT p.id, p.name, COALESCE(pc.landed_cost, pc.average_cost, pc.cost, p.cost) AS unit_cost
+                    FROM product p
+                    LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
+                    WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+                      AND COALESCE(p.track_inventory, 0) = 1
+                )
+                SELECT name FROM active WHERE unit_cost IS NULL OR unit_cost <= 0
+                ORDER BY name, id LIMIT 10
+                """, (rs, n) -> rs.getString("name"), outletId);
+        long active = toDecimal(totals.get("active_tracked")).longValue();
+        long withCost = toDecimal(totals.get("with_cost")).longValue();
+        long missing = toDecimal(totals.get("missing_cost")).longValue();
+        BigDecimal coverage = active == 0 ? null : BigDecimal.valueOf(withCost * 100L)
+                .divide(BigDecimal.valueOf(active), 1, RoundingMode.HALF_UP);
+        Object latest = totals.get("latest_updated");
+        return new CostCoverage(active, withCost, missing, coverage, missingProducts,
+                latest == null ? null : latest.toString());
+    }
+
     private List<Map<String, Object>> nativeSalesByDay(long vendorId, long outletId, LocalDate from, LocalDate to) {
         String timezone = timezoneFor(vendorId);
         return jdbc.queryForList("""

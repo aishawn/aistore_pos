@@ -152,6 +152,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_customer_owing_summary" -> chinese
                         ? "当前没有客户账户余额记录。"
                         : "No customer account balance records were found.";
+                case "report_cost_coverage" -> chinese
+                        ? "当前没有活跃且跟踪库存的商品可用于成本覆盖统计。"
+                        : "There are no active stock-tracked products available for cost coverage.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -188,6 +191,7 @@ public class ReportRespondNode implements NodeAction {
             case "report_inventory_health" -> formatInventoryHealth(rows.get(0), chinese);
             case "report_purchase_summary" -> formatPurchaseSummary(rows, from, to, chinese);
             case "report_customer_owing_summary" -> formatCustomerOwing(rows.get(0), chinese);
+            case "report_cost_coverage" -> formatCostCoverage(rows.get(0), chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -399,6 +403,40 @@ public class ReportRespondNode implements NodeAction {
                 + "current_owing account field, not verified collectable receivables and not an ageing or bad-debt report. "
                 + "Customer records may include internal/bookkeeping accounts, so this is not presented as external customer debt. "
                 + "View individual balances in Customers or the customer directory with permission. Source: Orithos POS customer account balances.";
+    }
+
+    private String formatCostCoverage(Map<String, Object> row, boolean chinese) {
+        long active = ReportQueryService.toDecimal(row.get("activeTracked")).longValue();
+        long withCost = ReportQueryService.toDecimal(row.get("withCost")).longValue();
+        long missing = ReportQueryService.toDecimal(row.get("missingCost")).longValue();
+        if (active == 0) {
+            return chinese ? "当前没有活跃且跟踪库存的商品可用于成本覆盖统计。"
+                    : "There are no active stock-tracked products available for cost coverage.";
+        }
+        Object coverageValue = row.get("coveragePercent");
+        String coverage = coverageValue == null ? "n/a" : ReportQueryService.toDecimal(coverageValue).toPlainString() + "%";
+        List<String> names = new java.util.ArrayList<>();
+        if (row.get("missingProducts") instanceof List<?> list) {
+            for (Object value : list) if (value != null) names.add(String.valueOf(value));
+        }
+        StringBuilder answer = new StringBuilder(chinese
+                ? "当前活跃且跟踪库存的 " + active + " 个商品中，有可用单位成本 " + withCost + " 个、缺成本 " + missing
+                    + " 个，成本覆盖率 " + coverage + "。"
+                : "Of " + active + " active stock-tracked products, " + withCost + " have a usable unit cost and "
+                    + missing + " are missing cost; coverage is " + coverage + ".");
+        if (!names.isEmpty()) {
+            answer.append(chinese ? "\n缺成本商品（最多列 10 个）：" : "\nProducts missing cost (up to 10):");
+            for (String name : names) answer.append(chinese ? "\n- " + name : "\n- " + name);
+            if (missing > names.size()) answer.append(chinese
+                    ? "\n其余 " + (missing - names.size()) + " 个未在聊天中列出。"
+                    : "\nThe remaining " + (missing - names.size()) + " are not listed in chat.");
+        }
+        answer.append(chinese
+                ? "\n口径：当前活跃且跟踪库存商品，按 landed cost、平均成本、成本或目录成本依次回退；这是当前成本字段的覆盖情况，不是历史销售行成本快照的缺口审计，也不能证明已记录成本准确。"
+                    + "缺成本会限制毛利和库存价值核算，但本回答不能说明某一历史销售行是否缺成本。"
+                    + "数据来源：Orithos POS 当前商品成本。"
+                : "\nBasis: active stock-tracked products, using a fallback of landed cost, average cost, cost or catalogue cost. This is current-field coverage, not an audit of historical sale-line cost snapshots and not proof that recorded costs are accurate. Missing cost limits gross-profit and inventory-value calculations, but this answer does not establish which historical sale line lacks a cost. Source: current Orithos POS product costs.");
+        return answer.toString();
     }
 
     private String formatStockSummary(Map<String, Object> row, boolean chinese) {

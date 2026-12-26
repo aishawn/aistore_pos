@@ -60,6 +60,7 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
             - 库存健康、零库存/缺库存记录 SKU 数→report_inventory_health；不是补货建议或库存金额。
             - 已收货采购订单成本/供应商采购金额→report_purchase_summary；缺时间 clarify(time)，未收/在途订单不属此能力。
             - 客户账面欠款总额/正余额账户数→report_customer_owing_summary；不是可收回应收或坏账。
+            - 哪些商品缺成本/成本覆盖率→report_cost_coverage；仅当前商品字段，不是历史销售行缺成本审计。
             - 品类销售额排行、员工/供应商/品牌/客户排行、预测、原因分析等没有在上方注册 → unsupported。
             - “按销售额排前五的商品”如果没有说任何时间段 → clarify，missing=time。
 

@@ -172,6 +172,9 @@ public final class ReportAdhocRouter {
                     + "|.*\\btotal\\s+(?:customer\\s+|client\\s+)?(?:owing|receivables?|balances?)\\b.*"
                     + "|.*\\baccounts?\\s+receivable\\b.*"
     );
+    private static final Pattern COST_COVERAGE = Pattern.compile(
+            "(?is).*(?:成本覆盖|成本缺失|缺(?:少)?成本|没有成本|无成本|cost\\s+coverage|missing\\s+costs?|without\\s+costs?|lack(?:s|ing)?\\s+costs?|no\\s+cost).*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -274,7 +277,7 @@ public final class ReportAdhocRouter {
         if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()
                 || SALES_ADJUSTMENTS.matcher(q).matches() || PAYMENT_MIX.matcher(q).matches()
                 || REGISTER_CLOSURES.matcher(q).matches() || INVENTORY_HEALTH.matcher(q).matches()
-                || CUSTOMER_OWING_SUMMARY.matcher(q).matches()) {
+                || CUSTOMER_OWING_SUMMARY.matcher(q).matches() || COST_COVERAGE.matcher(q).matches()) {
             return false;
         }
         if (PURCHASE_SUMMARY.matcher(q).matches()) {
@@ -373,6 +376,10 @@ public final class ReportAdhocRouter {
         if (CUSTOMER_OWING_SUMMARY.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
             return "report_customer_owing_summary";
+        }
+        if (COST_COVERAGE.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
+            return "report_cost_coverage";
         }
         if (PURCHASE_SUMMARY.matcher(q).matches() && canOverride(intent)
                 && !UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches()

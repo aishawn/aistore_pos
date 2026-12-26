@@ -61,6 +61,9 @@ public class NativeAiReportQueryService {
         if (ReportTemplateRegistry.PRODUCT_PROFIT_INTENTS.contains(intent) && !tenant.canQueryCost()) {
             return Result.fail("NO_COST_PERMISSION");
         }
+        if ("report_cost_coverage".equals(intent) && !tenant.canQueryCost()) {
+            return Result.fail("NO_COST_PERMISSION");
+        }
         if ("report_customer_owing_summary".equals(intent) && !tenant.canViewCustomers()) {
             return Result.fail("NO_CUSTOMER_PERMISSION");
         }
@@ -127,6 +130,18 @@ public class NativeAiReportQueryService {
                 row.put("negativeUnits", health.negativeUnits());
                 row.put("reportDataStatus", health.missingInventoryRows() > 0 ? "incomplete" : "available");
                 return Result.ok(List.of(row), health.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
+            if ("report_cost_coverage".equals(intent)) {
+                ReportQueryService.CostCoverage coverage = reportQueryService.costCoverage(
+                        tenant.requireOutletId());
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("activeTracked", coverage.activeTracked());
+                row.put("withCost", coverage.withCost());
+                row.put("missingCost", coverage.missingCost());
+                row.put("coveragePercent", coverage.coveragePercent());
+                row.put("missingProducts", coverage.missingProducts());
+                row.put("reportDataStatus", "available");
+                return Result.ok(List.of(row), coverage.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
             if ("report_purchase_summary".equals(intent)) {
                 Map<String, Object> report = reportQueryService.nativePurchaseReport(

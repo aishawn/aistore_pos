@@ -285,6 +285,12 @@ class ReportAdhocRouterTest {
         assertEquals("report_customer_owing_summary",
                 ReportAdhocRouter.maybeOverride("How much do customers owe us in total?", "unknown"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("客户一共欠我们多少钱？"));
+        assertEquals("report_cost_coverage", ReportAdhocRouter.maybeOverride("哪些商品没有成本？", "unknown"));
+        assertEquals("report_cost_coverage", ReportAdhocRouter.maybeOverride("成本覆盖率怎么样？", "unknown"));
+        assertEquals("report_cost_coverage",
+                ReportAdhocRouter.maybeOverride("Which products are missing cost?", "unknown"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("哪些商品没有成本？"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("成本覆盖率怎么样？"));
         assertNull(ReportAdhocRouter.maybeOverride("退款多少？", null));
         assertNull(ReportAdhocRouter.maybeOverride("按支付方式看营业额", null));
     }

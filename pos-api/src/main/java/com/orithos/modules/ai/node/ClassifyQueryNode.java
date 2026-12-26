@@ -288,6 +288,11 @@ public class ClassifyQueryNode implements NodeAction {
         // previously mistook for a customer name ("昨天采购"). Keep the native
         // purchase report and its explicit unsupported boundaries ahead of it.
         String earlyPurchaseIntent = ReportAdhocRouter.maybeOverride(question, null);
+        if ("report_cost_coverage".equals(earlyPurchaseIntent)) {
+            return shortcutResult("report_cost_coverage",
+                    isChinese(question) ? "正在检查当前商品成本覆盖。" : "Checking current product cost coverage.",
+                    Map.of(), "", "", "", "");
+        }
         if ("report_purchase_summary".equals(earlyPurchaseIntent)) {
             return shortcutResult("report_purchase_summary",
                     isChinese(question) ? "正在查询采购订单成本汇总。" : "Checking the purchase order cost summary.",

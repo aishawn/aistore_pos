@@ -1125,6 +1125,25 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("不会把它直接称为外部客户欠款"));
     }
 
+    @Test
+    void costCoverageNamesCurrentMissingCostProductsAndDoesNotAuditHistoricalLines() {
+        OverAllState state = state("", List.of(Map.of(
+                "activeTracked", 10, "withCost", 8, "missingCost", 2,
+                "coveragePercent", new BigDecimal("80.0"), "missingProducts", List.of("Product A", "Product B"))),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_cost_coverage"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("哪些商品没有成本？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("10 个商品中，有可用单位成本 8 个、缺成本 2 个，成本覆盖率 80.0%"));
+        assertTrue(answer.contains("- Product A"));
+        assertTrue(answer.contains("- Product B"));
+        assertTrue(answer.contains("不是历史销售行成本快照的缺口审计"));
+        assertTrue(answer.contains("也不能证明已记录成本准确"));
+        assertTrue(answer.contains("不能说明某一历史销售行是否缺成本"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 
