@@ -38,6 +38,8 @@ class ReportQuestionSlotsTest {
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天哪款红酒销售额最高？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天营业收入最高的是哪款商品？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("What sold best this month?"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("Which wine earned us the most profit last week?"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("Which product made the most profit yesterday?"));
     }
 
     @Test
