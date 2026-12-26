@@ -176,8 +176,14 @@ public final class ReportAdhocRouter {
             "(?is).*(?:成本覆盖|成本缺失|缺(?:少)?成本|没有成本|无成本|cost\\s+coverage|missing\\s+costs?|without\\s+costs?|lack(?:s|ing)?\\s+costs?|no\\s+cost).*"
     );
     private static final Pattern DAILY_SALES_TREND = Pattern.compile(
-            "(?is).*(?:每天|每日|逐日|按天|按日|各天|哪(?:一)?天|哪天|哪日|趋势|daily|day[- ]by[- ]day|by day|trend|each day|which\\s+day).{0,24}(?:销售|营业额|流水|营收|业绩|revenue|sales|trade).*"
-                    + "|.*(?:销售|营业额|流水|营收|业绩|revenue|sales|trade).{0,24}(?:每天|每日|逐日|按天|按日|趋势|哪(?:一)?天|哪天|daily|day[- ]by[- ]day|by day|trend|each day|which\\s+day).*"
+            "(?is).*(?:每天|每日|逐日|按天|按日)(?:的)?(?:销售额?|营业额|流水|营收|业绩|销售情况|销售趋势|销售).*"
+                    + "|.*(?:销售|营业额|流水|营收|业绩)(?:额|情况|趋势)?(?:按天|按日|每天|每日|逐日|的趋势|趋势).*"
+                    + "|.*哪(?:一)?天.{0,8}(?:营业额|销售额?|流水|营收|业绩).*"
+                    + "|.*(?:营业额|销售额?|流水|营收|业绩).{0,8}哪(?:一)?天.*"
+                    + "|.*\\bdaily.{0,12}(?:sales|revenue|trade|takings).*"
+                    + "|.*\\b(?:sales|revenue|trade|takings).{0,12}(?:daily|day[- ]by[- ]day|each day|by day|trend).*"
+                    + "|.*\\bwhich\\s+day.{0,20}(?:sales|revenue|trade|takings).*"
+                    + "|.*\\b(?:sales|revenue|trade|takings).{0,20}which\\s+day.*"
                     + "|.*\\b(?:best|worst|busiest|slowest|highest|lowest)\\s+(?:day|sales\\s+day|revenue\\s+day|trading\\s+day)\\b.*"
                     + "|.*\\b(?:best|worst|busiest|slowest|highest|lowest)\\s+(?:sales|revenue|trading)\\s+day\\b.*"
     );
