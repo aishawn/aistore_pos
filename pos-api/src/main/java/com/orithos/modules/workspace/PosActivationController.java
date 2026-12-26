@@ -79,6 +79,13 @@ public class PosActivationController {
         return ApiResult.ok(service.latest(vendorId(), outletId()));
     }
 
+    /** Read-only pre-check used by the Settings workspace card; never changes the outlet. */
+    @GetMapping("/undo-status")
+    public ApiResult<PosActivationService.UndoStatus> undoStatus() {
+        AdminAccess.requireAdmin();
+        return ApiResult.ok(service.undoStatus(vendorId(), outletId()));
+    }
+
     /**
      * Undo only before the first native sale. The service refuses after any
      * native sale or stock change; after that a manual reconciliation is needed.

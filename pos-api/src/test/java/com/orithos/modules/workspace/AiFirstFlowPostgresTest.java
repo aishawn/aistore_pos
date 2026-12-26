@@ -204,6 +204,9 @@ class AiFirstFlowPostgresTest {
                 "SELECT quantity FROM product_inventory WHERE product_id = ? AND outlet_id = ?", BigDecimal.class, productB, outletId)));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM register WHERE outlet_id = ? AND deleted_at IS NULL", Integer.class, outletId));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payment_method WHERE outlet_id = ? AND deleted_at IS NULL", Integer.class, outletId));
+        PosActivationService.UndoStatus undoStatus = activation.undoStatus(vendorId, outletId);
+        assertTrue(undoStatus.available(), String.valueOf(undoStatus.reason()));
+        assertEquals(null, undoStatus.reason());
 
         Map<String, Object> undone = activation.undo(activationId, vendorId, outletId, null);
         assertEquals("UNDONE", undone.get("status"));
@@ -212,6 +215,7 @@ class AiFirstFlowPostgresTest {
         assertEquals(sourceId, authority.activeForOutlet(vendorId, outletId).connectorSourceId());
         assertThrows(BusinessException.class, () -> authority.requireNativeAuthority(vendorId, outletId));
         assertEquals("ACTIVE", jdbc.queryForObject("SELECT status FROM connector_source WHERE id = ?", String.class, sourceId));
+        assertFalse(activation.undoStatus(vendorId, outletId).available());
 
         // A scheduled cutover that becomes stale before it runs must fail closed and record why.
         Map<String, Object> stalePreview = activation.preview(vendorId, outletId, null);
@@ -254,6 +258,9 @@ class AiFirstFlowPostgresTest {
                 () -> activation.undo(secondActivationId, vendorId, outletId, null));
         assertTrue(blockedUndo.getMessage().contains("native sales"));
         assertEquals("POS_ENABLED", jdbc.queryForObject("SELECT workspace_mode FROM outlet WHERE id = ?", String.class, outletId));
+        PosActivationService.UndoStatus afterSale = activation.undoStatus(vendorId, outletId);
+        assertFalse(afterSale.available());
+        assertTrue(afterSale.reason().contains("native sales"));
     }
 
     private long insertSource(JdbcTemplate jdbc, long vendorId, long outletId, String name) {

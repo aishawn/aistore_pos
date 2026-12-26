@@ -41,7 +41,7 @@ type MigrationGuidance = {
 };
 
 export default function ActivatePosPage() {
-  const { user, ready, hasPermission } = useAuth();
+  const { user, ready } = useAuth();
   const [activation, setActivation] = useState<Activation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -83,7 +83,11 @@ export default function ActivatePosPage() {
         <div className="mx-auto max-w-3xl rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
           <h1 className="text-xl font-semibold">You are already using Orithos POS</h1>
           <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">This outlet already uses the Orithos native ledger.</p>
-          {latest?.status === "LIVE" ? (
+          {!user?.isAdmin ? (
+            <p className="mt-3 text-sm text-[var(--oh-text-secondary)]">
+              Only a store administrator can undo the switch or change the workspace mode.
+            </p>
+          ) : latest?.status === "LIVE" ? (
             <div className="mt-4 rounded-lg border border-[var(--oh-border)] p-4">
               <h2 className="text-sm font-semibold">Changed your mind before your first sale?</h2>
               <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">
@@ -108,10 +112,10 @@ export default function ActivatePosPage() {
       </main>
     );
   }
-  if (!user?.isAdmin && !hasPermission("settings.store")) {
+  if (!user?.isAdmin) {
     return (
       <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] p-6">
-        <p className="mx-auto max-w-3xl text-sm text-[var(--oh-text-secondary)]">Only the store owner can review or execute the switch to Orithos POS.</p>
+        <p className="mx-auto max-w-3xl text-sm text-[var(--oh-text-secondary)]">Only a store administrator can review or execute the switch to Orithos POS.</p>
       </main>
     );
   }

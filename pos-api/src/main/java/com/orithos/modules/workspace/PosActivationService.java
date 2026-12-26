@@ -260,18 +260,8 @@ public class PosActivationService {
                 || active.id() != activation.nativeEpochId()) {
             throw new BusinessException(40900, "The active native authority no longer matches this activation.");
         }
-        int nativeSales = count("""
-                SELECT COUNT(*) FROM sale
-                 WHERE outlet_id = ? AND source_system IS NULL
-                   AND (created_at >= ? OR updated_at >= ?)
-                """, outletId, ts(activation.executedAt()), ts(activation.executedAt()));
-        int changedStock = count("""
-                SELECT COUNT(*) FROM pos_opening_stock os
-                  LEFT JOIN product_inventory pi
-                    ON pi.product_id = os.product_id AND pi.outlet_id = ?
-                 WHERE os.activation_id = ?
-                   AND (pi.quantity IS NULL OR ABS(pi.quantity - os.quantity) > 0.00005)
-                """, outletId, activationId);
+        int nativeSales = nativeSalesSince(outletId, activation.executedAt());
+        int changedStock = changedOpeningStock(outletId, activationId);
         String blocker = undoBlocker(nativeSales, changedStock);
         if (blocker != null) throw new BusinessException(40900, blocker);
 
@@ -311,6 +301,77 @@ public class PosActivationService {
             return "Stock has changed since the opening snapshot. Reconcile inventory before considering an undo; automatic rollback would lose that work.";
         }
         return null;
+    }
+
+    /**
+     * Read-only answer for the Settings workspace card: can the latest cutover
+     * still be undone? Mirrors the safety gates in {@link #undo} without
+     * changing anything. undo() remains authoritative and re-checks under lock.
+     */
+    public UndoStatus undoStatus(long vendorId, long outletId) {
+        List<String> modes = jdbc.query("""
+                SELECT workspace_mode FROM outlet
+                 WHERE id = ? AND vendor_id = ? AND deleted_at IS NULL
+                """, (rs, rowNum) -> rs.getString("workspace_mode"), outletId, vendorId);
+        if (modes.isEmpty() || !WorkspaceMode.POS_ENABLED.name().equals(modes.getFirst())) {
+            return UndoStatus.of(false, "This outlet is not using the Orithos native ledger.");
+        }
+        List<Long> latestIds = jdbc.query("""
+                SELECT id FROM pos_activation
+                 WHERE vendor_id = ? AND outlet_id = ?
+                 ORDER BY id DESC LIMIT 1
+                """, (rs, rowNum) -> rs.getLong("id"), vendorId, outletId);
+        if (latestIds.isEmpty()) {
+            return UndoStatus.of(false, "No Orithos POS activation is recorded for this outlet.");
+        }
+        ActivationRow activation = activationRow(latestIds.getFirst(), vendorId, outletId);
+        if (activation == null || !"LIVE".equals(activation.status()) || activation.executedAt() == null
+                || activation.nativeEpochId() == null || activation.externalEpochId() == null) {
+            return UndoStatus.of(false, "Only a live cutover can be undone.");
+        }
+        AuthorityEpochService.EpochView active = authority.activeForOutlet(vendorId, outletId);
+        boolean authorityMatches = active != null
+                && AuthorityEpochService.ORITHOS_NATIVE.equals(active.kind())
+                && active.id() == activation.nativeEpochId();
+        return evaluateUndoStatus(true, "LIVE", authorityMatches,
+                nativeSalesSince(outletId, activation.executedAt()),
+                changedOpeningStock(outletId, activation.id()));
+    }
+
+    /** Pure decision behind {@link #undoStatus}; testable without a database. */
+    static UndoStatus evaluateUndoStatus(boolean posEnabled, String activationStatus, boolean authorityMatches,
+                                         int nativeSales, int changedStock) {
+        if (!posEnabled) return UndoStatus.of(false, "This outlet is not using the Orithos native ledger.");
+        if (!"LIVE".equals(activationStatus)) return UndoStatus.of(false, "Only a live cutover can be undone.");
+        if (!authorityMatches) {
+            return UndoStatus.of(false, "The active native authority no longer matches this activation.");
+        }
+        String blocker = undoBlocker(nativeSales, changedStock);
+        return blocker == null ? UndoStatus.of(true, null) : UndoStatus.of(false, blocker);
+    }
+
+    public record UndoStatus(boolean available, String reason) {
+        static UndoStatus of(boolean available, String reason) {
+            return new UndoStatus(available, reason);
+        }
+    }
+
+    private int nativeSalesSince(long outletId, Instant executedAt) {
+        return count("""
+                SELECT COUNT(*) FROM sale
+                 WHERE outlet_id = ? AND source_system IS NULL
+                   AND (created_at >= ? OR updated_at >= ?)
+                """, outletId, ts(executedAt), ts(executedAt));
+    }
+
+    private int changedOpeningStock(long outletId, long activationId) {
+        return count("""
+                SELECT COUNT(*) FROM pos_opening_stock os
+                  LEFT JOIN product_inventory pi
+                    ON pi.product_id = os.product_id AND pi.outlet_id = ?
+                 WHERE os.activation_id = ?
+                   AND (pi.quantity IS NULL OR ABS(pi.quantity - os.quantity) > 0.00005)
+                """, outletId, activationId);
     }
 
     /** Latest activation for the current outlet, used by the post-switch undo window UI. */

@@ -75,6 +75,32 @@ class PosActivationServiceTest {
     }
 
     @Test
+    void undoStatusIsAvailableOnlyForALiveNativeCutoverBeforeAnyNativeSaleOrStockChange() {
+        var available = PosActivationService.evaluateUndoStatus(true, "LIVE", true, 0, 0);
+        assertTrue(available.available());
+        assertEquals(null, available.reason());
+
+        var sold = PosActivationService.evaluateUndoStatus(true, "LIVE", true, 1, 0);
+        assertFalse(sold.available());
+        assertTrue(sold.reason().contains("native sales"));
+
+        var stockChanged = PosActivationService.evaluateUndoStatus(true, "LIVE", true, 0, 1);
+        assertFalse(stockChanged.available());
+        assertTrue(stockChanged.reason().contains("Stock has changed"));
+
+        var wrongAuthority = PosActivationService.evaluateUndoStatus(true, "LIVE", false, 0, 0);
+        assertFalse(wrongAuthority.available());
+        assertTrue(wrongAuthority.reason().contains("authority"));
+
+        var alreadyUndone = PosActivationService.evaluateUndoStatus(true, "UNDONE", true, 0, 0);
+        assertFalse(alreadyUndone.available());
+        assertTrue(alreadyUndone.reason().contains("live cutover"));
+
+        var notNative = PosActivationService.evaluateUndoStatus(false, "LIVE", true, 0, 0);
+        assertFalse(notNative.available());
+    }
+
+    @Test
     void scheduledTimeMustBeInTheFutureWithinFourteenDays() {
         Instant now = Instant.parse("2026-10-01T00:00:00Z");
         assertEquals(null, PosActivationService.validateScheduleTime(now.plusSeconds(60), now));
