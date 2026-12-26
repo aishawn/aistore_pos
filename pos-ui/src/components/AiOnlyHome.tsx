@@ -2,11 +2,13 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, ShieldCheck } from "lucide-react";
+import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
 import { FirstInsightReport } from "@/components/FirstInsightReport";
 import { OwnerFirstLookReport } from "@/components/OwnerFirstLookReport";
+import { AiOnlyAttention } from "@/components/ai-only/AiOnlyAttention";
+import { AiOnlyWeekPulse } from "@/components/ai-only/AiOnlyWeekPulse";
 import { api } from "@/lib/api";
 
 const ADVICE_LINKS = [
@@ -54,6 +56,9 @@ export function AiOnlyHome() {
   const [trial, setTrial] = useState<TrialState | null>(null);
   const [guidance, setGuidance] = useState<MigrationGuidance | null>(null);
   const canManageStore = Boolean(user?.isAdmin || hasPermission("settings.store"));
+  const trialActive = trial?.status === "TRIAL";
+  const previewActive = trial?.previewActive === true;
+  const firstName = user?.name?.trim().split(/\s+/)[0] || "";
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
@@ -86,53 +91,80 @@ export function AiOnlyHome() {
     return () => { active = false; };
   }, [canManageStore, trial?.status]);
   return (
-    <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
-      <div className="mx-auto w-full max-w-5xl">
-        <header className="max-w-3xl">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">AI Today</p>
-            <span className="rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 py-0.5 text-xs font-semibold text-[var(--oh-text-secondary)]">
-              AI-only workspace
-            </span>
-          </div>
-          <h1 className="oh-type-title mt-2">{user?.name ? `${user.name}, start with your real store data` : "Start with your real store data"}</h1>
-          <p className="mt-2 max-w-2xl text-[15px] leading-6 text-[var(--oh-muted)]">
-            Keep your current POS for checkout. Orithos reads the products, stock and sales you authorise, then gives you
-            advice for this store. Nothing here writes back to your existing POS.
-          </p>
-          {trial ? (
-            <p className="mt-3 inline-flex flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
-              {trial.status === "TRIAL" ? (
-                <>
-                  <span className="font-semibold text-[var(--oh-text)]">AI trial active</span>
-                  <span>
-                    {trial.daysRemaining ?? 0} day{(trial.daysRemaining ?? 0) === 1 ? "" : "s"} remaining
-                    {trial.trialEndsAt ? ` · ends ${new Date(trial.trialEndsAt).toLocaleDateString()}` : ""}
-                  </span>
-                </>
-              ) : trial.status === "NOT_STARTED" && trial.canUseAi ? (
-                <>
-                  <span className="font-semibold text-[var(--oh-text)]">Your first store snapshot is ready</span>
-                  <span>Full questions and the 90-day report start after the background history finishes. Your 14-day trial has not started yet.</span>
-                </>
-              ) : trial.status === "EXPIRED" ? (
-                <>
-                  <span className="font-semibold text-[var(--oh-text)]">AI trial ended</span>
-                  <span>Your data stays viewable. AI generation and connector refresh are paused; this store is still AI-only.</span>
-                </>
-              ) : (
-                <>
-                  <span className="font-semibold text-[var(--oh-text)]">AI trial not started</span>
-                  <span>Your first questions unlock after the quick stock and sales snapshot. The 14-day trial starts when 90-day advice is ready.</span>
-                </>
-              )}
+    <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--brand-canvas)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
+      <div className="mx-auto w-full max-w-6xl">
+        <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="max-w-3xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-[12px] font-semibold uppercase tracking-[.13em] text-[var(--oh-primary)]">AI Today</p>
+              <span className="rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--oh-text-secondary)]">
+                AI-only workspace
+              </span>
+            </div>
+            <h1 className="oh-type-title mt-2">{firstName ? `Welcome back, ${firstName}` : "Welcome to your AI workspace"}</h1>
+            <p className="mt-2 max-w-2xl text-[15px] leading-6 text-[var(--oh-muted)]">
+              Here is what changed and what deserves a closer look. Orithos reads the products, stock and sales you
+              authorise from your existing POS, then explains what the data shows. <span className="font-medium text-[var(--oh-text-secondary)]">Nothing here writes back to that POS.</span>
             </p>
-          ) : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Link
+              href="/assistant"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            >
+              <MessageCircle size={16} aria-hidden="true" />
+              Ask Orithos
+            </Link>
+            <Link
+              href="/connections"
+              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--oh-border-strong)] bg-[var(--oh-surface-elevated)] px-4 text-sm font-semibold text-[var(--oh-text)] no-underline hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            >
+              <Link2 size={16} aria-hidden="true" />
+              Data connection
+            </Link>
+          </div>
         </header>
 
-        {trial?.status === "TRIAL" ? <FirstInsightReport /> : trial?.previewActive ? <OwnerFirstLookReport /> : null}
+        {trial ? (
+          <p className="mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
+            {trial.status === "TRIAL" ? (
+              <>
+                <span className="font-semibold text-[var(--oh-text)]">AI trial active</span>
+                <span>
+                  {trial.daysRemaining ?? 0} day{(trial.daysRemaining ?? 0) === 1 ? "" : "s"} remaining
+                  {trial.trialEndsAt ? ` · ends ${new Date(trial.trialEndsAt).toLocaleDateString()}` : ""}
+                </span>
+              </>
+            ) : trial.status === "NOT_STARTED" && trial.canUseAi ? (
+              <>
+                <span className="font-semibold text-[var(--oh-text)]">Your first store snapshot is ready</span>
+                <span>Full questions and the 90-day report start after the background history finishes. Your 14-day trial has not started yet.</span>
+              </>
+            ) : trial.status === "EXPIRED" ? (
+              <>
+                <span className="font-semibold text-[var(--oh-text)]">AI trial ended</span>
+                <span>Your data stays viewable. AI generation and connector refresh are paused; this store is still AI-only.</span>
+              </>
+            ) : (
+              <>
+                <span className="font-semibold text-[var(--oh-text)]">AI trial not started</span>
+                <span>Your first questions unlock after the quick stock and sales snapshot. The 14-day trial starts when 90-day advice is ready.</span>
+              </>
+            )}
+          </p>
+        ) : null}
 
-        <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
+        {trialActive ? (
+          <div className="mt-6 flex flex-col gap-4">
+            <AiOnlyWeekPulse />
+            <AiOnlyAttention />
+            <FirstInsightReport />
+          </div>
+        ) : previewActive ? (
+          <OwnerFirstLookReport />
+        ) : null}
+
+        {!trialActive ? <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 id="getting-started" className="text-base font-semibold">Get useful advice from your existing POS</h2>
@@ -168,10 +200,16 @@ export function AiOnlyHome() {
               <ConnectionDataPanel allowActions={false} />
             </div>
           </div>
-        </section>
+        </section> : null}
 
-        {!trial?.previewActive ? <section aria-labelledby="ai-areas" className="mt-7">
-          <h2 id="ai-areas" className="text-base font-semibold">Your AI workspace</h2>
+        {!previewActive ? <section aria-labelledby="ai-areas" className="mt-7">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="text-[12px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Go deeper</p>
+              <h2 id="ai-areas" className="mt-1 text-base font-semibold">Explore your AI workspace</h2>
+            </div>
+            {trialActive ? <span className="hidden text-[12px] text-[var(--oh-muted)] sm:inline">Review the advice before acting in your own POS.</span> : null}
+          </div>
           <div className="mt-3 grid gap-3 md:grid-cols-3">
             {ADVICE_LINKS.map((item) => {
               const Icon = item.icon;
@@ -195,7 +233,7 @@ export function AiOnlyHome() {
           </div>
         </section> : null}
 
-        {canManageStore && guidance?.eligible && trial?.status === "TRIAL" ? (
+        {canManageStore && guidance?.eligible && trialActive ? (
           <section
             aria-labelledby="migration-guidance-title"
             className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5"
@@ -252,6 +290,13 @@ export function AiOnlyHome() {
             </p>
           </div>
         </section>
+
+        {trialActive ? (
+          <p className="mt-4 flex items-start gap-2 text-[12.5px] leading-5 text-[var(--oh-muted)]">
+            <Sparkles size={15} className="mt-0.5 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
+            Orithos gives you decision support from the data your current POS shares. Changing a product, price or stock level still happens in that POS.
+          </p>
+        ) : null}
       </div>
     </main>
   );

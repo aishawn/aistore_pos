@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart3, PackageSearch, ReceiptText, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
+import { aiOnlyAskHref } from "@/lib/ai-only-dashboard";
 
 type Source = { id: number; name: string };
 type Readiness = {
@@ -213,7 +214,7 @@ export function FirstInsightReport() {
 
       <div className="mt-4 flex flex-wrap gap-2">
         <Link
-          href="/assistant"
+          href={aiOnlyAskHref("Help me understand my last 30-day store report. What changed, what deserves attention, and what are the limits of this data?")}
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
         >
           Ask a follow-up
