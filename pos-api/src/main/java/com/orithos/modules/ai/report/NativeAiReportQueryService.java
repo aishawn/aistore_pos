@@ -312,13 +312,17 @@ public class NativeAiReportQueryService {
         try {
             long outletId = tenant.requireOutletId();
             int rowLimit = Math.max(1, Math.min(limit <= 0 ? 8 : limit, MAX_LIST_ROWS));
-            String term = query.trim();
+            // Renderers collapse runs of spaces in legacy Shopfront names. Use
+            // the same name shape for product resolution so a name copied from
+            // an answer still resolves to the catalogue row.
+            String term = query.trim().replaceAll("\\s+", " ");
             String match = "%" + term + "%";
             var jdbc = dataSources.jdbc(outletId);
             List<Map<String, Object>> candidates = jdbc.queryForList("""
                     SELECT p.id, p.name
                     FROM ai_rpt_product_count p
-                    WHERE p.outlet_id = ? AND p.status = 'ACTIVE' AND p.name ILIKE ?
+                    WHERE p.outlet_id = ? AND p.status = 'ACTIVE'
+                      AND regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE ?
                     ORDER BY p.name, p.id
                     LIMIT ?
                     """, outletId, match, rowLimit);
@@ -328,7 +332,8 @@ public class NativeAiReportQueryService {
                     candidates = jdbc.queryForList("""
                             SELECT p.id, p.name
                             FROM ai_rpt_product_count p
-                            WHERE p.outlet_id = ? AND p.status = 'ACTIVE' AND p.name ILIKE ?
+                            WHERE p.outlet_id = ? AND p.status = 'ACTIVE'
+                              AND regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE ?
                             ORDER BY p.name, p.id
                             LIMIT ?
                             """, outletId, "%" + singularTerm + "%", rowLimit);

@@ -177,6 +177,30 @@ class NativeAiReportQueryServiceTest {
     }
 
     @Test
+    void normalizesRepeatedSpacesWhenResolvingALegacyProductNameShownInChat() {
+        TenantContext tenant = tenant(Set.of(TenantContext.PERM_QUERY));
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(dataSources.jdbc(87L)).thenReturn(jdbc);
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_product_count p"),
+                eq(87L), eq("%C/DRY 330ML%"), eq(8)))
+                .thenReturn(List.of(Map.of("id", 42L, "name", "C/DRY     330ML")));
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_product_barcode b"),
+                eq(87L), eq("%C/DRY 330ML%"), eq(8))).thenReturn(List.of());
+        when(jdbc.queryForList(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_product p"),
+                eq(87L), eq(42L)))
+                .thenReturn(List.of(Map.of("id", 42L, "name", "C/DRY     330ML", "barcode", "9300000000042",
+                        "list_price", 5.99, "quantity", 0)));
+
+        NativeAiReportQueryService.ProductSearchResult result = service.searchProducts(
+                tenant, "C/DRY     330ML", 8);
+
+        assertEquals(null, result.error());
+        assertEquals("C/DRY     330ML", result.rows().getFirst().get("name"));
+        verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_product_count p"),
+                eq(87L), eq("%C/DRY 330ML%"), eq(8));
+    }
+
+    @Test
     void retriesProductSearchWithSingularFinalWordWhenPluralHasNoMatch() {
         TenantContext tenant = tenant(Set.of(TenantContext.PERM_QUERY));
         JdbcTemplate jdbc = mock(JdbcTemplate.class);

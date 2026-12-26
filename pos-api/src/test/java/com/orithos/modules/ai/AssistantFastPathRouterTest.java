@@ -132,6 +132,18 @@ class AssistantFastPathRouterTest {
         assertNotNull(chinese);
         assertEquals("report_stock", chinese.intent());
         assertEquals("Peroni", chinese.slots().get("query"));
+
+        for (String question : new String[]{
+                "C/DRY 330ML 现在还有多少库存？",
+                "PERONI NASTRO AZZURRO BTL330ML 目前还有多少瓶库存？",
+                "Peroni 当前还有多少库存"
+        }) {
+            AssistantFastPathRouter.Match trailingTime = AssistantFastPathRouter.maybeMatch(question);
+            assertNotNull(trailingTime, question);
+            assertEquals("report_stock", trailingTime.intent(), question);
+            assertFalse(trailingTime.slots().get("query").matches(".*(?:现在|目前|当前).*"),
+                    question + " => " + trailingTime.slots().get("query"));
+        }
     }
 
     @ParameterizedTest

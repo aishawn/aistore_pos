@@ -32,15 +32,6 @@ public class QueryAgentService {
     private static final Pattern OUT_OF_STOCK_COUNT = Pattern.compile(
             "(?is).*(?:没库存|没有库存|零库存|无库存|缺货(?:商品|的)?|售罄"
                     + "|out\\s+of\\s+stock|zero\\s+stock|no\\s+stock|stock\\s*out|stockout).*");
-    private static final Pattern STOCK_VALUE_TERM = Pattern.compile(
-            "(?is)(?:库存|存货).{0,12}(?:资金占用|占用资金|成本价值|价值|金额|值)"
-                    + "|\\b(?:inventory|stock)\\s+(?:value|cash|capital)\\b"
-                    + "|\\bcash\\s+tied\\s+up\\s+in\\s+(?:inventory|stock)\\b");
-    private static final Pattern EXPLICIT_STOCK_LIMIT = Pattern.compile(
-            "(?is)(?:前\\s*(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:\\s*(?:名|个|款|件|位))?"
-                    + "|\\btop\\s*\\d+"
-                    + "|\\b(?:\\d+|[一二两三四五六七八九十]+)\\s+(?:products?|items?|skus?)"
-                    + "|(?:\\d+|[一二两三四五六七八九十]+)\\s*(?:个|款|件|名)\\s*(?:商品|产品|单品|products?|items?))");
     private static final Pattern SINGULAR_TOP_QUESTION = Pattern.compile(
             "(?is).*(?:\\b(?:which|what)\\s+(?:was|is|were|are)?\\s*(?:the\\s+)?"
                     + "(?:top|best|best[- ]selling|number[- ]?one|no\\.?\\s*1|hottest|most\\s+popular)\\s+"
@@ -154,7 +145,7 @@ public class QueryAgentService {
         if (remainingMs < 100) {
             return unavailable(question, "TIME_BUDGET");
         }
-        if (asksForStockValueLimit(question)) {
+        if (ReportAdhocRouter.asksForStockValueLimit(question)) {
             // The report always shows the fixed top eight. Reject before the
             // planner so wording like "前五" cannot alternate between an
             // explicit limit refusal and a vague generic clarification.
@@ -307,11 +298,6 @@ public class QueryAgentService {
             if (hint != null && !hint.isBlank()) slots.put("category", hint);
         }
         return Map.copyOf(slots);
-    }
-
-    private static boolean asksForStockValueLimit(String question) {
-        return question != null && STOCK_VALUE_TERM.matcher(question).find()
-                && EXPLICIT_STOCK_LIMIT.matcher(question).find();
     }
 
     static String unsupportedMessage(String question, String reasonCode) {

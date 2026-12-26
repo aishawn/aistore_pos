@@ -182,6 +182,24 @@ class DirectAnswerServiceTest {
     }
 
     @Test
+    void competitorExactNameMatchesDespiteRepeatedSpacesInLegacyCatalogueName() {
+        authenticate(true);
+        String typed = "PERONI NASTRO AZZURO 330ML";
+        when(reports.searchProducts(TENANT, typed, 8)).thenReturn(
+                new NativeAiReportQueryService.ProductSearchResult(List.of(
+                        Map.of("id", 44, "name", "PERONI NASTRO AZZURO IMPORTED 330ML"),
+                        Map.of("id", 43, "name", "PERONI NASTRO AZZURO     330ML")), null));
+        when(competitorPrices.verifiedForProducts(VENDOR, OUTLET, List.of(43L), false))
+                .thenReturn(List.of());
+
+        DirectAnswerService.Answer answer = service.tryAnswer(typed + " 的竞品价是多少？", TENANT).orElseThrow();
+
+        assertEquals("competitor_price_unavailable", answer.fastPathId());
+        assertFalse(answer.answer().contains("找到多个匹配商品"), answer.answer());
+        verify(competitorPrices).verifiedForProducts(VENDOR, OUTLET, List.of(43L), false);
+    }
+
+    @Test
     void nonAdminCannotReadCompetitorObservations() {
         authenticate(false);
 

@@ -111,6 +111,11 @@ public class ReportTemplateRegistry {
                 if (query == null) {
                     yield BoundSql.fail("NEED_PRODUCT");
                 }
+                // Shopfront product names often contain runs of spaces
+                // ("C/DRY     330ML"), while the chat presents them collapsed.
+                // Normalise both sides for substring lookup so an operator can
+                // paste the name the assistant just showed.
+                String normalizedQuery = query.trim().replaceAll("\\s+", " ");
                 yield BoundSql.ok("""
                         SELECT p.id, p.name, i.quantity,
                                CASE
@@ -124,10 +129,10 @@ public class ReportTemplateRegistry {
                         JOIN ai_rpt_product p ON p.id = i.product_id
                         WHERE i.outlet_id = ?
                           AND p.outlet_id = ?
-                          AND p.name ILIKE ?
+                          AND regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE ?
                         ORDER BY p.name
                         LIMIT 50
-                        """, List.of(outletId, outletId, "%" + query + "%"));
+                        """, List.of(outletId, outletId, "%" + normalizedQuery + "%"));
             }
             case "report_dead_stock" -> deadStock(outletId, fromDay, toDay, category);
             case "report_stock_value" -> BoundSql.ok("""
