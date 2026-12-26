@@ -31,6 +31,12 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("how many tickets yesterday", "report_sales"));
         assertEquals("report_aov",
                 ReportAdhocRouter.maybeOverride("How many transactions did we have today?", "report_adhoc"));
+        assertEquals("report_aov",
+                ReportAdhocRouter.maybeOverride("2026-12-24 一共开了多少张单？", null));
+        assertEquals("report_aov",
+                ReportAdhocRouter.maybeOverride("昨天开了几张单？", null));
+        assertEquals("report_aov",
+                ReportAdhocRouter.maybeOverride("昨天开了多少张小票？", null));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("how many tickets yesterday"));
     }
 
