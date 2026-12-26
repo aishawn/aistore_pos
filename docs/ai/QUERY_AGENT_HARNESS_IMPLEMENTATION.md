@@ -793,3 +793,33 @@ Web UI returns:
 
 Verification for these P3 slices: **331 suites / 2016 tests / 0 failures /
 0 errors / 4 skipped**.
+
+## P3 third slice — explicit data-gap refusals for promotions, gift cards and loyalty points (2026-12-26)
+
+Live QA before this change exposed three misleading answers:
+- “有哪些促销正在生效？” opened an `entity_action` lookup; “哪个促销带来的销售最多？”
+  returned only a generic unsupported report message;
+- “礼品卡还有多少余额未使用？” was answered as “3 customers have amount owing” by
+  the customer-directory filter — a cross-metric wrong answer;
+- “会员积分总额是多少？” was only treated as an unsupported customer filter, while
+  “客人有多少积分？” returned a count of customers with points instead of a
+  points total.
+
+`KnownDataGapGuard` now runs deterministically before the fuzzy customer
+directory and planner for these domains and returns `qa` with
+`unavailable_*` fast-path IDs (which map to evidence outcome `unavailable`):
+- `unavailable_gift_card_ledger`: explains that gift-card balances/redemption
+  are not a complete ledger and must not be called unused liability or sales;
+- `unavailable_promotion_attribution`: explains there is no stable promotion id
+  on sale lines and configured promotions differ from checkout snapshots; a
+  net discount movement is not promotion attribution;
+- `unavailable_loyalty_points`: explains there is no auditable points ledger
+  and checkout does not write the full movement; points fields are not a
+  points liability.
+
+Ordinary discount/refund totals, transaction facts and non-analytical
+promotion help are not blocked. The change is deliberately fail-closed: no
+neighbouring metric is substituted for these unavailable balances.
+
+Verification for this slice: **332 suites / 2018 tests / 0 failures / 0 errors /
+4 skipped**.

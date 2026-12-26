@@ -205,6 +205,7 @@ public record QueryAgentEvidence(
                 || "forecast_store_unavailable".equals(fastPathId)
                 || "forecast_sku_unavailable".equals(fastPathId)
                 || "competitor_price_unavailable".equals(fastPathId)
+                || fastPathId.startsWith("unavailable_")
                 || "unavailable".equalsIgnoreCase(dataStatus)) {
             return "unavailable";
         }

@@ -22,6 +22,7 @@ import com.orithos.modules.ai.configstore.IntentSanitizeService.RawIntent;
 import com.orithos.modules.ai.configstore.IntentSanitizeService.SanitizedIntent;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
+import com.orithos.modules.ai.context.KnownDataGapGuard;
 import com.orithos.modules.ai.context.UnsupportedQuestionScope;
 import com.orithos.modules.ai.customer.CustomerDirectoryService;
 import com.orithos.modules.ai.dto.AssistantCard;
@@ -273,6 +274,15 @@ public class ClassifyQueryNode implements NodeAction {
                 optionalString(state, "store_subdomain"))) {
             log.info("Store-qualified request rejected outside authenticated store scope");
             return restrictedRequestResult(question);
+        }
+        KnownDataGapGuard.Kind dataGap = KnownDataGapGuard.classify(question);
+        if (dataGap != null && !WorkflowRouteRouter.hasWriteIntent(question)) {
+            Map<String, Object> gap = shortcutResult("qa",
+                    KnownDataGapGuard.message(dataGap, isChinese(question)), Map.of(), "", "", "", "");
+            gap.put("fast_path_id", KnownDataGapGuard.fastPathId(dataGap));
+            gap.put("route_source", "deterministic");
+            gap.put("llm_fallback", false);
+            return gap;
         }
         // Purchase-cost phrases contain words that the fuzzy customer parser
         // previously mistook for a customer name ("昨天采购"). Keep the native
