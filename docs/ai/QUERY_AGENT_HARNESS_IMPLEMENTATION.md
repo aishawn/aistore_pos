@@ -883,3 +883,30 @@ Verification for this slice: **333 suites / 2022 tests / 0 failures / 0 errors /
 
 Verification for this slice: **333 suites / 2024 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P4 second slice — current product cost coverage (2026-12-26)
+
+- Added `report_cost_coverage`, requiring report cost permission. It counts
+  active, stock-tracked products at the current outlet and reports usable unit
+  cost vs missing cost, coverage percent, and up to 10 missing product names.
+  The unit-cost fallback is the same current-catalogue order used by inventory
+  valuation: `landed_cost → average_cost → cost → catalogue cost`; null or
+  non-positive is missing.
+- The answer is explicitly **current product cost field coverage**, not an
+  audit of historical sale-line cost snapshots and not proof that recorded cost
+  is accurate. It cannot say which historical sale row lacked cost, and a
+  current flag is not used to backfill historical margin. The renderer states
+  this contrast and permission failures use the existing cost-permission
+  boundary.
+- Deterministic routing runs before the entity/fast-intent router (the live
+  failure prior to this slice returned `entity_action / Entity lookup` for
+  “哪些商品没有成本？”) and is registered in the capability manifest for
+  planner-covered paraphrases. Capability count is now 19.
+- Live SKR Web UI after deployment: **10,876** active stock-tracked products,
+  **10,006** with a usable unit cost, **870** missing cost, **92.0%** coverage.
+  Top missing-cost names are shown with “remaining 860 not listed”; evidence is
+  `report_cost_coverage / answered / available`. Chinese and English phrasings
+  return the same values.
+
+Verification for this slice: **334 suites / 2026 tests / 0 failures / 0 errors /
+4 skipped**.
