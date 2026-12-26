@@ -2,29 +2,16 @@ from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from .shopfront import CATALOG_QUERY, INVENTORY_QUERY
 
-# Keep the catalog query in code so an old, reduced deployment environment
-# cannot silently drop descriptions, tax data, price tiers, or inventory
-# controls. Shopfront returns internal errors for the legacy *Singles/*Cases
-# inventory fields on some tenants, so those fields are intentionally omitted.
-DEFAULT_PRODUCTS_QUERY = """{ products(first: 100) { edges { node {
-  id name mdbId status type description image alternateImages createdAt updatedAt
-  deletedAt deleted tempProduct useScales useBarcodeTemplates requestQuantity
-  requestPrice minimumOrderQuantity orderNotes invoiceNotes preventManualDiscounts
-  ignorePriceHostChanges ignoreBarcodeHostChanges
-  category { id name } brand { id name } family { id name } tags { name }
-  trackInventory caseQuantity cost lastCost averageCost globalCost globalLastCost
-  globalAverageCost replacementCost costPercentage
-  prices { quantity price priceEx decimalPlaceLength priceSet { id name } }
-  barcodes { code quantity } taxRate { id name } costTaxRate { id name }
-  inventory { outlet { id name } quantity singleLevel caseLevel reorderLevel
-    reorderAmount reorderLimit maxQuantity onOrder }
-} } } }"""
 
-DEFAULT_INVENTORY_QUERY = """{ products(first: 100) { edges { node {
-  id name mdbId inventory { outlet { id name } quantity singleLevel caseLevel
-    reorderLevel reorderAmount reorderLimit maxQuantity onOrder }
-} } } }"""
+# Use the one maintained catalog selection for both the scheduled crawler and
+# the AI-only bridge. The previous reduced default silently triggered two
+# additional full-catalog GraphQL scans on every full snapshot to obtain
+# usePriceLabel and additionalFields, which made an owner's first report wait
+# needlessly. Keep the inventory query canonical for the same reason.
+DEFAULT_PRODUCTS_QUERY = CATALOG_QUERY
+DEFAULT_INVENTORY_QUERY = INVENTORY_QUERY
 
 REQUIRED_SHOPFRONT_SCOPES = (
     "run_sales_reports", "run_inventory_reports", "run_purchase_reports",

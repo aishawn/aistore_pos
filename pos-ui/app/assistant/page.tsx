@@ -4,12 +4,15 @@ import { useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { SellAiPanel } from "@/components/SellAiPanel";
 import { useAiAssistant } from "@/lib/ai-assistant";
+import { useAuth } from "@/lib/auth";
 
 /**
  * Dedicated Orithos AI dialogue page — chat fills main beside the store Sidebar.
  */
 export default function AssistantPage() {
   const router = useRouter();
+  const { user } = useAuth();
+  const aiOnly = user?.workspaceMode === "AI_ONLY";
   const { setExpanded, startAssistantExit, notifyAssistantReady } = useAiAssistant();
 
   useEffect(() => {
@@ -21,13 +24,17 @@ export default function AssistantPage() {
   const onRequestClose = useCallback(() => {
     startAssistantExit();
     window.setTimeout(() => {
+      if (aiOnly) {
+        router.replace("/ai");
+        return;
+      }
       if (typeof window !== "undefined" && window.history.length > 1) {
         router.back();
         return;
       }
       router.replace("/dashboard");
     }, 180);
-  }, [router, startAssistantExit]);
+  }, [aiOnly, router, startAssistantExit]);
 
   return (
     <div className="relative h-full min-h-0 overflow-hidden">
@@ -38,6 +45,7 @@ export default function AssistantPage() {
         }}
         presentation="page"
         workspace
+        aiOnly={aiOnly}
         launcherVisible={false}
         onRequestClose={onRequestClose}
       />

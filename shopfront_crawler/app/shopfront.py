@@ -409,7 +409,9 @@ UNCONSOLIDATED'''
         rows = data.get("outlets", data)
         return rows if isinstance(rows, list) else []
 
-    async def fetch_products(self, access_token: str, query: str) -> list[dict[str, Any]]:
+    async def fetch_products(
+        self, access_token: str, query: str, *, enrich_suppliers: bool = True
+    ) -> list[dict[str, Any]]:
         try:
             nodes = await self._fetch_connection_nodes(access_token, query, "products")
         except ShopfrontError:
@@ -495,7 +497,12 @@ UNCONSOLIDATED'''
                             target["inventory"] = list(current.values())
             except ShopfrontError:
                 continue
-        await self._enrich_products_with_suppliers(access_token, merged)
+        # Supplier links are useful catalog enrichment, but they are not part
+        # of the first owner report or its stock/sales facts. The initial sync
+        # can defer this second full-catalog pass; incremental catalog syncs
+        # still enrich changed products as before.
+        if enrich_suppliers:
+            await self._enrich_products_with_suppliers(access_token, merged)
         return list(merged.values())
 
     async def fetch_products_incremental(self, access_token: str, updated_after: str) -> list[dict[str, Any]]:

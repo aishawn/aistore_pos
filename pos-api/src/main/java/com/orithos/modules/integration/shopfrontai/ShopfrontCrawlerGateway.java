@@ -15,6 +15,14 @@ public interface ShopfrontCrawlerGateway {
     long triggerSourceOnlySync(String storeKey, LocalDate fromDate, LocalDate toDate,
                                boolean fullInventorySnapshot);
 
+    /**
+     * Initial AI-only snapshot: fetch the facts the owner report needs first
+     * and defer the optional supplier catalog enrichment.
+     */
+    default long triggerFastInitialSnapshot(String storeKey, LocalDate fromDate, LocalDate toDate) {
+        return triggerSourceOnlySync(storeKey, fromDate, toDate, true);
+    }
+
     JsonNode syncStatus(String storeKey);
 
     JsonNode exportProducts(String storeKey, int page, int size);

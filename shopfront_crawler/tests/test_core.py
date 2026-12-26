@@ -124,6 +124,51 @@ def test_live_catalog_query_avoids_unsupported_product_supplier_fields():
     assert "additionalFields { safeName value }" in CATALOG_QUERY
 
 
+def test_default_catalog_query_requests_all_fields_in_the_first_pass():
+    from app.config import DEFAULT_INVENTORY_QUERY, DEFAULT_PRODUCTS_QUERY, Settings
+    from app.shopfront import INVENTORY_QUERY
+
+    # Missing optional fields used to trigger two extra full-catalog scans
+    # before the first report was ready.
+    assert DEFAULT_PRODUCTS_QUERY == CATALOG_QUERY
+    assert DEFAULT_INVENTORY_QUERY == INVENTORY_QUERY
+    settings = Settings()
+    assert settings.shopfront_products_query == CATALOG_QUERY
+    assert settings.shopfront_inventory_query == INVENTORY_QUERY
+
+
+def test_catalog_fetch_uses_one_pass_and_can_defer_supplier_enrichment():
+    import asyncio
+    import json
+    import httpx
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.read())
+        calls.append(payload["query"])
+        return httpx.Response(200, json={"data": {"products": {
+            "edges": [{"node": {"id": "p1", "name": "First"}}],
+            "pageInfo": {"hasNextPage": False, "endCursor": None},
+        }}})
+
+    async def run():
+        from app.config import DEFAULT_PRODUCTS_QUERY
+
+        client = ShopfrontClient("skr", "client", "secret", "http://localhost/callback", "scope",
+                                 http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+        products = await client.fetch_products("token", DEFAULT_PRODUCTS_QUERY, enrich_suppliers=False)
+        await client.close()
+        return products
+
+    products = asyncio.run(run())
+    assert [product["id"] for product in products] == ["p1"]
+    assert len(calls) == 1
+    assert "additionalFields { safeName value }" in calls[0]
+    assert "usePriceLabel" in calls[0]
+    assert "coreSupplier" not in calls[0]
+
+
 def test_source_product_row_unwraps_nested_product_supplier():
     from app.main import source_product_row
 

@@ -10,6 +10,7 @@ import {
 } from "@/lib/assistant-operations-preview";
 import { clearOperationsPreviewSnapshots } from "@/lib/assistant-operations-snapshot-cache";
 import { fallbackHrefForQuickAction, questionForQuickAction, shortcutForQuickAction, WORKSPACE_HERO_SHORTCUTS } from "@/lib/assistant-shortcuts";
+import { aiOnlyDraftFromSearch } from "@/lib/ai-only-dashboard";
 import { EXPIRY_REVIEW_HREF, expiryReviewDateTypeForQuestion, expiryReviewStatusForQuestion, looksLikeAssistantWriteCommand } from "@/lib/assistant-command-routing";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -568,6 +569,8 @@ interface SellAiPanelProps {
   onRequestClose?: () => void;
   /** Dedicated AI workspace chrome used by the /assistant route. */
   workspace?: boolean;
+  /** The AI-only workspace reads imported data; it never exposes POS navigation or write shortcuts. */
+  aiOnly?: boolean;
 }
 
 /** Sell page AI chat panel — intent → frontend dispatcher. */
@@ -579,6 +582,7 @@ export function SellAiPanel({
   forceFullscreen = false,
   onRequestClose,
   workspace = false,
+  aiOnly = false,
 }: SellAiPanelProps) {
   const pagePresentation = presentation === "page";
   const sell = useOptionalSellScreen();
@@ -1171,6 +1175,20 @@ export function SellAiPanel({
     };
   }, [workspace, pagePresentation, clientConfigReady]);
 
+  // "Ask why" and "Ask Orithos" links from the AI-only Today page prefill the
+  // composer. They do not send the question or call a write tool. POS keeps
+  // its existing workspace behaviour; this route is opt-in via ?ask=.
+  useEffect(() => {
+    if (!aiOnly || !workspace || !pagePresentation || !clientConfigReady) return;
+    const question = aiOnlyDraftFromSearch(window.location.search);
+    if (!question) return;
+    // One-time sync from a trusted same-origin link into the editable draft.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- URL entry is the external source for this draft
+    setInput(question);
+    setQuickActionsOpen(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [aiOnly, workspace, pagePresentation, clientConfigReady]);
+
   useEffect(() => {
     if (!workspace || !pagePresentation || !clientConfigReady || aiEnabled !== true) return;
     const controller = new AbortController();
@@ -1662,6 +1680,24 @@ export function SellAiPanel({
     { label: "Price optimisation", icon: Tag, tone: "violet" },
     { label: "Find a wine", icon: Wine, tone: "rose" },
   ] as const;
+  const aiOnlyStarterCopy = {
+    hero_stock: { title: "What needs a closer look?", description: "Check low stock and reorder signals" },
+    hero_sales: { title: "Why did takings change?", description: "Compare this week with the week before" },
+    hero_restock: { title: "What should I reorder?", description: "Review suggestions from your imported data" },
+    hero_opportunities: { title: "Where is the opportunity?", description: "Find signals worth investigating" },
+  } as const;
+  const workspaceShortcuts = WORKSPACE_HERO_SHORTCUTS.map((item) =>
+    aiOnly && item.id in aiOnlyStarterCopy
+      ? { ...item, ...aiOnlyStarterCopy[item.id as keyof typeof aiOnlyStarterCopy] }
+      : item,
+  );
+  const aiOnlySidebarWorkflows = [
+    { label: "What should I reorder?", icon: ClipboardList, tone: "green", quickActionKey: "What should I restock?" },
+    { label: "How did this week go?", icon: TrendingUp, tone: "blue", quickActionKey: "Today's sales" },
+    { label: "What needs a closer look?", icon: PackageSearch, tone: "orange", quickActionKey: "Check stock" },
+    { label: "Which prices should I review?", icon: Tag, tone: "violet", quickActionKey: "Which prices should I review?" },
+    { label: "Where is the opportunity?", icon: Lightbulb, tone: "plum", quickActionKey: "Find opportunities" },
+  ] as const;
 
   const workspaceUi = (
     <div className="ai-assistant-shell pointer-events-auto relative z-10 flex h-full w-full overflow-hidden">
@@ -1669,18 +1705,25 @@ export function SellAiPanel({
       <aside className="ai-assistant-sidebar relative z-20 hidden shrink-0 flex-col overflow-y-auto md:flex">
         {/* Full-bleed brand row: the hover/focus surface spans the whole sidebar width. */}
         <Link
-          href="/dashboard"
-          aria-label="Orithos — Open Dashboard"
-          title="Dashboard"
+          href={aiOnly ? "/ai" : "/dashboard"}
+          aria-label={aiOnly ? "Orithos — Open AI Today" : "Orithos — Open Dashboard"}
+          title={aiOnly ? "AI Today" : "Dashboard"}
           className="ai-sidebar-brand"
         >
           <OrithosLogo />
         </Link>
         <nav className="ai-sidebar-nav" aria-label="AI assistant navigation">
-          <Link href="/" className="ai-nav-link">
-            <ShoppingCart size={17} aria-hidden="true" />
-            <span>Sell</span>
-          </Link>
+          {aiOnly ? (
+            <Link href="/ai" className="ai-nav-link">
+              <Sparkles size={17} aria-hidden="true" />
+              <span>AI Today</span>
+            </Link>
+          ) : (
+            <Link href="/" className="ai-nav-link">
+              <ShoppingCart size={17} aria-hidden="true" />
+              <span>Sell</span>
+            </Link>
+          )}
           <button type="button" onClick={clearChat} disabled={busy || historyLoading} className="ai-nav-link ai-new-chat">
             <span className="flex items-center gap-3">
               <span className="ai-new-chat-icon" aria-hidden="true"><Plus size={17} strokeWidth={2.1} /></span>
@@ -1695,14 +1738,20 @@ export function SellAiPanel({
         </nav>
         <div className="ai-sidebar-workflows">
           <button type="button" onClick={() => setWorkflowsOpen((open) => !open)} aria-expanded={workflowsOpen} aria-controls="assistant-workflows" className="ai-sidebar-section-toggle">
-            <span>Suggested workflows</span>
+            <span>{aiOnly ? "Things to ask" : "Suggested workflows"}</span>
             <ChevronDown size={15} aria-hidden="true" className={cn("transition-transform", workflowsOpen && "rotate-180")} />
           </button>
           <div id="assistant-workflows" hidden={!workflowsOpen} className="ai-workflows-list">
-            {sidebarWorkflows.map((item) => {
+            {(aiOnly ? aiOnlySidebarWorkflows : sidebarWorkflows).map((item) => {
               const Icon = item.icon;
               return (
-                <button key={item.label} type="button" onClick={() => navigateSidebarItem(item.label)} disabled={busy} className={`ai-workflow-link ai-workflow-${item.tone}`}>
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => aiOnly ? runQuickAction((item as (typeof aiOnlySidebarWorkflows)[number]).quickActionKey) : navigateSidebarItem(item.label)}
+                  disabled={busy || (aiOnly && chatOff)}
+                  className={`ai-workflow-link ai-workflow-${item.tone}`}
+                >
                   <span className="ai-workflow-icon" aria-hidden="true"><Icon size={15} strokeWidth={1.85} /></span>
                   <span>{item.label}</span>
                 </button>
@@ -1719,13 +1768,13 @@ export function SellAiPanel({
       </aside>
       <section className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden bg-transparent">
         <header className="ai-workspace-header">
-          <div className="flex min-w-0 items-center gap-2 md:hidden"><Link href="/dashboard" aria-label="Orithos — Open Dashboard" title="Dashboard" className="inline-flex min-h-11 items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ai-focus)] focus-visible:ring-offset-2"><OrithosLogo /></Link></div>
+          <div className="flex min-w-0 items-center gap-2 md:hidden"><Link href={aiOnly ? "/ai" : "/dashboard"} aria-label={aiOnly ? "Orithos — Open AI Today" : "Orithos — Open Dashboard"} title={aiOnly ? "AI Today" : "Dashboard"} className="inline-flex min-h-11 items-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ai-focus)] focus-visible:ring-offset-2"><OrithosLogo /></Link></div>
           <div className="ai-workspace-label" aria-hidden="true">
             <span className="ai-workspace-label-icon"><Sparkles size={15} strokeWidth={1.8} /></span>
             <span><strong>Assistant</strong><span className="ai-workspace-label-sep">/</span><span>Workspace</span></span>
           </div>
           <div className="relative ml-auto flex min-w-0 items-center gap-2 sm:gap-2.5">
-            {workspace && pagePresentation && <AssistantDailyBriefCard responseLanguage={assistantPreferences.responseLanguage} />}
+            {workspace && pagePresentation && !aiOnly && <AssistantDailyBriefCard responseLanguage={assistantPreferences.responseLanguage} />}
             <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-label="Chat history" title="Chat history" className="ai-header-icon md:hidden"><History size={18} aria-hidden="true" /></button>
             <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="ai-header-icon md:hidden"><Settings2 size={18} aria-hidden="true" /></button>
           </div>
@@ -1750,7 +1799,11 @@ export function SellAiPanel({
                       <span className="ai-hero-greeting">Hello, I’m</span>{" "}
                       <span className="ai-hero-name">Orithos <em>AI</em><span className="ai-hero-dot">.</span></span>
                     </h1>
-                    <p className="ai-hero-lead">Your store’s numbers, in plain English. Ask about stock, sales, or what deserves your attention next.</p>
+                    <p className="ai-hero-lead">
+                      {aiOnly
+                        ? "Ask about your imported sales and stock, or what deserves a closer look. Your existing POS stays the register."
+                        : "Your store’s numbers, in plain English. Ask about stock, sales, or what deserves your attention next."}
+                    </p>
                   </div>
                   <div className="ai-starters">
                     <div className="ai-starters-head">
@@ -1758,11 +1811,11 @@ export function SellAiPanel({
                       <span className="ai-starters-hint">Or ask in your own words below</span>
                     </div>
                     <div className="ai-starters-grid">
-                      {WORKSPACE_HERO_SHORTCUTS.map((item, index) => {
+                      {workspaceShortcuts.map((item, index) => {
                         const ui = workspaceHeroUi[item.id as keyof typeof workspaceHeroUi];
                         const Icon = ui.icon;
                         return (
-                          <button key={item.id} type="button" onClick={() => runQuickAction(item.quickActionKey)} disabled={busy} className="ai-starter">
+                          <button key={item.id} type="button" onClick={() => runQuickAction(item.quickActionKey)} disabled={busy || (aiOnly && chatOff)} className="ai-starter">
                             <span className={cn("ai-starter-icon", `ai-tone-${ui.tone}`)} aria-hidden="true"><Icon size={22} strokeWidth={1.7} /></span>
                             <span className="ai-starter-copy">
                               <span className="ai-starter-meta" aria-hidden="true">{String(index + 1).padStart(2, "0")} · {ui.kicker}</span>
@@ -1784,7 +1837,11 @@ export function SellAiPanel({
         <div className="ai-composer-dock">
           <div className="ai-composer-inner">
             {composer}
-            {messages.length <= 1 && <p className="ai-composer-note">Orithos uses your store data. Check figures before acting on them.</p>}
+            {messages.length <= 1 && <p className="ai-composer-note">
+              {aiOnly
+                ? "Reads your imported store data. Nothing here changes your existing POS."
+                : "Orithos uses your store data. Check figures before acting on them."}
+            </p>}
           </div>
         </div>
       </section>
