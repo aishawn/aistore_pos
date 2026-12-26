@@ -156,7 +156,8 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
             <h2 className="text-lg font-semibold text-[var(--oh-text)]">Shopfront SCA</h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--oh-text-secondary)]">
               Connect the Shopfront account for this store. Orithos reads products, stock and sales on a schedule and never
-              writes back to Shopfront.
+              writes back to Shopfront. Your first sync loads products, current stock and the latest 90 days of sales, so
+              you can try AI without waiting for full history.
             </p>
             {view.shopfrontVendor ? (
               <p className="mt-1 text-xs text-[var(--oh-muted)]">

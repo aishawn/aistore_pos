@@ -239,13 +239,7 @@ function summaryText(summary: unknown): string {
   return parts.join(" · ");
 }
 
-export function ConnectorSourcesPanel({
-  canManage,
-  onChanged,
-}: {
-  canManage: boolean;
-  onChanged?: () => void;
-}) {
+export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
   const [adapters, setAdapters] = useState<AdapterManifest[]>([]);
   const [sources, setSources] = useState<ConnectorSource[]>([]);
   const [loading, setLoading] = useState(true);
@@ -273,7 +267,9 @@ export function ConnectorSourcesPanel({
           api.get<ConnectorSource[]>("/api/integrations/connectors/sources"),
         ]);
         setAdapters(adapterList);
-        setSources(sourceList);
+        // The Shopfront SCA bridge is owner-managed by ShopfrontAiConnectionCard;
+        // keep this generic username/password runner for other portals only.
+        setSources(sourceList.filter((source) => source.adapterKey !== "shopfront-sca"));
         setLoadError(null);
       } catch (cause) {
         if (!silent) {
@@ -459,7 +455,6 @@ export function ConnectorSourcesPanel({
       }
       setForm(null);
       await refresh(true);
-      onChanged?.();
     } catch (cause) {
       setFormError(
         apiFailureMessage(
@@ -479,7 +474,6 @@ export function ConnectorSourcesPanel({
     try {
       await api.post(`/api/integrations/connectors/sources/${source.id}/${action}`);
       await refresh(true);
-      onChanged?.();
       if (runsSourceId === source.id) await loadRuns(source.id, true);
     } catch (cause) {
       setActionError(
@@ -508,7 +502,6 @@ export function ConnectorSourcesPanel({
       await api.del(`/api/integrations/connectors/sources/${source.id}`);
       if (runsSourceId === source.id) setRunsSourceId(null);
       await refresh(true);
-      onChanged?.();
     } catch (cause) {
       setActionError(
         apiFailureMessage(
@@ -643,7 +636,6 @@ export function ConnectorSourcesPanel({
           `Linked ${result.linked}, unmatched ${result.unmatched}, skipped ${result.skipped}.`,
         );
         await refresh(true);
-        onChanged?.();
         if (mappingSourceId === source.id) await loadStaged(source.id, stagedQuery, true);
       } catch (cause) {
         setActionError(
@@ -673,7 +665,6 @@ export function ConnectorSourcesPanel({
             + `${result.unmatched} unmapped, ${result.skipped} skipped.`,
         );
         await refresh(true);
-        onChanged?.();
       } catch (cause) {
         setActionError(
           apiFailureMessage(
@@ -749,11 +740,11 @@ export function ConnectorSourcesPanel({
     <section className="mt-10 border-t border-[var(--oh-border)] pt-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--oh-text)]">Connect your data source</h2>
+          <h2 className="text-lg font-semibold text-[var(--oh-text)]">Other data sources</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
-            Add a supported read-only source for your existing POS or portal. Each source signs in with its own
-            account and can be tested before it is enabled. Data is read-only while your existing POS remains the
-            system of record.
+            Optional connections for another supplier or store portal. Your Shopfront connection
+            above is managed automatically by the Shopfront crawler. Each source below signs in with
+            its own account and can be tested before it is enabled.
           </p>
         </div>
         {!form && (
@@ -1054,10 +1045,10 @@ export function ConnectorSourcesPanel({
         )}
         {!loading && sources.length === 0 && !form && (
           <div className="rounded-xl border border-dashed border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-5">
-            <p className="text-sm font-medium text-[var(--oh-text)]">No data sources yet</p>
+            <p className="text-sm font-medium text-[var(--oh-text)]">No other data sources</p>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--oh-muted)]">
-              Add a source above to connect your existing POS. After it is tested and enabled, Orithos
-              reads products, stock and sales on a schedule and turns the imported data into AI facts.
+              Your Shopfront sync is handled in the Shopfront section above. Add a source here only
+              if this store also imports from another portal.
             </p>
           </div>
         )}

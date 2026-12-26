@@ -3,11 +3,13 @@
 import { useState } from "react";
 import { ConnectorSourcesPanel } from "@/components/ConnectorSourcesPanel";
 import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
+import { ShopfrontAiConnectionCard } from "@/components/ShopfrontAiConnectionCard";
 import { useAuth } from "@/lib/auth";
 
 /**
- * Owner-facing home for connecting an existing POS. The connector control plane
- * is the single working path now that the legacy Shopfront AI route is retired.
+ * Owner-facing home for connecting an existing POS. M1 exposes the existing
+ * connector control plane inside an "advanced" section; the guided per-provider
+ * flow replaces that section above it in the next slice.
  */
 export default function ConnectionsPage() {
   const { ready, user, hasPermission } = useAuth();
@@ -28,6 +30,10 @@ export default function ConnectionsPage() {
           </p>
         </header>
 
+        <div className="mt-5">
+          <ShopfrontAiConnectionCard onChanged={() => setRefreshToken((value) => value + 1)} />
+        </div>
+
         <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
           <h2 className="text-base font-semibold">What Orithos can use right now</h2>
           <p className="mb-4 mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
@@ -37,13 +43,27 @@ export default function ConnectionsPage() {
           <ConnectionDataPanel key={refreshToken} allowActions />
         </section>
 
-        <details open className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+        <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+          <h2 className="text-base font-semibold">Provider connection</h2>
+          <p className="mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
+            Shopfront SCA uses the existing Shopfront crawler sign-in and scheduler. The crawler reads on a schedule and
+            Orithos turns that data into AI facts. Other portal sources can still be configured in the advanced connector
+            section below.
+          </p>
+          <ul className="mt-3 space-y-1.5 text-sm text-[var(--oh-text-secondary)]">
+            <li>• Use read-only access and the smallest scope that provides products, stock and sales.</li>
+            <li>• Credentials are used by the sync worker and never shown again or sent to the AI model.</li>
+            <li>• Imported data is marked with its source and is read-only while your existing POS remains the system of record.</li>
+          </ul>
+        </section>
+
+        <details className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
           <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold">
-            Connect a data source
-            <span className="ml-2 text-xs font-normal text-[var(--oh-muted)]">Add a supported read-only POS connection</span>
+            Advanced connector setup
+            <span className="ml-2 text-xs font-normal text-[var(--oh-muted)]">For configuring a supported read-only source</span>
           </summary>
           <div className="border-t border-[var(--oh-border)] px-3 pb-4 pt-3 sm:px-5">
-            <ConnectorSourcesPanel canManage={canManage} onChanged={() => setRefreshToken((value) => value + 1)} />
+            <ConnectorSourcesPanel canManage={canManage} />
           </div>
         </details>
       </div>

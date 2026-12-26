@@ -120,6 +120,13 @@ final class LegacyApiPolicy {
         if (path.equals("/api/integrations/connectors") || path.startsWith("/api/integrations/connectors/")) {
             return false;
         }
+        // The AI-only Shopfront bridge is an active, permission-scoped controller
+        // (GET view / save credentials / test / sync-now). Its service enforces
+        // AI_ONLY, so the broad legacy-integration gate must not hide it with 410.
+        if (path.equals("/api/integrations/shopfront-ai")
+                || path.startsWith("/api/integrations/shopfront-ai/")) {
+            return false;
+        }
         // Outlet-scoped Orithos ledger reports are live; keep Classic/reference
         // reporting routes (POST /api/reports, saved-report CRUD, etc.) gated.
         if ("GET".equalsIgnoreCase(method)
