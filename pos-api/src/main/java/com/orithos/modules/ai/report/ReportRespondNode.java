@@ -187,15 +187,16 @@ public class ReportRespondNode implements NodeAction {
         if (chinese) {
             return rangeText(from, to, true) + "销售调整汇总：净销售额（含 GST、退款后）AUD " + money(netSales)
                     + "；退款前销售额 AUD " + money(grossSales) + "；退款 AUD " + money(refunds)
-                    + "（" + refundCount + " 笔）；折扣 AUD " + money(discounts)
+                    + "（" + refundCount + " 笔）；折扣净变动 AUD " + money(discounts)
+                    + (discounts.signum() < 0 ? "（负数表示退款/冲回）" : "")
                     + "；销售交易 " + transactions + " 笔。退款已按负向销售从净额冲回。"
-                    + "折扣是销售记录中的折扣总额，不是优惠券/促销归因。数据来源：Orithos POS 已报告销售账本。";
+                    + "折扣净变动来自销售记录，不是优惠券/促销归因。数据来源：Orithos POS 已报告销售账本。";
         }
         return "Sales adjustments for " + rangeText(from, to) + ": net sales including GST after refunds AUD "
                 + money(netSales) + "; gross sales before refunds AUD " + money(grossSales) + "; refunds AUD "
-                + money(refunds) + " across " + refundCount + " transactions; discounts AUD " + money(discounts)
+                + money(refunds) + " across " + refundCount + " transactions; net discount movement AUD " + money(discounts)
                 + "; " + transactions + " sale transactions. Refunds are already included as negative sales in net sales. "
-                + "Discounts are the recorded sale discount total, not promotion attribution. Source: reported Orithos POS sales ledger.";
+                + "Net discount movement comes from recorded sale rows, not promotion attribution. Source: reported Orithos POS sales ledger.";
     }
 
     private String formatPaymentMix(List<Map<String, Object>> rows, String from, String to, boolean chinese) {
@@ -219,6 +220,23 @@ public class ReportRespondNode implements NodeAction {
                     + "金额不含现金取现和找零，不是银行结算金额或支付手续费。数据来源：Orithos POS 已完成支付记录。"
                 : "\nTotal AUD " + money(total) + ". A sale can be split across payment methods, so payment rows or linked sales are not transaction counts; "
                     + "cash-out and change are excluded, and this is not a bank settlement or fee total. Source: completed Orithos POS payment records.");
+        Object ledgerSalesRaw = rows.get(0).get("ledgerSalesInclGst");
+        Object varianceRaw = rows.get(0).get("unreconciledAmount");
+        if (ledgerSalesRaw != null && varianceRaw != null) {
+            BigDecimal ledgerSales = ReportQueryService.toDecimal(ledgerSalesRaw);
+            BigDecimal variance = ReportQueryService.toDecimal(varianceRaw);
+            if (variance.abs().compareTo(new BigDecimal("0.01")) > 0) {
+                answer.append(chinese
+                        ? "\n核对：同一期间报表净销售额（含 GST）为 AUD " + money(ledgerSales)
+                            + "，支付记录合计" + (variance.signum() > 0 ? "少 " : "多 ")
+                            + "AUD " + money(variance.abs())
+                            + "。因此以上只覆盖已记录的支付明细，不能当作全店销售的完整构成；请核查缺少支付记录或舍入差异。"
+                        : "\nReconciliation: reported net sales including GST for the same period were AUD "
+                            + money(ledgerSales) + "; recorded payments are AUD " + money(variance.abs())
+                            + (variance.signum() > 0 ? " lower" : " higher")
+                            + ". These percentages therefore cover recorded payment details only, not the complete composition of store sales; review missing payment rows or rounding.");
+            }
+        }
         return answer.toString();
     }
 

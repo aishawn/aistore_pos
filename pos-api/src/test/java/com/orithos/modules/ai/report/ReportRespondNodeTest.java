@@ -977,7 +977,7 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("销售调整汇总"));
         assertTrue(answer.contains("净销售额（含 GST、退款后）AUD 500.00"));
         assertTrue(answer.contains("退款 AUD 50.00（2 笔）"));
-        assertTrue(answer.contains("折扣 AUD 20.00"));
+        assertTrue(answer.contains("折扣净变动 AUD 20.00"));
         assertTrue(answer.contains("不是优惠券/促销归因"));
         assertFalse(answer.contains("净利润为"));
     }
@@ -986,9 +986,11 @@ class ReportRespondNodeTest {
     void paymentMixNamesTheSplitLimitsAndDoesNotCallPaymentRowsTransactions() {
         OverAllState state = state("", List.of(
                 Map.of("payment_method", "Cash", "amount", BigDecimal.valueOf(80),
-                        "payment_rows", 2, "sale_count", 2),
+                        "payment_rows", 2, "sale_count", 2, "ledgerSalesInclGst", BigDecimal.valueOf(100),
+                        "unreconciledAmount", BigDecimal.ZERO),
                 Map.of("payment_method", "EFTPOS", "amount", BigDecimal.valueOf(20),
-                        "payment_rows", 1, "sale_count", 1)),
+                        "payment_rows", 1, "sale_count", 1, "ledgerSalesInclGst", BigDecimal.valueOf(100),
+                        "unreconciledAmount", BigDecimal.ZERO)),
                 "2026-12-18", "2026-12-24");
         when(state.value("intent", String.class)).thenReturn(Optional.of("report_payment_mix"));
         when(state.value("question", String.class)).thenReturn(Optional.of("昨天按支付方式的营业额是多少？"));
@@ -1002,6 +1004,23 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("一单可拆分多种支付"));
         assertTrue(answer.contains("不是银行结算金额或支付手续费"));
         assertFalse(answer.contains("销售交易 3 笔"));
+    }
+
+    @Test
+    void paymentMixDisclosesReconciliationGapInsteadOfCallingSharesComplete() {
+        OverAllState state = state("", List.of(
+                Map.of("payment_method", "Cash", "amount", BigDecimal.valueOf(60),
+                        "ledgerSalesInclGst", BigDecimal.valueOf(100),
+                        "unreconciledAmount", BigDecimal.valueOf(40),
+                        "reportDataStatus", "incomplete")), "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_payment_mix"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天按支付方式看营业额"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("同一期间报表净销售额（含 GST）为 AUD 100.00"));
+        assertTrue(answer.contains("支付记录合计少 AUD 40.00"));
+        assertTrue(answer.contains("不能当作全店销售的完整构成"));
     }
 
     private void assertError(String code, String expected) {

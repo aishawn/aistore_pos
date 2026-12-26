@@ -10,6 +10,7 @@ import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.AssistantTenantContext;
 import com.orithos.modules.ai.WorkflowRouteRouter;
 import com.orithos.modules.ai.agent.QueryAgentOutcome;
+import com.orithos.modules.ai.agent.QueryAgentPlanValidator;
 import com.orithos.modules.ai.agent.QueryAgentService;
 import com.orithos.modules.ai.agent.QueryAgentPendingState;
 import com.orithos.modules.ai.answer.DirectAnswerService;
@@ -735,6 +736,23 @@ public class ClassifyQueryNode implements NodeAction {
         if (reportTemplate) {
             slots = new HashMap<>(slots);
             slots.keySet().removeAll(List.of("route", "view", "panel", "action", "entity", "op"));
+        }
+        if (Set.of("report_sales_adjustments", "report_payment_mix").contains(intent)
+                && result.intent() != null && result.intent().equals(intent)
+                && !QueryAgentPlanValidator.mentionsPeriod(question, slots)) {
+            // The planner may return NOT_APPLICABLE, leaving the legacy semantic
+            // classification as the visible route. These new period reports
+            // must still not silently default to today.
+            boolean zh = isChinese(question);
+            Map<String, Object> clarify = shortcutResult("qa",
+                    zh ? "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+                            : "Which time period do you mean? For example today, yesterday or specific dates.",
+                    slots, "", "", "", "");
+            clarify.put("fast_path_id", "query_agent_clarify");
+            clarify.put("continuity_intent", intent);
+            clarify.put("route_source", "deterministic");
+            clarify.put("llm_fallback", false);
+            return clarify;
         }
         String summary = result.summary();
         AssistantCard assistantCard = null;

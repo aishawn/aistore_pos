@@ -86,7 +86,24 @@ public class NativeAiReportQueryService {
                 ReportQueryService.PaymentMixResult mix = reportQueryService.paymentMix(
                         tenant.vendorId(), tenant.requireOutletId(), window.from().toLocalDate(),
                         window.toExclusive().minusNanos(1).toLocalDate());
-                return Result.ok(mix.rows(), mix.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+                if (mix.rows().isEmpty()) {
+                    return Result.ok(mix.rows(), mix.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+                }
+                Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
+                        tenant.requireOutletId(), window.from().toLocalDate(),
+                        window.toExclusive().minusNanos(1).toLocalDate());
+                BigDecimal ledgerSales = ReportQueryService.toDecimal(overview.get("revenue"));
+                BigDecimal unreconciled = ledgerSales.subtract(mix.total()).setScale(2, java.math.RoundingMode.HALF_UP);
+                boolean reconciled = unreconciled.abs().compareTo(new BigDecimal("0.01")) <= 0;
+                List<Map<String, Object>> rows = new java.util.ArrayList<>();
+                for (Map<String, Object> row : mix.rows()) {
+                    Map<String, Object> copy = new LinkedHashMap<>(row);
+                    copy.put("ledgerSalesInclGst", ledgerSales.setScale(2, java.math.RoundingMode.HALF_UP));
+                    copy.put("unreconciledAmount", unreconciled);
+                    copy.put("reportDataStatus", reconciled ? "available" : "incomplete");
+                    rows.add(copy);
+                }
+                return Result.ok(rows, mix.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
             if ("report_sales_adjustments".equals(intent)) {
                 Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),

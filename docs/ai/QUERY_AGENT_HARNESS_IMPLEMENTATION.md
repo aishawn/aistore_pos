@@ -633,9 +633,22 @@ Verification for this slice: **324 suites / 2000 tests / 0 failures / 0 errors /
   period/evidence contract, and deterministic routing only fires when a period
   is present. Missing-period questions still go through the planner
   clarification instead of silently defaulting to today.
+- Web validation found the planner can return `not_applicable` for a missing
+  period and leave the legacy semantic classification visible; the classifier
+  fallback now enforces the same period clarification for these two new
+  capabilities. It does not rely only on the planner or metadata.
+- Payment detail totals are reconciled against the same-period reported net
+  sales including GST. A gap over one cent is disclosed in the answer and
+  marked incomplete, so the payment shares cannot masquerade as a complete
+  composition of store sales. On 2026-12-24 the payment rows totalled
+  AUD 12,136.63 vs reported net sales AUD 12,198.62; the answer discloses the
+  AUD 61.99 gap rather than hiding it.
+- Discounts are labelled as a net discount movement; a negative value is
+  explicitly identified as a refund/reversal instead of being presented as a
+  positive discount total.
 - Added focused SQL/arithmetic tests for payment sign/fallback/totals and
   renderer tests for adjustment and payment wording, plus router coverage for
   natural Chinese/English phrasings and missing-period clarification.
 
-Verification for this slice: **325 suites / 2004 tests / 0 failures / 0 errors /
+Verification for this slice: **325 suites / 2005 tests / 0 failures / 0 errors /
 4 skipped**.
