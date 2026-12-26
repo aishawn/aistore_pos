@@ -28,6 +28,10 @@ export default function ConnectionsPage() {
             Orithos reads the POS you already use. It does not replace its register in AI-only mode. Products, stock, sales
             and costs stay attributed to this connection so you can see where every number came from.
           </p>
+          <p className="mt-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
+            Shopfront SCA has a guided connection below. Other Australian web portals can use the read-only connector in
+            &ldquo;Other POS portals&rdquo; — same encrypted credential storage, scheduled sync, no data sent to the AI model.
+          </p>
         </header>
 
         <div className="mt-5">
@@ -57,10 +61,10 @@ export default function ConnectionsPage() {
           </ul>
         </section>
 
-        <details className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+        <details className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]" open>
           <summary className="cursor-pointer list-none px-5 py-4 text-sm font-semibold">
-            Advanced connector setup
-            <span className="ml-2 text-xs font-normal text-[var(--oh-muted)]">For configuring a supported read-only source</span>
+            Other POS portals
+            <span className="ml-2 text-xs font-normal text-[var(--oh-muted)]">Read-only web sign-in for non-Shopfront systems</span>
           </summary>
           <div className="border-t border-[var(--oh-border)] px-3 pb-4 pt-3 sm:px-5">
             <ConnectorSourcesPanel canManage={canManage} />
