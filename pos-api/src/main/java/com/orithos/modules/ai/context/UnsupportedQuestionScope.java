@@ -87,8 +87,8 @@ public final class UnsupportedQuestionScope {
     public static String message(Kind kind, boolean chinese) {
         return switch (kind) {
             case FORECAST -> chinese
-                    ? "我只能查询已经发生的销售和库存记录，不能预测明天、下周或未来的单品销量/营业额。请查看需求预测或销售报表，不要把今天的数据当作未来预测。"
-                    : "I can only query completed sales and current inventory; I cannot forecast a future day's, week's or product's sales. Use the demand forecast or sales report instead.";
+                    ? "我只能查询已经发生的销售和库存记录，不能预测未来的利润、成本、单品销量或其他未开放指标，也不会把今天的营业额或毛利当作未来值。门店级净销售额/净销量预测可问“明天销量预测”，并会标明模型和限制。"
+                    : "I can only report completed sales and current inventory. I cannot forecast future profit, cost, product-level units or other unreleased measures, and will not present today's revenue or gross profit as a forecast. Store-level net sales/units outlook is available by asking for tomorrow's sales forecast, with its model and limits.";
             case BRAND_RANKING -> chinese
                     ? "当前商品目录没有可用于可靠汇总的品牌字段，因此不能按品牌排行。可以改问具体单品或品类（如啤酒、红酒）的销量或销售额；我不会把单品排行当作品牌排行。"
                     : "The product catalogue has no reliable brand field for aggregation, so I cannot rank brands. Ask for a specific product or a category such as beer or wine; I will not present a product ranking as a brand ranking.";

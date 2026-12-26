@@ -873,9 +873,12 @@ public class ClassifyQueryNode implements NodeAction {
         if (ReportAdhocRouter.mentionsDailySalesWording(question) && hasSalesScopeSlot(slots)) {
             return scopedDailySalesRefusal(question, slots);
         }
-        if (Set.of("report_sales_adjustments", "report_payment_mix", "report_register_closures",
-                "report_purchase_summary", "report_sales_by_day", "report_top_category_revenue").contains(intent)
-                && !QueryAgentPlanValidator.mentionsPeriod(question, slots)) {
+        if (Set.of("report_sales", "report_qty", "report_aov",
+                "report_top_product", "report_top_product_revenue",
+                "report_top_category", "report_top_category_revenue",
+                "report_sales_adjustments", "report_payment_mix", "report_register_closures",
+                "report_purchase_summary", "report_sales_by_day").contains(intent)
+                && !QueryAgentPlanValidator.mentionsPeriod(question, Map.of())) {
             // The planner may return NOT_APPLICABLE, leaving the legacy semantic
             // classification as the visible route. These new period reports
             // must still not silently default to today.

@@ -51,6 +51,9 @@ public class DirectAnswerService {
             "(?i)(?:未来|接下来|今后|next|coming)\\s*(\\d+|[一二两三四五六七八九十]+)?\\s*(?:个)?\\s*(周|星期|礼拜|weeks?)");
     private static final Pattern SKU_FORECAST = Pattern.compile(
             "(?is).*(?:哪个|哪款|哪些|哪一个|某[个款]|单个|单个商品|单品|每个|按商品|分商品|\\bskus?\\b|sku[- ]?level|per[- ]?product|by[- ]?product|which\\s+(?:products?|items?|skus?)|what\\s+(?:products?|items?)|each\\s+(?:product|item)|a\\s+specific\\s+product).*");
+    /** The store outlook covers net sales and net units only, never profit, cost or other future outcomes. */
+    private static final Pattern NON_SALES_FORECAST = Pattern.compile(
+            "(?is).*(?:利润|毛利|毛利率|净利|盈利|成本|费用|margin|profit|earnings|cost|expense).*");
     private static final Pattern COMPETITOR_QUESTION = Pattern.compile(
             "(?is).*(?:竞品|竞争对手|对手|同行|别家|隔壁(?:店|家)?|其他店|其它店).{0,24}(?:价|价格|定价|报价|多少钱|便宜|贵|卖多少).*"
                     + "|.*(?:竞品价|竞品价格|竞品定价|竞品报价|comparison price|competitor(?:'s)?\\s+price|competition\\s+price|rival\\s+price|price\\s+comparison).*"
@@ -123,8 +126,9 @@ public class DirectAnswerService {
         if (TAX_RATE_QUESTION.matcher(question).matches()) {
             return Optional.of(taxRateAnswer(tenant, chinese));
         }
-        if (UnsupportedQuestionScope.classify(question) == UnsupportedQuestionScope.Kind.FORECAST
-                || looksLikeForecastRequest(question)) {
+        if (!NON_SALES_FORECAST.matcher(question).find()
+                && (UnsupportedQuestionScope.classify(question) == UnsupportedQuestionScope.Kind.FORECAST
+                || looksLikeForecastRequest(question))) {
             return Optional.of(forecastAnswer(question, tenant, chinese));
         }
         if (COMPETITOR_QUESTION.matcher(question).matches() || looksLikeCompetitorRequest(question)) {
