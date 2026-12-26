@@ -33,6 +33,27 @@ type Readiness = {
   };
   inventoryAdvice: { level: "READY" | "PARTIAL" | "BLOCKED" | string; ready: boolean; reasons: string[] };
   pricingAdvice: { level: string; ready: boolean; reasons: string[] };
+  pricingCoverage?: {
+    mapped: number;
+    priced: number;
+    taxed: number;
+    costed: number;
+    active: number;
+    pricedPercent: number;
+    taxedPercent: number;
+    costedPercent: number;
+  };
+  sync?: {
+    stage: "starting" | "snapshot" | "backfilling" | "ready" | "checking" | "retrying" | string;
+    step: number;
+    totalSteps: number;
+    initialSnapshotDone: boolean;
+    initialSalesDone: boolean;
+    salesCoverageDays: number;
+    targetCoverageDays: number;
+    lastCompletedAt?: string | null;
+    nextRunAt?: string | null;
+  };
   generatedAt?: string;
 };
 
@@ -147,6 +168,45 @@ export function ConnectionDataPanel({ allowActions = true }: { allowActions?: bo
 
       {readiness ? (
         <>
+          {readiness.sync && !readiness.inventoryAdvice.ready ? (
+            <div role="status" className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">
+                  {readiness.sync.stage === "snapshot"
+                    ? "Step 1 of 2 · Preparing your store snapshot"
+                    : readiness.sync.stage === "backfilling"
+                      ? "Step 2 of 2 · Reading your deeper sales history"
+                      : readiness.sync.stage === "retrying"
+                        ? "Background sync will retry automatically"
+                        : "Background sync is getting started"}
+                </p>
+                <span className="rounded-full border border-[var(--oh-border)] px-2 py-0.5 text-xs font-semibold text-[var(--oh-text-secondary)]">
+                  {readiness.sync.salesCoverageDays} / {readiness.sync.targetCoverageDays} days
+                </span>
+              </div>
+              <progress
+                className="mt-3 h-2 w-full accent-[var(--oh-primary)]"
+                max={100}
+                value={readiness.sync.stage === "snapshot" || readiness.sync.stage === "starting"
+                  ? undefined
+                  : Math.min(100, Math.round(
+                    (readiness.sync.salesCoverageDays / Math.max(1, readiness.sync.targetCoverageDays)) * 100
+                  ))}
+                aria-label="Deep sales history sync progress"
+              />
+              <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">
+                {readiness.sync.stage === "snapshot" || readiness.sync.stage === "starting"
+                  ? "Products, current stock and recent sales are being prepared first. You can close this page — syncing continues in the background."
+                  : readiness.sync.stage === "retrying"
+                    ? "The next retry is automatic. Data already imported stays available for basic questions."
+                    : "Products, stock and recent sales are already available for basic AI questions. The rest of the 90-day history is being added in the background — you can close this page."}
+              </p>
+              {readiness.sync.lastCompletedAt ? (
+                <p className="mt-1 text-xs text-[var(--oh-muted)]">Last completed step: {formatDate(readiness.sync.lastCompletedAt)}</p>
+              ) : null}
+            </div>
+          ) : null}
+
           <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded-lg border border-[var(--oh-border)] p-3">
               <dt className="text-xs text-[var(--oh-muted)]">Products mapped</dt>
@@ -181,6 +241,11 @@ export function ConnectionDataPanel({ allowActions = true }: { allowActions?: bo
 
           <div className="rounded-lg border border-[var(--oh-border)] p-3 text-sm text-[var(--oh-text-secondary)]">
             <p className="font-semibold text-[var(--oh-text)]">Pricing advice: {readiness.pricingAdvice.level}</p>
+            {readiness.pricingCoverage ? (
+              <p className="mt-1 text-xs text-[var(--oh-muted)]">
+                Coverage: shelf price {readiness.pricingCoverage.pricedPercent}% · tax {readiness.pricingCoverage.taxedPercent}% · cost {readiness.pricingCoverage.costedPercent}%
+              </p>
+            ) : null}
             {readiness.pricingAdvice.reasons.map((reason) => <p key={reason} className="mt-1">{reason}</p>)}
           </div>
 

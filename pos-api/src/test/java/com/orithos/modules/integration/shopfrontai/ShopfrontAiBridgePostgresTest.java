@@ -118,6 +118,13 @@ class ShopfrontAiBridgePostgresTest {
                 Integer.class, outletId));
         assertEquals(2, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM product_barcode WHERE outlet_id = ?", Integer.class, outletId));
+        AiTrialService.TrialView preview = trials.describe(outletId, vendorId);
+        assertEquals("NOT_STARTED", preview.status());
+        assertTrue(preview.canUseAi());
+        assertTrue(preview.previewActive());
+        assertEquals("PREVIEW", preview.accessLevel());
+        assertEquals("PARTIAL", ((ConnectorReadinessService.AdviceReadiness)
+                readiness.readiness(sourceId, vendorId, outletId).get("inventoryAdvice")).level());
 
         // 2) the queued 90-day sales backfill, followed by automatic promotion.
         sync.tickForVendor(vendorId);

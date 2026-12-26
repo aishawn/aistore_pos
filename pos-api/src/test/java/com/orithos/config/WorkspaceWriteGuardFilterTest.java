@@ -53,7 +53,8 @@ class WorkspaceWriteGuardFilterTest {
         authenticate(9L, 7L);
         when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
         when(aiTrial.describe(9L, 7L)).thenReturn(
-                new AiTrialService.TrialView("TRIAL", null, null, null, 10L, true));
+                new AiTrialService.TrialView("TRIAL", null, null, null, 10L, true,
+                        false, true, "FULL"));
 
         MockHttpServletRequest allowed = new MockHttpServletRequest("POST", "/api/integrations/connectors/sources/1/sync");
         allowed.setRequestURI("/api/integrations/connectors/sources/1/sync");
@@ -116,7 +117,8 @@ class WorkspaceWriteGuardFilterTest {
         authenticate(9L, 7L);
         when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
         when(aiTrial.describe(9L, 7L)).thenReturn(
-                new AiTrialService.TrialView("EXPIRED", null, null, null, 0L, false));
+                new AiTrialService.TrialView("EXPIRED", null, null, null, 0L, false,
+                        false, false, "NONE"));
 
         MockHttpServletRequest generation = new MockHttpServletRequest("POST", "/api/ai/assistant");
         generation.setRequestURI("/api/ai/assistant");
@@ -140,7 +142,8 @@ class WorkspaceWriteGuardFilterTest {
         authenticate(9L, 7L);
         when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
         when(aiTrial.describe(9L, 7L)).thenReturn(
-                new AiTrialService.TrialView("EXPIRED", null, null, null, 0L, false));
+                new AiTrialService.TrialView("EXPIRED", null, null, null, 0L, false,
+                        false, false, "NONE"));
 
         MockHttpServletRequest sync = new MockHttpServletRequest("POST", "/api/integrations/connectors/sources/1/sync");
         sync.setRequestURI("/api/integrations/connectors/sources/1/sync");

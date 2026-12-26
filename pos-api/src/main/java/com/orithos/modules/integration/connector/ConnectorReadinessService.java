@@ -5,6 +5,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.sql.Date;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -175,8 +176,97 @@ public class ConnectorReadinessService {
         result.put("sales", sales);
         result.put("inventoryAdvice", advice);
         result.put("pricingAdvice", pricing);
+        Map<String, Object> pricingCoverage = new LinkedHashMap<>();
+        pricingCoverage.put("mapped", mappedProducts);
+        pricingCoverage.put("priced", pricedProducts);
+        pricingCoverage.put("taxed", taxedProducts);
+        pricingCoverage.put("costed", costedProducts);
+        pricingCoverage.put("active", activeProducts);
+        pricingCoverage.put("pricedPercent", percent(pricedProducts, mappedProducts));
+        pricingCoverage.put("taxedPercent", percent(taxedProducts, mappedProducts));
+        pricingCoverage.put("costedPercent", percent(costedProducts, mappedProducts));
+        result.put("pricingCoverage", pricingCoverage);
+        result.put("sync", shopfrontSync(sourceId, coverageDays, advice.ready()));
         result.put("generatedAt", Instant.now());
         return result;
+    }
+
+    /**
+     * Ordered, honest background-sync progress for the Shopfront bridge. There
+     * is no fabricated ETA: the coverage day count is the measurable unit while
+     * the 90-day backfill is running.
+     */
+    private Map<String, Object> shopfrontSync(long sourceId, long coverageDays, boolean deepReady) {
+        Map<String, Object> result;
+        try {
+            result = jdbc.query("""
+                    SELECT pending_kind, pending_job_id, initial_sales_done, last_completed_at,
+                           last_full_snapshot_at, last_error_code, next_run_at
+                      FROM shopfront_ai_connection
+                     WHERE source_id = ?
+                    """, rs -> {
+                if (!rs.next()) return null;
+                String pendingKind = rs.getString("pending_kind");
+                boolean initialSalesDone = rs.getBoolean("initial_sales_done");
+                boolean snapshotDone = rs.getTimestamp("last_full_snapshot_at") != null;
+                String errorCode = rs.getString("last_error_code");
+                boolean pending = rs.getObject("pending_job_id") != null;
+                Timestamp completedAt = rs.getTimestamp("last_completed_at");
+                Timestamp nextRunAt = rs.getTimestamp("next_run_at");
+                Map<String, Object> sync = new LinkedHashMap<>();
+                String stage;
+                int step;
+                if (errorCode != null && !errorCode.isBlank() && !pending) {
+                    stage = "retrying";
+                    step = snapshotDone ? 2 : 1;
+                } else if (!initialSalesDone) {
+                    if (!snapshotDone) {
+                        stage = pending ? "snapshot" : "starting";
+                        step = 1;
+                    } else {
+                        stage = "backfilling";
+                        step = 2;
+                    }
+                } else {
+                    stage = deepReady ? "ready" : "limited";
+                    step = 2;
+                }
+                sync.put("stage", stage);
+                sync.put("step", step);
+                sync.put("totalSteps", 2);
+                sync.put("pendingKind", pendingKind);
+                sync.put("initialSnapshotDone", snapshotDone);
+                sync.put("initialSalesDone", initialSalesDone);
+                sync.put("salesCoverageDays", coverageDays);
+                sync.put("targetCoverageDays", 90);
+                sync.put("lastCompletedAt", completedAt == null ? null : completedAt.toInstant());
+                sync.put("nextRunAt", nextRunAt == null ? null : nextRunAt.toInstant());
+                sync.put("lastErrorCode", errorCode);
+                return sync;
+            }, sourceId);
+        } catch (RuntimeException ignored) {
+            // Other connectors (or a pre-Shopfront database) simply have no
+            // Shopfront-specific background progress to report.
+            result = null;
+        }
+        Map<String, Object> map = new LinkedHashMap<>();
+        if (result != null) map.putAll(result);
+        map.putIfAbsent("stage", deepReady ? "ready" : coverageDays > 0 ? "limited" : "starting");
+        map.putIfAbsent("step", coverageDays > 0 ? 2 : 1);
+        map.putIfAbsent("totalSteps", 2);
+        map.putIfAbsent("initialSnapshotDone", coverageDays > 0);
+        map.putIfAbsent("initialSalesDone", deepReady);
+        map.putIfAbsent("salesCoverageDays", coverageDays);
+        map.putIfAbsent("targetCoverageDays", 90);
+        map.putIfAbsent("lastCompletedAt", null);
+        map.putIfAbsent("nextRunAt", null);
+        map.putIfAbsent("lastErrorCode", null);
+        return map;
+    }
+
+    private static int percent(int part, int total) {
+        if (total <= 0) return 0;
+        return (int) Math.round(part * 100.0 / total);
     }
 
     AdviceReadiness inventoryAdvice(int mappedProducts, int stockRows, int importedSales,

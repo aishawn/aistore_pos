@@ -167,7 +167,7 @@ class AiFirstFlowPostgresTest {
                 (ConnectorReadinessService.AdviceReadiness) readinessMap.get("pricingAdvice");
         assertTrue(inventoryAdvice.ready(), inventoryAdvice.reasons().toString());
         assertTrue(pricingAdvice.ready(), pricingAdvice.reasons().toString());
-        trials.maybeStartTrial(vendorId, outletId);
+        trials.maybeStartTrial(outletId, vendorId);
         AiTrialService.TrialView trial = trials.describe(outletId, vendorId);
         assertEquals("TRIAL", trial.status());
         assertTrue(trial.canUseAi());

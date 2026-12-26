@@ -19,6 +19,17 @@ public final class AiTrialAccessPolicy {
         return false;
     }
 
+    /**
+     * A preview may ask the read-only assistant about the quick snapshot. It
+     * must not trigger the deeper daily brief or advice mutations, which stay
+     * behind the full-data trial gate.
+     */
+    public static boolean previewAllows(String method, String rawPath) {
+        if (!"POST".equalsIgnoreCase(method)) return false;
+        String path = normalize(rawPath);
+        return "/api/ai/assistant".equals(path);
+    }
+
     /** Sync/import traffic is allowed while starting a trial, but paused after expiry. */
     public static boolean isConnectorRefreshOrImport(String method, String rawPath) {
         if (!"POST".equalsIgnoreCase(method)) return false;

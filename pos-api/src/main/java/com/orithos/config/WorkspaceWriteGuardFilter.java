@@ -68,8 +68,14 @@ public class WorkspaceWriteGuardFilter extends OncePerRequestFilter {
             boolean generation = AiTrialAccessPolicy.requiresActiveTrial(request.getMethod(), request.getRequestURI());
             if (generation && !trial.canUseAi()) {
                 reject(response, HttpServletResponse.SC_PAYMENT_REQUIRED, 40250, "NOT_STARTED".equals(trial.status())
-                        ? "AI features start once your imported data is ready. Finish mapping and import, then check readiness."
+                        ? "AI questions start after the first stock and sales snapshot arrives. Keep the existing POS connected while Orithos syncs."
                         : "Your AI trial has ended. Your imported data remains available to view and export.");
+                return;
+            }
+            if (generation && trial.previewActive()
+                    && !AiTrialAccessPolicy.previewAllows(request.getMethod(), request.getRequestURI())) {
+                reject(response, HttpServletResponse.SC_PAYMENT_REQUIRED, 40252,
+                        "Basic questions are available now. Deeper AI briefs start when your full sales history is ready.");
                 return;
             }
             if (!generation && "EXPIRED".equals(trial.status())) {

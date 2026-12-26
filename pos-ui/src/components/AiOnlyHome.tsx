@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
+import { FirstInsightReport } from "@/components/FirstInsightReport";
 import { api } from "@/lib/api";
 
 const ADVICE_LINKS = [
@@ -33,18 +34,56 @@ type TrialState = {
   trialEndsAt?: string | null;
   daysRemaining?: number | null;
   canUseAi?: boolean;
+  previewActive?: boolean;
+  accessLevel?: "NONE" | "PREVIEW" | "FULL" | string;
+};
+
+type MigrationGuidance = {
+  eligible: boolean;
+  recommended: boolean;
+  answersReceived: number;
+  requiredAnswers: number;
+  deepDataReady: boolean;
+  coverageDays: number;
+  why: string[];
 };
 
 export function AiOnlyHome() {
-  const { user } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [trial, setTrial] = useState<TrialState | null>(null);
+  const [guidance, setGuidance] = useState<MigrationGuidance | null>(null);
+  const canManageStore = Boolean(user?.isAdmin || hasPermission("settings.store"));
   useEffect(() => {
     let active = true;
-    void api.get<{ trial?: TrialState | null }>("/api/workspace/state")
-      .then((state) => { if (active) setTrial(state.trial ?? null); })
-      .catch(() => { if (active) setTrial(null); });
-    return () => { active = false; };
+    let timer: number | undefined;
+    const load = () => {
+      void api.get<{ trial?: TrialState | null }>("/api/workspace/state")
+        .then((state) => {
+          if (!active) return;
+          const nextTrial = state.trial ?? null;
+          setTrial(nextTrial);
+          if (nextTrial?.status === "TRIAL") {
+            if (timer) window.clearInterval(timer);
+            timer = undefined;
+          }
+        })
+        .catch(() => { if (active) setTrial(null); });
+    };
+    load();
+    timer = window.setInterval(load, 20000);
+    return () => {
+      active = false;
+      if (timer) window.clearInterval(timer);
+    };
   }, []);
+  useEffect(() => {
+    if (!canManageStore || !trial?.canUseAi) return;
+    let active = true;
+    void api.get<MigrationGuidance>("/api/pos-activation/guidance")
+      .then((next) => { if (active) setGuidance(next); })
+      .catch(() => { if (active) setGuidance(null); });
+    return () => { active = false; };
+  }, [canManageStore, trial?.canUseAi, trial?.status]);
   return (
     <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-5xl">
@@ -70,6 +109,11 @@ export function AiOnlyHome() {
                     {trial.trialEndsAt ? ` · ends ${new Date(trial.trialEndsAt).toLocaleDateString()}` : ""}
                   </span>
                 </>
+              ) : trial.status === "NOT_STARTED" && trial.canUseAi ? (
+                <>
+                  <span className="font-semibold text-[var(--oh-text)]">Early AI access active</span>
+                  <span>Sales and stock questions are ready now. Your 14-day trial starts when the 90-day history and deeper advice are ready.</span>
+                </>
               ) : trial.status === "EXPIRED" ? (
                 <>
                   <span className="font-semibold text-[var(--oh-text)]">AI trial ended</span>
@@ -78,12 +122,14 @@ export function AiOnlyHome() {
               ) : (
                 <>
                   <span className="font-semibold text-[var(--oh-text)]">AI trial not started</span>
-                  <span>It starts automatically after your mapped products, imported stock and sales history are ready.</span>
+                  <span>Your first questions unlock after the quick stock and sales snapshot. The 14-day trial starts when 90-day advice is ready.</span>
                 </>
               )}
             </p>
           ) : null}
         </header>
+
+        {trial?.status === "TRIAL" ? <FirstInsightReport /> : null}
 
         <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -147,6 +193,52 @@ export function AiOnlyHome() {
             })}
           </div>
         </section>
+
+        {canManageStore && guidance?.eligible && trial?.canUseAi ? (
+          <section
+            aria-labelledby="migration-guidance-title"
+            className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5"
+          >
+            {guidance.recommended ? (
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="max-w-2xl">
+                  <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Next step · only when you choose it</p>
+                  <h2 id="migration-guidance-title" className="mt-1.5 text-base font-semibold">Orithos is already answering real questions.</h2>
+                  <p className="mt-1 text-sm leading-6 text-[var(--oh-text-secondary)]">
+                    You have received {guidance.answersReceived} answers with the full store picture. If checkout is your next step, preview moving this outlet only.
+                    Nothing changes until you confirm: your current POS remains the source of truth until then, other outlets stay AI-only, and you can undo before the first native sale.
+                  </p>
+                </div>
+                <Link
+                  href="/activate-pos"
+                  className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                >
+                  Review this outlet&apos;s POS preview
+                  <ArrowRight size={16} aria-hidden="true" />
+                </Link>
+              </div>
+            ) : (
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Keep your current POS</p>
+                <h2 id="migration-guidance-title" className="mt-1.5 text-base font-semibold">Moving checkout is your choice, not a setup task.</h2>
+                <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
+                  We will only suggest the next step after the full data picture is ready and Orithos has answered at least {guidance.requiredAnswers} questions for this store.
+                  {" "}So far: <span className="font-semibold text-[var(--oh-text)]">{guidance.answersReceived} of {guidance.requiredAnswers} answers</span>.
+                  {guidance.why[0] ? ` ${guidance.why[0]}` : ""}
+                </p>
+                <progress
+                  className="mt-3 h-2 w-full max-w-md accent-[var(--oh-primary)]"
+                  max={guidance.requiredAnswers}
+                  value={Math.min(guidance.answersReceived, guidance.requiredAnswers)}
+                  aria-label="Questions answered before Orithos suggests a POS preview"
+                />
+                <p className="mt-2 text-xs text-[var(--oh-muted)]">
+                  No action needed now. If you already want to explore, you can <Link href="/activate-pos" className="font-semibold text-[var(--oh-primary)] underline">review a preview anyway</Link>.
+                </p>
+              </div>
+            )}
+          </section>
+        ) : null}
 
         <section className="mt-6 flex gap-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4" aria-label="Read-only boundary">
           <ShieldCheck size={20} className="mt-0.5 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
