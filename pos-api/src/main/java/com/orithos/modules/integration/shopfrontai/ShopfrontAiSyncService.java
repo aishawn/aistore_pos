@@ -38,7 +38,6 @@ public class ShopfrontAiSyncService {
     private static final int PRODUCT_PAGE = 500;
     private static final int SALES_PAGE = 100;
     private static final int INITIAL_SALES_DAYS = 90;
-    private static final int QUICK_SALES_DAYS = 7;
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
@@ -133,20 +132,16 @@ public class ShopfrontAiSyncService {
         String kind;
         if (!row.initialSalesDone()) {
             if (row.lastFullSnapshotAt() == null) {
-                // Fetch a usable first week with the snapshot. That is enough
-                // for the early read-only assistant while the rest of the
-                // 90-day history follows in the background.
-                from = today.minusDays(QUICK_SALES_DAYS - 1L);
+                // The crawler's full inventory snapshot must target one
+                // business date. Today's sales plus current stock still make a
+                // usable basic snapshot before the 90-day history follows.
+                from = today;
                 to = today;
                 fullSnapshot = true;
                 kind = "INITIAL_SNAPSHOT";
             } else {
-                // Continue immediately before the quick window anchored to
-                // when that snapshot finished. The two ranges together cover
-                // 90 distinct calendar days even if the first stage crossed midnight.
-                LocalDate snapshotDay = row.lastFullSnapshotAt().atZone(zone).toLocalDate();
-                from = snapshotDay.minusDays(INITIAL_SALES_DAYS - 1L);
-                to = snapshotDay.minusDays(QUICK_SALES_DAYS);
+                from = today.minusDays(INITIAL_SALES_DAYS - 1L);
+                to = today;
                 fullSnapshot = false;
                 kind = "INITIAL_SALES";
             }

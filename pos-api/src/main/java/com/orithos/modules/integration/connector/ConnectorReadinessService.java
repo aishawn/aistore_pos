@@ -200,10 +200,11 @@ public class ConnectorReadinessService {
         Map<String, Object> result;
         try {
             result = jdbc.query("""
-                    SELECT pending_kind, pending_job_id, initial_sales_done, last_completed_at,
-                           last_full_snapshot_at, last_error_code, next_run_at
-                      FROM shopfront_ai_connection
-                     WHERE source_id = ?
+                    SELECT c.pending_kind, c.pending_job_id, c.initial_sales_done, c.last_completed_at,
+                           c.last_full_snapshot_at, c.last_error_code, cs.next_run_at
+                      FROM shopfront_ai_connection c
+                      JOIN connector_source cs ON cs.id = c.source_id
+                     WHERE c.source_id = ?
                     """, rs -> {
                 if (!rs.next()) return null;
                 String pendingKind = rs.getString("pending_kind");

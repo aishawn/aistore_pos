@@ -118,13 +118,16 @@ class ShopfrontAiBridgePostgresTest {
                 Integer.class, outletId));
         assertEquals(2, jdbc.queryForObject(
                 "SELECT COUNT(*) FROM product_barcode WHERE outlet_id = ?", Integer.class, outletId));
-        AiTrialService.TrialView preview = trials.describe(outletId, vendorId);
-        assertEquals("NOT_STARTED", preview.status());
-        assertTrue(preview.canUseAi());
-        assertTrue(preview.previewActive());
-        assertEquals("PREVIEW", preview.accessLevel());
+        Map<String, Object> afterSnapshot = readiness.readiness(sourceId, vendorId, outletId);
         assertEquals("PARTIAL", ((ConnectorReadinessService.AdviceReadiness)
-                readiness.readiness(sourceId, vendorId, outletId).get("inventoryAdvice")).level());
+                afterSnapshot.get("inventoryAdvice")).level());
+        Map<?, ?> progressAfterSnapshot = (Map<?, ?>) afterSnapshot.get("sync");
+        assertEquals("backfilling", progressAfterSnapshot.get("stage"));
+        assertEquals(Boolean.TRUE, progressAfterSnapshot.get("initialSnapshotDone"));
+        assertEquals(Boolean.FALSE, progressAfterSnapshot.get("initialSalesDone"));
+        assertTrue(progressAfterSnapshot.containsKey("pendingKind"));
+        assertNotNull(progressAfterSnapshot.get("lastCompletedAt"));
+        assertNotNull(progressAfterSnapshot.get("nextRunAt"));
 
         // 2) the queued 90-day sales backfill, followed by automatic promotion.
         sync.tickForVendor(vendorId);
