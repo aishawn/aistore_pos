@@ -693,6 +693,7 @@ public class ClassifyQueryNode implements NodeAction {
 
         String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
         if ("report_sales".equals(reportIntent) || "report_aov".equals(reportIntent)
+                || "report_qty".equals(reportIntent)
                 || "report_top_category".equals(reportIntent)
                 || "report_top_category_revenue".equals(reportIntent)
                 || "report_top_product".equals(reportIntent)
@@ -710,6 +711,7 @@ public class ClassifyQueryNode implements NodeAction {
             String summary = switch (reportIntent) {
                 case "report_sales" -> isChinese(question) ? "正在查询销售报表。" : "Opening the sales report.";
                 case "report_aov" -> isChinese(question) ? "正在查询客单价报表。" : "Opening the average-ticket report.";
+                case "report_qty" -> isChinese(question) ? "正在查询商品销量报表。" : "Opening the units-sold report.";
                 case "report_top_category" -> isChinese(question) ? "正在查询品类销量报表。" : "Opening the category sales report.";
                 case "report_top_category_revenue" -> isChinese(question)
                         ? "正在查询品类销售额排名。" : "Checking the category revenue ranking.";
