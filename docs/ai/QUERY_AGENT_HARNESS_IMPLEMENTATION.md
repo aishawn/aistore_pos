@@ -737,5 +737,21 @@ Verification for this slice: **328 suites / 2011 tests / 0 failures / 0 errors /
   disclosures and boundaries, plus router tests for supported phrases and
   deliberate exclusions.
 
-Verification for this slice: **328 suites / 2012 tests / 0 failures / 0 errors /
+The first live Web pass found another precedence bug: the fuzzy customer
+directory parser took “昨天采购” / “上个月采购” / “本月补货” as customer names and
+returned “no matching customer”. Purchase summary and its missing-period
+clarification now run before the customer directory, as do the explicit
+unsupported purchase/replenishment-spend boundaries. After the fix the live
+Web UI returns:
+
+- 2026-12-14..20 supplier question: **report_purchase_summary**, 21 orders,
+  17 suppliers, recorded cost AUD 34,584.38; top supplier ALM AUD 16,961.87.
+- November: 68 orders, 30 suppliers, recorded cost AUD 109,327.62.
+- Yesterday (2026-12-25): **no_data** with the wording that this does not mean
+  no purchase orders or cash payments existed.
+- “采购花了多少钱？” without time → `query_agent_clarify`.
+- Unreceived purchase amount, replenishment spend and supplier payments remain
+  explicit unsupported, not approximated by received-order cost.
+
+Verification for this slice: **329 suites / 2013 tests / 0 failures / 0 errors /
 4 skipped**.
