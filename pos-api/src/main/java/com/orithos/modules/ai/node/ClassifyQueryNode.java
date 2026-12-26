@@ -284,6 +284,10 @@ public class ClassifyQueryNode implements NodeAction {
             gap.put("llm_fallback", false);
             return gap;
         }
+        if (ReportAdhocRouter.hasUnsupportedDailySalesScope(question)) {
+            log.info("Unsupported daily-sales scope refused before legacy/planner routing");
+            return scopedDailySalesRefusal(question, Map.of());
+        }
         // Purchase-cost phrases contain words that the fuzzy customer parser
         // previously mistook for a customer name ("昨天采购"). Keep the native
         // purchase report and its explicit unsupported boundaries ahead of it.

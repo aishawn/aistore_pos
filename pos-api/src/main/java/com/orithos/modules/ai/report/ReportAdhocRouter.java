@@ -498,6 +498,18 @@ public final class ReportAdhocRouter {
         return question != null && DAILY_SALES_WORDING.matcher(question).matches();
     }
 
+    /**
+     * A daily wording that is not the unambiguous whole-store revenue phrasing
+     * must not fall through to a different ranking or silently drop its
+     * category/brand/product scope.
+     */
+    public static boolean hasUnsupportedDailySalesScope(String question) {
+        if (!mentionsDailySalesWording(question)) return false;
+        String q = question.toLowerCase(Locale.ROOT);
+        boolean hasSalesMetric = q.matches("(?is).*(?:销售额?|营业额|流水|营收|业绩|销量|件数|利润|毛利|units?|quantity|qty|sales|revenue|trade|takings|profit|margin).*");
+        return hasSalesMetric && !DAILY_SALES_TREND.matcher(question).matches();
+    }
+
     /** Purchase-cost wording that belongs to the received-order report, independent of whether a period was supplied. */
     public static boolean isPurchaseSummaryQuestion(String question) {
         if (question == null || question.isBlank()) return false;
