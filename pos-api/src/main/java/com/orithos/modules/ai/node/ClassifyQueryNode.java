@@ -310,6 +310,11 @@ public class ClassifyQueryNode implements NodeAction {
                 return customerDirectoryResult(directoryAnswer.get());
             }
         }
+        if ("report_customer_owing_summary".equals(ReportAdhocRouter.maybeOverride(question, null))) {
+            return shortcutResult("report_customer_owing_summary",
+                    isChinese(question) ? "正在查询客户账面欠款汇总。" : "Checking the customer ledger balance summary.",
+                    Map.of(), "", "", "", "");
+        }
         if (CustomerQuestionScope.isContactDetailsRequest(question)
                 && !WorkflowRouteRouter.hasWriteIntent(question)) {
             // Keep an unrecognised contact-field request out of the semantic

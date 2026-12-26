@@ -203,7 +203,12 @@ public class CapabilityRegistry {
                         "report_purchase_summary", "采购订单成本汇总",
                         "按期间和供应商汇总已收货/部分收货原生采购单的记录成本与订单数，按订单日期。",
                         "不是付款/现金流、未收订单、Shopfront全量采购支出、应付账款或商品成本重算。",
-                        Set.of("from", "to"), Set.of(), null, true, true)
+                        Set.of("from", "to"), Set.of(), null, true, true),
+                new CapabilityDefinition(
+                        "report_customer_owing_summary", "客户账面欠款",
+                        "当前客户账户余额汇总：客户数、正欠款账户数与合计、负余额账户数与合计。",
+                        "不是可收回的应收账款、账龄/坏账、单客户资料或购买排行；含未剔除的内部/记账账户。",
+                        Set.of(), Set.of(), null, true, false)
         );
     }
 }

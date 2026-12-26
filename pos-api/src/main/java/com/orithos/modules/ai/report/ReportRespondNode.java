@@ -149,6 +149,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_purchase_summary" -> chinese
                         ? "所选期间没有已收货或部分收货的原生采购订单。这不代表没有下过采购单或没有现金支出；未收或未同步映射的订单不在此汇总内。"
                         : "No received or partially received native purchase orders were found for that period. This does not mean no purchase orders or cash payments existed; open or unmapped orders are not included.";
+                case "report_customer_owing_summary" -> chinese
+                        ? "当前没有客户账户余额记录。"
+                        : "No customer account balance records were found.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -184,6 +187,7 @@ public class ReportRespondNode implements NodeAction {
             case "report_register_closures" -> formatRegisterClosures(rows, from, to, chinese);
             case "report_inventory_health" -> formatInventoryHealth(rows.get(0), chinese);
             case "report_purchase_summary" -> formatPurchaseSummary(rows, from, to, chinese);
+            case "report_customer_owing_summary" -> formatCustomerOwing(rows.get(0), chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -373,6 +377,28 @@ public class ReportRespondNode implements NodeAction {
                     + (freightAvailable ? "" : "Freight fields are not complete. ")
                     + "This is not cash paid, accounts payable, open/in-transit orders or the full Shopfront purchase spend, and is not used to recalculate product cost. Source: native Orithos purchase ledger.");
         return answer.toString();
+    }
+
+    private String formatCustomerOwing(Map<String, Object> row, boolean chinese) {
+        long customers = ReportQueryService.toDecimal(row.get("customerCount")).longValue();
+        long owingCustomers = ReportQueryService.toDecimal(row.get("positiveOwingCustomers")).longValue();
+        long negativeCustomers = ReportQueryService.toDecimal(row.get("negativeBalanceCustomers")).longValue();
+        BigDecimal owing = ReportQueryService.toDecimal(row.get("positiveOwingTotal"));
+        BigDecimal credits = ReportQueryService.toDecimal(row.get("negativeBalanceTotal"));
+        if (chinese) {
+            return "当前门店客户账户余额：共 " + customers + " 位客户，其中当前欠款为正的 " + owingCustomers
+                    + " 位，正向余额合计 AUD " + money(owing) + "；负余额账户 " + negativeCustomers
+                    + " 位，合计 AUD " + money(credits) + "。这是客户账面 current_owing 的汇总，"
+                    + "不是已验证可收回的应收账款，不含账龄或坏账；客户记录中可能包含内部/记账账户，"
+                    + "因此不会把它直接称为外部客户欠款。单客户余额可在 Customers 或客户目录按权限查看。"
+                    + "数据来源：Orithos POS 客户账户余额。";
+        }
+        return "Current customer account balances: " + customers + " customer records; " + owingCustomers
+                + " have a positive balance totalling AUD " + money(owing) + "; " + negativeCustomers
+                + " have a negative balance totalling AUD " + money(credits) + ". This is a summary of the "
+                + "current_owing account field, not verified collectable receivables and not an ageing or bad-debt report. "
+                + "Customer records may include internal/bookkeeping accounts, so this is not presented as external customer debt. "
+                + "View individual balances in Customers or the customer directory with permission. Source: Orithos POS customer account balances.";
     }
 
     private String formatStockSummary(Map<String, Object> row, boolean chinese) {
@@ -1087,6 +1113,8 @@ public class ReportRespondNode implements NodeAction {
                     : "Please tell me the product name, for example: how much Coca Cola is in stock.";
             case "NO_COST_PERMISSION" -> chinese ? "当前账号没有查询库存成本的权限。"
                     : "You do not have permission to query inventory cost.";
+            case "NO_CUSTOMER_PERMISSION" -> chinese ? "当前账号没有查看客户账款的权限。"
+                    : "You do not have permission to view customer balances.";
             case "NATIVE_REPORT_UNAVAILABLE" -> chinese
                     ? (isStockIntent(intent)
                         ? "当前暂时无法读取 Orithos 库存数据，请打开库存列表人工核对或稍后重试。"

@@ -1107,6 +1107,24 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("不用于重算商品成本"));
     }
 
+    @Test
+    void customerOwingSummaryIsLedgerBalanceNotVerifiedReceivables() {
+        OverAllState state = state("", List.of(Map.of(
+                "customerCount", 21, "positiveOwingCustomers", 3, "negativeBalanceCustomers", 0,
+                "positiveOwingTotal", BigDecimal.valueOf(20056.01), "negativeBalanceTotal", BigDecimal.ZERO)),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_customer_owing_summary"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("客户一共欠我们多少钱？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("共 21 位客户"));
+        assertTrue(answer.contains("当前欠款为正的 3 位，正向余额合计 AUD 20056.01"));
+        assertTrue(answer.contains("不是已验证可收回的应收账款"));
+        assertTrue(answer.contains("可能包含内部/记账账户"));
+        assertTrue(answer.contains("不会把它直接称为外部客户欠款"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

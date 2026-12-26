@@ -61,6 +61,9 @@ public class NativeAiReportQueryService {
         if (ReportTemplateRegistry.PRODUCT_PROFIT_INTENTS.contains(intent) && !tenant.canQueryCost()) {
             return Result.fail("NO_COST_PERMISSION");
         }
+        if ("report_customer_owing_summary".equals(intent) && !tenant.canViewCustomers()) {
+            return Result.fail("NO_CUSTOMER_PERMISSION");
+        }
         if (!ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)) {
             return Result.fail("UNKNOWN_TEMPLATE");
         }
@@ -148,6 +151,18 @@ public class NativeAiReportQueryService {
                 java.time.Instant asOf = reportQueryService.purchaseDataAsOf(tenant.requireOutletId());
                 return Result.ok(rows, asOf == null ? null : asOf.toString(),
                         AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
+            if ("report_customer_owing_summary".equals(intent)) {
+                ReportQueryService.CustomerOwingSummary summary = reportQueryService.customerOwingSummary(
+                        tenant.requireOutletId());
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("customerCount", summary.customerCount());
+                row.put("positiveOwingCustomers", summary.positiveOwingCustomers());
+                row.put("negativeBalanceCustomers", summary.negativeBalanceCustomers());
+                row.put("positiveOwingTotal", summary.positiveOwingTotal());
+                row.put("negativeBalanceTotal", summary.negativeBalanceTotal());
+                row.put("reportDataStatus", "available");
+                return Result.ok(List.of(row), null, AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
             if ("report_sales_adjustments".equals(intent)) {
                 Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),

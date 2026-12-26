@@ -753,5 +753,37 @@ Web UI returns:
 - Unreceived purchase amount, replenishment spend and supplier payments remain
   explicit unsupported, not approximated by received-order cost.
 
-Verification for this slice: **329 suites / 2013 tests / 0 failures / 0 errors /
-4 skipped**.
+## P3 first slice — plain customer total-count wording (2026-12-26)
+
+- Plain customer count questions were being captured by the linked-customer
+  purchase-analytics guard: “客户总数是多少？” returned the purchase-ranking
+  disclaimer. The total-count exemption and deterministic directory parser now
+  accept “客户总数/客户数量/客户有多少个” and English “total customer count /
+  total number of customers” while still leaving true buyer-headcount or
+  purchase-analytics questions on their limitation path.
+- Live SKR after the fix: “客户总数是多少？” → `customer_directory` /
+  `customer_directory_count`, “当前门店共有 21 位客户。” Existing owed-account
+  count/list questions remain on `customer_directory` filters.
+
+## P3 second slice — customer ledger balance summary (2026-12-26)
+
+- Added `report_customer_owing_summary`: one outlet-scoped aggregate of active
+  customer records showing total customers, positive-owing account count and
+  positive current_owing total, and negative-balance count/total.
+- It is deliberately called a **customer account balance summary**, not
+  verified collectable receivables or bad debt. `current_owing` is an account
+  field, has no ageing and may include internal/bookkeeping accounts. On live
+  SKR there were 21 customer records and 3 positive accounts (Store Use,
+  Breakage & Theft, Out of dates) totalling AUD 20,056.01, which is exactly
+  why the answer warns that this is not external customer debt.
+- The capability requires customer-view permission and returns
+  `NO_CUSTOMER_PERMISSION` otherwise; it does not return contact details.
+  Individual balances stay in the existing authorised directory workflow.
+- The deterministic route runs after the existing explicit owing count/list
+  directory queries (so those remain unchanged) but before the broad
+  linked-customer analytics refusal. Tests cover scope/parser wording, SQL
+  aggregate and permission boundary, renderer caveat and Chinese/English
+  routing.
+
+Verification for these P3 slices: **330 suites / 2015 tests / 0 failures /
+0 errors / 4 skipped**.

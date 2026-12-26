@@ -164,6 +164,14 @@ public final class ReportAdhocRouter {
     private static final Pattern UNSUPPORTED_PURCHASE_SCOPE = Pattern.compile(
             "(?is).*(?:未收(?:货|到)?|待收|在途|还没(?:有)?收到|没收到|未到货|open\\s+(?:purchase\\s+)?orders?|outstanding\\s+(?:purchase\\s+)?orders?|pending\\s+(?:purchase\\s+)?orders?|not\\s+(?:yet\\s+)?received|采购退货|采购退款|return[^a-z]?credit).*"
     );
+    private static final Pattern CUSTOMER_OWING_SUMMARY = Pattern.compile(
+            "(?is).*(?:客户|顾客|会员|客户账户|customers?|clients?|accounts?).{0,20}"
+                    + "(?:一共|总共|合计|账面|总)?\\s*(?:欠|欠款|欠账|余额|应收|owing|receivables?|balance).{0,20}"
+                    + "(?:多少钱|总额|合计|一共|总共|多少|total|sum|how\\s+much).*"
+                    + "|.*\\bhow\\s+much\\s+do\\s+(?:customers?|clients?)\\s+owe\\b.*"
+                    + "|.*\\btotal\\s+(?:customer\\s+|client\\s+)?(?:owing|receivables?|balances?)\\b.*"
+                    + "|.*\\baccounts?\\s+receivable\\b.*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -265,7 +273,8 @@ public final class ReportAdhocRouter {
         String q = question.toLowerCase(Locale.ROOT);
         if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()
                 || SALES_ADJUSTMENTS.matcher(q).matches() || PAYMENT_MIX.matcher(q).matches()
-                || REGISTER_CLOSURES.matcher(q).matches() || INVENTORY_HEALTH.matcher(q).matches()) {
+                || REGISTER_CLOSURES.matcher(q).matches() || INVENTORY_HEALTH.matcher(q).matches()
+                || CUSTOMER_OWING_SUMMARY.matcher(q).matches()) {
             return false;
         }
         if (PURCHASE_SUMMARY.matcher(q).matches()) {
@@ -361,6 +370,10 @@ public final class ReportAdhocRouter {
             return intent;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        if (CUSTOMER_OWING_SUMMARY.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
+            return "report_customer_owing_summary";
+        }
         if (PURCHASE_SUMMARY.matcher(q).matches() && canOverride(intent)
                 && !UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches()
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)

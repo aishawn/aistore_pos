@@ -828,6 +828,37 @@ public class ReportQueryService {
                 latest == null ? null : latest.toString());
     }
 
+    public record CustomerOwingSummary(
+            long customerCount,
+            long positiveOwingCustomers,
+            long negativeBalanceCustomers,
+            BigDecimal positiveOwingTotal,
+            BigDecimal negativeBalanceTotal) {}
+
+    /**
+     * Current customer-ledger balance summary. current_owing is an account
+     * field, not an aged trade-receivables subledger; internal/store-use
+     * customer accounts are not classified or excluded.
+     */
+    public CustomerOwingSummary customerOwingSummary(long outletId) {
+        Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) AS customer_count,
+                       COUNT(*) FILTER (WHERE COALESCE(current_owing, 0) > 0) AS positive_owing_customers,
+                       COUNT(*) FILTER (WHERE COALESCE(current_owing, 0) < 0) AS negative_balance_customers,
+                       COALESCE(SUM(CASE WHEN COALESCE(current_owing, 0) > 0 THEN current_owing ELSE 0 END), 0) AS positive_owing_total,
+                       COALESCE(SUM(CASE WHEN COALESCE(current_owing, 0) < 0 THEN current_owing ELSE 0 END), 0) AS negative_balance_total
+                FROM customer
+                WHERE outlet_id = ? AND deleted_at IS NULL
+                """, outletId);
+        if (row == null) return new CustomerOwingSummary(0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO);
+        return new CustomerOwingSummary(
+                toDecimal(row.get("customer_count")).longValue(),
+                toDecimal(row.get("positive_owing_customers")).longValue(),
+                toDecimal(row.get("negative_balance_customers")).longValue(),
+                toDecimal(row.get("positive_owing_total")),
+                toDecimal(row.get("negative_balance_total")));
+    }
+
     private List<Map<String, Object>> nativeSalesByDay(long vendorId, long outletId, LocalDate from, LocalDate to) {
         String timezone = timezoneFor(vendorId);
         return jdbc.queryForList("""
