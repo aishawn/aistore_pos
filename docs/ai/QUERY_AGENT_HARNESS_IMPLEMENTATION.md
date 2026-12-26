@@ -948,3 +948,28 @@ Verification for this slice: **334 suites / 2026 tests / 0 failures / 0 errors /
 
 Verification for this slice: **335 suites / 2028 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P3 fifth slice — configured GST rate help (2026-12-26)
+
+- “我们的GST税率是多少？” previously fell into `guided_action` and answered
+  “cannot execute a write”, which was irrelevant and unhelpful. DirectAnswerService
+  now reads the active `tax_rate` rows via `TaxRateMapper` for the current
+  outlet instead of assuming a rule.
+- The answer identifies the configured default (`is_default`): live SKR is
+  “GST” at **10%**. It also lists the eight non-default active rates (for
+  example 10.1% GST, 9.9% GST, 2.5% GST, Including GST 10%, Excluding GST 0%)
+  and says these do not mean every sale is taxed at those rates; individual
+  products may carry their own `tax_rate_id`. It states the tax-inclusive
+  formula at the default rate (tax = price × 10 ÷ 110; ex-tax = price − tax)
+  and labels the answer as configuration help, not tax/accounting advice.
+- If no default/identifiable rate exists, it returns
+  `unavailable_tax_rate_config` and explicitly does not assume 10%. The answer
+  is report-query permission protected (`tax_rate_denied` otherwise), uses
+  `tax_rate_setting` with evidence `answered/help`, and the existing sales
+  answer still works (live “昨天销售额多少？” was `report_sales`, no_data for
+  the closed 2026-12-25 day).
+- Live SKR/Bilingual UI checks after deployment returned `tax_rate_setting /
+  answered / help` for “我们的GST税率是多少？” and “What is the GST tax rate?”.
+
+Verification for this slice: **335 suites / 2030 tests / 0 failures / 0 errors /
+4 skipped**.
