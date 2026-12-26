@@ -1,0 +1,204 @@
+{
+  "generatedAt": "2026-12-26",
+  "scope": "real SKR/Demo/SCA Web UI chat, read-only queries",
+  "shas": {
+    "sca": "eaad4bbca6512a57439725d5c9311135ff9893da",
+    "skr": "eaad4bbca6512a57439725d5c9311135ff9893da",
+    "demo": "eaad4bbca6512a57439725d5c9311135ff9893da"
+  },
+  "score": {
+    "stores": {
+      "sca": {
+        "total": 137,
+        "passed": 136,
+        "failed": 1,
+        "expectedOutcomeCounts": {
+          "answered": 90,
+          "not_applicable": 6,
+          "needs_clarification": 16,
+          "unavailable": 8,
+          "unsupported": 17
+        },
+        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
+        "startedAt": "2026-12-26T09:50:43.586Z",
+        "finishedAt": "2026-12-26T09:53:23.025Z"
+      },
+      "skr": {
+        "total": 137,
+        "passed": 137,
+        "failed": 0,
+        "expectedOutcomeCounts": {
+          "answered": 90,
+          "not_applicable": 6,
+          "needs_clarification": 16,
+          "unavailable": 8,
+          "unsupported": 17
+        },
+        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
+        "startedAt": "2026-12-26T09:53:23.491Z",
+        "finishedAt": "2026-12-26T09:56:19.859Z"
+      },
+      "demo": {
+        "total": 137,
+        "passed": 136,
+        "failed": 1,
+        "expectedOutcomeCounts": {
+          "answered": 90,
+          "not_applicable": 6,
+          "needs_clarification": 16,
+          "unavailable": 8,
+          "unsupported": 17
+        },
+        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
+        "startedAt": "2026-12-26T09:56:20.655Z",
+        "finishedAt": "2026-12-26T09:59:24.466Z"
+      }
+    },
+    "total": 411,
+    "passed": 409,
+    "failed": 2
+  },
+  "runtime": {
+    "sca": {
+      "version": {
+        "frontend": {
+          "service": "orithos-frontend",
+          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
+          "builtAt": "2026-12-26T09:47:28.949Z"
+        },
+        "backend": {
+          "service": "orithos-backend",
+          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
+          "builtAt": "2026-12-26T09:47:28Z"
+        }
+      },
+      "testWindow": {
+        "total": 137,
+        "passed": 136,
+        "failed": 1,
+        "expectedOutcomeCounts": {
+          "answered": 90,
+          "not_applicable": 6,
+          "needs_clarification": 16,
+          "unavailable": 8,
+          "unsupported": 17
+        },
+        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
+        "startedAt": "2026-12-26T09:50:43.586Z",
+        "finishedAt": "2026-12-26T09:53:23.025Z"
+      }
+    },
+    "skr": {
+      "version": {
+        "frontend": {
+          "service": "orithos-frontend",
+          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
+          "builtAt": "2026-12-26T09:47:28.949Z"
+        },
+        "backend": {
+          "service": "orithos-backend",
+          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
+          "builtAt": "2026-12-26T09:47:28Z"
+        }
+      },
+      "testWindow": {
+        "total": 137,
+        "passed": 137,
+        "failed": 0,
+        "expectedOutcomeCounts": {
+          "answered": 90,
+          "not_applicable": 6,
+          "needs_clarification": 16,
+          "unavailable": 8,
+          "unsupported": 17
+        },
+        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
+        "startedAt": "2026-12-26T09:53:23.491Z",
+        "finishedAt": "2026-12-26T09:56:19.859Z"
+      }
+    },
+    "demo": {
+      "version": {
+        "frontend": {
+          "service": "orithos-frontend",
+          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
+          "builtAt": "2026-12-26T09:47:28.949Z"
+        },
+        "backend": {
+          "service": "orithos-backend",
+          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
+          "builtAt": "2026-12-26T09:47:28Z"
+        }
+      },
+      "testWindow": {
+        "total": 137,
+        "passed": 136,
+        "failed": 1,
+        "expectedOutcomeCounts": {
+          "answered": 90,
+          "not_applicable": 6,
+          "needs_clarification": 16,
+          "unavailable": 8,
+          "unsupported": 17
+        },
+        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
+        "startedAt": "2026-12-26T09:56:20.655Z",
+        "finishedAt": "2026-12-26T09:59:24.466Z"
+      }
+    }
+  },
+  "oracle": {
+    "ledgerCapturedAt": "2026-12-26T09:59:50.692080+00:00",
+    "apiCapturedAt": "2026-12-26T09:59:28.379Z"
+  },
+  "outcomeCountsByStore": {
+    "sca": {
+      "answered": 89,
+      "needs_clarification": 16,
+      "unsupported": 18,
+      "not_applicable": 6,
+      "unavailable": 8
+    },
+    "skr": {
+      "answered": 90,
+      "needs_clarification": 16,
+      "unsupported": 17,
+      "not_applicable": 6,
+      "unavailable": 8
+    },
+    "demo": {
+      "answered": 89,
+      "needs_clarification": 16,
+      "unsupported": 18,
+      "not_applicable": 6,
+      "unavailable": 8
+    }
+  },
+  "groupCounts": {
+    "adjustments": 4,
+    "operations": 3,
+    "aov": 3,
+    "sales": 14,
+    "clarify": 11,
+    "boundary": 28,
+    "category": 5,
+    "closures": 1,
+    "comparison": 1,
+    "competitor": 4,
+    "compound": 2,
+    "cost": 1,
+    "customer": 8,
+    "daily": 2,
+    "deadstock": 3,
+    "inventory": 12,
+    "forecast": 6,
+    "help": 2,
+    "help-config": 4,
+    "profit": 8,
+    "payment": 1,
+    "purchase": 5,
+    "qty": 2,
+    "readiness": 3,
+    "ranking": 4
+  }
+}
