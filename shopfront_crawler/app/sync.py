@@ -622,6 +622,7 @@ async def sync_store(
     defer_completion: bool = False,
     products_updated_after: str | None = None,
     refresh_inventory: bool = False,
+    include_supplier_enrichment: bool = True,
     progress_callback: Any | None = None,
 ) -> SyncRun:
     run = SyncRun(store_key=store.store_key, from_date=start.isoformat(), to_date=end.isoformat())
@@ -1008,7 +1009,11 @@ async def sync_store(
                 if products_updated_after:
                     products = await client.fetch_products_incremental(token, products_updated_after)
                 else:
-                    products = await client.fetch_products(token, settings.shopfront_products_query)
+                    products = await client.fetch_products(
+                        token,
+                        settings.shopfront_products_query,
+                        **({} if include_supplier_enrichment else {"enrich_suppliers": False}),
+                    )
                 catalog_sync_complete = True
             except ShopfrontError as exc:
                 # Catalog schema/permission problems must not discard successful sales data.

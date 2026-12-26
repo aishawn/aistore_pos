@@ -1078,6 +1078,7 @@ async def trigger_sync(
     from_date: date | None = None,
     to_date: date | None = None,
     full_inventory_snapshot: bool = False,
+    fast_initial_snapshot: bool = False,
     db: Session = Depends(get_db),
 ) -> dict:
     store = require_store(store_key, db)
@@ -1090,6 +1091,8 @@ async def trigger_sync(
         raise HTTPException(400, "from_date must be on or before to_date")
     if full_inventory_snapshot and start != end:
         raise HTTPException(400, "A full inventory refresh must target one business date")
+    if fast_initial_snapshot and not full_inventory_snapshot:
+        raise HTTPException(400, "A fast initial snapshot must be a full inventory snapshot")
     job = SyncJob(
         store_key=store.store_key,
         job_type="daily_sync",
@@ -1100,6 +1103,7 @@ async def trigger_sync(
         payload={
             "include_supply_chain": False if full_inventory_snapshot else should_include_supply_chain(db, store.store_key),
             "full_inventory_snapshot": full_inventory_snapshot,
+            "fast_initial_snapshot": fast_initial_snapshot,
             "manual_repair": True,
         },
     )
@@ -2561,6 +2565,8 @@ async def _sync_history_chunk(
                 with contextlib.suppress(asyncio.CancelledError):
                     await keepalive_task
 
+        snapshot_job = db.get(SyncJob, job_id) if job_id is not None else None
+        fast_initial_snapshot = bool(snapshot_job and (snapshot_job.payload or {}).get("fast_initial_snapshot"))
         run = await sync_store(
             db,
             settings,
@@ -2585,6 +2591,7 @@ async def _sync_history_chunk(
                 else None
             ),
             refresh_inventory=refresh_inventory,
+            include_supplier_enrichment=not fast_initial_snapshot,
             progress_callback=report_progress,
         )
         if run.status == "failed":

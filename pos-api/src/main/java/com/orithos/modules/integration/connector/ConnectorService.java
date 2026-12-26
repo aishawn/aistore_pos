@@ -7,7 +7,6 @@ import com.orithos.common.BusinessException;
 import io.swagger.v3.oas.annotations.media.Schema;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -521,6 +520,58 @@ public class ConnectorService {
     public Map<String, Object> createProductFromStaged(long sourceId, String externalProductId,
                                                        long vendorId, Long outletId, Long userId) {
         SourceRow source = requireSource(sourceId, vendorId, outletId);
+        return createProductFromStagedInternal(source, externalProductId, userId);
+    }
+
+    /**
+     * Bootstrap native products for every currently unmapped staged item in
+     * one transaction. The old per-item call opened a transaction, searched
+     * the catalog and committed for each of thousands of products; that made
+     * the owner's first report wait minutes for catalog creation.
+     *
+     * <p>Expected duplicate/unsafe rows throw {@link BusinessException}
+     * before any SQL error, so they are skipped without poisoning the outer
+     * transaction. Insert conflicts use ON CONFLICT DO NOTHING for the same
+     * reason.</p>
+     */
+    @Transactional
+    public Map<String, Object> bootstrapProductsFromStaged(long sourceId, long vendorId,
+                                                           Long outletId, Long userId) {
+        SourceRow source = requireSource(sourceId, vendorId, outletId);
+        List<String> candidates = jdbc.queryForList("""
+                SELECT p.external_id
+                  FROM connector_product p
+                  LEFT JOIN connector_product_link l
+                    ON l.source_id = p.source_id AND l.external_product_id = p.external_id
+                 WHERE p.source_id = ? AND l.product_id IS NULL
+                   AND p.name IS NOT NULL AND btrim(p.name) <> ''
+                 ORDER BY p.external_id
+                """, String.class, source.id);
+        long startedAt = System.nanoTime();
+        int created = 0;
+        int failed = 0;
+        for (String externalId : candidates) {
+            try {
+                createProductFromStagedInternal(source, externalId, userId);
+                created++;
+            } catch (BusinessException error) {
+                failed++;
+                log.debug("Shopfront AI product bootstrap skipped sourceId={} externalId={} errorType={}",
+                        source.id, externalId, error.getClass().getSimpleName());
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("candidates", candidates.size());
+        result.put("created", created);
+        result.put("failed", failed);
+        result.put("elapsedMs", Duration.ofNanos(System.nanoTime() - startedAt).toMillis());
+        log.info("Shopfront AI staged product bootstrap sourceId={} candidates={} created={} failed={} elapsedMs={}",
+                source.id, candidates.size(), created, failed, result.get("elapsedMs"));
+        return result;
+    }
+
+    private Map<String, Object> createProductFromStagedInternal(SourceRow source, String externalProductId,
+                                                                Long userId) {
         String externalId = requireExternalId(externalProductId);
         requireStagedProduct(source.id, externalId);
         Integer linked = jdbc.queryForObject(
@@ -544,17 +595,17 @@ public class ConnectorService {
             throw new BusinessException(40900,
                     "A product with this name already exists; map it instead of creating a duplicate.");
         }
-        Long productId;
-        try {
-            productId = jdbc.queryForObject("""
-                    INSERT INTO product (name, type, status, case_quantity, track_inventory, outlet_id)
-                    VALUES (?, 'NORMAL', 'NOT_ACTIVE', 1, 1, ?)
-                    RETURNING id
-                    """, Long.class, name, source.outletId);
-        } catch (DataIntegrityViolationException error) {
+        List<Long> inserted = jdbc.query("""
+                INSERT INTO product (name, type, status, case_quantity, track_inventory, outlet_id)
+                VALUES (?, 'NORMAL', 'NOT_ACTIVE', 1, 1, ?)
+                ON CONFLICT DO NOTHING
+                RETURNING id
+                """, (rs, rowNum) -> rs.getLong(1), name, source.outletId);
+        if (inserted.isEmpty()) {
             throw new BusinessException(40900,
                     "A product with this name already exists; map it instead of creating a duplicate.");
         }
+        long productId = inserted.getFirst();
         boolean barcodeLinked = false;
         String barcode = staged.get("barcode") == null ? null : String.valueOf(staged.get("barcode")).trim();
         if (barcode != null && !barcode.isBlank() && barcode.length() <= 128) {
@@ -562,13 +613,12 @@ public class ConnectorService {
                     "SELECT COUNT(*) FROM product_barcode WHERE outlet_id = ? AND code = ?",
                     Integer.class, source.outletId, barcode);
             if (used != null && used == 0) {
-                try {
-                    jdbc.update("INSERT INTO product_barcode (product_id, code, outlet_id) VALUES (?, ?, ?)",
-                            productId, barcode, source.outletId);
-                    barcodeLinked = true;
-                } catch (DataIntegrityViolationException ignored) {
-                    // The product is still created; an administrator can attach the barcode later.
-                }
+                barcodeLinked = jdbc.update("""
+                        INSERT INTO product_barcode (product_id, code, outlet_id) VALUES (?, ?, ?)
+                        ON CONFLICT (outlet_id, code) DO NOTHING
+                        """, productId, barcode, source.outletId) > 0;
+                // If the barcode was claimed concurrently, the product is
+                // still created; an administrator can attach it later.
             }
         }
         writeLink(source.id, externalId, productId, userId);

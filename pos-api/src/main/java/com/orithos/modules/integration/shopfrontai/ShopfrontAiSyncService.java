@@ -162,7 +162,9 @@ public class ShopfrontAiSyncService {
         long runId = ((Number) run.get("id")).longValue();
         long jobId;
         try {
-            jobId = crawler.triggerSourceOnlySync(row.crawlerStoreKey(), from, to, fullSnapshot);
+            jobId = "INITIAL_SNAPSHOT".equals(kind)
+                    ? crawler.triggerFastInitialSnapshot(row.crawlerStoreKey(), from, to)
+                    : crawler.triggerSourceOnlySync(row.crawlerStoreKey(), from, to, fullSnapshot);
         } catch (RuntimeException error) {
             String message = safeMessage(error.getMessage());
             try {
@@ -274,26 +276,11 @@ public class ShopfrontAiSyncService {
                     row.sourceId(), error.getClass().getSimpleName());
         }
         try {
-            List<String> unmapped = jdbc.queryForList("""
-                    SELECT p.external_id
-                      FROM connector_product p
-                      LEFT JOIN connector_product_link l
-                        ON l.source_id = p.source_id AND l.external_product_id = p.external_id
-                     WHERE p.source_id = ? AND l.product_id IS NULL
-                       AND p.name IS NOT NULL AND btrim(p.name) <> ''
-                     ORDER BY p.external_id
-                    """, String.class, row.sourceId());
-            for (String externalId : unmapped) {
-                try {
-                    connectors.createProductFromStaged(row.sourceId(), externalId,
-                            row.vendorId(), row.outletId(), null);
-                } catch (RuntimeException error) {
-                    // A duplicate name or unsafe external identifier is left
-                    // unlinked for the owner to resolve rather than guessed.
-                    log.debug("Shopfront AI product bootstrap skipped sourceId={} externalId={}",
-                            row.sourceId(), externalId);
-                }
-            }
+            Map<String, Object> bootstrap = connectors.bootstrapProductsFromStaged(
+                    row.sourceId(), row.vendorId(), row.outletId(), null);
+            log.info("Shopfront AI catalog bootstrap sourceId={} candidates={} created={} failed={} elapsedMs={}",
+                    row.sourceId(), bootstrap.get("candidates"), bootstrap.get("created"),
+                    bootstrap.get("failed"), bootstrap.get("elapsedMs"));
         } catch (RuntimeException error) {
             log.warn("Shopfront AI product bootstrap failed sourceId={} exceptionType={}",
                     row.sourceId(), error.getClass().getSimpleName());
