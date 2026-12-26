@@ -54,6 +54,7 @@ class WorkspaceWritePolicyTest {
                 {"POST", "/api/integrations/shopfront-ai/sync-now"},
                 {"POST", "/api/pos-activation/preview"},
                 {"POST", "/api/pos-activation/12/execute"},
+                {"POST", "/api/workspace/ai-only-preview"},
                 {"POST", "/api/ai/assistant"},
                 {"POST", "/api/ai/decisions/abc/feedback"},
                 {"POST", "/api/ai/manager/daily-brief/refresh"},

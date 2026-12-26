@@ -44,6 +44,31 @@ public class AiTrialService {
     }
 
     /**
+     * A native-ledger POS store previewing the AI-only workspace keeps its AI
+     * access: AI-only generation is normally gated behind this entitlement, so
+     * enter the preview with an active trial. Re-entering after it expires
+     * starts a fresh preview trial. This never changes workspace_mode or any
+     * ledger data.
+     */
+    public void ensureNativePreviewTrial(long outletId, long vendorId, Instant now) {
+        jdbc.update("""
+                INSERT INTO outlet_ai_entitlement
+                    (outlet_id, vendor_id, status, trial_started_at, trial_ends_at, trial_deadline_at, updated_at)
+                VALUES (?, ?, 'TRIAL', ?, ?, ?, ?)
+                ON CONFLICT (outlet_id) DO UPDATE
+                   SET status = 'TRIAL',
+                       trial_started_at = EXCLUDED.trial_started_at,
+                       trial_ends_at = EXCLUDED.trial_ends_at,
+                       trial_deadline_at = EXCLUDED.trial_deadline_at,
+                       updated_at = EXCLUDED.updated_at
+                 WHERE outlet_ai_entitlement.status <> 'TRIAL'
+                    OR outlet_ai_entitlement.trial_ends_at IS NULL
+                    OR outlet_ai_entitlement.trial_ends_at <= EXCLUDED.trial_started_at
+                """, outletId, vendorId, ts(now), ts(now.plus(TRIAL_DAYS, ChronoUnit.DAYS)),
+                ts(now.plus(REGISTRATION_DEADLINE_DAYS, ChronoUnit.DAYS)), ts(now));
+    }
+
+    /**
      * Starts the trial only when the outlet is AI-only and a real source has
      * reached READY. Once started, later data degradation never resets it.
      */

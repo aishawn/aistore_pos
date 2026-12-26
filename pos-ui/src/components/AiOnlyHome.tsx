@@ -55,6 +55,7 @@ export function AiOnlyHome() {
   const { user, hasPermission } = useAuth();
   const [trial, setTrial] = useState<TrialState | null>(null);
   const [guidance, setGuidance] = useState<MigrationGuidance | null>(null);
+  const [nativePreview, setNativePreview] = useState(false);
   const canManageStore = Boolean(user?.isAdmin || hasPermission("settings.store"));
   const trialActive = trial?.status === "TRIAL";
   const previewActive = trial?.previewActive === true;
@@ -63,11 +64,12 @@ export function AiOnlyHome() {
     let active = true;
     let timer: number | undefined;
     const load = () => {
-      void api.get<{ trial?: TrialState | null }>("/api/workspace/state")
+      void api.get<{ trial?: TrialState | null; aiOnlyPreview?: boolean }>("/api/workspace/state")
         .then((state) => {
           if (!active) return;
           const nextTrial = state.trial ?? null;
           setTrial(nextTrial);
+          setNativePreview(state.aiOnlyPreview === true);
           if (nextTrial?.status === "TRIAL") {
             if (timer) window.clearInterval(timer);
             timer = undefined;
@@ -83,13 +85,13 @@ export function AiOnlyHome() {
     };
   }, []);
   useEffect(() => {
-    if (!canManageStore || trial?.status !== "TRIAL") return;
+    if (!canManageStore || nativePreview || trial?.status !== "TRIAL") return;
     let active = true;
     void api.get<MigrationGuidance>("/api/pos-activation/guidance")
       .then((next) => { if (active) setGuidance(next); })
       .catch(() => { if (active) setGuidance(null); });
     return () => { active = false; };
-  }, [canManageStore, trial?.status]);
+  }, [canManageStore, nativePreview, trial?.status]);
   return (
     <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--brand-canvas)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-6xl">
@@ -98,13 +100,17 @@ export function AiOnlyHome() {
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-[12px] font-semibold uppercase tracking-[.13em] text-[var(--oh-primary)]">AI Today</p>
               <span className="rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--oh-text-secondary)]">
-                AI-only workspace
+                {nativePreview ? "AI-only preview" : "AI-only workspace"}
               </span>
             </div>
             <h1 className="oh-type-title mt-2">{firstName ? `Welcome back, ${firstName}` : "Welcome to your AI workspace"}</h1>
             <p className="mt-2 max-w-2xl text-[15px] leading-6 text-[var(--oh-muted)]">
-              Here is what changed and what deserves a closer look. Orithos reads the products, stock and sales you
-              authorise from your existing POS, then explains what the data shows. <span className="font-medium text-[var(--oh-text-secondary)]">Nothing here writes back to that POS.</span>
+              {nativePreview ? (
+                <>This is a read-only preview of the AI-only workspace using this outlet&apos;s Orithos data. Checkout stays in Orithos POS and you can switch back at any time. <span className="font-medium text-[var(--oh-text-secondary)]">Nothing here writes to the ledger.</span></>
+              ) : (
+                <>Here is what changed and what deserves a closer look. Orithos reads the products, stock and sales you
+                authorise from your existing POS, then explains what the data shows. <span className="font-medium text-[var(--oh-text-secondary)]">Nothing here writes back to that POS.</span></>
+              )}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -125,7 +131,12 @@ export function AiOnlyHome() {
           </div>
         </header>
 
-        {trial ? (
+        {nativePreview ? (
+          <p className="mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
+            <span className="font-semibold text-[var(--oh-text)]">AI-only preview</span>
+            <span>Read-only view of this outlet&apos;s Orithos data. Checkout stays in Orithos POS; switch back from Settings → Workspace &amp; checkout at any time.</span>
+          </p>
+        ) : trial ? (
           <p className="mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
             {trial.status === "TRIAL" ? (
               <>
@@ -208,7 +219,7 @@ export function AiOnlyHome() {
               <p className="text-[12px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Go deeper</p>
               <h2 id="ai-areas" className="mt-1 text-base font-semibold">Explore your AI workspace</h2>
             </div>
-            {trialActive ? <span className="hidden text-[12px] text-[var(--oh-muted)] sm:inline">Review the advice before acting in your own POS.</span> : null}
+            {trialActive ? <span className="hidden text-[12px] text-[var(--oh-muted)] sm:inline">{nativePreview ? "Read-only preview over your Orithos data." : "Review the advice before acting in your own POS."}</span> : null}
           </div>
           <div className="mt-3 grid gap-3 md:grid-cols-3">
             {ADVICE_LINKS.map((item) => {
@@ -233,7 +244,7 @@ export function AiOnlyHome() {
           </div>
         </section> : null}
 
-        {canManageStore && guidance?.eligible && trialActive ? (
+        {canManageStore && !nativePreview && guidance?.eligible && trialActive ? (
           <section
             aria-labelledby="migration-guidance-title"
             className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5"
@@ -282,19 +293,28 @@ export function AiOnlyHome() {
         <section className="mt-6 flex gap-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4" aria-label="Read-only boundary">
           <ShieldCheck size={20} className="mt-0.5 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
           <div className="text-sm text-[var(--oh-text-secondary)]">
-            <p className="font-semibold text-[var(--oh-text)]">Your current POS stays the register.</p>
-            <p className="mt-1">
-              Checkout, refunds, stock adjustments and price changes are not available in this workspace. Make those changes in
-              your existing POS. If you later choose to move checkout to Orithos, you can do it from this same store without
-              creating a new account.
-            </p>
+            <p className="font-semibold text-[var(--oh-text)]">{nativePreview ? "Checkout stays in Orithos POS." : "Your current POS stays the register."}</p>
+            {nativePreview ? (
+              <p className="mt-1">
+                Checkout, refunds, stock adjustments and price changes are disabled in this preview. Your Orithos ledger is
+                unchanged — switch back to Orithos POS from Settings → Workspace &amp; checkout whenever you like.
+              </p>
+            ) : (
+              <p className="mt-1">
+                Checkout, refunds, stock adjustments and price changes are not available in this workspace. Make those changes in
+                your existing POS. If you later choose to move checkout to Orithos, you can do it from this same store without
+                creating a new account.
+              </p>
+            )}
           </div>
         </section>
 
         {trialActive ? (
           <p className="mt-4 flex items-start gap-2 text-[12.5px] leading-5 text-[var(--oh-muted)]">
             <Sparkles size={15} className="mt-0.5 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-            Orithos gives you decision support from the data your current POS shares. Changing a product, price or stock level still happens in that POS.
+            {nativePreview
+              ? "Orithos gives you decision support from this outlet's own data. Nothing in this preview writes to the ledger."
+              : "Orithos gives you decision support from the data your current POS shares. Changing a product, price or stock level still happens in that POS."}
           </p>
         ) : null}
       </div>

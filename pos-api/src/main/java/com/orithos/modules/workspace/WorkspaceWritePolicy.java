@@ -39,6 +39,7 @@ public final class WorkspaceWritePolicy {
             "/api/integrations/connectors",      // read-only POS ingestion + mapping
             "/api/integrations/shopfront-ai",    // reused Shopfront crawler sign-in + read-only sync
             "/api/pos-activation",                // explicit, preview-first cutover to the native ledger
+            "/api/workspace/ai-only-preview",    // reversible preview over the native ledger; never a ledger write
             "/api/ai/assistant",                 // read-only assistant turn (writes chat history)
             "/api/ai/decisions",                 // accept / dismiss feedback only
             "/api/ai/manager/daily-brief",       // manager brief + feedback

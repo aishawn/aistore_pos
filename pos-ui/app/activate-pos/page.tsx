@@ -49,6 +49,18 @@ export default function ActivatePosPage() {
   const [scheduleFor, setScheduleFor] = useState("");
   const [latest, setLatest] = useState<Activation | null>(null);
   const [guidance, setGuidance] = useState<MigrationGuidance | null>(null);
+  const [workspaceState, setWorkspaceState] = useState<{ aiOnlyPreview?: boolean } | null>(null);
+  const [workspaceStateReady, setWorkspaceStateReady] = useState(false);
+
+  useEffect(() => {
+    if (!ready || !user) return;
+    let active = true;
+    void api.get<{ aiOnlyPreview?: boolean }>("/api/workspace/state")
+      .then((value) => { if (active) setWorkspaceState(value); })
+      .catch(() => { if (active) setWorkspaceState(null); })
+      .finally(() => { if (active) setWorkspaceStateReady(true); });
+    return () => { active = false; };
+  }, [ready, user]);
 
   useEffect(() => {
     if (!ready || !user) return;
@@ -108,6 +120,30 @@ export default function ActivatePosPage() {
           ) : null}
           {error ? <p role="alert" className="mt-3 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{error}</p> : null}
           <Link href="/dashboard" className="mt-4 inline-flex text-sm font-semibold text-[var(--oh-primary)] underline">Go to dashboard</Link>
+        </div>
+      </main>
+    );
+  }
+  if (!workspaceStateReady) {
+    return <p role="status" className="p-6 text-sm text-[var(--oh-muted)]">Loading…</p>;
+  }
+  if (workspaceState?.aiOnlyPreview) {
+    return (
+      <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] p-6">
+        <div className="mx-auto max-w-3xl rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+          <h1 className="text-xl font-semibold">AI-only preview is on</h1>
+          <p className="mt-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
+            This outlet is previewing the read-only AI-only workspace over its Orithos ledger. Checkout is still
+            handled by Orithos POS; switching back resumes it immediately on the same ledger.
+          </p>
+          {user?.isAdmin ? (
+            <Link href="/settings/workspace" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline">
+              Go to Workspace &amp; checkout
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          ) : (
+            <p className="mt-3 text-sm text-[var(--oh-muted)]">Only a store administrator can switch back to Orithos POS.</p>
+          )}
         </div>
       </main>
     );
