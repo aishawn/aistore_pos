@@ -125,6 +125,30 @@ public class NativeAiReportQueryService {
                 row.put("reportDataStatus", health.missingInventoryRows() > 0 ? "incomplete" : "available");
                 return Result.ok(List.of(row), health.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
+            if ("report_purchase_summary".equals(intent)) {
+                Map<String, Object> report = reportQueryService.nativePurchaseReport(
+                        tenant.vendorId(), tenant.requireOutletId(), window.from().toLocalDate(),
+                        window.toExclusive().minusNanos(1).toLocalDate(), "supplier");
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> sourceRows = report.get("rows") instanceof List<?> list
+                        ? (List<Map<String, Object>>) list : List.of();
+                @SuppressWarnings("unchecked")
+                Map<String, Object> totals = report.get("totals") instanceof Map<?, ?> map
+                        ? (Map<String, Object>) map : Map.of();
+                List<Map<String, Object>> rows = new ArrayList<>();
+                for (Map<String, Object> source : sourceRows) {
+                    Map<String, Object> row = new LinkedHashMap<>(source);
+                    row.put("purchaseTotalCost", totals.get("totalCost"));
+                    row.put("purchaseTotalOrders", totals.get("orderCount"));
+                    row.put("feesAvailable", report.get("feesAvailable"));
+                    row.put("freightAvailable", report.get("freightAvailable"));
+                    row.put("supplierCount", sourceRows.size());
+                    rows.add(row);
+                }
+                java.time.Instant asOf = reportQueryService.purchaseDataAsOf(tenant.requireOutletId());
+                return Result.ok(rows, asOf == null ? null : asOf.toString(),
+                        AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
             if ("report_sales_adjustments".equals(intent)) {
                 Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
                         tenant.requireOutletId(), window.from().toLocalDate(),

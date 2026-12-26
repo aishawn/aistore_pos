@@ -146,6 +146,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_inventory_health" -> chinese
                         ? "当前没有可用于库存健康汇总的活跃跟踪库存商品。"
                         : "No active tracked products were available for an inventory health summary.";
+                case "report_purchase_summary" -> chinese
+                        ? "所选期间没有已收货或部分收货的原生采购订单。这不代表没有下过采购单或没有现金支出；未收或未同步映射的订单不在此汇总内。"
+                        : "No received or partially received native purchase orders were found for that period. This does not mean no purchase orders or cash payments existed; open or unmapped orders are not included.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -180,6 +183,7 @@ public class ReportRespondNode implements NodeAction {
             case "report_payment_mix" -> formatPaymentMix(rows, from, to, chinese);
             case "report_register_closures" -> formatRegisterClosures(rows, from, to, chinese);
             case "report_inventory_health" -> formatInventoryHealth(rows.get(0), chinese);
+            case "report_purchase_summary" -> formatPurchaseSummary(rows, from, to, chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -329,6 +333,46 @@ public class ReportRespondNode implements NodeAction {
                     : "all tracked products have an inventory record.")
                 + " Negative stock is a data anomaly. A recorded zero does not by itself mean replenish or discontinue. "
                 + "This summary excludes inventory value, purchase-in-transit and replenishment advice. Source: current Orithos POS stock snapshot.";
+    }
+
+    private String formatPurchaseSummary(List<Map<String, Object>> rows, String from, String to, boolean chinese) {
+        BigDecimal totalCost = ReportQueryService.toDecimal(rows.get(0).get("purchaseTotalCost"));
+        long totalOrders = ReportQueryService.toDecimal(rows.get(0).get("purchaseTotalOrders")).longValue();
+        int suppliers = (int) ReportQueryService.toDecimal(rows.get(0).get("supplierCount")).longValue();
+        boolean feesAvailable = Boolean.TRUE.equals(rows.get(0).get("feesAvailable"));
+        boolean freightAvailable = Boolean.TRUE.equals(rows.get(0).get("freightAvailable"));
+        List<Map<String, Object>> sorted = new java.util.ArrayList<>(rows);
+        sorted.sort((left, right) -> ReportQueryService.toDecimal(right.get("totalCost"))
+                .compareTo(ReportQueryService.toDecimal(left.get("totalCost"))));
+        StringBuilder answer = new StringBuilder(chinese
+                ? rangeText(from, to, true) + "已收货采购订单成本（仅原生账本，按订单日期）：共 " + totalOrders
+                    + " 张、涉及 " + suppliers + " 个供应商，记录成本合计 AUD " + money(totalCost) + "。"
+                : "Received purchase-order cost for " + rangeText(from, to) + " (native ledger, by order date): "
+                    + totalOrders + " order(s) across " + suppliers + " supplier(s), recorded cost total AUD "
+                    + money(totalCost) + ".");
+        int n = Math.min(5, sorted.size());
+        if (n > 0) {
+            answer.append(chinese ? "\n按供应商（最多 5 个）：" : "\nBy supplier (up to 5):");
+            for (int i = 0; i < n; i++) {
+                Map<String, Object> row = sorted.get(i);
+                String name = row.get("name") == null ? "Unknown supplier" : String.valueOf(row.get("name"));
+                long orders = ReportQueryService.toDecimal(row.get("orderCount")).longValue();
+                answer.append("\n").append(i + 1).append(". ").append(name).append(chinese ? "：AUD " : ": AUD ")
+                        .append(money(ReportQueryService.toDecimal(row.get("totalCost"))))
+                        .append(chinese ? "，" + orders + " 张订单" : ", " + orders + " order(s)");
+            }
+        }
+        answer.append(chinese
+                ? "\n口径：仅含原生账本中已收货/部分收货的 ORDER，按订单日期；记录成本为采购单记录值，不另加减费用或税。"
+                    + (feesAvailable ? "" : "费用字段未完整记录。")
+                    + (freightAvailable ? "" : "运费字段未完整记录。")
+                    + "这不是现金付款、应付账款、未收/在途订单或 Shopfront 全量采购支出，也不用于重算商品成本。"
+                    + "数据来源：Orithos POS 原生采购账本。"
+                : "\nBasis: native-ledger ORDER rows in RECEIVED or PARTIALLY_RECEIVED status, by order date; recorded cost is the order's recorded value with no extra fee or tax adjustment. "
+                    + (feesAvailable ? "" : "Fee fields are not complete. ")
+                    + (freightAvailable ? "" : "Freight fields are not complete. ")
+                    + "This is not cash paid, accounts payable, open/in-transit orders or the full Shopfront purchase spend, and is not used to recalculate product cost. Source: native Orithos purchase ledger.");
+        return answer.toString();
     }
 
     private String formatStockSummary(Map<String, Object> row, boolean chinese) {

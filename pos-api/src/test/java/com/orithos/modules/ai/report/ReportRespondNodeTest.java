@@ -1083,6 +1083,30 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("不含库存金额"));
     }
 
+    @Test
+    void purchaseSummaryUsesNativeReceivedOrdersAndDisclosesWhatItIsNot() {
+        OverAllState state = state("", List.of(
+                Map.of("name", "Supplier B", "orderCount", 2, "totalCost", BigDecimal.valueOf(200),
+                        "purchaseTotalCost", BigDecimal.valueOf(500), "purchaseTotalOrders", 5,
+                        "supplierCount", 2, "feesAvailable", false, "freightAvailable", true),
+                Map.of("name", "Supplier A", "orderCount", 3, "totalCost", BigDecimal.valueOf(300),
+                        "purchaseTotalCost", BigDecimal.valueOf(500), "purchaseTotalOrders", 5,
+                        "supplierCount", 2, "feesAvailable", false, "freightAvailable", true)),
+                "2026-12-18", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_purchase_summary"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("上周哪个供应商采购金额最多？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("已收货采购订单成本（仅原生账本，按订单日期）"));
+        assertTrue(answer.contains("共 5 张、涉及 2 个供应商，记录成本合计 AUD 500.00"));
+        assertTrue(answer.contains("1. Supplier A：AUD 300.00，3 张订单"));
+        assertTrue(answer.contains("2. Supplier B：AUD 200.00，2 张订单"));
+        assertTrue(answer.contains("费用字段未完整记录"));
+        assertTrue(answer.contains("不是现金付款、应付账款、未收/在途订单"));
+        assertTrue(answer.contains("不用于重算商品成本"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

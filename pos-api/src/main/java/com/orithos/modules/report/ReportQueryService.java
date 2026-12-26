@@ -897,6 +897,14 @@ public class ReportQueryService {
         return value == null ? null : value.toInstant();
     }
 
+    /** Last receipt/order activity used when a purchase period has no matching rows. */
+    public Instant purchaseDataAsOf(long outletId) {
+        Timestamp value = jdbc.queryForObject(
+                "SELECT MAX(COALESCE(received_at, sent_at, created_at)) FROM purchase_order "
+                        + "WHERE outlet_id = ? AND type = 'ORDER'", Timestamp.class, outletId);
+        return value == null ? null : value.toInstant();
+    }
+
     public ZoneId zoneForVendor(Long vendorId) {
         if (vendorId == null || businessTimezone == null) return AustraliaTime.ZONE;
         ZoneId timezone = businessTimezone.zoneForVendor(vendorId);

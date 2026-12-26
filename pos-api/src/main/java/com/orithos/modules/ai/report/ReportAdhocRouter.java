@@ -157,6 +157,13 @@ public final class ReportAdhocRouter {
                     + "|零库存.{0,12}(?:多少|几个|哪些)|inventory\\s+health|stock\\s+health|stock\\s+status\\s+breakdown"
                     + "|how\\s+many.{0,20}(?:zero[- ]stock|out[- ]of[- ]stock)|(?:zero[- ]stock|out[- ]of[- ]stock).{0,20}(?:how\\s+many|count)).*"
     );
+    private static final Pattern PURCHASE_SUMMARY = Pattern.compile(
+            "(?is).*(?:采购|进货|采购单|purchases?|purchase\\s+orders?|procurement).*(?:多少|金额|成本|花了|合计|汇总|排行|排名|最多|供应商|记录|spend|spent|cost|total|how\\s+much|ranking|top|report|summary|history).*"
+                    + "|.*(?:多少|金额|成本|花了|合计|汇总|排行|排名|最多|spend|spent|cost|total|how\\s+much|ranking|top|history).*(?:采购|进货|采购单|purchases?|purchase\\s+orders?|procurement).*"
+    );
+    private static final Pattern UNSUPPORTED_PURCHASE_SCOPE = Pattern.compile(
+            "(?is).*(?:未收(?:货|到)?|待收|在途|还没(?:有)?收到|没收到|未到货|open\\s+(?:purchase\\s+)?orders?|outstanding\\s+(?:purchase\\s+)?orders?|pending\\s+(?:purchase\\s+)?orders?|not\\s+(?:yet\\s+)?received|采购退货|采购退款|return[^a-z]?credit).*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -261,6 +268,11 @@ public final class ReportAdhocRouter {
                 || REGISTER_CLOSURES.matcher(q).matches() || INVENTORY_HEALTH.matcher(q).matches()) {
             return false;
         }
+        if (PURCHASE_SUMMARY.matcher(q).matches()) {
+            // Open/unreceived orders, returns and credits are not the recorded
+            // received-order cost summary; keep them on the explicit unsupported path.
+            return UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches();
+        }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
                 && !isRawSqlStatement(question)
                 && !containsSqlMutation(question)) {
@@ -349,6 +361,12 @@ public final class ReportAdhocRouter {
             return intent;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        if (PURCHASE_SUMMARY.matcher(q).matches() && canOverride(intent)
+                && !UNSUPPORTED_PURCHASE_SCOPE.matcher(q).matches()
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)
+                && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {
+            return "report_purchase_summary";
+        }
         if (INVENTORY_HEALTH.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
             return "report_inventory_health";

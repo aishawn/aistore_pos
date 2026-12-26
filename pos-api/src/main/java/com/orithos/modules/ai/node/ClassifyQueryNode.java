@@ -598,6 +598,7 @@ public class ClassifyQueryNode implements NodeAction {
                 || "report_payment_mix".equals(reportIntent)
                 || "report_register_closures".equals(reportIntent)
                 || "report_inventory_health".equals(reportIntent)
+                || "report_purchase_summary".equals(reportIntent)
                 || "report_dead_stock".equals(reportIntent)) {
             log.info("Report fast-path intent={} (skipped classify LLM)", reportIntent);
             String summary = switch (reportIntent) {
@@ -619,6 +620,8 @@ public class ClassifyQueryNode implements NodeAction {
                         ? "正在查询关班现金对账。" : "Checking register close reconciliation.";
                 case "report_inventory_health" -> isChinese(question)
                         ? "正在查询库存健康概况。" : "Checking the inventory health summary.";
+                case "report_purchase_summary" -> isChinese(question)
+                        ? "正在查询采购订单成本汇总。" : "Checking the purchase order cost summary.";
                 case "report_dead_stock" -> isChinese(question) ? "正在查询滞销商品。" : "Opening the dead-stock report.";
                 default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
             };
@@ -753,7 +756,8 @@ public class ClassifyQueryNode implements NodeAction {
             slots = new HashMap<>(slots);
             slots.keySet().removeAll(List.of("route", "view", "panel", "action", "entity", "op"));
         }
-        if (Set.of("report_sales_adjustments", "report_payment_mix", "report_register_closures").contains(intent)
+        if (Set.of("report_sales_adjustments", "report_payment_mix", "report_register_closures",
+                "report_purchase_summary").contains(intent)
                 && !QueryAgentPlanValidator.mentionsPeriod(question, slots)) {
             // The planner may return NOT_APPLICABLE, leaving the legacy semantic
             // classification as the visible route. These new period reports

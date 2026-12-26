@@ -198,7 +198,12 @@ public class CapabilityRegistry {
                         "report_inventory_health", "库存健康概况",
                         "当前活跃且跟踪库存的商品：正库存、负库存、有记录为零库存、缺库存记录的 SKU 数及正负库存件数；缺行不当零。",
                         "不是补货建议、库存金额、滞销、库存最多排行、在途库存或实时盘存差异。",
-                        Set.of(), Set.of(), null, true, false)
+                        Set.of(), Set.of(), null, true, false),
+                new CapabilityDefinition(
+                        "report_purchase_summary", "采购订单成本汇总",
+                        "按期间和供应商汇总已收货/部分收货原生采购单的记录成本与订单数，按订单日期。",
+                        "不是付款/现金流、未收订单、Shopfront全量采购支出、应付账款或商品成本重算。",
+                        Set.of("from", "to"), Set.of(), null, true, true)
         );
     }
 }

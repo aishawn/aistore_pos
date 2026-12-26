@@ -713,3 +713,29 @@ prove that the drawer balanced.
 
 Verification for this slice: **328 suites / 2011 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P2 fourth slice — native received purchase-order cost summary (2026-12-26)
+
+- Added `report_purchase_summary`, backed by the existing native
+  `ReportQueryService.nativePurchaseReport(..., groupBy="supplier")` read rather
+  than the Shopfront proxy report. It returns recorded order cost and order
+  count by supplier, total across suppliers, fee/freight availability flags,
+  and the purchase-activity timestamp.
+- Scope is explicit: native ledger `type=ORDER`, status `RECEIVED` or
+  `PARTIALLY_RECEIVED`, by order date. It is not cash paid, accounts payable,
+  open/unreceived orders, the full Shopfront purchase report, or a
+  recalculation of product cost. Missing fee/freight fields are disclosed and
+  never estimated.
+- Open/unreceived-order wording (未收/待收/在途/open/pending) and replenishment
+  spending are deliberately not routed to this capability. For the router,
+  “purchase history/spend” phrasings now go to the native summary, while
+  replenishment and unreceived-order questions stay on the explicit
+  unsupported/adhoc boundary. Existing “pay supplier/invoice” questions also
+  remain unsupported because this ledger report is not cash settlement.
+- The existing native purchase report already has its own SQL tests. This
+  slice adds renderer coverage for totals, supplier ordering, fee/freight
+  disclosures and boundaries, plus router tests for supported phrases and
+  deliberate exclusions.
+
+Verification for this slice: **328 suites / 2012 tests / 0 failures / 0 errors /
+4 skipped**.

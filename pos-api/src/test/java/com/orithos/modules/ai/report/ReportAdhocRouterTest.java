@@ -156,10 +156,16 @@ class ReportAdhocRouterTest {
         for (String question : new String[]{
                 "How much did we spend on purchases last month?",
                 "What was our purchase history last week?",
-                "What did we spend on replenishment last week?",
                 "上个月采购花了多少钱",
-                "上周采购记录是什么",
-                "本月补货花了多少钱"
+                "上周采购记录是什么"
+        }) {
+            assertFalse(ReportAdhocRouter.shouldUseNl2Sql(question), question);
+            assertEquals("report_purchase_summary", ReportAdhocRouter.maybeOverride(question, "navigate"), question);
+        }
+        for (String question : new String[]{
+                "What did we spend on replenishment last week?",
+                "本月补货花了多少钱",
+                "昨天未收货采购金额是多少？"
         }) {
             assertTrue(ReportAdhocRouter.shouldUseNl2Sql(question), question);
             assertEquals("report_adhoc", ReportAdhocRouter.maybeOverride(question, "navigate"), question);
@@ -266,6 +272,14 @@ class ReportAdhocRouterTest {
         assertEquals("report_inventory_health",
                 ReportAdhocRouter.maybeOverride("How many products have zero stock?", "unknown"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("现在库存健康怎么样？"));
+        assertEquals("report_purchase_summary",
+                ReportAdhocRouter.maybeOverride("昨天采购花了多少钱？", "unknown"));
+        assertEquals("report_purchase_summary",
+                ReportAdhocRouter.maybeOverride("上周哪个供应商采购金额最多？", "unknown"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天采购花了多少钱？"));
+        assertNull(ReportAdhocRouter.maybeOverride("采购花了多少钱？", null));
+        assertFalse("report_purchase_summary".equals(
+                ReportAdhocRouter.maybeOverride("昨天还有哪些采购单没收到货？", "unknown")));
         assertNull(ReportAdhocRouter.maybeOverride("退款多少？", null));
         assertNull(ReportAdhocRouter.maybeOverride("按支付方式看营业额", null));
     }

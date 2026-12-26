@@ -311,6 +311,7 @@ public class NativeReportQueryNode implements NodeAction {
             Instant watermark = switch (intent) {
                 case "report_stock", "report_stock_value", "report_inventory_health" ->
                         reportQueryService.inventoryDataAsOf(outletId);
+                case "report_purchase_summary" -> reportQueryService.purchaseDataAsOf(outletId);
                 case "report_dead_stock" -> null;
                 default -> reportQueryService.ledgerDataAsOf(outletId);
             };
