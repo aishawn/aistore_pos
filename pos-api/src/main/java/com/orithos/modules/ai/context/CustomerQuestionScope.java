@@ -83,7 +83,11 @@ public final class CustomerQuestionScope {
     private static final Pattern TOTAL_CUSTOMER_COUNT = Pattern.compile(
             "(?is)^\\s*(?:总共有|一共有|店里总共有)?\\s*多少(?:个|位)?(?:客户|顾客|会员)(?:呢|啊)?[?？!！。]*\\s*$"
                     + "|^\\s*how\\s+many\\s+(?:customers?|clients?)\\s+(?:do\\s+we\\s+have|are\\s+there|in\\s+total|altogether)"
-                    + "[?？!！.。]*\\s*$");
+                    + "[?？!！.。]*\\s*$"
+                    + "|^\\s*(?:请问|现在|目前|本店|店里|我们|你们)?\\s*(?:客户|顾客|会员|买家|用户)(?:的)?(?:总数|数量|总数量)(?:是多少|有多少|呢)?[?？!！.。]*\\s*$"
+                    + "|^\\s*(?:客户|顾客|会员|买家|用户)(?:总共有|一共有|共有|合计有|总计有|有)?(?:多少|几)(?:个|位|名)?[?？!！.。]*\\s*$"
+                    + "|^\\s*(?:what(?:'s|\\s+is)|tell\\s+me)\\s+(?:the\\s+)?(?:total\\s+)?(?:customer|client|member)\\s+(?:count|number|total)(?:\\s+is)?[?？!！.。]*\\s*$"
+                    + "|^\\s*(?:the\\s+)?total\\s+(?:number\\s+of\\s+)?(?:customers?|clients?|members?)[?？!！.。]*\\s*$");
     /**
      * Who the question is about.  This is intentionally wider than the
      * analytics-subject pattern: for a contact-detail request, the field is the

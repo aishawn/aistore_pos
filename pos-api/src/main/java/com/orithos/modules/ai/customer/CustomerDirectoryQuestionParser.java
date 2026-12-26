@@ -91,6 +91,12 @@ public final class CustomerDirectoryQuestionParser {
             "^(?:请问|现在|目前|本店|店里|我们|你们)?(?:总共有|一共有|共有|合计有|总计有|有)?\\s*(?:多少|几)\\s*(?:位|个|名)?\\s*(?:客户|顾客|用户|会员|买家)");
     private static final Pattern COUNT_PREFIX_EN = Pattern.compile(
             "(?i)^(?:please\\s+)?(?:how many|number of)\\s+(?:customers?|clients?|users?|members?|buyers?|shoppers?)\\s*");
+    private static final Pattern TOTAL_COUNT_ZH = Pattern.compile(
+            "(?i)^(?:请问|现在|目前|本店|店里|我们|你们)?\\s*(?:客户|顾客|用户|会员|买家|客人)(?:的)?(?:总数|数量|总数量)(?:是多少|有多少|呢)?$"
+                    + "|^(?:请问|现在|目前|本店|店里|我们|你们)?\\s*(?:客户|顾客|用户|会员|买家|客人)(?:总共有|一共有|共有|合计有|总计有|有)?(?:多少|几)(?:个|位|名)?$");
+    private static final Pattern TOTAL_COUNT_EN = Pattern.compile(
+            "(?i)^(?:what(?:'s|\\s+is)|tell\\s+me)?\\s*(?:the\\s+)?(?:total\\s+)?(?:customer|client|member)\\s+(?:count|number|total)(?:\\s+is)?$"
+                    + "|^(?:the\\s+)?total\\s+(?:number\\s+of\\s+)?(?:customers?|clients?|members?)$");
     private static final String PRESENCE_TERM = "(?:手机号码|手机号|手机|电话号码|电话|邮箱地址|邮箱|电子邮箱|地址|住址|联系方式|传真|网站|"
             + "e-?mail(?:\\s+address(?:es)?)?|phone(?:\\s+numbers?)?|mobile(?:\\s+numbers?)?|telephone|address(?:es)?|"
             + "contact\\s+(?:details?|info(?:rmation)?)|fax|website)";
@@ -294,6 +300,9 @@ public final class CustomerDirectoryQuestionParser {
 
     private static boolean isCountOnly(String q, String lower) {
         String withoutPunctuation = q.replaceAll("[\\s?？!！。.]+$", "");
+        if (TOTAL_COUNT_ZH.matcher(withoutPunctuation.trim()).matches()) return true;
+        String lowerWithoutPunctuation = lower.replaceAll("[\\s?？!！。.]+$", "").trim();
+        if (TOTAL_COUNT_EN.matcher(lowerWithoutPunctuation).matches()) return true;
         String zhRest = withoutPunctuation;
         if (COUNT_PREFIX_ZH.matcher(zhRest).find()) {
             String remainder = COUNT_PREFIX_ZH.matcher(zhRest).replaceFirst("").trim();

@@ -102,6 +102,12 @@ class CustomerDirectoryQuestionParserTest {
         CustomerDirectoryQuestion total = parse("总共有多少客户？");
         assertTrue(total.countOnly());
         assertTrue(total.fields().isEmpty());
+        for (String question : new String[]{"客户总数是多少？", "客户有多少个？", "What is the total customer count?",
+                "Total number of customers"}) {
+            CustomerDirectoryQuestion wording = parse(question);
+            assertTrue(wording.countOnly(), question);
+            assertTrue(wording.fields().isEmpty(), question);
+        }
 
         CustomerDirectoryQuestion emailCount = parse("有多少客户有邮箱？");
         assertTrue(emailCount.countOnly());
