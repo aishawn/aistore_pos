@@ -93,8 +93,8 @@ public class CapabilityDirectoryService {
             }
         }
         out.append(chinese
-                ? "\n\n目前会明确拒绝而不是猜数的范围：促销效果/生效状态、礼品卡余额或销售、积分余额/总账、SKU 级预测、未收货采购、供应商付款、不同单位的直接比较。"
-                : "\n\nExplicitly unavailable rather than guessed: promotion attribution/active status, gift-card balances or sales, loyalty points balances/ledger, SKU-level forecasts, unreceived purchase orders, supplier payments, and direct comparison across different units.");
+                ? "\n\n目前会明确拒绝而不是猜数的范围：促销效果/生效状态、礼品卡余额或销售、积分余额/总账、员工销售排行、SKU 级预测、未收货采购、供应商付款、不同单位的直接比较。"
+                : "\n\nExplicitly unavailable rather than guessed: promotion attribution/active status, gift-card balances or sales, loyalty points balances/ledger, employee sales rankings, SKU-level forecasts, unreceived purchase orders, supplier payments, and direct comparison across different units.");
         if (allowed.isEmpty()) {
             out.append(chinese
                     ? "\n\n当前角色没有可用的报表问答权限；如有需要请联系管理员分配报表查询权限。"

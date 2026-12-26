@@ -41,6 +41,7 @@ class CapabilityDirectoryServiceTest {
         assertTrue(answer.contains("已核验竞品价格"));
         assertTrue(answer.contains("促销效果/生效状态"));
         assertTrue(answer.contains("礼品卡余额或销售"));
+        assertTrue(answer.contains("员工销售排行"));
         assertFalse(answer.contains("当前角色没有可用的报表问答权限"));
     }
 

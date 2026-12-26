@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
  * incomplete rows or turning them into a customer receivable/points balance.
  */
 public final class KnownDataGapGuard {
-    public enum Kind { GIFT_CARD, PROMOTION, LOYALTY_POINTS }
+    public enum Kind { GIFT_CARD, PROMOTION, LOYALTY_POINTS, EMPLOYEE_ATTRIBUTION }
 
     private static final Pattern GIFT_CARD = Pattern.compile(
             "(?is).*(?:礼品卡|gift\\s*cards?|giftcards?).*(?:余额|金额|多少|几张|多少张|卖出|售出|销售|未使用|未核销|充值|核销|总额|负债|balance|how\\s+many|sold|redeem|liabilit|outstanding).*"
@@ -23,6 +23,11 @@ public final class KnownDataGapGuard {
             "(?is).*(?:积分|loyalty\\s+points?|reward\\s+points?|points\\s+balance).*(?:多少|总额|合计|总数|余额|排行|排名|最多|总共|total|balance|how\\s+many|sum).*"
                     + "|.*(?:多少|总额|合计|总数|余额|排行|排名|最多|总共|total|balance|how\\s+many|sum).*(?:积分|loyalty\\s+points?|reward\\s+points?|points\\s+balance).*"
     );
+    private static final Pattern EMPLOYEE_ATTRIBUTION = Pattern.compile(
+            "(?is).*(?:员工|店员|收银员|营业员|销售员|staff|employees?|cashiers?|salespeople|sales\\s+reps?).{0,24}"
+                    + "(?:销售业绩|销售额|销量|营业额|排名|排行|最多|最高|最好|产出|绩效|卖得|业绩|sales|revenue|rank(?:ing|ed)?|best|most|top|performance).*"
+                    + "|.*(?:销售业绩|员工销售|员工绩效|staff\\s+sales|employee\\s+sales|sales\\s+by\\s+(?:staff|employee|cashier)).*"
+    );
 
     private KnownDataGapGuard() {}
 
@@ -31,6 +36,7 @@ public final class KnownDataGapGuard {
         if (GIFT_CARD.matcher(question).matches()) return Kind.GIFT_CARD;
         if (LOYALTY_POINTS.matcher(question).matches()) return Kind.LOYALTY_POINTS;
         if (PROMOTION.matcher(question).matches()) return Kind.PROMOTION;
+        if (EMPLOYEE_ATTRIBUTION.matcher(question).matches()) return Kind.EMPLOYEE_ATTRIBUTION;
         return null;
     }
 
@@ -39,6 +45,7 @@ public final class KnownDataGapGuard {
             case GIFT_CARD -> "unavailable_gift_card_ledger";
             case PROMOTION -> "unavailable_promotion_attribution";
             case LOYALTY_POINTS -> "unavailable_loyalty_points";
+            case EMPLOYEE_ATTRIBUTION -> "unavailable_employee_attribution";
         };
     }
 
@@ -53,6 +60,9 @@ public final class KnownDataGapGuard {
             case LOYALTY_POINTS -> chinese
                     ? "目前没有可审计的积分总账，结账也没有完整写入积分变动，因此不能可靠回答积分余额、总额或排行。请查看具名客户资料里已记录的积分并核对来源；我不会把积分字段合计当作积分负债。"
                     : "There is no auditable loyalty-points ledger and checkout does not record the full points movement, so I cannot reliably answer points balance, totals or rankings. Check the recorded points on a named customer profile and verify their source; I will not treat summed points as a liability.";
+            case EMPLOYEE_ATTRIBUTION -> chinese
+                    ? "目前不能可靠给出员工销售排行或逐员工业绩：Shopfront 导入的已完成销售没有员工归属（抽查 300 笔、覆盖最近到较早的记录，员工字段均为空），只有在本店 POS 登录员工完成的交易可能记录当前账号；全店账本不能把未归属销售算作某员工的零业绩或平均分配。请使用有员工登录的 POS 报表核对，未通过归属校验前不排名。"
+                    : "I cannot reliably rank staff sales or provide per-employee performance: Shopfront-imported completed sales have no employee attribution (a 300-sale sample across recent to older records had no employee field), while only in-store POS transactions by a signed-in employee may record the current account. The whole-store ledger cannot count unattributed sales as zero for an employee or split them evenly. Use a POS report where employee sign-in is recorded; I will not rank until attribution is verified.";
         };
     }
 }

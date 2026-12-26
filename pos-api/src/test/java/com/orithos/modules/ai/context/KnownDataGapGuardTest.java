@@ -30,9 +30,20 @@ class KnownDataGapGuardTest {
         assertEquals(KnownDataGapGuard.Kind.LOYALTY_POINTS,
                 KnownDataGapGuard.classify("What is the total loyalty points balance?"));
 
+        assertEquals(KnownDataGapGuard.Kind.EMPLOYEE_ATTRIBUTION,
+                KnownDataGapGuard.classify("哪个员工卖得最多？"));
+        assertEquals(KnownDataGapGuard.Kind.EMPLOYEE_ATTRIBUTION,
+                KnownDataGapGuard.classify("昨天每个员工的销售额是多少？"));
+        assertEquals(KnownDataGapGuard.Kind.EMPLOYEE_ATTRIBUTION,
+                KnownDataGapGuard.classify("员工销售排行"));
+        assertEquals(KnownDataGapGuard.Kind.EMPLOYEE_ATTRIBUTION,
+                KnownDataGapGuard.classify("Which staff member sold the most?"));
+
         assertTrue(KnownDataGapGuard.message(KnownDataGapGuard.Kind.GIFT_CARD, true).contains("完整闭环"));
         assertTrue(KnownDataGapGuard.message(KnownDataGapGuard.Kind.PROMOTION, true).contains("没有稳定的促销编号"));
         assertTrue(KnownDataGapGuard.message(KnownDataGapGuard.Kind.LOYALTY_POINTS, true).contains("没有可审计的积分总账"));
+        assertTrue(KnownDataGapGuard.message(KnownDataGapGuard.Kind.EMPLOYEE_ATTRIBUTION, true)
+                .contains("抽查 300 笔"));
     }
 
     @Test
@@ -41,5 +52,6 @@ class KnownDataGapGuardTest {
         assertNull(KnownDataGapGuard.classify("What is a promotion?"));
         assertNull(KnownDataGapGuard.classify("Where do I create a promotion?"));
         assertNull(KnownDataGapGuard.classify("今天营业额多少？"));
+        assertNull(KnownDataGapGuard.classify("怎么让员工创建采购单？"));
     }
 }
