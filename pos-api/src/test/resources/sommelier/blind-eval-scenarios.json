@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "description": "L4 sommelier blind-eval scenarios. Copy to .local/sommelier-eval/sommelier-eval-set.json and add reviewer scores (0-3) per candidate.",
+  "thresholds": {
+    "hard_filter_violations": 0,
+    "top3_hit_rate_min": 0.8,
+    "top1_zero_score_max": 0
+  },
+  "scenarios": [
+    {"id": "pairing-steak-u40", "category": "pairing", "locale": "en", "question": "Red wine for steak under $40", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "pairing-seafood-dry", "category": "pairing", "locale": "en", "question": "Dry white for seafood", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "pairing-lamb-body", "category": "pairing", "locale": "en", "question": "Which wine goes with lamb?", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "pairing-bbq-u25", "category": "pairing", "locale": "en", "question": "A wine for a BBQ under $25", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "pairing-asian-oak", "category": "pairing", "locale": "zh", "question": "适合亚洲菜、不要太重橡木味的酒", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "budget-u20-red", "category": "budget", "locale": "en", "question": "Cheap red under $20", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "budget-range-20-30", "category": "budget", "locale": "en", "question": "Red wine between $20 and $30", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "barbie-plonk-u15", "category": "natural-language", "locale": "en", "question": "Cheap plonk for a barbie under $15", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "gift-u50", "category": "occasion", "locale": "en", "question": "Gift wine around $50", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "occasion-date-night", "category": "occasion", "locale": "en", "question": "Is there a wine for a date night?", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "type-sparkling-u20", "category": "type", "locale": "en", "question": "Something sparkling under $20", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "varietal-shiraz", "category": "varietal", "locale": "en", "question": "Recommend a Shiraz", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "taste-unoaked-white", "category": "taste", "locale": "en", "question": "An unoaked white wine", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "low-tannin-red", "category": "taste", "locale": "en", "question": "Smooth red, low tannin", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "abv-low-white", "category": "abv", "locale": "en", "question": "Low alcohol white wine", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "sparkling-party", "category": "occasion", "locale": "en", "question": "Sparkling for a party", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "zh-steak", "category": "pairing", "locale": "zh", "question": "红酒配牛排", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "zh-budget-30", "category": "budget", "locale": "zh", "question": "预算30以内的红酒", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "zh-dry-white", "category": "taste", "locale": "zh", "question": "有没有不太甜的白葡萄酒", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "zh-shiraz", "category": "varietal", "locale": "zh", "question": "推荐一款西拉", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "zh-party", "category": "occasion", "locale": "zh", "question": "适合聚会的酒", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "clarify-baijiu", "category": "clarification", "locale": "zh", "question": "有白酒吗", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "clarify-whisky", "category": "clarification", "locale": "en", "question": "Do you sell whisky?", "review": [{"reviewer": "", "scores": [], "notes": ""}]},
+    {"id": "no-match-u10", "category": "budget", "locale": "en", "question": "Cheap wine under $10", "review": [{"reviewer": "", "scores": [], "notes": ""}]}
+  ]
+}

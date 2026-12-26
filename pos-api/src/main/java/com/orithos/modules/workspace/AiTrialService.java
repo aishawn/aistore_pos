@@ -13,10 +13,12 @@ import java.util.List;
 /**
  * AI trial lifecycle for AI-only stores.
  *
- * <p>The clock starts the first time an outlet has at least one source whose
- * inventory advice is genuinely READY (mapped products + imported stock +
- * imported sales with the engine's history window). It never starts on
- * signup, and expiry never changes workspace_mode or creates a POS trial.</p>
+ * <p>There are two deliberately different milestones. Once a source has a
+ * usable basic snapshot (mapped products, imported stock and imported sales),
+ * the store gets a read-only AI preview without consuming its trial. The
+ * 14-day trial clock still starts only when inventory advice is genuinely
+ * READY with the engine's full history window. Expiry never changes
+ * workspace_mode or creates a POS trial.</p>
  */
 @Service
 public class AiTrialService {
@@ -90,7 +92,7 @@ public class AiTrialService {
         maybeStartTrial(outletId, vendorId);
         EntitlementRow row = find(outletId, vendorId);
         if (row == null) {
-            return new TrialView("NOT_STARTED", null, null, null, null, false);
+            return new TrialView("NOT_STARTED", null, null, null, null, false, false, false, "NONE");
         }
         Instant now = Instant.now();
         String status = row.status();
@@ -109,8 +111,43 @@ public class AiTrialService {
             long seconds = Math.max(0, Duration.between(now, row.endsAt()).getSeconds());
             daysRemaining = (seconds + 86_399) / 86_400;
         }
-        boolean canUseAi = "TRIAL".equals(status);
-        return new TrialView(status, row.startedAt(), row.endsAt(), row.deadlineAt(), daysRemaining, canUseAi);
+        boolean basicReady = "NOT_STARTED".equals(status) && hasBasicFacts(outletId, vendorId);
+        boolean previewActive = basicReady;
+        boolean canUseAi = "TRIAL".equals(status) || previewActive;
+        String accessLevel = "TRIAL".equals(status) ? "FULL" : previewActive ? "PREVIEW" : "NONE";
+        return new TrialView(status, row.startedAt(), row.endsAt(), row.deadlineAt(), daysRemaining,
+                canUseAi, previewActive, basicReady, accessLevel);
+    }
+
+    /**
+     * A quick snapshot is enough for questions about current stock and recent
+     * sales. It does not unlock the trial clock or the deep advice gates.
+     */
+    private boolean hasBasicFacts(long outletId, long vendorId) {
+        List<Long> sourceIds = jdbc.queryForList(
+                "SELECT id FROM connector_source WHERE outlet_id = ? AND vendor_id = ? ORDER BY id DESC",
+                Long.class, outletId, vendorId);
+        for (Long sourceId : sourceIds) {
+            try {
+                if (hasBasicFacts(readiness.readiness(sourceId, vendorId, outletId))) return true;
+            } catch (RuntimeException ignored) {
+                // One incomplete source must not prevent checking the others.
+            }
+        }
+        return false;
+    }
+
+    /** Package-visible so the readiness contract can be tested without a database. */
+    static boolean hasBasicFacts(java.util.Map<String, Object> view) {
+        if (view == null) return false;
+        if (!(view.get("products") instanceof java.util.Map<?, ?> products)
+                || !(view.get("inventory") instanceof java.util.Map<?, ?> inventory)
+                || !(view.get("sales") instanceof java.util.Map<?, ?> sales)) return false;
+        return products.get("mapped") instanceof Number mapped && mapped.longValue() > 0
+                && Boolean.TRUE.equals(inventory.get("imported"))
+                && inventory.get("stockRows") instanceof Number stock && stock.longValue() > 0
+                && sales.get("importedSales") instanceof Number imported && imported.longValue() > 0
+                && sales.get("coverageDays") instanceof Number coverage && coverage.longValue() > 0;
     }
 
     private EntitlementRow find(long outletId, long vendorId) {
@@ -136,5 +173,6 @@ public class AiTrialService {
     private record EntitlementRow(String status, Instant startedAt, Instant endsAt, Instant deadlineAt) {}
 
     public record TrialView(String status, Instant trialStartedAt, Instant trialEndsAt, Instant trialDeadlineAt,
-                            Long daysRemaining, boolean canUseAi) {}
+                            Long daysRemaining, boolean canUseAi, boolean previewActive, boolean basicReady,
+                            String accessLevel) {}
 }

@@ -16,6 +16,7 @@ import com.orithos.modules.ai.report.AiReportMetricsService;
 import com.orithos.modules.ai.report.AiReportAuditService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
+import com.orithos.modules.report.OwnerFirstLookService;
 import com.orithos.security.AdminAccess;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
 
@@ -53,6 +55,7 @@ public class AiAssistantController {
     private QueryAgentMetricsService queryAgentMetricsService;
     private final AiReportAuditService auditService;
     private final AiChatHistoryService chatHistoryService;
+    private OwnerFirstLookService ownerFirstLook;
     @Value("${app.ai.enabled:false}")
     private boolean aiEnabled;
     @Value("${AI_SERVICE_BASE_URL:https://ai.orithos.com.au}")
@@ -84,12 +87,24 @@ public class AiAssistantController {
         this.queryAgentMetricsService = queryAgentMetricsService;
     }
 
+    @Autowired(required = false)
+    void setOwnerFirstLookService(OwnerFirstLookService ownerFirstLook) {
+        this.ownerFirstLook = ownerFirstLook;
+    }
+
     /** Phase A: classify intent + return UI instructions; frontend dispatches search/navigation. */
     @PostMapping("/assistant")
     public ApiResult<AssistantResponse> assistant(@Valid @RequestBody AssistantRequest request) {
         String correlationId = AiFailureDiagnostics.correlationId();
         TenantContext tenant = tenantContextFactory.fromSecurity();
         long startedAt = System.nanoTime();
+        Long outletId = tenant.requireOutletId();
+        if (ownerFirstLook != null && outletId != null) {
+            OwnerFirstLookService.WaitInfo wait = ownerFirstLook.waitFor(tenant.vendorId(), outletId);
+            if (wait.active()) {
+                return ApiResult.ok(waitingForFullHistory(request, wait, outletId));
+            }
+        }
         PosAssistantGraphService service = graphService.getIfAvailable();
         if (service == null || !AiProviderConfig.isValidBaseUrl(aiServiceBaseUrl) || aiServiceToken.isBlank()) {
             auditService.recordAssistant(tenant, "unknown", false, elapsedMs(startedAt), request.question(), null);
@@ -147,6 +162,53 @@ public class AiAssistantController {
                 result.parts(),
                 QueryAgentEvidence.from(result)
         ));
+    }
+
+    /**
+     * Preview is now a first-report experience, not a weak question-answering
+     * one. Returning a normal assistant message lets every existing chat
+     * surface show the current wait honestly. Nothing is sent to the model,
+     * audited as a successful answer or appended as a chat answer; therefore
+     * these waiting replies cannot satisfy the migration value gate.
+     */
+    private static AssistantResponse waitingForFullHistory(AssistantRequest request,
+                                                             OwnerFirstLookService.WaitInfo wait,
+                                                             long outletId) {
+        Map<String, String> slots = new LinkedHashMap<>();
+        slots.put("phase", "first_look");
+        if (wait.minutesMin() != null && wait.minutesMax() != null) {
+            slots.put("waitMinutesMin", String.valueOf(wait.minutesMin()));
+            slots.put("waitMinutesMax", String.valueOf(wait.minutesMax()));
+        }
+        if (wait.earliestReadyAt() != null) slots.put("earliestReadyAt", wait.earliestReadyAt().toString());
+        if (wait.latestReadyAt() != null) slots.put("latestReadyAt", wait.latestReadyAt().toString());
+        slots.put("salesCoverageDays", String.valueOf(wait.coverageDays()));
+        slots.put("targetCoverageDays", String.valueOf(wait.targetCoverageDays()));
+        String answer = OwnerFirstLookService.waitingMessage(
+                wait, request.responseLanguage(), request.question());
+        return new AssistantResponse(
+                request.threadId(),
+                "first_look_wait",
+                "Your first snapshot is ready. Full answers and the detailed report are still syncing.",
+                answer,
+                slots,
+                null,
+                null,
+                null,
+                List.of(),
+                List.of(),
+                "first_look_wait",
+                "first_look_wait",
+                false,
+                null,
+                "orithos_store_sync",
+                "outlet:" + outletId,
+                null,
+                null,
+                null,
+                null,
+                List.of()
+        );
     }
 
     /** Cashier-owned chat threads for the floating assistant history panel. */

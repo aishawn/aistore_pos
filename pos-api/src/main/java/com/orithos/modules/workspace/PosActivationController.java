@@ -19,11 +19,20 @@ import java.util.Map;
 @RequestMapping("/api/pos-activation")
 public class PosActivationController {
     private final PosActivationService service;
+    private final PosMigrationGuidanceService guidance;
 
     public record ScheduleRequest(String scheduledFor) {}
 
-    public PosActivationController(PosActivationService service) {
+    public PosActivationController(PosActivationService service, PosMigrationGuidanceService guidance) {
         this.service = service;
+        this.guidance = guidance;
+    }
+
+    /** Read-only value signals to place the voluntary upgrade at the right moment. */
+    @GetMapping("/guidance")
+    public ApiResult<Map<String, Object>> guidance() {
+        AdminAccess.requireAdmin();
+        return ApiResult.ok(guidance.guidance(vendorId(), outletId()));
     }
 
     @PostMapping("/preview")

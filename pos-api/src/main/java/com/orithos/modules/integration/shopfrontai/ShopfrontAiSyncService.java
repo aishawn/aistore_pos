@@ -132,6 +132,9 @@ public class ShopfrontAiSyncService {
         String kind;
         if (!row.initialSalesDone()) {
             if (row.lastFullSnapshotAt() == null) {
+                // The crawler's full inventory snapshot must target one
+                // business date. Today's sales plus current stock still make a
+                // usable basic snapshot before the 90-day history follows.
                 from = today;
                 to = today;
                 fullSnapshot = true;

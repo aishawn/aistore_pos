@@ -30,6 +30,16 @@ type Activation = {
   scheduledFor?: string | null;
 };
 
+type MigrationGuidance = {
+  eligible: boolean;
+  recommended: boolean;
+  answersReceived: number;
+  requiredAnswers: number;
+  deepDataReady: boolean;
+  coverageDays: number;
+  trialStatus: string;
+};
+
 export default function ActivatePosPage() {
   const { user, ready, hasPermission } = useAuth();
   const [activation, setActivation] = useState<Activation | null>(null);
@@ -38,6 +48,7 @@ export default function ActivatePosPage() {
   const [confirmed, setConfirmed] = useState(false);
   const [scheduleFor, setScheduleFor] = useState("");
   const [latest, setLatest] = useState<Activation | null>(null);
+  const [guidance, setGuidance] = useState<MigrationGuidance | null>(null);
 
   useEffect(() => {
     if (!ready || !user) return;
@@ -52,6 +63,14 @@ export default function ActivatePosPage() {
         }
       })
       .catch(() => { if (active) setLatest(null); });
+    return () => { active = false; };
+  }, [ready, user]);
+  useEffect(() => {
+    if (!ready || !user || user.workspaceMode !== "AI_ONLY") return;
+    let active = true;
+    void api.get<MigrationGuidance>("/api/pos-activation/guidance")
+      .then((value) => { if (active) setGuidance(value); })
+      .catch(() => { if (active) setGuidance(null); });
     return () => { active = false; };
   }, [ready, user]);
 
@@ -177,11 +196,38 @@ export default function ActivatePosPage() {
           <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Voluntary upgrade</p>
           <h1 className="oh-type-title mt-2">Use Orithos for checkout</h1>
           <p className="mt-2 text-[15px] leading-6 text-[var(--oh-muted)]">
-            Keep your current POS until you are ready. When you switch, this same store, its mapped products and its AI history
-            continue. The final complete stock snapshot becomes the opening stock for the Orithos native ledger, and the old
-            connection stops being able to write current stock.
+            This is a voluntary, outlet-by-outlet move. Keep your current POS until you confirm this preview. Only this outlet
+            changes: other outlets stay AI-only. Your mapped products and AI history continue, the final complete stock
+            snapshot becomes the opening stock, and the old connection stops being able to write current stock.
           </p>
         </header>
+
+        {guidance?.eligible ? (
+          <section aria-labelledby="guidance-title" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
+            <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Your pace</p>
+            <h2 id="guidance-title" className="mt-1.5 text-base font-semibold">
+              {guidance.recommended ? "The AI habit is working. You can review a switch." : "Keep using Orithos AI first."}
+            </h2>
+            <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
+              A good time to move checkout is after the full picture is ready and the assistant has proved useful for this store.
+              This is guidance only — you stay in control of when to preview.
+            </p>
+            <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
+              <li className="flex items-start gap-2 rounded-lg border border-[var(--oh-border)] p-3">
+                <CheckCircle2 size={17} className={guidance.trialStatus === "TRIAL" ? "mt-0.5 shrink-0 text-emerald-700" : "mt-0.5 shrink-0 text-[var(--oh-muted)]"} aria-hidden="true" />
+                <span><span className="font-semibold">Full data picture</span><br />{guidance.trialStatus === "TRIAL" ? "90-day history and advice are ready." : "Still finishing in the background."}</span>
+              </li>
+              <li className="flex items-start gap-2 rounded-lg border border-[var(--oh-border)] p-3">
+                <CheckCircle2 size={17} className={guidance.deepDataReady ? "mt-0.5 shrink-0 text-emerald-700" : "mt-0.5 shrink-0 text-[var(--oh-muted)]"} aria-hidden="true" />
+                <span><span className="font-semibold">Deep advice</span><br />{guidance.deepDataReady ? `Available with ${guidance.coverageDays} days imported.` : "Still being prepared."}</span>
+              </li>
+              <li className="flex items-start gap-2 rounded-lg border border-[var(--oh-border)] p-3">
+                <CheckCircle2 size={17} className={guidance.answersReceived >= guidance.requiredAnswers ? "mt-0.5 shrink-0 text-emerald-700" : "mt-0.5 shrink-0 text-[var(--oh-muted)]"} aria-hidden="true" />
+                <span><span className="font-semibold">Real AI value</span><br />{guidance.answersReceived} of {guidance.requiredAnswers} answers received.</span>
+              </li>
+            </ul>
+          </section>
+        ) : null}
 
         {!activation ? (
           <section className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">

@@ -19,6 +19,17 @@ public final class AiTrialAccessPolicy {
         return false;
     }
 
+    /**
+     * During preview, only the read-only assistant entry may be reached. Its
+     * controller answers with the first-look wait instead of calling the AI;
+     * deeper daily briefs and advice mutations remain fully gated.
+     */
+    public static boolean previewAllows(String method, String rawPath) {
+        if (!"POST".equalsIgnoreCase(method)) return false;
+        String path = normalize(rawPath);
+        return "/api/ai/assistant".equals(path);
+    }
+
     /** Sync/import traffic is allowed while starting a trial, but paused after expiry. */
     public static boolean isConnectorRefreshOrImport(String method, String rawPath) {
         if (!"POST".equalsIgnoreCase(method)) return false;
