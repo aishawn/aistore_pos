@@ -3,8 +3,8 @@
     "stores": {
       "sca": {
         "total": 137,
-        "passed": 136,
-        "failed": 1,
+        "passed": 135,
+        "failed": 2,
         "expectedOutcomeCounts": {
           "answered": 90,
           "not_applicable": 6,
@@ -12,9 +12,9 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:50:43.586Z",
-        "finishedAt": "2026-12-26T09:53:23.025Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:29:20.520Z",
+        "finishedAt": "2026-12-26T10:31:09.502Z"
       },
       "skr": {
         "total": 137,
@@ -27,14 +27,14 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:53:23.491Z",
-        "finishedAt": "2026-12-26T09:56:19.859Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:31:09.988Z",
+        "finishedAt": "2026-12-26T10:33:22.543Z"
       },
       "demo": {
         "total": 137,
-        "passed": 136,
-        "failed": 1,
+        "passed": 137,
+        "failed": 0,
         "expectedOutcomeCounts": {
           "answered": 90,
           "not_applicable": 6,
@@ -42,9 +42,9 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:56:20.655Z",
-        "finishedAt": "2026-12-26T09:59:24.466Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:33:23.031Z",
+        "finishedAt": "2026-12-26T10:35:37.239Z"
       }
     },
     "total": 411,
@@ -1149,15 +1149,12 @@
       "id": "qty-en-units",
       "group": "qty",
       "query": "What was our total units moved on 2026-12-24?",
-      "intent": "report_adhoc",
-      "fastPathId": "fast_intent_router",
-      "outcome": "unsupported",
-      "reportDataStatus": "unavailable",
-      "passed": false,
-      "errors": [
-        "outcome expected=answered actual=unsupported fastPath=fast_intent_router intent=report_adhoc",
-        "qty actual=0 oracle=1278"
-      ],
+      "intent": "report_qty",
+      "fastPathId": "report_qty",
+      "outcome": "answered",
+      "reportDataStatus": "available",
+      "passed": true,
+      "errors": [],
       "expectedOutcome": "answered"
     },
     {
@@ -1195,8 +1192,11 @@
       "fastPathId": "fast_intent_router",
       "outcome": "answered",
       "reportDataStatus": "available",
-      "passed": true,
-      "errors": [],
+      "passed": false,
+      "errors": [
+        "qty actual=33.0 oracle=78",
+        "wine category slot={'days': '1', 'from': '2026-12-24', 'to': '2026-12-24', 'category': '红酒'}"
+      ],
       "expectedOutcome": "answered"
     },
     {
@@ -1256,12 +1256,14 @@
       "id": "refund-no-period",
       "group": "clarify",
       "query": "退款多少？",
-      "intent": "qa",
-      "fastPathId": "query_agent_clarify",
-      "outcome": "needs_clarification",
+      "intent": "guided_action",
+      "fastPathId": "guided_action",
+      "outcome": "not_applicable",
       "reportDataStatus": "",
-      "passed": true,
-      "errors": [],
+      "passed": false,
+      "errors": [
+        "outcome expected=needs_clarification actual=not_applicable fastPath=guided_action intent=guided_action"
+      ],
       "expectedOutcome": "needs_clarification"
     },
     {
@@ -2934,7 +2936,7 @@
       "group": "qty",
       "query": "What was our total units moved on 2026-12-24?",
       "intent": "report_qty",
-      "fastPathId": "query_agent",
+      "fastPathId": "report_qty",
       "outcome": "answered",
       "reportDataStatus": "available",
       "passed": true,
@@ -4714,15 +4716,12 @@
       "id": "qty-en-units",
       "group": "qty",
       "query": "What was our total units moved on 2026-12-24?",
-      "intent": "report_adhoc",
-      "fastPathId": "fast_intent_router",
-      "outcome": "unsupported",
-      "reportDataStatus": "unavailable",
-      "passed": false,
-      "errors": [
-        "outcome expected=answered actual=unsupported fastPath=fast_intent_router intent=report_adhoc",
-        "qty actual=0 oracle=636"
-      ],
+      "intent": "report_qty",
+      "fastPathId": "report_qty",
+      "outcome": "answered",
+      "reportDataStatus": "available",
+      "passed": true,
+      "errors": [],
       "expectedOutcome": "answered"
     },
     {

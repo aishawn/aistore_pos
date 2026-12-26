@@ -9,4 +9,4 @@
 
 复放方式：真实 UI 通过 ego-browser 逐条输入；账本对照只读 PostgreSQL（`.local/query-agent-work/multistore/oracle_build.py`）和只读 API 快照（`post-api-oracle.mjs`）；评分器为 `verify_final.py`。原始证据在仓库被忽略的 `.local/query-agent-work/multistore/` 下。
 
-**结果说明：** 首轮全量 411 条中 409 条通过；2 条失败的英文 `What was our total units moved on 2026-12-24?` 都是同一确定性路由缺口（SCA/Demo），已在 `3b4915eb` 增加精确的 storewide total-units 规则与回归测试并单独复测。两个偶发的模型路由瞬态（SCA 库存概况、SKR 缺周期营业额）在重试中恢复，细节和未覆盖的正向竞品报价/关班/采购空数据边界见主报告「最终补修与剩余观察」。
+**结果说明：** 完整回归跑了三轮（每轮 411 条），每轮首过都是 409/411。不同轮次命中的是少量分类模型非确定性问题：库存概况/无周期营业额/退款缺周期等偶发误路由（立即重试恢复）；英文 `total units moved`（SCA/Demo）和中文「葡萄酒卖了多少件」被模型收窄成红酒（33 vs 应为 78）则是稳定复现的规则缺口。两者分别在 `3b4915eb`、`42b07d89` 修复；最终运行 `42b07d89` 上三店 7 个受影响问法共 21 条定向复测全通过，`qty-wine` 在 SCA 连测 3 次均为 78 件，SKR=144、Demo=17。完整三轮记录、独立 oracle 和未覆盖的正向竞品报价/关班/采购空数据边界见主报告「实际结果」「最终补修与剩余观察」。

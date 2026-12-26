@@ -1,0 +1,80 @@
+{
+  "at": "2026-12-26T10:50:37.203Z",
+  "rows": [
+    {
+      "id": "refund-no-period",
+      "n": 1,
+      "intent": "qa",
+      "fastPathId": "query_agent_clarify",
+      "outcome": "needs_clarification",
+      "dataStatus": "",
+      "slots": {},
+      "answer": "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+    },
+    {
+      "id": "refund-no-period",
+      "n": 2,
+      "intent": "qa",
+      "fastPathId": "query_agent_clarify",
+      "outcome": "needs_clarification",
+      "dataStatus": "",
+      "slots": {},
+      "answer": "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+    },
+    {
+      "id": "refund-no-period",
+      "n": 3,
+      "intent": "qa",
+      "fastPathId": "query_agent_clarify",
+      "outcome": "needs_clarification",
+      "dataStatus": "",
+      "slots": {},
+      "answer": "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+    },
+    {
+      "id": "qty-wine",
+      "n": 1,
+      "intent": "report_qty",
+      "fastPathId": "fast_intent_router",
+      "outcome": "answered",
+      "dataStatus": "available",
+      "slots": {
+        "days": "1",
+        "from": "2026-12-24",
+        "to": "2026-12-24",
+        "category": "葡萄酒"
+      },
+      "answer": "2026-12-24「葡萄酒」类商品售出 78 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。"
+    },
+    {
+      "id": "qty-wine",
+      "n": 2,
+      "intent": "report_qty",
+      "fastPathId": "fast_intent_router",
+      "outcome": "answered",
+      "dataStatus": "available",
+      "slots": {
+        "days": "1",
+        "from": "2026-12-24",
+        "to": "2026-12-24",
+        "category": "葡萄酒"
+      },
+      "answer": "2026-12-24「葡萄酒」类商品售出 78 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。"
+    },
+    {
+      "id": "qty-wine",
+      "n": 3,
+      "intent": "report_qty",
+      "fastPathId": "fast_intent_router",
+      "outcome": "answered",
+      "dataStatus": "available",
+      "slots": {
+        "days": "1",
+        "from": "2026-12-24",
+        "to": "2026-12-24",
+        "category": "葡萄酒"
+      },
+      "answer": "2026-12-24「葡萄酒」类商品售出 78 件（1 个有销售记录的日期）。数据来源：Orithos POS 报表。"
+    }
+  ]
+}

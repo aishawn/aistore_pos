@@ -2,16 +2,16 @@
   "generatedAt": "2026-12-26",
   "scope": "real SKR/Demo/SCA Web UI chat, read-only queries",
   "shas": {
-    "sca": "eaad4bbca6512a57439725d5c9311135ff9893da",
-    "skr": "eaad4bbca6512a57439725d5c9311135ff9893da",
-    "demo": "eaad4bbca6512a57439725d5c9311135ff9893da"
+    "sca": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+    "skr": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+    "demo": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be"
   },
   "score": {
     "stores": {
       "sca": {
         "total": 137,
-        "passed": 136,
-        "failed": 1,
+        "passed": 135,
+        "failed": 2,
         "expectedOutcomeCounts": {
           "answered": 90,
           "not_applicable": 6,
@@ -19,9 +19,9 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:50:43.586Z",
-        "finishedAt": "2026-12-26T09:53:23.025Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:29:20.520Z",
+        "finishedAt": "2026-12-26T10:31:09.502Z"
       },
       "skr": {
         "total": 137,
@@ -34,14 +34,14 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:53:23.491Z",
-        "finishedAt": "2026-12-26T09:56:19.859Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:31:09.988Z",
+        "finishedAt": "2026-12-26T10:33:22.543Z"
       },
       "demo": {
         "total": 137,
-        "passed": 136,
-        "failed": 1,
+        "passed": 137,
+        "failed": 0,
         "expectedOutcomeCounts": {
           "answered": 90,
           "not_applicable": 6,
@@ -49,9 +49,9 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:56:20.655Z",
-        "finishedAt": "2026-12-26T09:59:24.466Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:33:23.031Z",
+        "finishedAt": "2026-12-26T10:35:37.239Z"
       }
     },
     "total": 411,
@@ -63,19 +63,19 @@
       "version": {
         "frontend": {
           "service": "orithos-frontend",
-          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
-          "builtAt": "2026-12-26T09:47:28.949Z"
+          "commit": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+          "builtAt": "2026-12-26T10:24:45.000Z"
         },
         "backend": {
           "service": "orithos-backend",
-          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
-          "builtAt": "2026-12-26T09:47:28Z"
+          "commit": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+          "builtAt": "2026-12-26T10:25:53Z"
         }
       },
       "testWindow": {
         "total": 137,
-        "passed": 136,
-        "failed": 1,
+        "passed": 135,
+        "failed": 2,
         "expectedOutcomeCounts": {
           "answered": 90,
           "not_applicable": 6,
@@ -83,22 +83,22 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:50:43.586Z",
-        "finishedAt": "2026-12-26T09:53:23.025Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:29:20.520Z",
+        "finishedAt": "2026-12-26T10:31:09.502Z"
       }
     },
     "skr": {
       "version": {
         "frontend": {
           "service": "orithos-frontend",
-          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
-          "builtAt": "2026-12-26T09:47:28.949Z"
+          "commit": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+          "builtAt": "2026-12-26T10:24:45.000Z"
         },
         "backend": {
           "service": "orithos-backend",
-          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
-          "builtAt": "2026-12-26T09:47:28Z"
+          "commit": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+          "builtAt": "2026-12-26T10:25:53Z"
         }
       },
       "testWindow": {
@@ -112,28 +112,28 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:53:23.491Z",
-        "finishedAt": "2026-12-26T09:56:19.859Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:31:09.988Z",
+        "finishedAt": "2026-12-26T10:33:22.543Z"
       }
     },
     "demo": {
       "version": {
         "frontend": {
           "service": "orithos-frontend",
-          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
-          "builtAt": "2026-12-26T09:47:28.949Z"
+          "commit": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+          "builtAt": "2026-12-26T10:24:45.000Z"
         },
         "backend": {
           "service": "orithos-backend",
-          "commit": "eaad4bbca6512a57439725d5c9311135ff9893da",
-          "builtAt": "2026-12-26T09:47:28Z"
+          "commit": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+          "builtAt": "2026-12-26T10:25:53Z"
         }
       },
       "testWindow": {
         "total": 137,
-        "passed": 136,
-        "failed": 1,
+        "passed": 137,
+        "failed": 0,
         "expectedOutcomeCounts": {
           "answered": 90,
           "not_applicable": 6,
@@ -141,22 +141,22 @@
           "unavailable": 8,
           "unsupported": 17
         },
-        "sha": "eaad4bbca6512a57439725d5c9311135ff9893da",
-        "startedAt": "2026-12-26T09:56:20.655Z",
-        "finishedAt": "2026-12-26T09:59:24.466Z"
+        "sha": "82f35b4d6f69813f38a5b2e46c94cf2e9a2076be",
+        "startedAt": "2026-12-26T10:33:23.031Z",
+        "finishedAt": "2026-12-26T10:35:37.239Z"
       }
     }
   },
   "oracle": {
-    "ledgerCapturedAt": "2026-12-26T09:59:50.692080+00:00",
-    "apiCapturedAt": "2026-12-26T09:59:28.379Z"
+    "ledgerCapturedAt": "2026-12-26T10:36:05.388034+00:00",
+    "apiCapturedAt": "2026-12-26T10:35:41.150Z"
   },
   "outcomeCountsByStore": {
     "sca": {
-      "answered": 89,
-      "needs_clarification": 16,
-      "unsupported": 18,
-      "not_applicable": 6,
+      "answered": 90,
+      "needs_clarification": 15,
+      "unsupported": 17,
+      "not_applicable": 7,
       "unavailable": 8
     },
     "skr": {
@@ -167,9 +167,9 @@
       "unavailable": 8
     },
     "demo": {
-      "answered": 89,
+      "answered": 90,
       "needs_clarification": 16,
-      "unsupported": 18,
+      "unsupported": 17,
       "not_applicable": 6,
       "unavailable": 8
     }
@@ -200,5 +200,13 @@
     "qty": 2,
     "readiness": 3,
     "ranking": 4
-  }
+  },
+  "finalRuntimeSha": "42b07d89f9c27736056df510cdfc34e103d343f3",
+  "finalRuntimeVerifiedAt": "2026-12-26T10:50:37.773Z",
+  "postFixLiveRetest": {
+    "cases": 21,
+    "expectedAllPass": true,
+    "scope": "7 affected/flaky wording cases x 3 stores after final deploy; see local postfix-retest.json"
+  },
+  "scoreDescription": "Latest complete 411-case run at 82f35b4d: 409/411 first-pass. Residual SCA failures (refund-no-period transient, qty-wine wrong category narrowing) were retested after final 42b07d89 deploy: refund clarification passed 3/3; qty-wine returned correct 78/144/17 and SCA repeated 3/3 = 78."
 }

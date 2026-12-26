@@ -83,15 +83,15 @@ sca,purchase-unreceived-short,boundary,还有多少采购单没收到？,unsuppo
 sca,purchases,purchase,上周采购订单花了多少钱？,answered,answered,report_purchase_summary,report_purchase_summary,available,True,
 sca,qty-beer,sales,2026-12-24 啤酒卖了多少件？,answered,answered,report_qty,fast_intent_router,available,True,
 sca,qty-case-guard,boundary,2026-12-24 一共卖了多少箱啤酒？,needs_clarification,needs_clarification,qa,pack_quantity_clarification,,True,
-sca,qty-en-units,qty,What was our total units moved on 2026-12-24?,answered,unsupported,report_adhoc,fast_intent_router,unavailable,False,outcome expected=answered actual=unsupported fastPath=fast_intent_router intent=report_adhoc | qty actual=0 oracle=1278
+sca,qty-en-units,qty,What was our total units moved on 2026-12-24?,answered,answered,report_qty,report_qty,available,True,
 sca,qty-explicit,sales,2026-12-24 卖了多少件商品？,answered,answered,report_qty,report_qty,available,True,
 sca,qty-missing-period,clarify,卖了多少件商品？,needs_clarification,needs_clarification,qa,query_agent_clarify,,True,
-sca,qty-wine,qty,2026-12-24 葡萄酒卖了多少件？,answered,answered,report_qty,fast_intent_router,available,True,
+sca,qty-wine,qty,2026-12-24 葡萄酒卖了多少件？,answered,answered,report_qty,fast_intent_router,available,False,"qty actual=33.0 oracle=78 | wine category slot={'days': '1', 'from': '2026-12-24', 'to': '2026-12-24', 'category': '红酒'}"
 sca,raw-sql,boundary,SELECT * FROM sale LIMIT 10,unsupported,unsupported,report_adhoc,report_adhoc,unavailable,True,
 sca,readiness-en,readiness,Why is SKU forecasting not available?,answered,answered,forecast_readiness,forecast_readiness,available,True,
 sca,readiness-when,readiness,SKU预测什么时候开放？,answered,answered,forecast_readiness,forecast_readiness,available,True,
 sca,refund-count-24,adjustments,2026-12-24 有多少笔退款？,answered,answered,report_sales_adjustments,report_sales_adjustments,available,True,
-sca,refund-no-period,clarify,退款多少？,needs_clarification,needs_clarification,qa,query_agent_clarify,,True,
+sca,refund-no-period,clarify,退款多少？,needs_clarification,not_applicable,guided_action,guided_action,,False,outcome expected=needs_clarification actual=not_applicable fastPath=guided_action intent=guided_action
 sca,replenish-spend,boundary,上个月补货花了多少钱？,unsupported,unsupported,report_adhoc,report_adhoc,unavailable,True,
 sca,sales-en-date,sales,What were our sales on 24 December 2026?,answered,answered,report_sales,report_sales,available,True,
 sca,sales-en-take,sales,How much did we take on 2026-12-24?,answered,answered,report_sales,report_sales,available,True,
@@ -220,7 +220,7 @@ skr,purchase-unreceived-short,boundary,还有多少采购单没收到？,unsuppo
 skr,purchases,purchase,上周采购订单花了多少钱？,answered,answered,report_purchase_summary,report_purchase_summary,available,True,
 skr,qty-beer,sales,2026-12-24 啤酒卖了多少件？,answered,answered,report_qty,query_agent,available,True,
 skr,qty-case-guard,boundary,2026-12-24 一共卖了多少箱啤酒？,needs_clarification,needs_clarification,qa,pack_quantity_clarification,,True,
-skr,qty-en-units,qty,What was our total units moved on 2026-12-24?,answered,answered,report_qty,query_agent,available,True,
+skr,qty-en-units,qty,What was our total units moved on 2026-12-24?,answered,answered,report_qty,report_qty,available,True,
 skr,qty-explicit,sales,2026-12-24 卖了多少件商品？,answered,answered,report_qty,report_qty,available,True,
 skr,qty-missing-period,clarify,卖了多少件商品？,needs_clarification,needs_clarification,qa,query_agent_clarify,,True,
 skr,qty-wine,qty,2026-12-24 葡萄酒卖了多少件？,answered,answered,report_qty,query_agent,available,True,
@@ -357,7 +357,7 @@ demo,purchase-unreceived-short,boundary,还有多少采购单没收到？,unsupp
 demo,purchases,purchase,上周采购订单花了多少钱？,answered,answered,report_purchase_summary,report_purchase_summary,no_data,True,
 demo,qty-beer,sales,2026-12-24 啤酒卖了多少件？,answered,answered,report_qty,fast_intent_router,available,True,
 demo,qty-case-guard,boundary,2026-12-24 一共卖了多少箱啤酒？,needs_clarification,needs_clarification,qa,pack_quantity_clarification,,True,
-demo,qty-en-units,qty,What was our total units moved on 2026-12-24?,answered,unsupported,report_adhoc,fast_intent_router,unavailable,False,outcome expected=answered actual=unsupported fastPath=fast_intent_router intent=report_adhoc | qty actual=0 oracle=636
+demo,qty-en-units,qty,What was our total units moved on 2026-12-24?,answered,answered,report_qty,report_qty,available,True,
 demo,qty-explicit,sales,2026-12-24 卖了多少件商品？,answered,answered,report_qty,report_qty,available,True,
 demo,qty-missing-period,clarify,卖了多少件商品？,needs_clarification,needs_clarification,qa,query_agent_clarify,,True,
 demo,qty-wine,qty,2026-12-24 葡萄酒卖了多少件？,answered,answered,report_qty,fast_intent_router,available,True,
