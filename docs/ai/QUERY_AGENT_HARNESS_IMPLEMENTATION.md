@@ -910,3 +910,30 @@ Verification for this slice: **333 suites / 2024 tests / 0 failures / 0 errors /
 
 Verification for this slice: **334 suites / 2026 tests / 0 failures / 0 errors /
 4 skipped**.
+
+## P2 fifth slice — recorded daily sales trend and best/worst day (2026-12-26)
+
+- Added `report_sales_by_day`, period-required, using the authoritative
+  `ReportQueryService.nativeOverview(...).dailyTrend` rows (same reportable
+  sales, GST-inclusive revenue after refunds and store-local business dates).
+  It answers daily trends and highest/lowest revenue day; it does not split by
+  hour, category or product and does not forecast.
+- The response states only recorded sales days are listed, a missing day is
+  not proof of closure, refund days can be negative, and it shows at most the
+  latest 31 recorded days in the chronological list. The planner and a
+  deterministic router both recognize period-qualified daily-sales phrasings;
+  a daily question without a period goes to the time clarification path.
+- First live pass exposed a provenance bug: the revenue-only report copied
+  `costAvailable=false` from the broader overview into daily rows, so an
+  unrelated historical cost gap marked complete sales data as `incomplete`.
+  The daily branch now keeps only revenue/transaction fields; cost/profit
+  gaps no longer influence sales completeness.
+- Live SKR after deployment: last week 2026-12-14..20, 7 recorded days, total
+  AUD 37,979.61; highest 2026-12-18 AUD 7,149.77 (203 transactions), lowest
+  2026-12-15 AUD 4,554.02. Latest seven days (recorded 6 days) total AUD
+  33,475.91 with chronological rows; December-to-date (25 recorded days) total
+  AUD 132,050.66, lowest 2026-12-26 AUD 776.80. All final statuses `available`.
+  A no-period “每天营业额怎么样？” returned `query_agent_clarify`.
+
+Verification for this slice: **335 suites / 2028 tests / 0 failures / 0 errors /
+4 skipped**.
