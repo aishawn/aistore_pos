@@ -153,7 +153,7 @@ public final class ReportAdhocRouter {
     );
     private static final Pattern INVENTORY_HEALTH = Pattern.compile(
             "(?is).*(?:库存健康|库存现状|库存状态|库存概览|库存质量|库存数据质量|库存有没有异常"
-                    + "|(?:多少|几个|哪些).{0,12}(?:零库存|缺库存记录|完全没有库存|完全没库存|没有库存记录)"
+                    + "|(?:多少|几个|哪些).{0,12}(?:零库存|缺(?:少)?库存记录|完全没有库存|完全没库存|没有库存记录)"
                     + "|零库存.{0,12}(?:多少|几个|哪些)|inventory\\s+health|stock\\s+health|stock\\s+status\\s+breakdown"
                     + "|how\\s+many.{0,20}(?:zero[- ]stock|out[- ]of[- ]stock)|(?:zero[- ]stock|out[- ]of[- ]stock).{0,20}(?:how\\s+many|count)).*"
     );

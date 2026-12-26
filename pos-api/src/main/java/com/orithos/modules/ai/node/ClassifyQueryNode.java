@@ -514,6 +514,16 @@ public class ClassifyQueryNode implements NodeAction {
             return result;
         }
 
+        // The generic stock/product shortcut would otherwise treat "zero
+        // stock" or "missing inventory records" as a single-product lookup
+        // or a catalogue count before the report router sees it.
+        if ("report_inventory_health".equals(ReportAdhocRouter.maybeOverride(question, null))) {
+            log.info("Inventory-health fast-path (before generic stock/product shortcuts)");
+            return shortcutResult("report_inventory_health",
+                    isChinese(question) ? "正在查询库存健康概况。" : "Checking the inventory health summary.",
+                    Map.of(), "", "", "", "");
+        }
+
         AssistantFastPathRouter.Match fast = AssistantFastPathRouter.maybeMatch(question);
         if (fast != null && "aggregate_stock_data_quality".equals(fast.panel())) {
             log.info("Aggregate-stock report fast-path (skipped classify LLM)");

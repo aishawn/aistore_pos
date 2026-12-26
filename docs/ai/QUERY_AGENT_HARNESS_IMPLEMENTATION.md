@@ -698,8 +698,18 @@ prove that the drawer balanced.
   “zero stock” etc., while the existing stock-summary question remains on its
   original capability. The planner manifest is kept bounded (updated budget
   5,500 chars for 16 capabilities; no conversation history is included).
+- The first live Web pass showed two old generic shortcuts winning too early:
+  English “How many products have zero stock?” became a single-product stock
+  lookup and “有多少个商品缺少库存记录？” became product_count. The inventory
+  health router now runs before those shortcuts and the missing-record phrase
+  is recognized. Re-test returns `report_inventory_health` for both.
+- Live SKR snapshot at validation: 10,876 active tracked SKUs; 3,067 positive
+  (53,632 units), 0 negative, 7,791 recorded zero, 18 missing inventory rows.
+  The answer is `reportDataStatus=incomplete` because missing rows exist and
+  explicitly refuses to treat them as zero. The existing “总共有多少件存货”
+  question still returns the old stock-summary capability.
 - Tests cover SQL status/missing-row counts, signed units, renderer wording and
   Chinese/English routing; `tsc --noEmit` not rerun as this slice is backend-only.
 
-Verification for this slice: **327 suites / 2010 tests / 0 failures / 0 errors /
+Verification for this slice: **328 suites / 2011 tests / 0 failures / 0 errors /
 4 skipped**.
