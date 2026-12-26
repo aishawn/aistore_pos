@@ -66,17 +66,17 @@ class OwnerFirstLookServiceTest {
         OwnerFirstLookService.WaitInfo queued = OwnerFirstLookService.estimateWait(NOW, Map.of(
                 "stage", "backfilling", "pendingKind", "", "backfillStartedAt", NOW,
                 "salesCoverageDays", 1, "targetCoverageDays", 90));
-        assertEquals(12, queued.minutesMin());
-        assertEquals(16, queued.minutesMax());
-        assertEquals(NOW.plusSeconds(720), queued.earliestReadyAt());
-        assertEquals(NOW.plusSeconds(960), queued.latestReadyAt());
+        assertEquals(6, queued.minutesMin());
+        assertEquals(9, queued.minutesMax());
+        assertEquals(NOW.plusSeconds(330), queued.earliestReadyAt());
+        assertEquals(NOW.plusSeconds(540), queued.latestReadyAt());
 
         // After six minutes of queueing it still leaves a realistic window.
         OwnerFirstLookService.WaitInfo waitingLonger = OwnerFirstLookService.estimateWait(NOW, Map.of(
                 "stage", "backfilling", "pendingKind", "", "backfillStartedAt", NOW.minus(Duration.ofMinutes(6)),
                 "salesCoverageDays", 1, "targetCoverageDays", 90));
-        assertEquals(6, waitingLonger.minutesMin());
-        assertEquals(10, waitingLonger.minutesMax());
+        assertEquals(1, waitingLonger.minutesMin());
+        assertEquals(3, waitingLonger.minutesMax());
 
         // Once the managed run exists, use its actual start and measured duration.
         OwnerFirstLookService.WaitInfo running = OwnerFirstLookService.estimateWait(NOW, Map.of(

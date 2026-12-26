@@ -30,16 +30,17 @@ public class OwnerFirstLookService {
     /*
      * Two real SCA initial backfills took 317s and 341s (2026-12-26), so once
      * the INITIAL_SALES managed run exists its measured window is 330-480s.
-     * Before that run is created, the shared Spring scheduler can queue the
-     * work behind other jobs (the live run observed a 372s start delay).
-     * From the first snapshot completing to the full trial actually starting,
-     * the two observed live runs took about 12-16 minutes including queueing
-     * and the backfill. Both windows are deliberately labelled estimates.
+     * Before that run is created, the shared Spring scheduler queues the work.
+     * After the first-snapshot speedups, two observed live runs took 354.6s and
+     * 373.2s from snapshot completion to the full trial starting (about 5m55s
+     * and 6m13s), including 30-33s of queueing. The pre-optimization 12-16
+     * minute window included a database outage and is no longer representative.
+     * Both windows are deliberately labelled estimates.
      */
     static final long EXPECTED_BACKFILL_SECONDS = 330L;
     static final long UPPER_BACKFILL_SECONDS = 480L;
-    static final long EXPECTED_SNAPSHOT_TO_FULL_SECONDS = 720L;
-    static final long UPPER_SNAPSHOT_TO_FULL_SECONDS = 960L;
+    static final long EXPECTED_SNAPSHOT_TO_FULL_SECONDS = 330L;
+    static final long UPPER_SNAPSHOT_TO_FULL_SECONDS = 540L;
 
     private final JdbcTemplate jdbc;
     private final ConnectorReadinessService readiness;
