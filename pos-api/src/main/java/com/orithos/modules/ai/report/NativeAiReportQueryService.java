@@ -159,9 +159,17 @@ public class NativeAiReportQueryService {
                 for (Object value : source) {
                     if (value instanceof Map<?, ?> map) {
                         Map<String, Object> row = new LinkedHashMap<>();
-                        for (Map.Entry<?, ?> entry : map.entrySet()) {
-                            if (entry.getKey() != null) row.put(String.valueOf(entry.getKey()), entry.getValue());
-                        }
+                        // Revenue-only report: do not carry costAvailable/profit
+                        // fields from the overview, or an unrelated historical
+                        // cost gap would mark otherwise complete sales days as
+                        // incomplete.
+                        row.put("date", map.get("date"));
+                        row.put("revenue", map.get("revenue"));
+                        row.put("salesAmount", map.get("salesAmount"));
+                        row.put("refundAmount", map.get("refundAmount"));
+                        row.put("refundTransactions", map.get("refundTransactions"));
+                        row.put("transaction_count", map.get("transaction_count"));
+                        row.put("discount", map.get("discount"));
                         rows.add(row);
                     }
                 }
