@@ -738,7 +738,6 @@ public class ClassifyQueryNode implements NodeAction {
             slots.keySet().removeAll(List.of("route", "view", "panel", "action", "entity", "op"));
         }
         if (Set.of("report_sales_adjustments", "report_payment_mix").contains(intent)
-                && result.intent() != null && result.intent().equals(intent)
                 && !QueryAgentPlanValidator.mentionsPeriod(question, slots)) {
             // The planner may return NOT_APPLICABLE, leaving the legacy semantic
             // classification as the visible route. These new period reports
