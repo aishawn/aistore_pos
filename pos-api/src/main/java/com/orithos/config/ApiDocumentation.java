@@ -195,7 +195,9 @@ final class ApiDocumentation {
         assign(map, "Platform & public",
                 "AdminTenantController", "PlatformAdminAuditController", "PlatformAiMetricsController",
                 "PlatformAlertController", "PlatformCompetitorSourceController", "PlatformDemoSandboxController",
-                "PlatformFailureEventController", "PlatformOperationsController", "PublicSignupController",
+                "PlatformFailureEventController", "PlatformOperationsController", "PlatformOperatorsController",
+                "PlatformOverviewController", "PlatformPeopleController", "PlatformPeopleDirectoryController",
+                "PublicSignupController",
                 "BuildIdentityController", "TenantSampleDataController");
         return Map.copyOf(map);
     }
