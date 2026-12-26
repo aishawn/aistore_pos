@@ -17,7 +17,7 @@ export function OverviewHeader({
   alert?: OverviewDashboardAlertProps | null;
 }) {
   return (
-    <header className="ov-header">
+    <header className={alert ? "ov-header ov-header-alert" : "ov-header"}>
       <div className="ov-heading min-w-0">
         <div className="ov-brand"><OrithosLogo /></div>
         <h1 title={company} className="ov-header-title">
@@ -29,7 +29,7 @@ export function OverviewHeader({
       </div>
       <div className="ov-toolbar">
         {alert ? <OverviewDashboardAlert {...alert} /> : null}
-        <LocationHeaderControl />
+        <div className="ov-location-control"><LocationHeaderControl /></div>
         <OverviewLayoutSwitcher active={active} />
         <OverviewAccountControl showLogo={false} />
 

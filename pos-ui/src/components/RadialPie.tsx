@@ -1,6 +1,16 @@
 "use client";
 import "./overview.css";
-import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import Link from "next/link";
 import {
   BarChart3,
@@ -32,15 +42,16 @@ const ICONS = {
   marketing: Percent,
 };
 function useMedia(query: string) {
-  const [matches, setMatches] = useState(false);
-  useEffect(() => {
-    const media = matchMedia(query);
-    const sync = () => setMatches(media.matches);
-    sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
+  // Read the viewport synchronously on the client. A default-false state made
+  // the first mobile render use the desktop orb and its old position until an
+  // effect ran, which visibly covered the dashboard headline.
+  const subscribe = useCallback((onStoreChange: () => void) => {
+    const media = window.matchMedia(query);
+    media.addEventListener("change", onStoreChange);
+    return () => media.removeEventListener("change", onStoreChange);
   }, [query]);
-  return matches;
+  const getSnapshot = useCallback(() => window.matchMedia(query).matches, [query]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
 }
 export function usePrefersReducedMotion() {
   return useMedia("(prefers-reduced-motion: reduce)");
@@ -107,15 +118,22 @@ export function RadialPie({
     setPreview(null);
     if (restore && target) triggers.current.get(target)?.focus();
   };
-  useEffect(() => {
-    if (!ref.current) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setSize({
-        width: entry.contentRect.width,
-        height: entry.contentRect.height,
-      }),
-    );
-    observer.observe(ref.current);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      const rect = element.getBoundingClientRect();
+      setSize((current) =>
+        current.width === rect.width && current.height === rect.height
+          ? current
+          : { width: rect.width, height: rect.height },
+      );
+    };
+    // Measure before paint so the mobile radial never flashes in the desktop
+    // geometry while waiting for ResizeObserver's first notification.
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
     return () => observer.disconnect();
   }, []);
   useEffect(() => {
@@ -151,7 +169,9 @@ export function RadialPie({
       className={cn(
         "ov-ring",
         variant === "modal" && "ov-ring-modal",
-        mobileRadial && "ov-ring-mobile-radial",
+        // Apply the mobile geometry from the server-rendered markup onward.
+        // Its rules are scoped to the phone breakpoint, so desktop is unchanged.
+        variant === "page" && "ov-ring-mobile-radial",
         listMode && "ov-ring-list",
         !entered && "opacity-0",
         className,

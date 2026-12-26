@@ -103,6 +103,11 @@
   justify-content: flex-end;
   gap: 12px;
 }
+.ov-location-control {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
 .ov-page a,
 .ov-ring a {
   text-decoration: none;
@@ -1138,6 +1143,7 @@
   }
   .ov-radial-side {
     position: static;
+    align-self: stretch;
     width: auto;
     max-height: none;
     margin-top: 4px;
@@ -1964,6 +1970,146 @@
   .ov-workspace .ov-summary dl { grid-template-columns: 1fr; gap: 10px; }
   .ov-workspace .ov-modules { grid-template-columns: 1fr; }
   .ov-workspace .ov-module { min-height: 136px; }
+}
+
+/* ---------------------------------------------------------------------------
+ * Phone overview header: one identity row, then a full-width store context
+ * row, then the headline. The previous mobile grid put the brand, a long
+ * outlet name and the avatar on one line. The auto-sized toolbar track
+ * squeezed .ov-brand below its content width, so the wordmark painted over
+ * the location pin and label (and the workspace view also inherited empty
+ * grid-row gaps). Keep the brand intact and give the location control its
+ * own readable, 44px-high row in both overview layouts.
+ * ------------------------------------------------------------------------- */
+@media (max-width: 767px) {
+  .ov-radial .ov-header,
+  .ov-workspace .ov-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto;
+    align-items: start;
+    column-gap: 12px;
+    row-gap: 0;
+  }
+  .ov-radial .ov-header { margin-bottom: 4px; }
+  .ov-workspace .ov-header { margin-bottom: 16px; }
+
+  .ov-radial .ov-heading,
+  .ov-workspace .ov-heading { display: contents; }
+
+  .ov-radial .ov-brand,
+  .ov-workspace .ov-brand {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: start;
+    min-width: max-content;
+    min-height: 44px;
+    margin: 0;
+  }
+  .ov-radial .ov-brand .oh-brand-mark,
+  .ov-workspace .ov-brand .oh-brand-mark { flex: 0 0 auto; }
+
+  .ov-radial .ov-toolbar,
+  .ov-workspace .ov-toolbar { display: contents; }
+  .ov-radial .ov-toolbar [data-dashboard-layout-switcher],
+  .ov-workspace .ov-toolbar [data-dashboard-layout-switcher] { display: none; }
+  .ov-radial .ov-toolbar [data-dashboard-account-control],
+  .ov-workspace .ov-toolbar [data-dashboard-account-control] {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    justify-self: end;
+    display: inline-flex;
+    margin: 0;
+  }
+
+  .ov-location-control {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    margin-top: 4px;
+  }
+  /* The auth/location lookup resolves after first paint. Reserve the row and
+   * show its final pill shape so the headline and radial do not jump down
+   * when the outlet label arrives. */
+  .ov-location-control:empty::before {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 44px;
+    border: 1px solid var(--brand-line);
+    border-radius: 12px;
+    background: linear-gradient(90deg, var(--brand-surface-muted) 25%, var(--brand-surface) 40%, var(--brand-surface-muted) 65%);
+    background-size: 240% 100%;
+    animation: ov-skeleton-shimmer 1.4s ease-in-out infinite;
+  }
+  .ov-location-control > #location-header {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    min-height: 44px;
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 0 12px;
+    border: 1px solid var(--brand-line);
+    border-radius: 12px;
+    background: var(--brand-surface);
+    color: var(--brand-ink);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.35;
+    box-shadow: 0 2px 10px #25355008;
+  }
+  .ov-location-control > #location-header:hover { background: var(--brand-surface-muted); }
+  .ov-location-control > #location-header > svg {
+    width: 17px;
+    height: 17px;
+    color: var(--brand-orange);
+  }
+
+  .ov-radial .ov-header h1,
+  .ov-workspace .ov-header h1 {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    max-width: 360px;
+    margin: 12px 0 0;
+    font-size: 34px;
+    line-height: 1.12;
+    letter-spacing: 0;
+  }
+  .ov-radial .ov-header-title .ov-title-line,
+  .ov-workspace .ov-header-title .ov-title-line { display: block; }
+  .ov-radial .ov-header-title em.ov-title-line,
+  .ov-workspace .ov-header-title em.ov-title-line { margin-top: 2px; }
+  .ov-radial .ov-tagline {
+    grid-column: 1 / -1;
+    grid-row: 4;
+    max-width: 34ch;
+    margin: 6px 0 0;
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  /* Keep a refresh/session alert in normal flow above the store context. */
+  .ov-header.ov-header-alert .ov-dashboard-alert {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    max-width: none;
+    margin-top: 8px;
+    order: initial;
+  }
+  .ov-header.ov-header-alert .ov-location-control { grid-row: 3; }
+  .ov-header.ov-header-alert .ov-header-title { grid-row: 4; }
+  .ov-header.ov-header-alert .ov-tagline { grid-row: 5; }
+}
+@media (max-width: 359px) {
+  .ov-radial .ov-header h1,
+  .ov-workspace .ov-header h1 { font-size: 30px; }
 }
 
 /* Dashboard shares the same pill composer as the assistant workspace. */

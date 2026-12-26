@@ -760,13 +760,17 @@ export function CompetitorPricesPage() {
                   );
                 })}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              {/* On phones the source, search and sort controls cannot share one
+               * row: flex shrink squeezed the search field to 35px while its
+               * input overpainted the sort select. Lead with a full-width
+               * search and place the two selects side by side underneath. */}
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
                 <label className="min-w-0">
                   <span className="sr-only">Filter by competitor source</span>
                   <select
                     value={sourceKey}
                     onChange={(event) => setSourceKey(event.target.value)}
-                    className="h-11 max-w-[190px] rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                    className="h-11 w-full max-w-[190px] rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-auto"
                   >
                     <option value="all">All sources</option>
                     {reportingSources.map((source) => (
@@ -774,7 +778,7 @@ export function CompetitorPricesPage() {
                     ))}
                   </select>
                 </label>
-                <label className="relative min-w-0 flex-1 sm:flex-none">
+                <label className="relative order-first col-span-2 min-w-0 sm:order-none sm:flex-none">
                   <span className="sr-only">Search products</span>
                   <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--oh-muted)]" />
                   <input
@@ -794,7 +798,7 @@ export function CompetitorPricesPage() {
                   <select
                     value={sort}
                     onChange={(event) => setSort(event.target.value as OverviewSortId)}
-                    className="h-11 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                    className="h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-auto"
                   >
                     <option value="sales">28-day sales</option>
                     <option value="gap">Dearest vs market</option>

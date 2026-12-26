@@ -48,7 +48,14 @@ export function AiTransitionOverlay() {
 export function DashboardIntroAnimation() {
   useLayoutEffect(() => {
     const container = document.querySelector(".ov-radial .ov-container");
-    if (!container || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (
+      !container
+      || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      // On phones the radial is the primary action surface and the server
+      // markup already lays it out in its final place. Keep it visible from
+      // the first frame instead of replaying a delayed entrance animation.
+      || window.matchMedia("(max-width: 767px)").matches
+    ) return;
     container.classList.add("ov-dashboard-reveal");
     const timer = window.setTimeout(() => container.classList.remove("ov-dashboard-reveal"), 1100);
     return () => {
