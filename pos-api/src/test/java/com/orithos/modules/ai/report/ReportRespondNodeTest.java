@@ -942,6 +942,26 @@ class ReportRespondNodeTest {
         assertFalse(answer.contains("毛利额 AUD"));
     }
 
+    @Test
+    void productProfitShowsCoveredCandidatesButDoesNotClaimAGlobalWinnerWhenDataIsIncomplete() {
+        OverAllState state = state("", List.of(Map.of(
+                "name", "Alpha", "units_sold", 10,
+                "net_revenue_ex_gst", BigDecimal.valueOf(100), "gross_profit", BigDecimal.valueOf(40),
+                "gross_margin_pct", BigDecimal.valueOf(40),
+                "reportDataStatus", "incomplete", "missingCostLines", 1,
+                "missingTaxLines", 0, "totalLines", 20)), "2026-12-18", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_top_product_profit"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("哪件商品利润最高？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("仅限成本与税额完整、可核算的商品"));
+        assertTrue(answer.contains("不能确认以下候选是全店第一"));
+        assertTrue(answer.contains("1. Alpha：毛利额 AUD 40.00"));
+        assertTrue(answer.contains("缺失部分未按 0 或当前成本回填"));
+        assertFalse(answer.contains("覆盖完整"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

@@ -590,22 +590,17 @@ public class ReportQueryService {
             out.put("recorded_cogs", cogs.setScale(2, RoundingMode.HALF_UP));
             out.put("gross_profit", profit.setScale(2, RoundingMode.HALF_UP));
             out.put("gross_margin_pct", margin);
+            out.put("_rowIncomplete", rowMissingCost > 0 || rowMissingTax > 0);
             computed.add(out);
         }
         String dataAsOf = latest == null ? null : latest.toString();
-        if (totalLines > 0 && (missingCost > 0 || missingTax > 0)) {
-            Map<String, Object> incomplete = new LinkedHashMap<>();
-            incomplete.put("reportDataStatus", "incomplete");
-            incomplete.put("profitUnavailableReason", missingCost > 0 ? "cost" : "tax");
-            incomplete.put("missingCostLines", missingCost);
-            incomplete.put("missingTaxLines", missingTax);
-            incomplete.put("totalLines", totalLines);
-            incomplete.put("knownNetRevenueExGst", knownNetRevenue.setScale(2, RoundingMode.HALF_UP));
-            for (Map<String, Object> item : computed) {
-                item.put("reportDataStatus", "incomplete");
-                item.put("costAvailable", false);
-            }
-            return new ProductProfitResult(List.of(incomplete), dataAsOf, false, missingCost, missingTax, totalLines);
+        boolean incomplete = totalLines > 0 && (missingCost > 0 || missingTax > 0);
+        if (incomplete) {
+            // Do not let a product with an unknown-cost or unknown-tax line
+            // enter the candidate ranking: its known subtotal is not a full
+            // profit figure. The remaining rows are the explicitly-covered
+            // candidate set, never presented as the definitive store winner.
+            computed.removeIf(row -> Boolean.TRUE.equals(row.get("_rowIncomplete")));
         }
         if (byMargin) {
             // A tiny denominator can turn one stray sale into a 100% margin.
@@ -630,6 +625,28 @@ public class ReportQueryService {
             });
         }
         List<Map<String, Object>> limited = computed.size() <= limit ? computed : new ArrayList<>(computed.subList(0, limit));
+        for (Map<String, Object> row : limited) row.remove("_rowIncomplete");
+        if (incomplete) {
+            if (limited.isEmpty()) {
+                Map<String, Object> summary = new LinkedHashMap<>();
+                summary.put("reportDataStatus", "incomplete");
+                summary.put("profitUnavailableReason", missingCost > 0 ? "cost" : "tax");
+                summary.put("missingCostLines", missingCost);
+                summary.put("missingTaxLines", missingTax);
+                summary.put("totalLines", totalLines);
+                summary.put("knownNetRevenueExGst", knownNetRevenue.setScale(2, RoundingMode.HALF_UP));
+                return new ProductProfitResult(List.of(summary), dataAsOf, false, missingCost, missingTax, totalLines);
+            }
+            for (Map<String, Object> item : limited) {
+                item.put("reportDataStatus", "incomplete");
+                item.put("profitUnavailableReason", missingCost > 0 ? "cost" : "tax");
+                item.put("missingCostLines", missingCost);
+                item.put("missingTaxLines", missingTax);
+                item.put("totalLines", totalLines);
+                item.put("costAvailable", false);
+            }
+            return new ProductProfitResult(limited, dataAsOf, false, missingCost, missingTax, totalLines);
+        }
         return new ProductProfitResult(limited, dataAsOf, true, 0, 0, totalLines);
     }
 

@@ -94,7 +94,7 @@ class ProductProfitQueryTest {
     }
 
     @Test
-    void missingCostOrTaxMakesTheWholeRankingUnavailableWithCoverageCounts() {
+    void missingCostOrTaxExcludesOnlyIncompleteProductsAndMarksTheAnswerIncomplete() {
         JdbcTemplate jdbc = jdbcWith(List.of(
                 product(1, "Alpha", 10, 100, 60, 0, 0),
                 product(2, "Beta", 8, 80, 30, 1, 2)));
@@ -108,9 +108,12 @@ class ProductProfitQueryTest {
         assertEquals(2, result.missingTaxLines());
         assertEquals(4, result.totalLines());
         assertEquals(1, result.rows().size());
+        assertEquals("Alpha", result.rows().get(0).get("name"));
         assertEquals("incomplete", result.rows().get(0).get("reportDataStatus"));
         assertEquals("cost", result.rows().get(0).get("profitUnavailableReason"));
-        assertFalse(result.rows().get(0).containsKey("gross_profit"));
+        assertEquals(new BigDecimal("40.00"), result.rows().get(0).get("gross_profit"));
+        assertEquals(1L, result.rows().get(0).get("missingCostLines"));
+        assertFalse(result.rows().stream().anyMatch(row -> "Beta".equals(row.get("name"))));
     }
 
     @Test

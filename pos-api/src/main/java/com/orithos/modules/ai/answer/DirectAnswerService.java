@@ -16,6 +16,7 @@ import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -117,8 +118,8 @@ public class DirectAnswerService {
 
     private Answer forecastAnswer(String question, TenantContext tenant, boolean chinese) {
         if (SKU_FORECAST.matcher(question).matches()) return forecastUnavailable(tenant, chinese, true, null, null);
-        Integer horizon = forecastHorizon(question);
-        if (horizon == null) {
+        ForecastRequest request = forecastRequest(question);
+        if (request == null) {
             return new Answer("qa",
                     chinese
                             ? "可以预测门店级的未来净销售额和净销量；请说明时间范围，例如“明天销量预测”或“未来 7 天销售预测”。目前门店预测支持 1–28 天。"
@@ -126,15 +127,25 @@ public class DirectAnswerService {
                     "forecast_clarification", null, null, null, null, null, "needs_clarification");
         }
         try {
-            StoreSalesForecastDtos.Response response = forecasts.forecast(tenant, horizon);
+            StoreSalesForecastDtos.Response response = forecasts.forecast(tenant, request.horizonDays());
             if (!"VALID".equalsIgnoreCase(response.status()) || response.forecast() == null || response.forecast().isEmpty()) {
                 return forecastUnavailable(tenant, chinese, false, response, null);
             }
+            StoreSalesForecastDtos.ForecastDay selectedDay = null;
+            if (request.targetOffset() != null) {
+                LocalDate today = response.today() == null ? null : response.today().date();
+                if (today == null) return forecastUnavailable(tenant, chinese, false, response, null);
+                LocalDate target = today.plusDays(request.targetOffset());
+                selectedDay = response.forecast().stream().filter(day -> target.equals(day.date()))
+                        .findFirst().orElse(null);
+                if (selectedDay == null) return forecastUnavailable(tenant, chinese, false, response, null);
+            }
+            String scopeFrom = selectedDay == null ? response.forecastStartDate().toString() : selectedDay.date().toString();
+            String scopeTo = selectedDay == null ? response.forecastEndDate().toString() : selectedDay.date().toString();
             return new Answer(DirectAnswerCapabilities.STORE_FORECAST,
-                    formatStoreForecast(response, horizon, chinese),
+                    formatStoreForecast(response, request.horizonDays(), selectedDay, chinese),
                     "forecast_store_sales", response.generatedAt() == null ? null : response.generatedAt().toString(),
-                    "store_sales_forecast", response.forecastStartDate() == null ? null : response.forecastStartDate().toString(),
-                    response.forecastEndDate() == null ? null : response.forecastEndDate().toString(),
+                    "store_sales_forecast", scopeFrom, scopeTo,
                     response.timezone(), "available");
         } catch (RuntimeException failure) {
             return new Answer(DirectAnswerCapabilities.STORE_FORECAST,
@@ -168,22 +179,32 @@ public class DirectAnswerService {
                 null, "store_sales_forecast", null, null, null, "unavailable");
     }
 
-    private static Integer forecastHorizon(String question) {
+    private record ForecastRequest(int horizonDays, Integer targetOffset) {}
+
+    /**
+     * The published outlook starts at its first forecast date, which can still
+     * be today while the current trading day is in progress. "Tomorrow" must
+     * therefore be selected by date from a two-day horizon, not taken from
+     * forecast.getFirst().
+     */
+    private static ForecastRequest forecastRequest(String question) {
         String q = question.toLowerCase(Locale.ROOT);
-        if (q.contains("后天") || q.contains("day after tomorrow")) return 2;
-        if (q.contains("明天") || q.contains("明日") || q.contains("tomorrow")) return 1;
+        if (q.contains("后天") || q.contains("day after tomorrow")) return new ForecastRequest(3, 2);
+        if (q.contains("明天") || q.contains("明日") || q.contains("tomorrow")) return new ForecastRequest(2, 1);
+        if (q.contains("今天") && (q.contains("预测") || q.contains("预计") || q.contains("forecast")))
+            return new ForecastRequest(1, 0);
         Matcher days = FORECAST_DAYS.matcher(q);
         if (days.find()) {
             Integer n = parseLooseNumber(days.group(1));
-            return n != null && n >= 1 && n <= 28 ? n : null;
+            return n != null && n >= 1 && n <= 28 ? new ForecastRequest(n, null) : null;
         }
         Matcher weeks = FORECAST_WEEK_PHRASE.matcher(q);
         if (weeks.find()) {
             Integer n = weeks.group(1) == null ? 1 : parseLooseNumber(weeks.group(1));
-            if (n != null && n * 7 <= 28) return n * 7;
+            if (n != null && n * 7 <= 28) return new ForecastRequest(n * 7, null);
         }
         if (q.contains("下个月") || q.contains("next month")) return null;
-        if (q.contains("下一周") || q.contains("下周") || q.contains("next week")) return 7;
+        if (q.contains("下一周") || q.contains("下周") || q.contains("next week")) return new ForecastRequest(7, null);
         return null;
     }
 
@@ -211,10 +232,11 @@ public class DirectAnswerService {
         };
     }
 
-    private static String formatStoreForecast(StoreSalesForecastDtos.Response response, int horizon, boolean chinese) {
-        StoreSalesForecastDtos.ForecastDay first = response.forecast().getFirst();
+    private static String formatStoreForecast(StoreSalesForecastDtos.Response response, int horizon,
+                                              StoreSalesForecastDtos.ForecastDay selectedDay, boolean chinese) {
+        StoreSalesForecastDtos.ForecastDay first = selectedDay == null ? response.forecast().getFirst() : selectedDay;
         StoreSalesForecastDtos.ForecastTotals totals = response.totals();
-        boolean singleDay = horizon == 1 || response.forecast().size() == 1;
+        boolean singleDay = selectedDay != null || horizon == 1 || response.forecast().size() == 1;
         Double revP50 = singleDay ? first.netRevenueP50() : (totals == null || totals.netRevenue() == null ? null : totals.netRevenue().p50());
         Double revP80 = singleDay ? first.netRevenueP80() : (totals == null || totals.netRevenue() == null ? null : totals.netRevenue().p80());
         Double revP90 = singleDay ? first.netRevenueP90() : (totals == null || totals.netRevenue() == null ? null : totals.netRevenue().p90());

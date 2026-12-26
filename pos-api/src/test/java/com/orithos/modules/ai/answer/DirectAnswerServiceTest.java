@@ -59,7 +59,7 @@ class DirectAnswerServiceTest {
     private static StoreSalesForecastDtos.Response forecastResponse(String status, int historyDays,
                                                                     List<StoreSalesForecastDtos.ForecastDay> days,
                                                                     StoreSalesForecastDtos.ForecastTotals totals) {
-        LocalDate start = LocalDate.of(2026, 12, 27);
+        LocalDate start = LocalDate.of(2026, 12, 26);
         LocalDate end = start.plusDays(Math.max(1, days.size()) - 1L);
         StoreSalesForecastDtos.Backtest backtest = new StoreSalesForecastDtos.Backtest(
                 8, 28, LocalDate.of(2026, 10, 1), LocalDate.of(2026, 12, 1),
@@ -75,17 +75,17 @@ class DirectAnswerServiceTest {
     }
 
     private static StoreSalesForecastDtos.ForecastDay day(int offset) {
-        return new StoreSalesForecastDtos.ForecastDay(LocalDate.of(2026, 12, 27).plusDays(offset),
+        return new StoreSalesForecastDtos.ForecastDay(LocalDate.of(2026, 12, 26).plusDays(offset),
                 1234.56, 1450.00, 1600.00, 321.0, 390.0, 430.0, false);
     }
 
     @Test
     void tomorrowForecastUsesTheExistingStoreForecastAndExposesItsLimits() {
-        StoreSalesForecastDtos.Response response = forecastResponse("VALID", 720, List.of(day(0)),
+        StoreSalesForecastDtos.Response response = forecastResponse("VALID", 720, List.of(day(0), day(1)),
                 new StoreSalesForecastDtos.ForecastTotals(
                         new StoreSalesForecastDtos.MetricTotal(1234.56, 1450, 1600),
                         new StoreSalesForecastDtos.MetricTotal(321, 390, 430)));
-        when(forecasts.forecast(TENANT, 1)).thenReturn(response);
+        when(forecasts.forecast(TENANT, 2)).thenReturn(response);
 
         DirectAnswerService.Answer answer = service.tryAnswer("明天销量预测如何？", TENANT).orElseThrow();
 
@@ -93,11 +93,13 @@ class DirectAnswerServiceTest {
         assertEquals("forecast_store_sales", answer.fastPathId());
         assertEquals("available", answer.dataStatus());
         assertTrue(answer.answer().contains("门店级预测（2026-12-27）"));
+        assertEquals("2026-12-27", answer.periodFrom());
+        assertEquals("2026-12-27", answer.periodTo());
         assertTrue(answer.answer().contains("预计净销量 P50 321 件"));
         assertTrue(answer.answer().contains("store_weekday_harmonic_ridge_v4/store-weekly-4"));
         assertTrue(answer.answer().contains("WAPE 12.4%"));
         assertTrue(answer.answer().contains("P80/P90 是计划上界，不是保证"));
-        verify(forecasts).forecast(TENANT, 1);
+        verify(forecasts).forecast(TENANT, 2);
     }
 
     @Test
@@ -113,7 +115,7 @@ class DirectAnswerServiceTest {
     @Test
     void insufficientHistoryIsAnHonestForecastUnavailable() {
         StoreSalesForecastDtos.Response response = forecastResponse("INSUFFICIENT_HISTORY", 12, List.of(), null);
-        when(forecasts.forecast(TENANT, 1)).thenReturn(response);
+        when(forecasts.forecast(TENANT, 2)).thenReturn(response);
 
         DirectAnswerService.Answer answer = service.tryAnswer("明天销量预测如何？", TENANT).orElseThrow();
 

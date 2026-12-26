@@ -543,9 +543,13 @@ unsupported. It implements the first phased slice from
   recorded sale-line unit-cost snapshot times signed quantity. No second
   discount subtraction, no today's cost backfill, no missing-as-zero.
 - A line with missing/non-positive recorded cost or missing tax makes the
-  ranking incomplete: the answer gives the counts and refuses to announce a
-  winner. Merchandise gross profit explicitly excludes rent, wages, payment
-  fees and shrinkage and is not net profit.
+  ranking incomplete. Products with such a line are excluded from the
+  candidate ranking (their partial subtotal is not a profit figure); the
+  answer can still show the covered candidates, but explicitly says they are
+  not confirmed as the storewide winner and gives missing line counts. If no
+  fully covered candidate exists it only gives the data gap. Merchandise gross
+  profit explicitly excludes rent, wages, payment fees and shrinkage and is
+  not net profit.
 - `report_top_product_profit` ranks by gross profit, includes both gross
   profit and margin on each row, supports a category and `limit <= 20`.
   `report_top_product_margin` ranks by margin percentage, requires at least
@@ -567,6 +571,11 @@ unsupported. It implements the first phased slice from
   planning upper bounds, completed-through date, history days, model/version,
   data quality, confidence and completed backtest WAPE/Bias. They say that
   P80/P90 are planning upper bounds, not guarantees or calibrated intervals.
+- The existing outlook can start with the in-progress trading date. “Tomorrow”
+  therefore requests a two-day outlook and selects tomorrow's dated row; it
+  never assumes the first forecast row is tomorrow. “Day after tomorrow”
+  selects offset two. A general “next N days” answer keeps the service's
+  resolved date range and says which dates it covers.
 - `INSUFFICIENT_HISTORY` is unavailable; it is not replaced with today or a
   simple extrapolation. SKU-level forecast wording returns
   `forecast_sku_unavailable`, since that model is not production-cleared.
@@ -603,5 +612,5 @@ unsupported. It implements the first phased slice from
   happens before the old refusal. Updated existing tests for the broader
   reportable-status predicate and the newly supported profit capabilities.
 
-Verification for this slice: **324 suites / 1999 tests / 0 failures / 0 errors /
+Verification for this slice: **324 suites / 2000 tests / 0 failures / 0 errors /
 4 skipped**; frontend `tsc --noEmit` passed.

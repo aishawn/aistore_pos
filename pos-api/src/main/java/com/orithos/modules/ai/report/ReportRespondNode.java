@@ -571,7 +571,8 @@ public class ReportRespondNode implements NodeAction {
     private String formatProductProfit(List<Map<String, Object>> rows, String from, String to,
                                        boolean chinese, String question, boolean byMargin) {
         Map<String, Object> first = rows.get(0);
-        if ("incomplete".equalsIgnoreCase(String.valueOf(first.get("reportDataStatus")))) {
+        boolean incomplete = "incomplete".equalsIgnoreCase(String.valueOf(first.get("reportDataStatus")));
+        if (incomplete && !first.containsKey("name")) {
             long missingCost = ReportQueryService.toDecimal(first.get("missingCostLines")).longValue();
             long missingTax = ReportQueryService.toDecimal(first.get("missingTaxLines")).longValue();
             long totalLines = ReportQueryService.toDecimal(first.get("totalLines")).longValue();
@@ -603,6 +604,23 @@ public class ReportRespondNode implements NodeAction {
                         + " (at least 5 units sold and positive net revenue):"
                     : "Top " + rows.size() + " products by gross profit for " + rangeText(from, to) + ":");
         StringBuilder answer = new StringBuilder(title);
+        if (incomplete) {
+            if (answer.length() > 0 && (answer.charAt(answer.length() - 1) == '：'
+                    || answer.charAt(answer.length() - 1) == ':')) {
+                answer.setLength(answer.length() - 1);
+            }
+            long missingCost = ReportQueryService.toDecimal(first.get("missingCostLines")).longValue();
+            long missingTax = ReportQueryService.toDecimal(first.get("missingTaxLines")).longValue();
+            long totalLines = ReportQueryService.toDecimal(first.get("totalLines")).longValue();
+            answer.append(chinese
+                    ? "（仅限成本与税额完整、可核算的商品；全期间 " + totalLines + " 条商品销售行中有 "
+                        + missingCost + " 条缺成本" + (missingTax > 0 ? "、" + missingTax + " 条缺税" : "")
+                        + "，因此不能确认以下候选是全店第一）"
+                    : " (complete cost/tax lines only: " + missingCost + " of " + totalLines
+                        + " lines lack cost" + (missingTax > 0 ? ", " + missingTax + " lack tax" : "")
+                        + "; these candidates cannot be confirmed as the definitive store winner)")
+                    .append(chinese ? "：" : ":");
+        }
         for (int i = 0; i < rows.size(); i++) {
             Map<String, Object> row = rows.get(i);
             String name = String.valueOf(row.getOrDefault("name", ""));
@@ -628,10 +646,12 @@ public class ReportRespondNode implements NodeAction {
         }
         answer.append(chinese
                 ? "\n口径：毛利额 = 折后净销售额（去 GST，含退款冲回）− 成交时单位成本快照 × 净数量。"
-                    + "覆盖完整；这是商品毛利，不含工资、房租、支付手续费或损耗，不是净利润。"
+                    + (incomplete ? "当前只列已完整核算的候选，缺失部分未按 0 或当前成本回填。" : "覆盖完整；")
+                    + "这是商品毛利，不含工资、房租、支付手续费或损耗，不是净利润。"
                     + "数据来源：Orithos POS 已报告商品销售行。"
                 : "\nBasis: gross profit = discounted net sales excluding GST, including refund reversals, "
-                    + "less the recorded unit cost snapshot at sale time times net quantity. Coverage is complete. "
+                    + "less the recorded unit cost snapshot at sale time times net quantity. "
+                    + (incomplete ? "Only fully covered candidates are listed; missing lines were not treated as zero or replaced with current cost. " : "Coverage is complete. ")
                     + "This is merchandise gross profit, not net profit: wages, rent, payment fees and shrinkage "
                     + "are excluded. Source: reported Orithos POS product sale lines.");
         if (ReportQuestionSlots.asksWhy(question)) {
