@@ -309,7 +309,8 @@ public class NativeReportQueryNode implements NodeAction {
     private String reportWatermark(String intent, long outletId) {
         try {
             Instant watermark = switch (intent) {
-                case "report_stock", "report_stock_value" -> reportQueryService.inventoryDataAsOf(outletId);
+                case "report_stock", "report_stock_value", "report_inventory_health" ->
+                        reportQueryService.inventoryDataAsOf(outletId);
                 case "report_dead_stock" -> null;
                 default -> reportQueryService.ledgerDataAsOf(outletId);
             };

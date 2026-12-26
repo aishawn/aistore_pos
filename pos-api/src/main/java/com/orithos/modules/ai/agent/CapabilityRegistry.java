@@ -193,6 +193,11 @@ public class CapabilityRegistry {
                         "report_stock_value", "库存资金占用",
                         "按当前库存成本价值（库存资金占用、库存价值、库存值、inventory value）从高到低查看商品；固定最多展示前 8 个，不支持自定义数量；受成本覆盖和权限限制。",
                         "不是库存件数、库存最多排行、销量排行或销售毛利排行；不支持指定前 N 名数量。",
+                        Set.of(), Set.of(), null, true, false),
+                new CapabilityDefinition(
+                        "report_inventory_health", "库存健康概况",
+                        "当前活跃且跟踪库存的商品：正库存、负库存、有记录为零库存、缺库存记录的 SKU 数及正负库存件数；缺行不当零。",
+                        "不是补货建议、库存金额、滞销、库存最多排行、在途库存或实时盘存差异。",
                         Set.of(), Set.of(), null, true, false)
         );
     }

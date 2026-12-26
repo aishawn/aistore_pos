@@ -784,6 +784,50 @@ public class ReportQueryService {
                 raw.size(), missing, latest == null ? null : latest.toString());
     }
 
+    public record InventoryHealthResult(
+            long trackedSkus,
+            long positiveSkus,
+            long negativeSkus,
+            long zeroRecordedSkus,
+            long missingInventoryRows,
+            BigDecimal positiveUnits,
+            BigDecimal negativeUnits,
+            String dataAsOf) {}
+
+    /**
+     * Current stock-state counts for active products that track inventory.
+     * A missing product_inventory row is reported separately and is never
+     * treated as zero stock. Reorder level/on_order are not used.
+     */
+    public InventoryHealthResult inventoryHealth(long vendorId, long outletId) {
+        requireReportOutlet(vendorId, outletId);
+        Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) AS tracked_skus,
+                       COUNT(*) FILTER (WHERE pi.product_id IS NOT NULL AND pi.quantity > 0) AS positive_skus,
+                       COUNT(*) FILTER (WHERE pi.product_id IS NOT NULL AND pi.quantity < 0) AS negative_skus,
+                       COUNT(*) FILTER (WHERE pi.product_id IS NOT NULL AND pi.quantity = 0) AS zero_recorded_skus,
+                       COUNT(*) FILTER (WHERE pi.product_id IS NULL) AS missing_inventory_rows,
+                       COALESCE(SUM(CASE WHEN pi.quantity > 0 THEN pi.quantity ELSE 0 END), 0) AS positive_units,
+                       COALESCE(SUM(CASE WHEN pi.quantity < 0 THEN pi.quantity ELSE 0 END), 0) AS negative_units,
+                       MAX(pi.updated_at) AS data_as_of
+                FROM product p
+                LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = p.outlet_id
+                WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+                  AND COALESCE(p.track_inventory, 0) = 1
+                """, outletId);
+        if (row == null) return new InventoryHealthResult(0, 0, 0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, null);
+        Instant latest = instantValue(row.get("data_as_of"));
+        return new InventoryHealthResult(
+                toDecimal(row.get("tracked_skus")).longValue(),
+                toDecimal(row.get("positive_skus")).longValue(),
+                toDecimal(row.get("negative_skus")).longValue(),
+                toDecimal(row.get("zero_recorded_skus")).longValue(),
+                toDecimal(row.get("missing_inventory_rows")).longValue(),
+                toDecimal(row.get("positive_units")),
+                toDecimal(row.get("negative_units")),
+                latest == null ? null : latest.toString());
+    }
+
     private List<Map<String, Object>> nativeSalesByDay(long vendorId, long outletId, LocalDate from, LocalDate to) {
         String timezone = timezoneFor(vendorId);
         return jdbc.queryForList("""

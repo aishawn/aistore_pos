@@ -151,6 +151,12 @@ public final class ReportAdhocRouter {
     private static final Pattern REGISTER_CLOSURES = Pattern.compile(
             "(?is).*(?:关班|交班|收银.*(?:对账|差异)|现金.*(?:差异|对账)|register\\s+clos|closing\\s+report|cash\\s+(?:variance|reconciliation|discrepanc)|till\\s+(?:variance|reconciliation)).*"
     );
+    private static final Pattern INVENTORY_HEALTH = Pattern.compile(
+            "(?is).*(?:库存健康|库存现状|库存状态|库存概览|库存质量|库存数据质量|库存有没有异常"
+                    + "|(?:多少|几个|哪些).{0,12}(?:零库存|缺库存记录|完全没有库存|完全没库存|没有库存记录)"
+                    + "|零库存.{0,12}(?:多少|几个|哪些)|inventory\\s+health|stock\\s+health|stock\\s+status\\s+breakdown"
+                    + "|how\\s+many.{0,20}(?:zero[- ]stock|out[- ]of[- ]stock)|(?:zero[- ]stock|out[- ]of[- ]stock).{0,20}(?:how\\s+many|count)).*"
+    );
     /**
      * “哪个商品卖得最好？按销售额” is one question with an explicit metric,
      * not a ranking question followed by a separate store-sales question.
@@ -252,7 +258,7 @@ public final class ReportAdhocRouter {
         String q = question.toLowerCase(Locale.ROOT);
         if (PRODUCT_PROFIT_RANKING.matcher(q).matches() || PRODUCT_MARGIN_RANKING.matcher(q).matches()
                 || SALES_ADJUSTMENTS.matcher(q).matches() || PAYMENT_MIX.matcher(q).matches()
-                || REGISTER_CLOSURES.matcher(q).matches()) {
+                || REGISTER_CLOSURES.matcher(q).matches() || INVENTORY_HEALTH.matcher(q).matches()) {
             return false;
         }
         if ((TOP_CATEGORY_SALES.matcher(q).matches() || TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches())
@@ -343,6 +349,10 @@ public final class ReportAdhocRouter {
             return intent;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        if (INVENTORY_HEALTH.matcher(q).matches() && canOverride(intent)
+                && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
+            return "report_inventory_health";
+        }
         if (REGISTER_CLOSURES.matcher(q).matches() && canOverride(intent)
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)
                 && (intent != null || REPORT_PERIOD_HINT.matcher(question).find())) {

@@ -57,6 +57,7 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
             - 商品毛利额最高/最赚钱→report_top_product_profit；毛利率最高→report_top_product_margin；未说时间可 query（默认最近 7 完整营业日）。
             - 退款金额/笔数、折扣→report_sales_adjustments；支付方式金额/占比→report_payment_mix；缺时间须 clarify(time)。
             - 关班/交班现金对账、现金差异→report_register_closures；缺时间须 clarify(time)。
+            - 库存健康、零库存/缺库存记录 SKU 数→report_inventory_health；不是补货建议或库存金额。
             - 品类销售额排行、员工/供应商/品牌/客户排行、预测、原因分析等没有在上方注册 → unsupported。
             - “按销售额排前五的商品”如果没有说任何时间段 → clarify，missing=time。
 

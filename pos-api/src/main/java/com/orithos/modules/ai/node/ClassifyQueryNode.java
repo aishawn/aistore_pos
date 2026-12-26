@@ -587,6 +587,7 @@ public class ClassifyQueryNode implements NodeAction {
                 || "report_sales_adjustments".equals(reportIntent)
                 || "report_payment_mix".equals(reportIntent)
                 || "report_register_closures".equals(reportIntent)
+                || "report_inventory_health".equals(reportIntent)
                 || "report_dead_stock".equals(reportIntent)) {
             log.info("Report fast-path intent={} (skipped classify LLM)", reportIntent);
             String summary = switch (reportIntent) {
@@ -606,6 +607,8 @@ public class ClassifyQueryNode implements NodeAction {
                         ? "正在查询支付方式汇总。" : "Checking payment-method totals.";
                 case "report_register_closures" -> isChinese(question)
                         ? "正在查询关班现金对账。" : "Checking register close reconciliation.";
+                case "report_inventory_health" -> isChinese(question)
+                        ? "正在查询库存健康概况。" : "Checking the inventory health summary.";
                 case "report_dead_stock" -> isChinese(question) ? "正在查询滞销商品。" : "Opening the dead-stock report.";
                 default -> isChinese(question) ? "正在查询报表。" : "Opening the report.";
             };

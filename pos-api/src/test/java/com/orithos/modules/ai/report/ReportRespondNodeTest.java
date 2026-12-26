@@ -1062,6 +1062,27 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("1 个班次的金额字段不完整"));
     }
 
+    @Test
+    void inventoryHealthSeparatesRecordedZeroFromMissingRowsAndIsNotARestockRecommendation() {
+        OverAllState state = state("", List.of(Map.of(
+                "trackedSkus", 100, "positiveSkus", 80, "negativeSkus", 5,
+                "zeroRecordedSkus", 10, "missingInventoryRows", 5,
+                "positiveUnits", new BigDecimal("1234.5"), "negativeUnits", new BigDecimal("-12.5"))),
+                "2026-12-24", "2026-12-24");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_inventory_health"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("现在库存健康怎么样？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("活跃且跟踪库存的 100 个 SKU"));
+        assertTrue(answer.contains("有正库存 80 个，合计 1234.5 件"));
+        assertTrue(answer.contains("负库存 5 个，合计 -12.5 件"));
+        assertTrue(answer.contains("有库存记录且数量为 0 的 10 个"));
+        assertTrue(answer.contains("另有 5 个缺少库存记录，未按 0 或零库存计算"));
+        assertTrue(answer.contains("不等于应补货或停售"));
+        assertTrue(answer.contains("不含库存金额"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

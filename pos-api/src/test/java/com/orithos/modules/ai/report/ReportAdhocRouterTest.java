@@ -259,6 +259,13 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("Yesterday's cash variance report", "unknown"));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("昨天关班现金对账有没有差异？"));
         assertNull(ReportAdhocRouter.maybeOverride("关班现金对账", null));
+        assertEquals("report_inventory_health",
+                ReportAdhocRouter.maybeOverride("现在库存健康怎么样？", "unknown"));
+        assertEquals("report_inventory_health",
+                ReportAdhocRouter.maybeOverride("有多少商品完全没库存？", "unknown"));
+        assertEquals("report_inventory_health",
+                ReportAdhocRouter.maybeOverride("How many products have zero stock?", "unknown"));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("现在库存健康怎么样？"));
         assertNull(ReportAdhocRouter.maybeOverride("退款多少？", null));
         assertNull(ReportAdhocRouter.maybeOverride("按支付方式看营业额", null));
     }

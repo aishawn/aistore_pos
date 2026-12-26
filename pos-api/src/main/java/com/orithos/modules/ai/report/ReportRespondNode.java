@@ -143,6 +143,9 @@ public class ReportRespondNode implements NodeAction {
                 case "report_register_closures" -> chinese
                         ? "所选期间没有已记录的关班现金对账。"
                         : "No recorded register close reconciliations were found for that period.";
+                case "report_inventory_health" -> chinese
+                        ? "当前没有可用于库存健康汇总的活跃跟踪库存商品。"
+                        : "No active tracked products were available for an inventory health summary.";
                 default -> "report_sales".equals(intent) && chinese
                         ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
                         : "No completed sales found for " + rangeText(from, to)
@@ -176,6 +179,7 @@ public class ReportRespondNode implements NodeAction {
             case "report_sales_adjustments" -> formatSalesAdjustments(rows.get(0), from, to, chinese);
             case "report_payment_mix" -> formatPaymentMix(rows, from, to, chinese);
             case "report_register_closures" -> formatRegisterClosures(rows, from, to, chinese);
+            case "report_inventory_health" -> formatInventoryHealth(rows.get(0), chinese);
             case "report_adhoc" -> formatAdhoc(rows, from, to, chinese);
             default -> formatSeries(rows, "sales", "Sales", from, to);
         };
@@ -295,6 +299,36 @@ public class ReportRespondNode implements NodeAction {
                 : " Variance is counted minus expected from saved closure records; expected/counted totals include the opening float and non-cash methods. "
                     + "This is not the current live drawer or open-session cash, and the closure transaction-count field is not used. Source: Orithos POS register closure records.");
         return answer.toString();
+    }
+
+    private String formatInventoryHealth(Map<String, Object> row, boolean chinese) {
+        long tracked = ReportQueryService.toDecimal(row.get("trackedSkus")).longValue();
+        long positive = ReportQueryService.toDecimal(row.get("positiveSkus")).longValue();
+        long negative = ReportQueryService.toDecimal(row.get("negativeSkus")).longValue();
+        long zeroRecorded = ReportQueryService.toDecimal(row.get("zeroRecordedSkus")).longValue();
+        long missingRows = ReportQueryService.toDecimal(row.get("missingInventoryRows")).longValue();
+        String positiveUnits = ReportQueryService.toDecimal(row.get("positiveUnits")).stripTrailingZeros().toPlainString();
+        String negativeUnits = ReportQueryService.toDecimal(row.get("negativeUnits")).stripTrailingZeros().toPlainString();
+        if (chinese) {
+            return "当前库存健康概况（活跃且跟踪库存的 " + tracked + " 个 SKU）："
+                    + "有正库存 " + positive + " 个，合计 " + positiveUnits + " 件；"
+                    + "负库存 " + negative + " 个，合计 " + negativeUnits + " 件；"
+                    + "有库存记录且数量为 0 的 " + zeroRecorded + " 个；"
+                    + (missingRows > 0
+                        ? "另有 " + missingRows + " 个缺少库存记录，未按 0 或零库存计算。"
+                        : "所有跟踪库存的商品都有库存记录。")
+                    + "负库存属于数据异常；零库存只表示已有记录数量为 0，不等于应补货或停售。"
+                    + "此结果不含库存金额、在途订单或补货建议。数据来源：Orithos POS 当前库存快照。";
+        }
+        return "Inventory health for " + tracked + " active tracked SKUs: " + positive
+                + " have positive stock (" + positiveUnits + " units total); " + negative
+                + " have negative stock (" + negativeUnits + " units); " + zeroRecorded
+                + " have a recorded zero quantity; "
+                + (missingRows > 0
+                    ? missingRows + " have no inventory row and are not treated as zero."
+                    : "all tracked products have an inventory record.")
+                + " Negative stock is a data anomaly. A recorded zero does not by itself mean replenish or discontinue. "
+                + "This summary excludes inventory value, purchase-in-transit and replenishment advice. Source: current Orithos POS stock snapshot.";
     }
 
     private String formatStockSummary(Map<String, Object> row, boolean chinese) {

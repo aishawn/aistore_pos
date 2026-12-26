@@ -111,6 +111,20 @@ public class NativeAiReportQueryService {
                         window.toExclusive().minusNanos(1).toLocalDate());
                 return Result.ok(closures.rows(), closures.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
             }
+            if ("report_inventory_health".equals(intent)) {
+                ReportQueryService.InventoryHealthResult health = reportQueryService.inventoryHealth(
+                        tenant.vendorId(), tenant.requireOutletId());
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("trackedSkus", health.trackedSkus());
+                row.put("positiveSkus", health.positiveSkus());
+                row.put("negativeSkus", health.negativeSkus());
+                row.put("zeroRecordedSkus", health.zeroRecordedSkus());
+                row.put("missingInventoryRows", health.missingInventoryRows());
+                row.put("positiveUnits", health.positiveUnits());
+                row.put("negativeUnits", health.negativeUnits());
+                row.put("reportDataStatus", health.missingInventoryRows() > 0 ? "incomplete" : "available");
+                return Result.ok(List.of(row), health.dataAsOf(), AiReportDataSourceRegistry.DATA_SOURCE_NAME);
+            }
             if ("report_sales_adjustments".equals(intent)) {
                 Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(),
                         tenant.requireOutletId(), window.from().toLocalDate(),

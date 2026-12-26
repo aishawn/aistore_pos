@@ -677,3 +677,29 @@ Verification for this slice: **325 suites / 2005 tests / 0 failures / 0 errors /
 
 Verification for this slice: **326 suites / 2008 tests / 0 failures / 0 errors /
 4 skipped**.
+
+Live SKR Web check on 2026-12-24/25 returned “no recorded register close
+reconciliation” (the store has no saved closure rows in those periods), not
+“zero variance”; the missing-period wording asked for a period. The positive
+closure-value and difference-rendering paths are covered by unit tests, not a
+live positive fixture yet. This distinction matters: no closure rows does not
+prove that the drawer balanced.
+
+## P2 third slice — inventory health snapshot (2026-12-26)
+
+- Added `report_inventory_health`: for active products that track inventory,
+  separates positive stock, negative stock, recorded zero stock and products
+  with no `product_inventory` row. Missing rows are never treated as zero.
+- Reports signed negative units separately from positive units, and states that
+  recorded zero does not mean replenish/discontinue. It explicitly excludes
+  inventory value, on-order stock, replenishment advice and stocktake
+  adjustments; `on_order` and reorder levels are not used.
+- Deterministic routing covers “库存健康”, “有多少商品完全没库存”,
+  “zero stock” etc., while the existing stock-summary question remains on its
+  original capability. The planner manifest is kept bounded (updated budget
+  5,500 chars for 16 capabilities; no conversation history is included).
+- Tests cover SQL status/missing-row counts, signed units, renderer wording and
+  Chinese/English routing; `tsc --noEmit` not rerun as this slice is backend-only.
+
+Verification for this slice: **327 suites / 2010 tests / 0 failures / 0 errors /
+4 skipped**.
