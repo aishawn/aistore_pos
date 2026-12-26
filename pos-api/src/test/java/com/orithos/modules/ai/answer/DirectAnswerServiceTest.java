@@ -111,6 +111,13 @@ class DirectAnswerServiceTest {
     }
 
     @Test
+    void profitForecastIsNotRedirectedIntoTheStoreSalesOutlook() {
+        assertTrue(service.tryAnswer("帮我预测下个季度的利润", TENANT).isEmpty());
+        assertTrue(service.tryAnswer("Forecast next quarter's profit", TENANT).isEmpty());
+        verify(forecasts, never()).forecast(any(TenantContext.class), anyInt());
+    }
+
+    @Test
     void skuForecastIsNeverApportionedFromTheStoreForecast() {
         DirectAnswerService.Answer answer = service.tryAnswer("明天哪个商品销量最高？预测一下", TENANT).orElseThrow();
 
