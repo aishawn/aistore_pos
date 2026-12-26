@@ -329,7 +329,7 @@ function AppShellChrome({
         <SampleDataBanner />
         {aiOnly ? (
           <div role="status" className="border-b border-[var(--oh-border)] bg-[var(--oh-orange-light,var(--oh-surface))] px-4 py-2 text-center text-xs font-medium text-[var(--oh-text-secondary)] print:hidden">
-            AI-only workspace · your existing POS stays the register · Orithos data is read-only
+            AI-only workspace · read-only AI advice · checkout is not available here
           </div>
         ) : null}
         {userMenu}

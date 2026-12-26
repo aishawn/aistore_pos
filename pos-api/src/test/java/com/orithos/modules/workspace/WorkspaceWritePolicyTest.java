@@ -55,6 +55,7 @@ class WorkspaceWritePolicyTest {
                 {"POST", "/api/pos-activation/preview"},
                 {"POST", "/api/pos-activation/12/execute"},
                 {"POST", "/api/workspace/ai-only-preview"},
+                {"POST", "/api/ai/forecast/stockout-loss"},
                 {"POST", "/api/ai/assistant"},
                 {"POST", "/api/ai/decisions/abc/feedback"},
                 {"POST", "/api/ai/manager/daily-brief/refresh"},
