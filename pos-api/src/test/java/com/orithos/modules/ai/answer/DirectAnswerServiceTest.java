@@ -2,6 +2,7 @@ package com.orithos.modules.ai.answer;
 
 import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
 import com.orithos.modules.ai.forecast.StoreSalesForecastService;
+import com.orithos.modules.ai.agent.CapabilityRegistry;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.product.CompetitorPriceObservation;
@@ -43,7 +44,8 @@ class DirectAnswerServiceTest {
     private final StoreSalesForecastService forecasts = mock(StoreSalesForecastService.class);
     private final NativeAiReportQueryService reports = mock(NativeAiReportQueryService.class);
     private final CompetitorPriceMapper competitorPrices = mock(CompetitorPriceMapper.class);
-    private final DirectAnswerService service = new DirectAnswerService(forecasts, reports, competitorPrices);
+    private final DirectAnswerService service = new DirectAnswerService(forecasts, reports, competitorPrices,
+            new CapabilityDirectoryService(new CapabilityRegistry()));
 
     @AfterEach
     void clearSecurity() {

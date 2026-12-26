@@ -67,12 +67,14 @@ public class DirectAnswerService {
     private final StoreSalesForecastService forecasts;
     private final NativeAiReportQueryService reports;
     private final CompetitorPriceMapper competitorPrices;
+    private final CapabilityDirectoryService capabilityDirectory;
 
     public DirectAnswerService(StoreSalesForecastService forecasts, NativeAiReportQueryService reports,
-                               CompetitorPriceMapper competitorPrices) {
+                               CompetitorPriceMapper competitorPrices, CapabilityDirectoryService capabilityDirectory) {
         this.forecasts = forecasts;
         this.reports = reports;
         this.competitorPrices = competitorPrices;
+        this.capabilityDirectory = capabilityDirectory;
     }
 
     public record Answer(
@@ -91,6 +93,10 @@ public class DirectAnswerService {
     public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
         if (question == null || question.isBlank() || tenant == null) return Optional.empty();
         boolean chinese = containsChinese(question);
+        if (CapabilityDirectoryService.matches(question)) {
+            return Optional.of(new Answer("qa", capabilityDirectory.answer(question, tenant),
+                    "capability_directory", null, "capability_registry", null, null, null, "available"));
+        }
         if (UnsupportedQuestionScope.classify(question) == UnsupportedQuestionScope.Kind.FORECAST
                 || looksLikeForecastRequest(question)) {
             return Optional.of(forecastAnswer(question, tenant, chinese));

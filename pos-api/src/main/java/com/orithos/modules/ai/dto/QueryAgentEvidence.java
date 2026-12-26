@@ -89,7 +89,8 @@ public record QueryAgentEvidence(
             coverage = new Coverage(complete, status, warnings);
         }
         String answerKind = "answered".equals(outcome)
-                ? (DirectAnswerCapabilities.answerKind(capability) == null ? "fact"
+                ? ("capability_directory".equals(fastPath) ? "help"
+                    : DirectAnswerCapabilities.answerKind(capability) == null ? "fact"
                     : DirectAnswerCapabilities.answerKind(capability))
                 : null;
         return new QueryAgentEvidence(SCHEMA_VERSION, outcome, capability, fastPath, result.reportId(),
@@ -213,6 +214,7 @@ public record QueryAgentEvidence(
         if ("forecast_store_sales".equals(fastPathId) || "competitor_price_observed".equals(fastPathId)) {
             return "answered";
         }
+        if ("capability_directory".equals(fastPathId)) return "answered";
         if ("query_agent".equals(fastPathId) || isReportCapability(intent)) {
             return "answered";
         }
