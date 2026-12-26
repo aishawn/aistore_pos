@@ -133,10 +133,14 @@ public class ShopfrontAiSyncService {
         if (!row.initialSalesDone()) {
             if (row.lastFullSnapshotAt() == null) {
                 // The crawler's full inventory snapshot must target one
-                // business date. Today's sales plus current stock still make a
-                // usable basic snapshot before the 90-day history follows.
-                from = today;
-                to = today;
+                // business date. Use the last completed business day rather
+                // than the calendar day currently in progress: just after
+                // midnight "today" has no sales yet, which left the preview
+                // empty and forced the owner to wait for the entire history
+                // backfill before seeing any value. Yesterday's sales plus
+                // current stock are a usable basic snapshot immediately.
+                from = initialSnapshotBusinessDate(today);
+                to = from;
                 fullSnapshot = true;
                 kind = "INITIAL_SNAPSHOT";
             } else {
@@ -266,6 +270,11 @@ public class ShopfrontAiSyncService {
                 Timestamp.from(completedAt), row.sourceId());
         jdbc.update("UPDATE connector_source SET next_run_at = ?, updated_at = ? WHERE id = ?",
                 Timestamp.from(nextRun), Timestamp.from(completedAt), row.sourceId());
+    }
+
+    /** The latest completed local business day; never the day still in progress. */
+    static LocalDate initialSnapshotBusinessDate(LocalDate localToday) {
+        return localToday.minusDays(1);
     }
 
     private void promote(ConnectionRow row, boolean inventoryComplete) {
