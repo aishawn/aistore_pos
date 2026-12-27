@@ -106,10 +106,11 @@ public class CompetitorAutomationService {
                 .toList();
         int override = maxAgeDaysOverride == null ? 0 : maxAgeDaysOverride;
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-        // A SKU the site returned offers for but which never matched keeps its whole family
-        // "due" on every sweep, so the collector re-searched the same handful of families
-        // all day and coverage never moved. Park it for a few days instead.
-        Map<Long, Set<Long>> unmatched = recentUnmatched(outletId, ids, now);
+        // A SKU the site returned offers for but which never matched, or a family the site
+        // confirmed it does not stock, keeps its whole family "due" on every sweep. Park
+        // both outcomes for a few days instead; blocked or failed searches are not written
+        // as NOT_FOUND by the collector, so they remain retryable.
+        Map<Long, Set<Long>> parkedLookup = recentLookup(outletId, ids, now);
 
         int rank = 0;
         for (Map<String, Object> product : products) {
@@ -137,7 +138,7 @@ public class CompetitorAutomationService {
             product.put("staleAfterDays", staleDays);
 
             Map<Long, LocalDateTime> seen = lastSeen.getOrDefault(id, Map.of());
-            Set<Long> parked = unmatched.getOrDefault(id, Set.of());
+            Set<Long> parked = parkedLookup.getOrDefault(id, Set.of());
             List<Map<String, Object>> due = new ArrayList<>();
             List<Long> suppressed = new ArrayList<>();
             LocalDateTime latest = null;
@@ -217,26 +218,35 @@ public class CompetitorAutomationService {
         }, outletId, timezone, outletId, limit);
     }
 
-    /** Newest observation per (product, source); this is what "is the SKU due?" needs. */
-    /** Products the site returned offers for but could not match, so their family was stuck. */
-    private Map<Long, Set<Long>> recentUnmatched(long outletId, List<Long> ids, LocalDateTime now) {
+    /** Recent UNMATCHED and confirmed NOT_FOUND lookups, which should not be searched daily. */
+    private Map<Long, Set<Long>> recentLookup(long outletId, List<Long> ids, LocalDateTime now) {
         Map<Long, Set<Long>> result = new LinkedHashMap<>();
         if (ids.isEmpty() || lookupRetryDays <= 0) return result;
         String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
         List<Object> args = new ArrayList<>();
         args.add(outletId);
         args.addAll(ids);
-        jdbc.query("SELECT product_id, source_id, checked_at FROM competitor_price_lookup "
-                        + "WHERE outlet_id = ? AND result = 'UNMATCHED' AND product_id IN ("
+        jdbc.query("SELECT product_id, source_id, result, checked_at FROM competitor_price_lookup "
+                        + "WHERE outlet_id = ? AND result IN ('UNMATCHED', 'NOT_FOUND') AND product_id IN ("
                         + placeholders + ")",
                 (RowCallbackHandler) rs -> {
                     Timestamp checked = rs.getTimestamp("checked_at");
                     LocalDateTime checkedAt = checked == null ? null : checked.toLocalDateTime();
-                    if (!parkedForRetry(checkedAt, now, lookupRetryDays)) return;
+                    if (!lookupStopsRetry(rs.getString("result"), checkedAt, now, lookupRetryDays)) return;
                     result.computeIfAbsent(rs.getLong("product_id"), key -> new HashSet<>())
                             .add(rs.getLong("source_id"));
                 }, args.toArray());
         return result;
+    }
+
+    /**
+     * A priced-but-unmatched family and a site-confirmed empty family both stop retrying
+     * for the retry window. Other lookup outcomes (matched, or an in-progress search) do not
+     * suppress due work.
+     */
+    static boolean lookupStopsRetry(String result, LocalDateTime checkedAt, LocalDateTime now, int retryDays) {
+        return ("UNMATCHED".equals(result) || "NOT_FOUND".equals(result))
+                && parkedForRetry(checkedAt, now, retryDays);
     }
 
     /**

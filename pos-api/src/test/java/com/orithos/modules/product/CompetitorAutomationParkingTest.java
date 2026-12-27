@@ -14,12 +14,21 @@ class CompetitorAutomationParkingTest {
     void aRecentFailedMatchIsParked() {
         assertTrue(CompetitorAutomationService.parkedForRetry(NOW.minusHours(6), NOW, 7));
         assertTrue(CompetitorAutomationService.parkedForRetry(NOW.minusDays(6), NOW, 7));
+        assertTrue(CompetitorAutomationService.lookupStopsRetry("UNMATCHED", NOW.minusHours(6), NOW, 7));
+    }
+
+    @Test
+    void aRecentConfirmedNotFoundLookupIsParkedButAMatchedOneIsNot() {
+        assertTrue(CompetitorAutomationService.lookupStopsRetry("NOT_FOUND", NOW.minusHours(6), NOW, 7));
+        assertFalse(CompetitorAutomationService.lookupStopsRetry("MATCHED", NOW.minusHours(6), NOW, 7));
+        assertFalse(CompetitorAutomationService.lookupStopsRetry(null, NOW.minusHours(6), NOW, 7));
     }
 
     @Test
     void anOldFailedMatchIsRetriedAgain() {
         assertFalse(CompetitorAutomationService.parkedForRetry(NOW.minusDays(8), NOW, 7));
         assertFalse(CompetitorAutomationService.parkedForRetry(null, NOW, 7));
+        assertFalse(CompetitorAutomationService.lookupStopsRetry("NOT_FOUND", NOW.minusDays(8), NOW, 7));
     }
 
     @Test
