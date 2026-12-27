@@ -107,10 +107,11 @@ public interface AiChatHistoryMapper {
     @Insert("""
             INSERT INTO ai_chat_message (thread_id, role, text_content, intent, report_id, slots_json,
                 source, data_as_of, data_source, store_scope, report_period_from, report_period_to,
-                report_time_zone, report_data_status)
+                report_time_zone, report_data_status, parts_json, parts_total, parts_answered, parts_rendered)
             VALUES (#{threadId}, #{role}, #{textContent}, #{intent}, #{reportId}, #{slotsJson},
                 #{source}, #{dataAsOf}, #{dataSource}, #{storeScope}, #{reportPeriodFrom}, #{reportPeriodTo},
-                #{reportTimeZone}, #{reportDataStatus})
+                #{reportTimeZone}, #{reportDataStatus}, #{partsJson}, #{partsTotal}, #{partsAnswered},
+                #{partsRendered})
             """)
     @Options(useGeneratedKeys = true, keyProperty = "id")
     int insertMessage(AiChatMessage message);
@@ -121,6 +122,8 @@ public interface AiChatHistoryMapper {
                    source, data_as_of AS dataAsOf, data_source AS dataSource, store_scope AS storeScope,
                    report_period_from AS reportPeriodFrom, report_period_to AS reportPeriodTo,
                    report_time_zone AS reportTimeZone, report_data_status AS reportDataStatus,
+                   parts_json AS partsJson, parts_total AS partsTotal, parts_answered AS partsAnswered,
+                   parts_rendered AS partsRendered,
                    created_at AS createdAt
             FROM ai_chat_message
             WHERE thread_id = #{threadId}
@@ -135,6 +138,8 @@ public interface AiChatHistoryMapper {
                    m.source, m.data_as_of AS dataAsOf, m.data_source AS dataSource, m.store_scope AS storeScope,
                    m.report_period_from AS reportPeriodFrom, m.report_period_to AS reportPeriodTo,
                    m.report_time_zone AS reportTimeZone, m.report_data_status AS reportDataStatus,
+                   m.parts_json AS partsJson, m.parts_total AS partsTotal, m.parts_answered AS partsAnswered,
+                   m.parts_rendered AS partsRendered,
                    m.created_at AS createdAt
             FROM ai_chat_message m
             JOIN ai_chat_thread t ON t.id = m.thread_id
@@ -146,4 +151,44 @@ public interface AiChatHistoryMapper {
                                                  @Param("vendorId") long vendorId,
                                                  @Param("userId") long userId,
                                                  @Param("limit") int limit);
+
+    /**
+     * Record how many compound answer blocks the UI actually rendered. The
+     * acknowledgement is owner-scoped and monotonic, so duplicate/strict-mode
+     * callbacks cannot inflate the metric or touch another user's message.
+     */
+    @Update("""
+            UPDATE ai_chat_message m
+            SET parts_rendered = GREATEST(COALESCE(m.parts_rendered, 0),
+                    LEAST(GREATEST(#{renderedParts}, 0), COALESCE(m.parts_total, 0)))
+            FROM ai_chat_thread t
+            WHERE m.id = #{messageId}
+              AND m.thread_id = t.id
+              AND m.role = 'assistant'
+              AND COALESCE(m.parts_total, 0) > 0
+              AND t.vendor_id = #{vendorId}
+              AND t.user_id = #{userId}
+            """)
+    int markPartsRendered(@Param("messageId") long messageId,
+                          @Param("vendorId") long vendorId,
+                          @Param("userId") long userId,
+                          @Param("renderedParts") int renderedParts);
+
+    @Select("""
+            SELECT COUNT(*) AS assistantTurns,
+                   COUNT(*) FILTER (WHERE COALESCE(m.parts_total, 0) >= 2) AS compoundTurns,
+                   COALESCE(SUM(CASE WHEN COALESCE(m.parts_total, 0) >= 2
+                                     THEN m.parts_total ELSE 0 END), 0) AS decomposedParts,
+                   COALESCE(SUM(CASE WHEN COALESCE(m.parts_total, 0) >= 2
+                                     THEN COALESCE(m.parts_answered, 0) ELSE 0 END), 0) AS answeredParts,
+                   COALESCE(SUM(CASE WHEN COALESCE(m.parts_total, 0) >= 2
+                                     THEN COALESCE(m.parts_rendered, 0) ELSE 0 END), 0) AS renderedParts
+            FROM ai_chat_message m
+            JOIN ai_chat_thread t ON t.id = m.thread_id
+            WHERE m.role = 'assistant'
+              AND t.vendor_id = #{vendorId}
+              AND m.created_at >= #{since}
+            """)
+    AiCompoundMetricsRow summarizeCompound(@Param("vendorId") long vendorId,
+                                           @Param("since") java.time.LocalDateTime since);
 }

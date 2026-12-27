@@ -62,3 +62,29 @@ export function expandAssistantAnswerParts(
     };
   });
 }
+
+/** Minimal shape of a message already expanded for display in the chat list. */
+export interface RenderedCompoundClause {
+  assistantMessageId?: number | null;
+  compoundPartIndex?: number | null;
+}
+
+/**
+ * Count clauses that actually entered the rendered list, grouped by their
+ * persisted assistant message id. A persisted id without a rendered clause is
+ * the key distinction from generation-side metrics: it means the answer was
+ * computed but never reached this client's chat list.
+ */
+export function countRenderedCompoundParts(
+  messages: readonly RenderedCompoundClause[],
+): Map<number, number> {
+  const renderedByMessage = new Map<number, number>();
+  for (const message of messages) {
+    if (message.assistantMessageId == null || message.compoundPartIndex == null) continue;
+    renderedByMessage.set(
+      message.assistantMessageId,
+      (renderedByMessage.get(message.assistantMessageId) ?? 0) + 1,
+    );
+  }
+  return renderedByMessage;
+}

@@ -1116,6 +1116,8 @@ export interface AssistantResponse {
   actionPreview?: Record<string, unknown> | null;
   /** Present when one message contained multiple independently answered questions. */
   parts?: AssistantAnswerPart[] | null;
+  /** Server id of the persisted assistant message; used to acknowledge what was rendered. */
+  assistantMessageId?: number | null;
   /** Additive evidence/coverage for the top-level result (aggregate for compound messages). */
   evidence?: QueryAgentEvidence | null;
 }
@@ -1290,6 +1292,34 @@ export function askAssistant(
     });
 }
 
+/** Admin-only, vendor-scoped observability for compound (multi-clause) answers. */
+export interface AiCompoundMetrics {
+  hours: number;
+  since: string;
+  generatedAt: string;
+  assistantTurns: number;
+  compoundTurns: number;
+  decomposedParts: number;
+  answeredParts: number;
+  renderedParts: number;
+  compoundTurnSharePercent: number;
+  partAnswerRatePercent: number;
+  partRenderRatePercent: number;
+}
+
+export function fetchAiCompoundMetrics(hours = 24): Promise<AiCompoundMetrics> {
+  return api.get<AiCompoundMetrics>("/api/ai/metrics/compound", { hours });
+}
+
+/**
+ * Tell the server how many independently-rendered clauses of a compound
+ * assistant message reached the chat list. Duplicate calls are harmless; the
+ * backend only advances its high-water mark.
+ */
+export function acknowledgeAiAssistantPartsRendered(messageId: number, renderedParts: number): Promise<void> {
+  return api.post<void>(`/api/ai/threads/${messageId}/rendered`, { renderedParts });
+}
+
 export interface AiManagerDailyBrief {
   id: number;
   businessDate: string;
@@ -1379,6 +1409,9 @@ export interface AiChatThreadDetail {
     clarificationRequired?: boolean;
     clarifyingQuestion?: string | null;
     requiresConfirmation?: boolean;
+    /** Set when this assistant message has a persisted compound answer. */
+    assistantMessageId?: number | null;
+    parts?: AssistantAnswerPart[] | null;
   }>;
 }
 

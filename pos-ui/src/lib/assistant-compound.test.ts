@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantAnswerPart } from "@/lib/api";
-import { expandAssistantAnswerParts } from "./assistant-compound.ts";
+import { countRenderedCompoundParts, expandAssistantAnswerParts } from "./assistant-compound.ts";
 
 const replenishmentCard: NonNullable<AssistantAnswerPart["cards"]>[number] = {
   type: "replenishment",
@@ -134,4 +134,19 @@ test("uses card retryability for a ready clause with an unavailable card", () =>
   assert.equal(views[1].retryQuestion, null);
   assert.deepEqual(expandAssistantAnswerParts(null), []);
   assert.deepEqual(expandAssistantAnswerParts([]), []);
+});
+
+test("counts only rendered compound clauses by their persisted assistant message id", () => {
+  const counts = countRenderedCompoundParts([
+    { assistantMessageId: 500, compoundPartIndex: 1 },
+    { assistantMessageId: 500, compoundPartIndex: 2 },
+    { assistantMessageId: 500, compoundPartIndex: 3 },
+    { assistantMessageId: 500, compoundPartIndex: null },
+    { assistantMessageId: null, compoundPartIndex: 1 },
+    { assistantMessageId: 501, compoundPartIndex: 1 },
+    { assistantMessageId: null, compoundPartIndex: null },
+  ]);
+
+  assert.deepEqual([...counts.entries()], [[500, 3], [501, 1]]);
+  assert.deepEqual([...countRenderedCompoundParts([]).entries()], []);
 });

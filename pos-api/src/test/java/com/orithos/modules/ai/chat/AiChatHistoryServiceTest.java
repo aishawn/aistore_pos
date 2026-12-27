@@ -3,6 +3,7 @@ package com.orithos.modules.ai.chat;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.AiConversationMemory;
+import com.orithos.modules.ai.dto.AssistantAnswerPart;
 import com.orithos.modules.ai.dto.AssistantCard;
 import com.orithos.modules.ai.dto.AiReportSnapshotResponse;
 import com.orithos.modules.ai.dto.ReportTable;
@@ -18,6 +19,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -300,6 +302,91 @@ class AiChatHistoryServiceTest {
         assertEquals(Map.of(), captor.getValue().get(0).slots());
         assertEquals(Map.of(), captor.getValue().get(1).slots());
         assertEquals(Map.of(), captor.getValue().get(2).slots());
+    }
+
+    @Test
+    void persistsCompoundPartsAndRestoresEveryClauseWithoutLegacyCards() {
+        AiChatHistoryMapper mapper = mock(AiChatHistoryMapper.class);
+        ObjectProvider<AiConversationMemory> memory = mock(ObjectProvider.class);
+        when(memory.getIfAvailable()).thenReturn(null);
+        AiReportSnapshotService snapshots = mock(AiReportSnapshotService.class);
+        TenantContext tenant = tenant();
+        AiChatThread thread = thread(21L, "session-a");
+        when(mapper.findBySessionKey("session-a")).thenReturn(thread);
+
+        ReportTable salesTable = new ReportTable(List.of("total"),
+                List.of(Map.of("total", 1240)));
+        ReportTable rankingTable = new ReportTable(List.of("name", "qty"),
+                List.of(Map.of("name", "Shiraz", "qty", 4)));
+        AssistantCard restockCard = new AssistantCard("replenishment", "Restock", "Order 4",
+                List.of(Map.of("name", "Shiraz", "qty", 4)), "orithos", "2026-12-27T00:00:00Z",
+                null, "ready", null, null, null);
+
+        AssistantAnswerPart salesPart = new AssistantAnswerPart(
+                1, "昨天整体销量如何？", "report_sales", "Yesterday's sales",
+                "Yesterday: $1,240", Map.of("from", "2026-12-26"), List.of(), null, salesTable,
+                "sales_summary", "deterministic", false, false, "2026-12-27T00:00:00Z",
+                "Orithos ledger", "outlet:3", "2026-12-26", "2026-12-26", "Australia/Melbourne",
+                "AVAILABLE", null);
+        AssistantAnswerPart rankingPart = new AssistantAnswerPart(
+                2, "卖得最好的是哪些？", "report_ranking", "Top products",
+                "Top: Shiraz", Map.of(), List.of(restockCard), null, rankingTable,
+                "product_ranking", "deterministic", false, false, "2026-12-27T00:00:00Z",
+                "Orithos ledger", "outlet:3", "2026-12-26", "2026-12-26", "Australia/Melbourne",
+                "AVAILABLE", null);
+        AssistantAnswerPart replenishPart = new AssistantAnswerPart(
+                3, "明天要进货进哪些？", "replenishment_advice", "Restock advice",
+                "Replenishment advice was unavailable.", Map.of(), List.of(), null, null,
+                null, "deterministic", false, true, null, null, null, null, null, null,
+                null, null);
+
+        AiChatHistoryService service = service(mapper, memory, snapshots);
+        service.appendTurn(tenant, "session-a", "昨天整体销量如何？卖得最好的是哪些？明天要进货进哪些？",
+                "compound", "Yesterday: $1,240.", null, Map.of(), "deterministic",
+                "2026-12-27T00:00:00Z", "Orithos ledger", "outlet:3", "2026-12-26", "2026-12-26",
+                "Australia/Melbourne", "AVAILABLE", List.of(salesPart, rankingPart, replenishPart));
+
+        ArgumentCaptor<AiChatMessage> captor = ArgumentCaptor.forClass(AiChatMessage.class);
+        verify(mapper, times(2)).insertMessage(captor.capture());
+        List<AiChatMessage> inserted = captor.getAllValues();
+        AiChatMessage assistant = inserted.get(1);
+        assertEquals(Integer.valueOf(3), assistant.getPartsTotal());
+        assertEquals(Integer.valueOf(2), assistant.getPartsAnswered());
+        assertTrue(assistant.getPartsJson().contains("Shiraz"));
+
+        // The real mapper fills the generated id; the mock needs it for restore assertions.
+        assistant.setId(2L);
+        when(mapper.findOwned(21L, tenant.vendorId(), tenant.userId())).thenReturn(thread);
+        when(mapper.listMessages(21L, 200)).thenReturn(inserted);
+
+        Map<String, Object> detail = service.getThread(tenant, 21L);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> restoredMessages = (List<Map<String, Object>>) detail.get("messages");
+        @SuppressWarnings("unchecked")
+        List<AssistantAnswerPart> restored = (List<AssistantAnswerPart>) restoredMessages.get(1).get("parts");
+
+        assertEquals(3, restored.size());
+        assertEquals(salesTable, restored.getFirst().table());
+        assertEquals(rankingTable, restored.get(1).table());
+        assertEquals(restockCard, restored.get(1).cards().getFirst());
+        assertTrue(restored.get(2).failed());
+        assertFalse(restoredMessages.get(1).containsKey("cards"));
+        assertEquals(2L, restoredMessages.get(1).get("id"));
+    }
+
+    @Test
+    void renderedAcknowledgementIsOwnerScopedAndIgnoresNonPositiveCounts() {
+        AiChatHistoryMapper mapper = mock(AiChatHistoryMapper.class);
+        ObjectProvider<AiConversationMemory> memory = mock(ObjectProvider.class);
+        AiReportSnapshotService snapshots = mock(AiReportSnapshotService.class);
+        TenantContext tenant = tenant();
+        when(mapper.markPartsRendered(55L, tenant.vendorId(), tenant.userId(), 3)).thenReturn(1);
+
+        AiChatHistoryService service = service(mapper, memory, snapshots);
+
+        assertTrue(service.acknowledgeRendered(tenant, 55L, 3));
+        assertFalse(service.acknowledgeRendered(tenant, 55L, 0));
+        verify(mapper, times(1)).markPartsRendered(55L, tenant.vendorId(), tenant.userId(), 3);
     }
 
     private static TenantContext tenant() {

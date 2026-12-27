@@ -7,6 +7,8 @@ import com.orithos.modules.ai.dto.AssistantRequest;
 import com.orithos.modules.ai.dto.AssistantResponse;
 import com.orithos.modules.ai.dto.TranscriptionResponse;
 import com.orithos.modules.ai.dto.QueryAgentEvidence;
+import com.orithos.modules.ai.chat.AiCompoundMetricsResponse;
+import com.orithos.modules.ai.chat.AiCompoundMetricsService;
 import com.orithos.modules.ai.chat.AiChatHistoryService;
 import com.orithos.modules.ai.agent.QueryAgentMetricsService;
 import com.orithos.modules.ai.agent.QueryAgentMetricsService.QueryAgentMetricsResponse;
@@ -21,6 +23,7 @@ import com.orithos.security.AdminAccess;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -53,6 +56,7 @@ public class AiAssistantController {
     private final AiReportSnapshotService snapshotService;
     private final AiReportMetricsService metricsService;
     private QueryAgentMetricsService queryAgentMetricsService;
+    private AiCompoundMetricsService compoundMetricsService;
     private final AiReportAuditService auditService;
     private final AiChatHistoryService chatHistoryService;
     private OwnerFirstLookService ownerFirstLook;
@@ -85,6 +89,11 @@ public class AiAssistantController {
     @Autowired
     void setQueryAgentMetricsService(QueryAgentMetricsService queryAgentMetricsService) {
         this.queryAgentMetricsService = queryAgentMetricsService;
+    }
+
+    @Autowired
+    void setCompoundMetricsService(AiCompoundMetricsService compoundMetricsService) {
+        this.compoundMetricsService = compoundMetricsService;
     }
 
     @Autowired(required = false)
@@ -130,12 +139,12 @@ public class AiAssistantController {
         }
 
         auditService.recordAssistant(tenant, result.intent(), true, elapsedMs(startedAt), request.question(), result.answer());
-        chatHistoryService.appendTurn(tenant, result.threadId(), request.question(), result.continuityIntent(),
+        Long assistantMessageId = chatHistoryService.appendTurn(tenant, result.threadId(), request.question(), result.continuityIntent(),
                 result.answer(), result.reportId(), result.slots(), result.source(), result.dataAsOf(), result.dataSource(),
                 result.storeScope(), result.reportPeriodFrom(), result.reportPeriodTo(),
-                result.reportTimeZone(), result.reportDataStatus());
-        log.info("AI assistant observed fastPathId={} intent={} parts={} source={} llmFallback={} sourceCommit={} runtimeCommit={} writeRequests={}",
-                result.fastPathId(), result.intent(), result.parts().size(), result.source(), result.llmFallback(),
+                result.reportTimeZone(), result.reportDataStatus(), result.parts());
+        log.info("AI assistant observed fastPathId={} intent={} parts={} assistantMessageIdPersisted={} source={} llmFallback={} sourceCommit={} runtimeCommit={} writeRequests={}",
+                result.fastPathId(), result.intent(), result.parts().size(), assistantMessageId != null, result.source(), result.llmFallback(),
                 sourceCommit, runtimeCommit(), result.writeRequests());
 
         return ApiResult.ok(new AssistantResponse(
@@ -160,6 +169,7 @@ public class AiAssistantController {
                 result.reportTimeZone(),
                 result.reportDataStatus(),
                 result.parts(),
+                assistantMessageId,
                 QueryAgentEvidence.from(result)
         ));
     }
@@ -270,6 +280,35 @@ public class AiAssistantController {
         long vendorId = user.vendorId() == null ? TenantContext.DEFAULT_VENDOR_ID : user.vendorId();
         return ApiResult.ok(queryAgentMetricsService.forVendor(vendorId, days));
     }
+
+    /** Administrator-only, vendor-scoped compound-answer delivery health (aggregates only). */
+    @GetMapping("/metrics/compound")
+    public ApiResult<AiCompoundMetricsResponse> compoundMetrics(
+            @RequestParam(value = "hours", defaultValue = "24") int hours) {
+        return ApiResult.ok(compoundMetricsService.get(hours));
+    }
+
+    /**
+     * Client acknowledgement that is sent once after a compound reply has
+     * actually entered the message list. The server bounds the count by what
+     * it stored and records it monotonically, so retries cannot inflate it.
+     */
+    @PostMapping("/threads/{messageId}/rendered")
+    public ApiResult<Map<String, Object>> acknowledgeRendered(
+            @PathVariable long messageId,
+            @Valid @RequestBody RenderedPartsRequest request) {
+        TenantContext tenant = tenantContextFactory.fromSecurity();
+        boolean acknowledged = chatHistoryService.acknowledgeRendered(
+                tenant, messageId, request.renderedParts());
+        if (!acknowledged) throw new BusinessException(40400, "Assistant message not found");
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("messageId", messageId);
+        result.put("renderedParts", request.renderedParts());
+        result.put("acknowledged", true);
+        return ApiResult.ok(result);
+    }
+
+    public record RenderedPartsRequest(@Min(1) int renderedParts) {}
 
     /** Administrator-only, non-sensitive audit schema diagnostics. */
     @GetMapping("/metrics/diagnostics")

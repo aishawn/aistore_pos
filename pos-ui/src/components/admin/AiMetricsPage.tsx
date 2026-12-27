@@ -2,7 +2,13 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Clock3, LoaderCircle, RefreshCw, ShieldCheck } from "lucide-react";
-import { apiFailureMessage, fetchAiReportMetrics, type AiReportMetrics } from "@/lib/api";
+import {
+  apiFailureMessage,
+  fetchAiCompoundMetrics,
+  fetchAiReportMetrics,
+  type AiCompoundMetrics,
+  type AiReportMetrics,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 const windows = [
@@ -16,6 +22,7 @@ export function AiMetricsPage() {
   const isAdmin = Boolean(user?.isAdmin);
   const [hours, setHours] = useState(24);
   const [data, setData] = useState<AiReportMetrics | null>(null);
+  const [compound, setCompound] = useState<AiCompoundMetrics | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +33,12 @@ export function AiMetricsPage() {
     else setLoading(true);
     setError(null);
     try {
-      setData(await fetchAiReportMetrics(hours));
+      const [reportMetrics, compoundMetrics] = await Promise.all([
+        fetchAiReportMetrics(hours),
+        fetchAiCompoundMetrics(hours),
+      ]);
+      setData(reportMetrics);
+      setCompound(compoundMetrics);
     } catch (cause) {
       setError(apiFailureMessage(cause, "Could not load AI metrics.", "Please sign in again."));
     } finally {
@@ -115,6 +127,38 @@ export function AiMetricsPage() {
                 <p className="oh-type-meta mt-3 text-[var(--oh-muted)]">No intent activity in this window.</p>
               )}
             </article>
+          </section>
+        ) : null}
+
+        {compound ? (
+          <section aria-label="Compound answer quality" className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)] md:p-5">
+            <div>
+              <h2 className="oh-type-title text-[var(--oh-text)]">Multi-question answers</h2>
+              <p className="oh-type-meta mt-1 text-[var(--oh-muted)]">
+                Did one assistant turn split into clauses, answer each clause, and actually display each clause?
+                These are aggregate counts only — questions, answers, and SQL are never shown here.
+              </p>
+            </div>
+            <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
+              <Metric
+                title="Compound share"
+                value={compound.assistantTurns ? `${compound.compoundTurnSharePercent.toFixed(1)}%` : "—"}
+                detail={`${compound.compoundTurns} compound of ${compound.assistantTurns} assistant turns (${compound.decomposedParts} clauses)`}
+              />
+              <Metric
+                title="Clauses answered"
+                value={compound.decomposedParts ? `${compound.partAnswerRatePercent.toFixed(1)}%` : "—"}
+                detail={`${compound.answeredParts} of ${compound.decomposedParts} generated clauses produced an answer`}
+              />
+              <Metric
+                title="Clauses rendered"
+                value={compound.decomposedParts ? `${compound.partRenderRatePercent.toFixed(1)}%` : "—"}
+                detail={`${compound.renderedParts} of ${compound.decomposedParts} clauses acknowledged by the chat UI`}
+              />
+            </div>
+            <p className="oh-type-meta mt-3 text-[var(--oh-muted)]">
+              Rendered is client acknowledgement of a committed chat list; a clause that was answered but never opened on a client counts as not yet rendered.
+            </p>
           </section>
         ) : null}
 

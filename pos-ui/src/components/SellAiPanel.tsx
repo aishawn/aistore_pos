@@ -29,6 +29,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ArrowUpRight, BarChart3, Boxes, ChevronDown, ClipboardList, Eraser, ExternalLink, History, Lightbulb, MessageCircle, PackageSearch, Plus, RefreshCw, Settings2, ShoppingCart, Sparkles, Tag, TrendingUp, Users, Wine, X } from "lucide-react";
 import { cn, formatReportColumnHeader } from "@/lib/utils";
 import {
+  acknowledgeAiAssistantPartsRendered,
   api,
   askAssistant,
   fetchAiChatThread,
@@ -48,7 +49,7 @@ import {
 import { entityActionPage, isReadOnlyEntityOperation } from "@/lib/ai-entity-routing";
 import { assistantCardCtaLabel, assistantCardTitle, assistantSaleActionHref, normalizeAssistantHref, resolveAssistantCardCta } from "@/lib/assistant-card-cta";
 import { assistantCardMetadataValue, messageMetadataAppliesToCards, restoredAssistantCardFields, retryQuestionForAssistantCards } from "@/lib/assistant-chat-history";
-import { expandAssistantAnswerParts } from "@/lib/assistant-compound";
+import { countRenderedCompoundParts, expandAssistantAnswerParts } from "@/lib/assistant-compound";
 import { assistantAbortOutcome, type AssistantAbortReason } from "@/lib/assistant-request-state";
 import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, formatAssistantReportTableCell, requestedSalesDateRange } from "@/lib/assistant-provenance";
 import { parseReplenishmentBrief, replenishmentTimeZoneLabel } from "@/lib/assistant-replenishment";
@@ -218,6 +219,8 @@ interface ChatMessage {
   parts?: AssistantResponse["parts"];
   /** Display-only clause number when a compound reply is expanded into separate blocks. */
   compoundPartIndex?: number | null;
+  /** Persisted assistant message id shared by all displayed clauses of a compound reply. */
+  assistantMessageId?: number | null;
   /** Preferred: one or more in-chat action buttons (navigate only on tap). */
   links?: ChatCta[] | null;
   /** @deprecated prefer links — kept for single-CTA call sites */
@@ -1130,6 +1133,8 @@ export function SellAiPanel({
             ...(m.role === "assistant" ? { reportId: m.reportId ?? null, table: m.table ?? null } : {}),
             ...(m.role === "assistant" ? restoredAssistantCardFields(m.cards, previousQuestion, m) : {}),
             ...(m.role === "assistant" ? {
+              parts: m.parts ?? null,
+              assistantMessageId: m.id,
               ...assistantProvenanceFields(m),
               suggestedFollowUps: m.suggestedFollowUps ?? null,
               clarificationRequired: m.clarificationRequired === true,
@@ -1373,6 +1378,7 @@ export function SellAiPanel({
               reportId: result.reportId ?? null,
               cards: result.cards ?? null,
               parts: result.parts ?? null,
+              assistantMessageId: result.assistantMessageId ?? null,
               retryQuestion: retryQuestionForAssistantCards(result.cards, text)
                 ?? (stockMiss ? text : null),
               ...assistantProvenanceFields(result),
@@ -2291,6 +2297,7 @@ function displayAssistantMessages(messages: ChatMessage[]): ChatMessage[] {
         status: part.retryQuestion ? "error" as const : "ok" as const,
       },
       compoundPartIndex: part.compoundPartIndex,
+      assistantMessageId: message.assistantMessageId ?? null,
     }));
   });
 }
@@ -2332,6 +2339,19 @@ function DialogueView({
     ? Math.round((successfulResponses / diagnosticMessages.length) * 100)
     : 0;
   const displayMessages = displayAssistantMessages(messages);
+  const acknowledgedPartsRef = useRef<Set<number>>(new Set());
+  // Telemetry is recorded after React commits the clause list to the DOM, not
+  // when the backend merely generated (or restored) a parts array.
+  useEffect(() => {
+    for (const [messageId, renderedParts] of countRenderedCompoundParts(displayMessages)) {
+      if (renderedParts < 2 || acknowledgedPartsRef.current.has(messageId)) continue;
+      acknowledgedPartsRef.current.add(messageId);
+      void acknowledgeAiAssistantPartsRendered(messageId, renderedParts).catch(() => {
+        // Best-effort telemetry: allow a later render to retry the monotonic ack.
+        acknowledgedPartsRef.current.delete(messageId);
+      });
+    }
+  }, [displayMessages]);
   return (
     <div className={cn("flex min-h-full flex-col p-3.5", isWorkspace && "ai-dialogue")}>
       <div className="mb-2 flex shrink-0 items-center justify-between gap-2">

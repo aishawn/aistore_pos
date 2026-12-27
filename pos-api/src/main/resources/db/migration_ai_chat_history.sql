@@ -25,6 +25,10 @@ CREATE TABLE IF NOT EXISTS ai_chat_message (
   report_period_to VARCHAR(40) NULL,
   report_time_zone VARCHAR(80) NULL,
   report_data_status VARCHAR(40) NULL,
+  parts_json TEXT NULL,
+  parts_total INTEGER NULL,
+  parts_answered INTEGER NULL,
+  parts_rendered INTEGER NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_ai_chat_message_thread
     FOREIGN KEY (thread_id) REFERENCES ai_chat_thread (id) ON DELETE CASCADE

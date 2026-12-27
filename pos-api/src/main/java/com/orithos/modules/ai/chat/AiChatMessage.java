@@ -18,6 +18,10 @@ public class AiChatMessage {
     private String reportPeriodTo;
     private String reportTimeZone;
     private String reportDataStatus;
+    private String partsJson;
+    private Integer partsTotal;
+    private Integer partsAnswered;
+    private Integer partsRendered;
     private LocalDateTime createdAt;
 
     public Long getId() { return id; }
@@ -50,6 +54,14 @@ public class AiChatMessage {
     public void setReportTimeZone(String reportTimeZone) { this.reportTimeZone = reportTimeZone; }
     public String getReportDataStatus() { return reportDataStatus; }
     public void setReportDataStatus(String reportDataStatus) { this.reportDataStatus = reportDataStatus; }
+    public String getPartsJson() { return partsJson; }
+    public void setPartsJson(String partsJson) { this.partsJson = partsJson; }
+    public Integer getPartsTotal() { return partsTotal; }
+    public void setPartsTotal(Integer partsTotal) { this.partsTotal = partsTotal; }
+    public Integer getPartsAnswered() { return partsAnswered; }
+    public void setPartsAnswered(Integer partsAnswered) { this.partsAnswered = partsAnswered; }
+    public Integer getPartsRendered() { return partsRendered; }
+    public void setPartsRendered(Integer partsRendered) { this.partsRendered = partsRendered; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 }

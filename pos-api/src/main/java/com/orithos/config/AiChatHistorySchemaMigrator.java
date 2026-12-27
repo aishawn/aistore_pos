@@ -38,6 +38,7 @@ public class AiChatHistorySchemaMigrator implements CommandLineRunner {
             ensureReportIdColumn();
             ensureSlotsJsonColumn();
             ensureProvenanceColumns();
+            ensurePartsColumns();
             log.info("AI chat history tables applied.");
         } catch (Exception e) {
             log.warn("Skipped AI chat history schema migration: {}", e.getMessage());
@@ -66,6 +67,15 @@ public class AiChatHistorySchemaMigrator implements CommandLineRunner {
             statement.executeUpdate("ALTER TABLE ai_chat_message ADD COLUMN IF NOT EXISTS report_period_to VARCHAR(40) NULL");
             statement.executeUpdate("ALTER TABLE ai_chat_message ADD COLUMN IF NOT EXISTS report_time_zone VARCHAR(80) NULL");
             statement.executeUpdate("ALTER TABLE ai_chat_message ADD COLUMN IF NOT EXISTS report_data_status VARCHAR(40) NULL");
+        }
+    }
+
+    private void ensurePartsColumns() throws SQLException {
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            statement.executeUpdate("ALTER TABLE ai_chat_message ADD COLUMN IF NOT EXISTS parts_json TEXT NULL");
+            statement.executeUpdate("ALTER TABLE ai_chat_message ADD COLUMN IF NOT EXISTS parts_total INTEGER NULL");
+            statement.executeUpdate("ALTER TABLE ai_chat_message ADD COLUMN IF NOT EXISTS parts_answered INTEGER NULL");
+            statement.executeUpdate("ALTER TABLE ai_chat_message ADD COLUMN IF NOT EXISTS parts_rendered INTEGER NULL");
         }
     }
 }

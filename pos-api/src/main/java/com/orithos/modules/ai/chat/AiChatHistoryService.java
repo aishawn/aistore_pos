@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.AiConversationMemory;
 import com.orithos.modules.ai.PosAssistantGraphService;
+import com.orithos.modules.ai.dto.AssistantAnswerPart;
 import com.orithos.modules.ai.report.AiReportSnapshotService;
 import com.orithos.modules.ai.report.TenantContext;
 import org.slf4j.Logger;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class AiChatHistoryService {
@@ -58,14 +60,33 @@ public class AiChatHistoryService {
                 null, null, null, null, null, null, null, null);
     }
 
-    public void appendTurn(TenantContext tenant, String sessionKey, String question,
+    public Long appendTurn(TenantContext tenant, String sessionKey, String question,
                            String intent, String answer, Long reportId, Map<String, String> slots,
                            String source, String dataAsOf, String dataSource, String storeScope,
                            String reportPeriodFrom, String reportPeriodTo,
                            String reportTimeZone, String reportDataStatus) {
+        return appendTurn(tenant, sessionKey, question, intent, answer, reportId, slots,
+                source, dataAsOf, dataSource, storeScope, reportPeriodFrom, reportPeriodTo,
+                reportTimeZone, reportDataStatus, null);
+    }
+
+    /**
+     * Persist a turn and, for a compound answer, its per-clause blocks. The
+     * parts hold the tables/cards/provenance that are specific to each clause,
+     * so the composed answer text alone cannot rebuild them after a reload.
+     *
+     * @return the persisted assistant message id, or {@code null} when the
+     *         turn was skipped or had no assistant content
+     */
+    public Long appendTurn(TenantContext tenant, String sessionKey, String question,
+                           String intent, String answer, Long reportId, Map<String, String> slots,
+                           String source, String dataAsOf, String dataSource, String storeScope,
+                           String reportPeriodFrom, String reportPeriodTo,
+                           String reportTimeZone, String reportDataStatus,
+                           List<AssistantAnswerPart> parts) {
         if (tenant == null || sessionKey == null || sessionKey.isBlank()
                 || question == null || question.isBlank()) {
-            return;
+            return null;
         }
         try {
             AiChatThread thread = mapper.findBySessionKey(sessionKey.trim());
@@ -78,7 +99,7 @@ public class AiChatHistoryService {
                 mapper.insertThread(thread);
             } else if (thread.getVendorId() != tenant.vendorId() || thread.getUserId() != tenant.userId()) {
                 log.warn("AI chat thread session_key ownership mismatch; skip persist");
-                return;
+                return null;
             } else {
                 mapper.touchThread(thread.getId(), thread.getTitle() == null || thread.getTitle().isBlank()
                         ? titleFrom(question) : null);
@@ -91,10 +112,19 @@ public class AiChatHistoryService {
             userMsg.setIntent(null);
             mapper.insertMessage(userMsg);
 
+            List<AssistantAnswerPart> safeParts = parts == null
+                    ? List.of()
+                    : parts.stream().filter(Objects::nonNull).toList();
+            int partsTotal = safeParts.size();
+            int partsAnswered = (int) safeParts.stream().filter(AiChatHistoryService::answeredPart).count();
+            String partsJson = partsTotal > 0 ? serializeParts(safeParts) : null;
+            boolean persistedParts = partsJson != null;
+
             if ((answer != null && !answer.isBlank()) || reportId != null
                     || (slots != null && !slots.isEmpty()) || source != null || dataAsOf != null
                     || dataSource != null || storeScope != null || reportPeriodFrom != null
-                    || reportPeriodTo != null || reportTimeZone != null || reportDataStatus != null) {
+                    || reportPeriodTo != null || reportTimeZone != null || reportDataStatus != null
+                    || partsTotal > 0) {
                 AiChatMessage assistantMsg = new AiChatMessage();
                 assistantMsg.setThreadId(thread.getId());
                 assistantMsg.setRole("assistant");
@@ -110,12 +140,40 @@ public class AiChatHistoryService {
                 assistantMsg.setReportPeriodTo(reportPeriodTo);
                 assistantMsg.setReportTimeZone(reportTimeZone);
                 assistantMsg.setReportDataStatus(reportDataStatus);
+                assistantMsg.setPartsJson(partsJson);
+                assistantMsg.setPartsTotal(persistedParts ? partsTotal : null);
+                assistantMsg.setPartsAnswered(persistedParts ? partsAnswered : null);
                 mapper.insertMessage(assistantMsg);
+                return assistantMsg.getId();
             }
         } catch (DataAccessException e) {
             log.warn("AI chat history persist skipped type={}", e.getClass().getSimpleName());
         } catch (Exception e) {
             log.warn("AI chat history persist skipped type={}", e.getClass().getSimpleName());
+        }
+        return null;
+    }
+
+    /** A clause counts as answered only when it produced an answer rather than a retry placeholder. */
+    private static boolean answeredPart(AssistantAnswerPart part) {
+        return part != null && !part.failed()
+                && ((part.answer() != null && !part.answer().isBlank())
+                    || part.table() != null
+                    || (part.cards() != null && !part.cards().isEmpty()));
+    }
+
+    /**
+     * Called by the UI once a compound reply has actually entered the message
+     * list. It is idempotent and owner-scoped, and never trusts the caller to
+     * report more blocks than the server persisted.
+     */
+    public boolean acknowledgeRendered(TenantContext tenant, long messageId, int renderedParts) {
+        if (tenant == null || messageId <= 0 || renderedParts < 1) return false;
+        try {
+            return mapper.markPartsRendered(messageId, tenant.vendorId(), tenant.userId(), renderedParts) > 0;
+        } catch (DataAccessException e) {
+            log.warn("AI chat render acknowledgement skipped type={}", e.getClass().getSimpleName());
+            return false;
         }
     }
 
@@ -157,6 +215,8 @@ public class AiChatHistoryService {
         List<Map<String, Object>> msgOut = new ArrayList<>();
         String pendingQuestion = null;
         for (AiChatMessage m : messages) {
+            boolean assistant = "assistant".equalsIgnoreCase(m.getRole());
+            boolean user = "user".equalsIgnoreCase(m.getRole());
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("id", m.getId());
             row.put("role", m.getRole());
@@ -171,7 +231,10 @@ public class AiChatHistoryService {
             row.put("reportPeriodTo", m.getReportPeriodTo());
             row.put("reportTimeZone", m.getReportTimeZone());
             row.put("reportDataStatus", m.getReportDataStatus());
-            if ("assistant".equalsIgnoreCase(m.getRole()) && m.getReportId() != null) {
+            List<AssistantAnswerPart> storedParts = assistant ? deserializeParts(m.getPartsJson()) : List.of();
+            boolean restoredParts = !storedParts.isEmpty();
+            if (restoredParts) row.put("parts", storedParts);
+            if (assistant && m.getReportId() != null) {
                 try {
                     var report = reportSnapshotService.getOwned(m.getReportId(), tenant);
                     row.put("reportId", report.id());
@@ -183,9 +246,17 @@ public class AiChatHistoryService {
                             m.getReportId(), e.getClass().getSimpleName());
                 }
             }
-            if ("user".equalsIgnoreCase(m.getRole())) {
+            if (user) {
                 pendingQuestion = m.getTextContent();
-            } else if ("assistant".equalsIgnoreCase(m.getRole()) && pendingQuestion != null) {
+            } else if (assistant && pendingQuestion != null) {
+                // Older turns only stored composed text, so keep their legacy
+                // intent-based card fallback. New compound turns are rebuilt
+                // exactly from the stored per-clause tables/cards instead.
+                if (restoredParts) {
+                    pendingQuestion = null;
+                    msgOut.add(row);
+                    continue;
+                }
                 List<?> cards = PosAssistantGraphService.cardsForHistory(
                         m.getIntent(), m.getTextContent(), pendingQuestion);
                 if (!cards.isEmpty()) row.put("cards", cards);
@@ -265,6 +336,30 @@ public class AiChatHistoryService {
         } catch (Exception e) {
             log.warn("AI chat slots restore skipped type={}", e.getClass().getSimpleName());
             return Map.of();
+        }
+    }
+
+    private String serializeParts(List<AssistantAnswerPart> parts) {
+        if (parts == null || parts.isEmpty()) return null;
+        try {
+            return objectMapper.writeValueAsString(parts);
+        } catch (Exception e) {
+            log.warn("AI chat parts persist skipped type={}", e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    private List<AssistantAnswerPart> deserializeParts(String partsJson) {
+        if (partsJson == null || partsJson.isBlank()) return List.of();
+        try {
+            List<AssistantAnswerPart> parts = objectMapper.readValue(
+                    partsJson, new TypeReference<List<AssistantAnswerPart>>() {});
+            if (parts == null || parts.isEmpty()) return List.of();
+            List<AssistantAnswerPart> clean = parts.stream().filter(Objects::nonNull).toList();
+            return clean.isEmpty() ? List.of() : List.copyOf(clean);
+        } catch (Exception e) {
+            log.warn("AI chat parts restore skipped type={}", e.getClass().getSimpleName());
+            return List.of();
         }
     }
 
