@@ -310,10 +310,10 @@ function AssistantReportLink({ reportId, chinese }: { reportId: number; chinese:
       href={`/reports/ai/${reportId}`}
       target="_blank"
       rel="noopener noreferrer"
-      className="mt-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--oh-muted)] underline decoration-[var(--oh-border)] underline-offset-2 hover:text-[var(--oh-primary)]"
+      className="ai-report-link"
     >
       {chinese ? "查看完整报表" : "View full report"}
-      <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
     </a>
   );
 }
@@ -1862,11 +1862,6 @@ export function SellAiPanel({
         <div className="ai-composer-dock">
           <div className="ai-composer-inner">
             {composer}
-            {messages.length <= 1 && <p className="ai-composer-note">
-              {aiOnly
-                ? "Reads your imported store data. Nothing here changes your existing POS."
-                : "Orithos uses your store data. Check figures before acting on them."}
-            </p>}
           </div>
         </div>
       </section>
@@ -2846,8 +2841,9 @@ function DialogueView({
           );
         })}
         {busy && (
-          <div className="mr-auto max-w-[92%] rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-orange-light)] px-3.5 py-2.5 text-[14px] text-[var(--oh-primary)] shadow-sm">
-            {thinkingHint ?? "Thinking…"}
+          <div className="ai-thinking" role="status" aria-live="polite">
+            <span className="ai-thinking-dots" aria-hidden="true"><span /><span /><span /></span>
+            <span>{thinkingHint ?? "Thinking…"}</span>
           </div>
         )}
       </div>

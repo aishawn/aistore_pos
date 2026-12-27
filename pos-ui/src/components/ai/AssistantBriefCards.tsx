@@ -142,15 +142,18 @@ function BriefMetaFooter({ meta }: { meta: BriefMeta }) {
         </span>
       ) : null}
       {meta.timestampLabel ? (
-        <span className="inline-flex items-center gap-1.5">
-          <Clock3 size={13} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
-          {zh ? "数据时间" : "Data as of"}{" "}
-          <time dateTime={meta.timestampRaw ?? undefined} title={meta.timestampRaw ?? undefined} className="tabular-nums">
-            {meta.timestampLabel}
-          </time>
+        <span className="inline-flex items-start gap-1.5">
+          <Clock3 size={13} strokeWidth={1.8} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <span>
+            {zh ? "数据时间" : "Data as of"}{" "}
+            <time dateTime={meta.timestampRaw ?? undefined} title={meta.timestampRaw ?? undefined} className="tabular-nums">
+              {meta.timestampLabel}
+            </time>
+            {meta.timeZoneLabel ? <span className="ml-1.5 inline-block whitespace-nowrap">（{meta.timeZoneLabel}）</span> : null}
+          </span>
         </span>
       ) : null}
-      {meta.timeZoneLabel ? <span>（{meta.timeZoneLabel}）</span> : null}
+      {meta.timeZoneLabel && !meta.timestampLabel ? <span>（{meta.timeZoneLabel}）</span> : null}
       {meta.storeLabel ? <span>{meta.storeLabel}</span> : null}
     </footer>
   );

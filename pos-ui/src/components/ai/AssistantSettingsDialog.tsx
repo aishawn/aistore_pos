@@ -39,7 +39,7 @@ export function AssistantSettingsDialog({ open, preferences, onChange, onClose }
             <p className="text-xs font-semibold uppercase tracking-[.14em] text-[var(--oh-primary)]">Orithos AI</p>
             <h2 id={titleId} className="mt-1 text-lg font-semibold text-[var(--oh-text)]">Settings</h2>
           </div>
-          <button ref={closeButton} type="button" aria-label="Close settings" onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"><X size={18} /></button>
+          <button ref={closeButton} type="button" aria-label="Close settings" onClick={onClose} className="flex h-11 w-11 items-center justify-center rounded-full text-[var(--oh-muted)] transition hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"><X size={18} /></button>
         </header>
 
         <div className="space-y-6 px-5 py-5">
