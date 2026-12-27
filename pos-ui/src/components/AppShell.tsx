@@ -20,6 +20,7 @@ import { FrontendUpdateNotice } from "@/components/FrontendUpdateNotice";
 import { SampleDataBanner } from "@/components/SampleDataBanner";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { AiOnlyRouteGate } from "@/components/AiOnlyRouteGate";
+import { AiOnlyWorkspaceNotice } from "@/components/AiOnlyWorkspaceNotice";
 import { isAiOnlyPathAllowed } from "@/lib/workspace-route-policy";
 import {
   controlPlaneLandingPath,
@@ -227,6 +228,7 @@ function AppShellChrome({
 }) {
   const { openCloseRegister } = useCloseRegisterUi();
   const { openSalesHistory } = useSalesHistoryUi();
+  const [workspaceNoticeReplay, setWorkspaceNoticeReplay] = useState(0);
   const aiOnly = workspaceMode === "AI_ONLY";
   // Explain the boundary in place instead of redirecting. Every entry point
   // (assistant links, deep links, bookmarks) then keeps its context, and the
@@ -248,6 +250,14 @@ function AppShellChrome({
         setUserMenuOpen(false);
         openSalesHistory();
       }}
+      onShowAiOnlyNotice={
+        aiOnly && !hideStoreChrome
+          ? () => {
+              setUserMenuOpen(false);
+              setWorkspaceNoticeReplay((value) => value + 1);
+            }
+          : undefined
+      }
       onLogout={onLogout}
     />
   );
@@ -328,9 +338,7 @@ function AppShellChrome({
         />
         <SampleDataBanner />
         {aiOnly ? (
-          <div role="status" className="border-b border-[var(--oh-border)] bg-[var(--oh-orange-light,var(--oh-surface))] px-4 py-2 text-center text-xs font-medium text-[var(--oh-text-secondary)] print:hidden">
-            AI-only workspace · read-only AI advice · checkout is not available here
-          </div>
+          <AiOnlyWorkspaceNotice pathname={pathname} replaySignal={workspaceNoticeReplay} />
         ) : null}
         {userMenu}
         {skipLink}

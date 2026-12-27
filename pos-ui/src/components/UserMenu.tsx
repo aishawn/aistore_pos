@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChevronDown, CircleHelp, Code2, DoorClosed, ExternalLink, History, LayoutDashboard, Moon, Sun, Wifi, WifiOff } from "lucide-react";
+import { ChevronDown, CircleHelp, Code2, DoorClosed, ExternalLink, History, Info, LayoutDashboard, Moon, Sun, Wifi, WifiOff } from "lucide-react";
 import { SettingsGearIcon, LogOutIcon } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
@@ -28,6 +28,7 @@ export function UserMenu({
   onClose,
   onCloseRegister,
   onSalesHistory,
+  onShowAiOnlyNotice,
   onLogout,
   hidePosActions = false,
 }: {
@@ -35,6 +36,8 @@ export function UserMenu({
   onClose: () => void;
   onCloseRegister?: () => void;
   onSalesHistory?: () => void;
+  /** Re-opens the first-run AI-only boundary notice from the account menu. */
+  onShowAiOnlyNotice?: () => void;
   onLogout?: () => void;
   hidePosActions?: boolean;
 }) {
@@ -121,6 +124,17 @@ export function UserMenu({
           ))}
         </ul>
       </details>
+      {onShowAiOnlyNotice ? (
+        <button
+          type="button"
+          tabIndex={open ? undefined : -1}
+          onClick={onShowAiOnlyNotice}
+          className="mb-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] px-3 py-2 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+        >
+          <Info size={18} aria-hidden="true" />
+          About AI-only workspace
+        </button>
+      ) : null}
       <a
         href={getHelpCenterUrl(pathname)}
         target="_blank"
