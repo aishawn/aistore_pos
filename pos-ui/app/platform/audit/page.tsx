@@ -199,7 +199,7 @@ export default function PlatformAuditPage() {
                     <td><span className="pf-person-name">{humanizePlatformAction(event.action)}</span><span className="pf-subline">{event.targetType}{event.targetId ? ` #${event.targetId}` : ""}</span></td>
                     <td>{event.actorUsername || `User ${event.actorId ?? "unknown"}`}</td>
                     <td><span className={`pf-badge ${outcomeTone(event.outcome)}`}>{event.outcome.toLowerCase()}</span>{event.errorCode ? <span className="pf-subline pf-error-text">Code {event.errorCode}</span> : null}</td>
-                    <td className="pf-mono" style={{ maxWidth: 180, overflowWrap: "anywhere" }}>{event.correlationId ? <Link href={`/platform/failures?q=${encodeURIComponent(event.correlationId)}`} className="pf-row-action-link">View failures</Link> : "—"}</td>
+                    <td className="pf-mono" style={{ maxWidth: 180 }}>{event.correlationId ? <Link href={`/platform/failures?q=${encodeURIComponent(event.correlationId)}`} className="pf-id-link" style={{ overflowWrap: "anywhere" }} title="View failures for this request">{event.correlationId}</Link> : "—"}</td>
                     <td style={{ minWidth: 240 }}>
                       <details>
                         <summary className="pf-row-action-link" style={{ cursor: "pointer" }}>Reason & changes</summary>
@@ -224,7 +224,7 @@ export default function PlatformAuditPage() {
                   <div><dt>Store</dt><dd>{event.tenantId ? event.tenantName || `Store ${event.tenantId}` : "Platform"}</dd></div>
                   <div><dt>Actor</dt><dd>{event.actorUsername || `User ${event.actorId ?? "unknown"}`}</dd></div>
                   <div><dt>Target</dt><dd>{event.targetType}{event.targetId ? ` #${event.targetId}` : ""}</dd></div>
-                  <div><dt>Request ID</dt><dd className="pf-mono" style={{ overflowWrap: "anywhere" }}>{event.correlationId || "—"}</dd></div>
+                  <div><dt>Request ID</dt><dd className="pf-mono" style={{ overflowWrap: "anywhere" }}>{event.correlationId ? <Link href={`/platform/failures?q=${encodeURIComponent(event.correlationId)}`} className="pf-id-link" title="View failures for this request">{event.correlationId}</Link> : "—"}</dd></div>
                 </dl>
                 <details style={{ marginTop: 10 }}>
                   <summary className="pf-row-action-link" style={{ cursor: "pointer" }}>Reason & changes</summary>

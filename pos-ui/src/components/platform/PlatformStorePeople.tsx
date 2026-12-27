@@ -248,7 +248,7 @@ export function PlatformStorePeople({ storeId }: { storeId: number }) {
                   </dl>
                   {hasRowActions ? (
                     <div className="pf-inline" style={{ marginTop: 12 }}>
-                      {canReset ? <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" onClick={() => openAction("reset", person)} disabled={!person.hasEmail || !people.data?.emailConfigured}>Reset password</button> : null}
+                      {canReset ? <button type="button" className="pf-btn pf-btn-secondary pf-btn-sm" onClick={() => openAction("reset", person)} disabled={!person.hasEmail || !people.data?.emailConfigured} title={!person.hasEmail ? "This account has no email address" : !people.data?.emailConfigured ? "Email delivery is not configured" : undefined}>Reset password</button> : null}
                       {canSessions ? <button type="button" className="pf-btn pf-btn-ghost pf-btn-sm" onClick={() => openAction("revoke", person)}>Revoke sessions</button> : null}
                       {canSessions ? <button type="button" className="pf-btn pf-btn-ghost pf-btn-sm" onClick={() => openAction("change", person)}>Require change</button> : null}
                     </div>

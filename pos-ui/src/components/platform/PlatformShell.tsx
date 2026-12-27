@@ -278,12 +278,13 @@ export function PlatformShell({ children }: { children: React.ReactNode }) {
         <div className="pf-sidebar-foot">
           <div className="pf-user">
             <span className="pf-avatar" aria-hidden="true">{initial}</span>
-            <div style={{ minWidth: 0 }}>
+            <div className="pf-user-copy">
               <div className="pf-user-name">{user.name || user.username}</div>
-              <div className="pf-user-meta">{roleLabel(user.platformRole)} · {user.email || "Platform access"}</div>
+              <div className="pf-user-role">{roleLabel(user.platformRole)}</div>
+              <div className="pf-user-email" title={user.email || undefined}>{user.email || "Platform access"}</div>
             </div>
           </div>
-          <button type="button" onClick={() => void onLogout()} className="pf-btn pf-btn-secondary pf-signout">
+          <button type="button" onClick={() => void onLogout()} className="pf-btn pf-signout">
             <LogOut size={14} aria-hidden="true" /> Sign out
           </button>
         </div>

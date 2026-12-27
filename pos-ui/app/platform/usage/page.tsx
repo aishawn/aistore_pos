@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { Clock3, RefreshCw, Search } from "lucide-react";
 import { useApi, useApiList, useDebouncedValue } from "@/hooks/useApi";
@@ -93,6 +93,18 @@ export default function PlatformUsagePage() {
     if (tab === "adoption") stores.reload();
   }
 
+  function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    const next: UsageTab | null = event.key === "ArrowRight" || event.key === "End"
+      ? "ai"
+      : event.key === "ArrowLeft" || event.key === "Home"
+        ? "adoption"
+        : null;
+    if (!next) return;
+    event.preventDefault();
+    setTab(next);
+    document.getElementById(`pf-usage-tab-${next}`)?.focus();
+  }
+
   return (
     <>
       <PlatformPageHeader
@@ -139,12 +151,12 @@ export default function PlatformUsagePage() {
       </div>
 
       <div className="pf-tabs" role="tablist" aria-label="Usage views" style={{ marginTop: 20 }}>
-        <button type="button" role="tab" aria-selected={tab === "adoption"} className="pf-tab" onClick={() => setTab("adoption")}>Adoption · last 30 days</button>
-        <button type="button" role="tab" aria-selected={tab === "ai"} className="pf-tab" onClick={() => setTab("ai")}>AI consumption</button>
+        <button id="pf-usage-tab-adoption" type="button" role="tab" aria-selected={tab === "adoption"} aria-controls="pf-usage-panel-adoption" tabIndex={tab === "adoption" ? 0 : -1} className="pf-tab" onClick={() => setTab("adoption")} onKeyDown={onTabKeyDown}>Adoption · last 30 days</button>
+        <button id="pf-usage-tab-ai" type="button" role="tab" aria-selected={tab === "ai"} aria-controls="pf-usage-panel-ai" tabIndex={tab === "ai" ? 0 : -1} className="pf-tab" onClick={() => setTab("ai")} onKeyDown={onTabKeyDown}>AI consumption</button>
       </div>
 
       {tab === "adoption" ? (
-        <section aria-label="Adoption by store">
+        <section role="tabpanel" id="pf-usage-panel-adoption" aria-labelledby="pf-usage-tab-adoption" aria-label="Adoption by store">
           <div className="pf-inline" style={{ marginBottom: 10 }}>
             <div className="pf-search">
               <Search size={15} aria-hidden="true" />
@@ -211,8 +223,8 @@ export default function PlatformUsagePage() {
                       <StatusBadge status={store.status} />
                     </div>
                     <dl className="pf-mobile-card-grid">
-                      <div><dt>Selling staff</dt><dd>{store.usage ? store.usage.sellingStaff : "—"}</dd></div>
-                      <div><dt>Completed sale records</dt><dd>{store.usage ? store.usage.completedSales : "—"}</dd></div>
+                      <div><dt>Selling staff</dt><dd>{store.usage ? store.usage.sellingStaff.toLocaleString("en-AU") : "—"}</dd></div>
+                      <div><dt>Completed sale records</dt><dd>{store.usage ? store.usage.completedSales.toLocaleString("en-AU") : "—"}</dd></div>
                       <div><dt>Last completed sale</dt><dd>{store.usage ? formatPlatformDateTime(store.usage.lastSaleAt) : "—"}</dd></div>
                     </dl>
                   </article>
@@ -229,7 +241,7 @@ export default function PlatformUsagePage() {
           )}
         </section>
       ) : (
-        <section aria-label="AI consumption">
+        <section role="tabpanel" id="pf-usage-panel-ai" aria-labelledby="pf-usage-tab-ai" aria-label="AI consumption">
           <div className="pf-inline" style={{ marginBottom: 12 }}>
             <label className="pf-label" htmlFor="pf-ai-window">AI window</label>
             <select id="pf-ai-window" className="pf-select" value={hours} onChange={(event) => setHours(Number(event.target.value))}>
@@ -263,7 +275,7 @@ export default function PlatformUsagePage() {
                       <div className="pf-table-wrap pf-responsive-table" style={{ border: 0 }}>
                         <table className="pf-table" style={{ minWidth: 760 }}>
                           <caption className="sr-only">AI usage by store</caption>
-                          <thead><tr><th scope="col">Store</th><th scope="col">Status</th><th scope="col" className="pf-col-number">Requests</th><th scope="col" className="pf-col-number">Allowed</th><th scope="col" className="pf-col-number">P95</th><th scope="col">Last seen</th></tr></thead>
+                          <thead><tr><th scope="col">Store</th><th scope="col">Status</th><th scope="col" className="pf-col-number">Requests</th><th scope="col" className="pf-col-number">Allowed rate</th><th scope="col" className="pf-col-number">P95</th><th scope="col">Last seen</th></tr></thead>
                           <tbody>
                             {ai.data.byStore.map((row) => (
                               <tr key={row.vendorId}>
@@ -286,8 +298,8 @@ export default function PlatformUsagePage() {
                               <StatusBadge status={row.status} />
                             </div>
                             <dl className="pf-mobile-card-grid">
-                              <div><dt>Requests</dt><dd>{row.requests}</dd></div>
-                              <div><dt>Allowed</dt><dd>{row.allowedRate.toFixed(1)}%</dd></div>
+                              <div><dt>Requests</dt><dd>{row.requests.toLocaleString("en-AU")}</dd></div>
+                              <div><dt>Allowed rate</dt><dd>{row.allowedRate.toFixed(1)}%</dd></div>
                               <div><dt>P95 latency</dt><dd>{row.p95LatencyMs != null ? `${row.p95LatencyMs} ms` : "—"}</dd></div>
                               <div><dt>Last seen</dt><dd>{formatPlatformDateTime(row.lastSeenAt)}</dd></div>
                             </dl>

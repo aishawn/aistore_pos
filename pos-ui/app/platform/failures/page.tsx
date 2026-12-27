@@ -254,8 +254,8 @@ export default function PlatformFailuresPage() {
                     <td className="pf-col-number">{item.occurrences.toLocaleString("en-AU")}</td>
                     <td className="pf-col-narrow">{formatPlatformDateTime(item.lastSeenAt)}</td>
                     <td className="pf-col-narrow">{item.latestDurationMs == null ? "Unknown" : `${item.latestDurationMs} ms`}</td>
-                    <td className="pf-mono" style={{ maxWidth: 170, overflowWrap: "anywhere" }}>{item.latestCorrelationId ? <Link href={`/platform/audit?q=${encodeURIComponent(item.latestCorrelationId)}`} className="pf-row-action-link">Related audit</Link> : "Unknown"}</td>
-                    <td className="pf-mono" style={{ maxWidth: 120, overflowWrap: "anywhere" }}>{item.runtimeCommit ? item.runtimeCommit.slice(0, 12) : "Unknown"}</td>
+                    <td className="pf-mono" style={{ maxWidth: 170 }}>{item.latestCorrelationId ? <Link href={`/platform/audit?q=${encodeURIComponent(item.latestCorrelationId)}`} className="pf-id-link" style={{ overflowWrap: "anywhere" }} title="View the related audit event">{item.latestCorrelationId}</Link> : <span className="pf-muted">Unknown</span>}</td>
+                    <td className="pf-mono" style={{ whiteSpace: "nowrap" }}>{item.runtimeCommit ? <span title={`Full commit: ${item.runtimeCommit}`}>{item.runtimeCommit.slice(0, 12)}</span> : <span className="pf-muted">Unknown</span>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -265,14 +265,16 @@ export default function PlatformFailuresPage() {
             {failures.data?.items.map((item) => (
               <article className="pf-mobile-card" key={`${item.fingerprint}-${item.tenantId ?? "platform"}`}>
                 <div className="pf-mobile-card-head">
-                  <div><h2 className="pf-mobile-card-title">{item.errorType}</h2><span className="pf-subline pf-mono">{item.httpMethod} {item.requestPath}</span></div>
+                  <div><h2 className="pf-mobile-card-title">{item.errorType}</h2><span className="pf-subline pf-mono">{item.httpMethod} {item.requestPath}</span>{item.errorCode != null ? <span className="pf-subline pf-error-text">Code {item.errorCode}</span> : null}</div>
                   <span className="pf-badge is-danger">HTTP {item.httpStatus}</span>
                 </div>
                 <dl className="pf-mobile-card-grid">
                   <div><dt>Store</dt><dd>{item.tenantId ? item.tenantName || `Store ${item.tenantId}` : "Platform"}</dd></div>
-                  <div><dt>Occurrences</dt><dd>{item.occurrences}</dd></div>
+                  <div><dt>Occurrences</dt><dd>{item.occurrences.toLocaleString("en-AU")}</dd></div>
                   <div><dt>Last seen</dt><dd>{formatPlatformDateTime(item.lastSeenAt)}</dd></div>
                   <div><dt>Last duration</dt><dd>{item.latestDurationMs == null ? "Unknown" : `${item.latestDurationMs} ms`}</dd></div>
+                  <div><dt>Request ID</dt><dd className="pf-mono">{item.latestCorrelationId ? <Link href={`/platform/audit?q=${encodeURIComponent(item.latestCorrelationId)}`} className="pf-id-link" title="View the related audit event">{item.latestCorrelationId}</Link> : "—"}</dd></div>
+                  <div><dt>Runtime SHA</dt><dd className="pf-mono" title={item.runtimeCommit ? `Full commit: ${item.runtimeCommit}` : undefined}>{item.runtimeCommit ? item.runtimeCommit.slice(0, 12) : "—"}</dd></div>
                 </dl>
                 {item.errorSummary ? <details style={{ marginTop: 10 }}><summary className="pf-row-action-link" style={{ cursor: "pointer" }}>Sanitized summary</summary><p className="pf-help" style={{ marginTop: 5, overflowWrap: "anywhere" }}>{item.errorSummary}</p></details> : null}
               </article>

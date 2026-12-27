@@ -147,9 +147,9 @@ export default function PlatformPeoplePage() {
                 </div>
                 <dl className="pf-mobile-card-grid">
                   <div><dt>Store</dt><dd>{person.storeName}</dd></div>
-                  <div><dt>Store status</dt><dd>{person.storeStatus}</dd></div>
-                  <div><dt>Account</dt><dd>{person.pendingPasswordReset ? "Password change pending" : "Active"}</dd></div>
-                  <div><dt>Platform role</dt><dd>{person.platformRole || "—"}</dd></div>
+                  <div><dt>Store status</dt><dd><StatusBadge status={person.storeStatus} /></dd></div>
+                  <div><dt>Account</dt><dd>{person.pendingPasswordReset ? <span className="pf-badge is-warning">Password change pending</span> : <span className="pf-badge is-success">Active</span>}</dd></div>
+                  <div><dt>Platform role</dt><dd>{person.platformRole ? <span className="pf-badge is-info">{person.platformRole.toLowerCase()}</span> : <span className="pf-faint">—</span>}</dd></div>
                 </dl>
                 <div style={{ marginTop: 12 }}>
                   <Link href={`/platform/stores/${person.storeId}?tab=people`} className="pf-btn pf-btn-secondary" style={{ width: "100%" }}>Manage access</Link>

@@ -61,6 +61,7 @@ export default function PlatformOperationsPage() {
   const frontend = version.data?.frontend ?? null;
   const backend = health.data?.backend ?? null;
   const identity = identityState(frontend, backend);
+  const identityPending = (health.loading && !health.data) || (version.loading && !version.data);
   const refreshing = health.loading || version.loading;
 
   if (!ready) return null;
@@ -85,7 +86,11 @@ export default function PlatformOperationsPage() {
         </div>
       ) : null}
 
-      {identity === "verified" ? (
+      {identityPending ? (
+        <div role="status" className="pf-callout" style={{ marginBottom: 14 }}>
+          <span><strong>Checking runtime identity…</strong> Waiting for the frontend and backend build reports.</span>
+        </div>
+      ) : identity === "verified" ? (
         <div role="status" className="pf-callout is-info" style={{ marginBottom: 14 }}>
           <span><strong>Runtime identity verified.</strong> Frontend and backend report the same commit.</span>
         </div>
