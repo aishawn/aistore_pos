@@ -2,6 +2,7 @@
 
 import { RefreshCw } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
+import { usePublicVersion, type BuildIdentity } from "@/hooks/usePublicVersion";
 import { useAuth } from "@/lib/auth";
 import {
   formatPlatformDateTime,
@@ -16,12 +17,6 @@ interface DependencyStatus {
   status: "UP" | "DOWN" | "DISABLED" | "NOT_CONFIGURED" | "CONFIGURED_UNVERIFIED" | "MISCONFIGURED";
   durationMs: number | null;
   note: string;
-}
-
-interface BuildIdentity {
-  service: string;
-  commit: string | null;
-  builtAt: string | null;
 }
 
 interface OperationsHealth {
@@ -57,12 +52,17 @@ export default function PlatformOperationsPage() {
   const canView = ready && Boolean(user?.platformOperator)
     && Boolean(user?.platformPermissions?.includes("platform.operations.read"));
   const health = useApi<OperationsHealth>(canView ? "/api/admin/operations/health" : null);
-  const version = useApi<{ frontend?: BuildIdentity | null }>(canView ? "/api/public/version" : null);
+  const version = usePublicVersion(canView);
   const frontend = version.data?.frontend ?? null;
   const backend = health.data?.backend ?? null;
   const identity = identityState(frontend, backend);
   const identityPending = (health.loading && !health.data) || (version.loading && !version.data);
   const refreshing = health.loading || version.loading;
+  const loadError = health.error || version.error;
+  const reloadAll = () => {
+    health.reload();
+    version.reload();
+  };
 
   if (!ready) return null;
   if (!canView) return <div className="pf-panel"><PlatformEmpty title="You cannot view operations" description="Your platform role does not include operations read access." /></div>;
@@ -73,16 +73,16 @@ export default function PlatformOperationsPage() {
         title="Operations"
         description="Runtime identity and dependency checks for the platform services. Unknown and unverified states stay explicit."
         actions={(
-          <button type="button" className="pf-btn pf-btn-secondary" onClick={() => { health.reload(); version.reload(); }} disabled={refreshing}>
+          <button type="button" className="pf-btn pf-btn-secondary" onClick={reloadAll} disabled={refreshing}>
             <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} aria-hidden="true" />
             {refreshing ? "Refreshing…" : "Refresh"}
           </button>
         )}
       />
 
-      {health.error ? (
+      {loadError ? (
         <div role="alert" className="pf-callout is-danger" style={{ marginBottom: 14 }}>
-          <span>{health.error}</span><span className="pf-spacer" /><button type="button" className="pf-row-action-link" onClick={() => health.reload()}>Try again</button>
+          <span>{loadError}</span><span className="pf-spacer" /><button type="button" className="pf-row-action-link" onClick={reloadAll}>Try again</button>
         </div>
       ) : null}
 
