@@ -1,18 +1,44 @@
 "use client";
 
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+} from "react";
 import { Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { transcribeAudio } from "@/lib/api";
 import {
+  canHoldToTalkOnThisDevice,
+  canUseHoldToTalk,
   canUseMediaRecorder,
   canUseWebSpeech,
   getBrowserVoiceLang,
+  hasRememberedVoicePermission,
+  isVoiceCancelDrag,
   mergeVoiceTranscript,
+  queryMicrophonePermission,
   recognizeWithWebSpeech,
+  rememberVoicePermission,
   resolveVoiceInputMode,
+  resolveVoiceReleaseIntent,
   startMediaRecording,
+  VOICE_HOLD_MAX_MS,
+  VOICE_TAP_MAX_MS,
   VOICE_VAD_SILENCE_MS,
 } from "@/lib/voice";
+
+type VoiceGesture = "hold" | "tap";
+type VoicePhase = "idle" | "requesting" | "holding" | "listening" | "transcribing";
+type HoldPress = {
+  pointerId: number;
+  startY: number;
+  startedAt: number;
+  releasedAt: number | null;
+  interrupted: boolean;
+};
 
 /** Shared, editable composer. Attachments are included as text in the chat request. */
 export function AssistantComposer({ value, onChange, onSend, onCancel, cancelable = false, disabled = false, voiceAvailable, inputRef, placeholder = "Ask Orithos AI…", variant = "default" }: {
@@ -33,9 +59,11 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   const picker = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const [recording, setRecording] = useState(false);
-  const [voiceBusyState, setVoiceBusyState] = useState(false);
+  const [voicePhase, setVoicePhase] = useState<VoicePhase>("idle");
+  const [voiceGesture, setVoiceGesture] = useState<VoiceGesture | null>(null);
+  const [cancelArmed, setCancelArmed] = useState(false);
+  const [holdCapable, setHoldCapable] = useState(false);
+  const [holdAllowed, setHoldAllowed] = useState(false);
   const [sending, setSending] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   const session = useRef(0);
@@ -44,9 +72,47 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   const latestValue = useRef(value);
   const [browserSpeechAvailable, setBrowserSpeechAvailable] = useState(false);
 
+  // Refs mirror the voice state for pointer/async handlers that need the latest value immediately.
+  const voicePhaseRef = useRef<VoicePhase>("idle");
+  const voiceGestureRef = useRef<VoiceGesture | null>(null);
+  const cancelArmedRef = useRef(false);
+  const holdPressRef = useRef<HoldPress | null>(null);
+  const discardVoiceRef = useRef(false);
+  const silenceRef = useRef<((ms: number | null) => void) | null>(null);
+  const lastVoicePointerAtRef = useRef(Number.NEGATIVE_INFINITY);
+  // Touch gestures are fully handled through pointer events once hold-to-talk is active.
+  // Remember which touch pointers we consumed so the browser's follow-up click cannot toggle the mic again.
+  const handledTouchPointersRef = useRef<Set<number>>(new Set());
+
   useEffect(() => { latestValue.current = value; }, [value]);
   useEffect(() => {
     setBrowserSpeechAvailable(canUseWebSpeech());
+    setHoldCapable(canHoldToTalkOnThisDevice());
+  }, []);
+
+  // Hold-to-talk needs an already-allowed microphone so the first ever press can never race
+  // the browser permission prompt. First use stays tap-to-toggle; holds unlock afterwards.
+  useEffect(() => {
+    let cancelled = false;
+    let permissionStatus: PermissionStatus | null = null;
+    const refreshPermission = async () => {
+      const permission = await queryMicrophonePermission();
+      if (!cancelled) setHoldAllowed(canUseHoldToTalk(permission, hasRememberedVoicePermission()));
+    };
+    void refreshPermission();
+    if (navigator.permissions?.query) {
+      navigator.permissions.query({ name: "microphone" as PermissionName })
+        .then((status) => {
+          if (cancelled) return;
+          permissionStatus = status;
+          status.addEventListener?.("change", refreshPermission);
+        })
+        .catch(() => { /* Unknown permission state: fall back to the remembered capture flag. */ });
+    }
+    return () => {
+      cancelled = true;
+      permissionStatus?.removeEventListener?.("change", refreshPermission);
+    };
   }, []);
 
   useEffect(() => () => { session.current++; stop.current?.(); }, []);
@@ -56,42 +122,219 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
     stop.current?.();
     stop.current = null;
     voiceBusy.current = false;
-    setVoiceBusyState(false);
-    setRecording(false);
-    setStatus(null);
+    silenceRef.current = null;
+    discardVoiceRef.current = false;
+    cancelArmedRef.current = false;
+    setCancelArmed(false);
+    holdPressRef.current = null;
+    voiceGestureRef.current = null;
+    setVoiceGesture(null);
+    voicePhaseRef.current = "idle";
+    setVoicePhase("idle");
   }, [disabled]);
 
+  // Leaving the app/tab mid-hold must end the take instead of leaving the mic hot.
+  // Hands-free tap listening also ends safely when the tab is hidden.
+  useEffect(() => {
+    if (voicePhase !== "holding" && voicePhase !== "listening") return;
+    const finishOnInterruption = () => {
+      const phase = voicePhaseRef.current;
+      if (phase !== "holding" && phase !== "listening") return;
+      if (phase === "holding") {
+        const press = holdPressRef.current;
+        if (press && press.releasedAt == null) {
+          press.releasedAt = performance.now();
+          press.interrupted = true;
+        }
+        if (cancelArmedRef.current) discardVoiceRef.current = true;
+      }
+      holdPressRef.current = null;
+      voicePhaseRef.current = "transcribing";
+      setVoicePhase("transcribing");
+      stop.current?.();
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") finishOnInterruption();
+    };
+    window.addEventListener("blur", finishOnInterruption);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("blur", finishOnInterruption);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [voicePhase]);
+
+  const locked = disabled || sending;
+  const voiceEnabled = resolveVoiceInputMode(voiceAvailable === true, browserSpeechAvailable) !== "unavailable";
+  const recording = voicePhase === "holding" || voicePhase === "listening";
+  const voiceBusyState = voicePhase !== "idle";
+  const holdUi = holdCapable && holdAllowed;
+  const showVoicePill = holdUi && (voicePhase !== "idle" || !value.trim());
+  const voiceStatus =
+    voicePhase === "requesting"
+      ? (cancelArmed ? "Release to cancel voice input." : "Allow microphone access to speak…")
+      : voicePhase === "holding"
+        ? (cancelArmed ? "Listening… release to cancel." : "Listening… release to finish · slide up to cancel.")
+        : voicePhase === "listening"
+          ? "Listening… tap the mic again to finish."
+          : voicePhase === "transcribing"
+            ? "Transcribing…"
+            : null;
+  const voicePillText =
+    voicePhase === "holding"
+      ? (cancelArmed ? "Release to cancel" : "Release to finish")
+      : voicePhase === "listening"
+        ? "Tap to stop"
+        : voicePhase === "transcribing"
+          ? "Transcribing…"
+          : voicePhase === "requesting"
+            ? (voiceGesture === "hold" ? (cancelArmed ? "Release to cancel" : "Release to finish") : "Starting…")
+            : "Hold to talk";
+  const voiceAriaLabel = showVoicePill ? voicePillText : recording ? "Stop voice input" : "Voice input";
+  const voiceTitle = !voiceEnabled
+    ? (voiceAvailable == null ? "Checking voice availability…" : "Voice transcription is unavailable for this store")
+    : showVoicePill && voicePhase === "holding"
+      ? (cancelArmed ? "Release to cancel voice input" : "Release to finish. Slide up to cancel voice input.")
+      : showVoicePill && recording
+        ? "Tap the mic again to finish voice input"
+        : showVoicePill && voicePhase === "transcribing"
+          ? "Transcribing voice input"
+          : showVoicePill && voicePhase === "requesting"
+            ? "Starting voice input"
+            : holdCapable && !holdAllowed
+              ? "Tap to use voice input. Hold to talk after the microphone is allowed."
+              : holdUi
+                ? "Hold to talk. Release to finish; tap to start hands-free."
+                : "Click to speak; click again to finish";
+  const voicePlaceholder = !disabled && voiceEnabled && voicePhase === "idle" && holdCapable
+    ? `${placeholder} · ${holdAllowed ? "hold the mic to talk" : "tap the mic to talk"}`
+    : placeholder;
+  const voiceButtonDisabled =
+    locked || !voiceEnabled || voicePhase === "transcribing" || (voicePhase === "requesting" && voiceGesture !== "hold");
+  const buttonBase = "flex h-11 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-40";
+  const button = `${buttonBase} w-11`;
+  const voiceButtonClass = [
+    buttonBase,
+    showVoicePill ? "w-auto gap-1.5 px-3.5" : "w-11",
+    "touch-none select-none [-webkit-touch-callout:none]",
+    cancelArmed
+      ? "bg-[var(--oh-danger)] text-white"
+      : recording
+        ? "bg-[var(--oh-orange-light)] text-[var(--oh-primary)]"
+        : "text-[var(--oh-muted)] hover:bg-[var(--oh-orange-light)]",
+  ].join(" ");
+
+  function updateVoicePhase(phase: VoicePhase) {
+    voicePhaseRef.current = phase;
+    setVoicePhase(phase);
+  }
+
+  function updateVoiceGesture(gesture: VoiceGesture | null) {
+    voiceGestureRef.current = gesture;
+    setVoiceGesture(gesture);
+  }
+
+  function settleVoiceSession() {
+    voiceBusy.current = false;
+    stop.current = null;
+    silenceRef.current = null;
+    discardVoiceRef.current = false;
+    cancelArmedRef.current = false;
+    setCancelArmed(false);
+    holdPressRef.current = null;
+    updateVoiceGesture(null);
+    updateVoicePhase("idle");
+  }
+
+  function stopVoiceCapture() {
+    if (!stop.current) return;
+    if (voicePhaseRef.current === "holding" || voicePhaseRef.current === "listening") updateVoicePhase("transcribing");
+    stop.current();
+  }
+
+  function latchVoiceToListening() {
+    updateVoiceGesture("tap");
+    holdPressRef.current = null;
+    cancelArmedRef.current = false;
+    setCancelArmed(false);
+    silenceRef.current?.(VOICE_VAD_SILENCE_MS);
+    updateVoicePhase("listening");
+  }
+
   async function voice() {
-    if (recording) { stop.current?.(); return; }
-    const mode = resolveVoiceInputMode(voiceAvailable === true, browserSpeechAvailable);
-    if (disabled || voiceBusy.current || mode === "unavailable") return;
+    if (recording) { stopVoiceCapture(); return; }
+    await startVoice("tap");
+  }
+
+  async function startVoice(mode: VoiceGesture) {
+    const inputMode = resolveVoiceInputMode(voiceAvailable === true, browserSpeechAvailable);
+    if (disabled || voiceBusy.current || inputMode === "unavailable") return;
     setError(null);
-    if (mode === "browser" || !canUseMediaRecorder()) {
+    if (inputMode === "browser" || !canUseMediaRecorder()) {
       if (browserSpeechAvailable) {
-        await runBrowserSpeech();
+        await runBrowserSpeech(mode);
         return;
       }
       setError("Microphone recording requires HTTPS or localhost and a supported browser.");
       return;
     }
     voiceBusy.current = true;
-    setVoiceBusyState(true);
+    discardVoiceRef.current = false;
+    updateVoiceGesture(mode);
+    updateVoicePhase("requesting");
     const id = ++session.current;
     try {
-      setStatus("Allow microphone access to speak…");
-      const clickedAt = performance.now();
-      const capture = await startMediaRecording({ maxMs: 15000, vad: { silenceMs: VOICE_VAD_SILENCE_MS, minSpeechMs: 160, noSpeechTimeoutMs: 12000, minRms: 0.006 } });
+      const captureStartedAt = performance.now();
+      const capture = await startMediaRecording({
+        maxMs: mode === "hold" ? VOICE_HOLD_MAX_MS : VOICE_TAP_MAX_MS,
+        vad: {
+          // Holding the button is the end signal: never let a pause cut a hold short.
+          // Latching a short tap back into hands-free mode re-enables this below.
+          silenceMs: mode === "hold" ? null : VOICE_VAD_SILENCE_MS,
+          minSpeechMs: 160,
+          noSpeechTimeoutMs: 12000,
+          minRms: 0.006,
+        },
+      });
       if (id !== session.current) { capture.stop(); return; }
       stop.current = capture.stop;
-      setRecording(true);
-      setStatus("Listening… click again to finish");
+      silenceRef.current = capture.setSilenceMs;
+      rememberVoicePermission();
+      setHoldAllowed(true);
+      if (mode === "hold" && voiceGestureRef.current === "hold") {
+        if (discardVoiceRef.current) {
+          // Cancelled while the recorder was starting: release it and drop the take.
+          capture.stop();
+          updateVoicePhase("transcribing");
+        } else {
+          const press = holdPressRef.current;
+          if (press?.releasedAt != null) {
+            // The finger lifted while getUserMedia was still starting.
+            const intent = resolveVoiceReleaseIntent({
+              heldMs: press.releasedAt - press.startedAt,
+              cancelArmed: cancelArmedRef.current,
+              interrupted: press.interrupted,
+            });
+            if (intent === "latch") {
+              latchVoiceToListening();
+            } else {
+              if (intent === "cancel") discardVoiceRef.current = true;
+              holdPressRef.current = null;
+              capture.stop();
+              updateVoicePhase("transcribing");
+            }
+          }
+        }
+      }
+      if (voicePhaseRef.current === "requesting") updateVoicePhase(mode === "hold" ? "holding" : "listening");
       const { blob, mimeType, hadSpeech } = await capture.done;
-      const captureMs = Math.round(performance.now() - clickedAt);
+      const captureMs = Math.round(performance.now() - captureStartedAt);
       if (id !== session.current) return;
       stop.current = null;
-      setRecording(false);
+      silenceRef.current = null;
+      if (discardVoiceRef.current) return;
       if (!hadSpeech && blob.size < 1500) throw new Error("No speech captured. Please try again.");
-      setStatus("Transcribing…");
+      updateVoicePhase("transcribing");
       const ext = mimeType.includes("mp4") ? "mp4" : mimeType.includes("ogg") ? "ogg" : "webm";
       const transcribeStartedAt = performance.now();
       const result = await transcribeAudio(blob, null, `voice.${ext}`);
@@ -104,7 +347,7 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
           transcribeMs: Math.round(performance.now() - transcribeStartedAt),
           bytes: blob.size,
           mimeType,
-          silenceMs: VOICE_VAD_SILENCE_MS,
+          silenceMs: mode === "hold" ? null : VOICE_VAD_SILENCE_MS,
         },
       }));
       onChange(mergeVoiceTranscript(latestValue.current, result.text));
@@ -112,37 +355,36 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
     } catch (e) {
       if (id === session.current) setError(e instanceof Error ? e.message : "Voice input failed. Please try again.");
     } finally {
-      if (id === session.current) { voiceBusy.current = false; setVoiceBusyState(false); setRecording(false); setStatus(null); }
+      if (id === session.current) settleVoiceSession();
     }
   }
 
-  async function runBrowserSpeech() {
+  async function runBrowserSpeech(mode: VoiceGesture = "tap") {
     if (disabled || voiceBusy.current || !browserSpeechAvailable) return;
     voiceBusy.current = true;
-    setVoiceBusyState(true);
+    discardVoiceRef.current = false;
+    updateVoiceGesture(mode);
+    updateVoicePhase(mode === "hold" ? "holding" : "listening");
     setError(null);
     const id = ++session.current;
     try {
-      setStatus("Listening… click again to finish");
-      setRecording(true);
-      const recognition = recognizeWithWebSpeech(getBrowserVoiceLang());
+      const recognition = recognizeWithWebSpeech(getBrowserVoiceLang(), {
+        maxMs: mode === "hold" ? VOICE_HOLD_MAX_MS : VOICE_TAP_MAX_MS,
+      });
       stop.current = recognition.stop;
       const transcript = await recognition.done;
       if (id !== session.current) return;
       stop.current = null;
+      if (discardVoiceRef.current) return;
       if (!transcript.trim()) throw new Error("No speech was recognised. Please try again.");
+      rememberVoicePermission();
+      setHoldAllowed(true);
       onChange(mergeVoiceTranscript(latestValue.current, transcript));
       field.current?.focus();
     } catch (e) {
       if (id === session.current) setError(e instanceof Error ? e.message : "Browser voice input failed. Please try again.");
     } finally {
-      if (id === session.current) {
-        stop.current = null;
-        voiceBusy.current = false;
-        setVoiceBusyState(false);
-        setRecording(false);
-        setStatus(null);
-      }
+      if (id === session.current) settleVoiceSession();
     }
   }
 
@@ -166,9 +408,84 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
     } finally { sendBusy.current = false; setSending(false); }
   }
 
-  const locked = disabled || sending;
-  const voiceEnabled = resolveVoiceInputMode(voiceAvailable === true, browserSpeechAvailable) !== "unavailable";
-  const button = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-40";
+  function handleVoiceClick(event: ReactMouseEvent<HTMLButtonElement>) {
+    // Pointer presses are owned by the pointer handlers above once hold-to-talk is active.
+    // Keyboard and assistive-technology clicks (detail 0) still use the original toggle path.
+    if (event.detail > 0 && performance.now() - lastVoicePointerAtRef.current < 800) return;
+    void voice();
+  }
+
+  function handleVoicePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.pointerType !== "touch" || !holdCapable || !holdAllowed) return;
+    if (disabled || !event.isPrimary) return;
+    handledTouchPointersRef.current.add(event.pointerId);
+    lastVoicePointerAtRef.current = performance.now();
+    if (recording) {
+      // A tap-started (latched) take finishes on the next press of the mic button.
+      if (voiceGestureRef.current === "tap") {
+        event.preventDefault();
+        stopVoiceCapture();
+      }
+      return;
+    }
+    if (voiceBusy.current) return;
+    event.preventDefault();
+    cancelArmedRef.current = false;
+    setCancelArmed(false);
+    holdPressRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startedAt: performance.now(),
+      releasedAt: null,
+      interrupted: false,
+    };
+    try {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    } catch { /* Older browsers may not support pointer capture. */ }
+    void startVoice("hold");
+  }
+
+  function handleVoicePointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    const press = holdPressRef.current;
+    if (!press || press.pointerId !== event.pointerId || press.releasedAt != null) return;
+    if (voiceGestureRef.current !== "hold") return;
+    const armed = isVoiceCancelDrag(press.startY, event.clientY);
+    if (armed !== cancelArmedRef.current) {
+      cancelArmedRef.current = armed;
+      setCancelArmed(armed);
+    }
+  }
+
+  function handleVoicePointerEnd(event: ReactPointerEvent<HTMLButtonElement>, interrupted: boolean) {
+    // Suppress the synthetic click even if the take already auto-ended (60s cap) and the press was cleared.
+    if (event.pointerType === "touch" && handledTouchPointersRef.current.delete(event.pointerId)) {
+      lastVoicePointerAtRef.current = performance.now();
+    }
+    const press = holdPressRef.current;
+    if (!press || press.pointerId !== event.pointerId || press.releasedAt != null) return;
+    press.releasedAt = performance.now();
+    if (interrupted) press.interrupted = true;
+    try {
+      event.currentTarget.releasePointerCapture?.(event.pointerId);
+    } catch { /* The browser may have released it already. */ }
+    if (voiceGestureRef.current !== "hold" || voicePhaseRef.current !== "holding") {
+      // Still requesting the recorder: startVoice() applies this release once capture is ready.
+      return;
+    }
+    const intent = resolveVoiceReleaseIntent({
+      heldMs: press.releasedAt - press.startedAt,
+      cancelArmed: cancelArmedRef.current,
+      interrupted,
+    });
+    if (intent === "latch") {
+      latchVoiceToListening();
+      return;
+    }
+    holdPressRef.current = null;
+    if (intent === "cancel") discardVoiceRef.current = true;
+    stopVoiceCapture();
+  }
+
   return (
     <div className={`w-full min-w-0${variant === "workspace" ? " ai-composer" : ""}`} data-assistant-composer data-variant={variant}>
       {files.length > 0 && <div className="mb-2 flex flex-wrap gap-2 px-3">{files.map((file, index) => <span key={index} className="flex max-w-full items-center gap-1 rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-xs text-[var(--oh-text)]"><span className="truncate">{file.name}</span><button type="button" disabled={locked} aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((_, i) => i !== index))} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"><X size={14} /></button></span>)}</div>}
@@ -182,15 +499,37 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
           setFiles(selected); setError(null);
         }} />
         <button type="button" aria-label="Attach files" title="Attach text, CSV, Markdown or JSON (20 KB total; message limit 4,000 characters)" disabled={locked || voiceBusyState} onClick={() => picker.current?.click()} className={`${button} text-[var(--oh-muted)] hover:bg-[var(--oh-orange-light)]`}><Paperclip size={18} /></button>
-        <input ref={field} aria-label="Ask Orithos AI" value={value} disabled={locked || !!status} onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault(); }} placeholder={placeholder} className="h-11 min-w-0 flex-1 bg-transparent text-[14px] text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)]" />
-        <button type="button" aria-label={recording ? "Stop voice input" : "Voice input"} aria-pressed={recording} title={voiceEnabled ? "Click to speak; click again to finish" : voiceAvailable == null ? "Checking voice availability…" : "Voice transcription is unavailable for this store"} disabled={locked || !voiceEnabled || (!!status && !recording)} onClick={() => void voice()} className={`${button} ${recording ? "bg-[var(--oh-orange-light)] text-[var(--oh-primary)]" : "text-[var(--oh-muted)] hover:bg-[var(--oh-orange-light)]"}`}>{recording ? <Square size={17} /> : <Mic size={18} />}</button>
+        <input ref={field} aria-label="Ask Orithos AI" value={value} disabled={locked || voicePhase !== "idle"} onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault(); }} placeholder={voicePlaceholder} className="h-11 min-w-0 flex-1 bg-transparent text-[14px] text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)]" />
+        <button
+          type="button"
+          aria-label={voiceAriaLabel}
+          aria-pressed={recording}
+          title={voiceTitle}
+          disabled={voiceButtonDisabled}
+          data-voice-pill={showVoicePill ? "true" : undefined}
+          onClick={handleVoiceClick}
+          onPointerDown={handleVoicePointerDown}
+          onPointerMove={handleVoicePointerMove}
+          onPointerUp={(event) => handleVoicePointerEnd(event, false)}
+          onPointerCancel={(event) => handleVoicePointerEnd(event, true)}
+          onLostPointerCapture={(event) => {
+            if (holdPressRef.current?.releasedAt == null) handleVoicePointerEnd(event, true);
+          }}
+          onContextMenu={(event) => event.preventDefault()}
+          className={voiceButtonClass}
+        >
+          {voicePhase === "holding"
+            ? <Mic size={16} className="animate-pulse" />
+            : recording ? <Square size={15} /> : <Mic size={showVoicePill ? 16 : 18} />}
+          {showVoicePill && <span className="whitespace-nowrap text-xs font-semibold max-[379px]:hidden">{voicePillText}</span>}
+        </button>
         {cancelable ? (
           <button type="button" aria-label="Cancel request" title="Cancel request" onClick={onCancel} className={`${button} bg-[var(--oh-danger)] text-white hover:opacity-90`}><Square size={16} fill="currentColor" /></button>
         ) : (
-          <button type="submit" aria-label="Send message" title="Send message" disabled={locked || !!status || (!value.trim() && !files.length)} className={`${button} bg-[var(--oh-primary)] text-white hover:bg-[var(--oh-primary-hover)]`}><Send size={18} /></button>
+          <button type="submit" aria-label="Send message" title="Send message" disabled={locked || voicePhase !== "idle" || (!value.trim() && !files.length)} className={`${button} bg-[var(--oh-primary)] text-white hover:bg-[var(--oh-primary-hover)]`}><Send size={18} /></button>
         )}
       </form>
-      {status && <p role="status" className="px-4 pt-2 text-xs text-[var(--oh-primary)]">{status}</p>}
+      {voiceStatus && <p role="status" className="px-4 pt-2 text-xs text-[var(--oh-primary)]">{voiceStatus}</p>}
       {error && <div className="flex flex-wrap items-center gap-2 px-4 pt-2">
         <p role="alert" className="text-xs text-[var(--oh-danger)]">{error}</p>
         {browserSpeechAvailable && voiceAvailable === true && <button type="button" title="Uses your browser's speech recognition service." disabled={locked || voiceBusyState} onClick={() => void runBrowserSpeech()} className="min-h-9 text-xs font-medium text-[var(--oh-primary)] underline">Use browser voice recognition</button>}

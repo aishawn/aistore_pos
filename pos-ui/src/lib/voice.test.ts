@@ -3,11 +3,18 @@ import { test } from "node:test";
 import * as voice from "./voice.ts";
 import {
   VOICE_AUDIO_BITS_PER_SECOND,
+  VOICE_HOLD_CANCEL_PX,
+  VOICE_HOLD_MAX_MS,
+  VOICE_HOLD_MIN_PRESS_MS,
+  VOICE_TAP_MAX_MS,
   VOICE_VAD_SILENCE_MS,
   buildRecorderOptions,
+  canUseHoldToTalk,
+  isVoiceCancelDrag,
   mergeVoiceTranscript,
   getBrowserVoiceLang,
   recognizeWithWebSpeech,
+  resolveVoiceReleaseIntent,
   resolveVoiceInputMode,
   type SpeechRecognitionLike,
 } from "./voice.ts";
@@ -20,6 +27,35 @@ test("voice capture defaults trade the long silence tail for a responsive upload
     audioBitsPerSecond: 32_000,
   });
   assert.deepEqual(buildRecorderOptions(undefined), { audioBitsPerSecond: 32_000 });
+});
+
+test("hold-to-talk keeps the mic open longer than tap-toggle listening", () => {
+  assert.equal(VOICE_HOLD_MAX_MS, 60_000);
+  assert.equal(VOICE_TAP_MAX_MS, 15_000);
+  assert.equal(VOICE_HOLD_MIN_PRESS_MS, 300);
+  assert.equal(VOICE_HOLD_CANCEL_PX, 64);
+});
+
+test("a short press taps hands-free, a hold finishes, sliding up cancels and interruptions end the take", () => {
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 0, cancelArmed: false }), "latch");
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 299, cancelArmed: false }), "latch");
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 300, cancelArmed: false }), "finish");
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 1200, cancelArmed: false }), "finish");
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 299, cancelArmed: true }), "cancel");
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 1200, cancelArmed: true }), "cancel");
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 100, cancelArmed: false, interrupted: true }), "finish");
+  assert.equal(resolveVoiceReleaseIntent({ heldMs: 100, cancelArmed: true, interrupted: true }), "cancel");
+  assert.equal(isVoiceCancelDrag(200, 136), true);
+  assert.equal(isVoiceCancelDrag(200, 137), false);
+  assert.equal(isVoiceCancelDrag(200, 260), false);
+});
+
+test("hold-to-talk unlocks only for a granted microphone, or remembered capture where the browser cannot report permission", () => {
+  assert.equal(canUseHoldToTalk("granted", false), true);
+  assert.equal(canUseHoldToTalk("prompt", true), false);
+  assert.equal(canUseHoldToTalk("denied", true), false);
+  assert.equal(canUseHoldToTalk("unknown", false), false);
+  assert.equal(canUseHoldToTalk("unknown", true), true);
 });
 
 test("voice input does not expose selectable or persisted language preferences", () => {

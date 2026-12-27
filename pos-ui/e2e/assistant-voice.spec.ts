@@ -379,3 +379,131 @@ test("mobile voice input keeps its draft through a network outage and recovers o
   expect(transcriptionAttempts).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test.describe("touch hold-to-talk", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("holding finishes on release, a short tap latches hands-free, and sliding up cancels without transcribing", async ({ page }) => {
+    await useLocalPreviewSession(page);
+    await page.addInitScript(() => {
+      localStorage.setItem("sf_user", JSON.stringify({
+        id: "voice-hold-user",
+        name: "Voice Hold User",
+        username: "voice-hold",
+        isAdmin: true,
+        roleCode: "ADMIN",
+        permissions: ["ai.assistant"],
+      }));
+      const originalMatchMedia = window.matchMedia.bind(window);
+      window.matchMedia = (query: string) => {
+        const result = originalMatchMedia(query);
+        if (query.includes("pointer: coarse")) Object.defineProperty(result, "matches", { configurable: true, value: true });
+        return result;
+      };
+      Object.defineProperty(navigator, "permissions", {
+        configurable: true,
+        value: { query: async (params: { name: string }) => params.name === "microphone" ? Object.assign(new EventTarget(), { state: "granted" }) : Promise.reject(new Error("unsupported")) },
+      });
+      Object.defineProperty(navigator, "mediaDevices", {
+        configurable: true,
+        value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) },
+      });
+      class MockMediaRecorder {
+        state = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable: ((event: { data: Blob }) => void) | null = null;
+        onerror: (() => void) | null = null;
+        onstop: (() => void) | null = null;
+        static isTypeSupported() { return true; }
+        start() { this.state = "recording"; }
+        stop() {
+          this.state = "inactive";
+          setTimeout(() => {
+            this.ondataavailable?.({ data: new Blob([new Uint8Array(2048)]) });
+            this.onstop?.();
+          }, 0);
+        }
+      }
+      Object.defineProperty(window, "MediaRecorder", { configurable: true, value: MockMediaRecorder });
+    });
+
+    let assistantRequests = 0;
+    let transcriptionRequests = 0;
+    const transcriptions = ["按住说完的话", "轻点开始的话"];
+    await page.route("**/api/ai/config/client", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ code: 0, message: "ok", data: {
+        enabled: true,
+        assistantAvailable: true,
+        transcriptionAvailable: true,
+        aiTriggerKeywords: [],
+      } }),
+    }));
+    await page.route("**/api/ai/transcribe", async (route) => {
+      const text = transcriptions[transcriptionRequests] ?? "";
+      transcriptionRequests++;
+      await route.fulfill({ status: 200, json: { code: 0, message: "ok", data: { text, lang: "zh" } } });
+    });
+    await page.route("**/api/ai/assistant", async (route) => {
+      assistantRequests++;
+      await route.fulfill({ status: 200, json: { code: 0, message: "ok", data: { answer: "查询已接收", intent: "qa" } } });
+    });
+
+    await page.goto("/assistant");
+    const composer = page.locator("[data-assistant-composer]").last();
+    const input = composer.getByLabel("Ask Orithos AI");
+    const mic = composer.locator("button[aria-pressed]");
+    await expect(mic).toHaveAttribute("data-voice-pill", "true", { timeout: 15_000 });
+    await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+    const box = await mic.boundingBox();
+    expect(box).not.toBeNull();
+    const x = Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+    const y = Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2);
+    const cdp = await page.context().newCDPSession(page);
+    const touchEvent = async (type: "touchStart" | "touchMove" | "touchEnd", atX = x, atY = y) => {
+      await cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: atX, y: atY }] });
+    };
+
+    // Hold: the mic stays open for a long pause and only sends the take when the finger lifts.
+    await touchEvent("touchStart");
+    await expect(composer.getByRole("status")).toContainText("release to finish");
+    await page.waitForTimeout(900);
+    expect(transcriptionRequests).toBe(0);
+    await touchEvent("touchEnd");
+    await expect(input).toHaveValue("按住说完的话");
+    await expect(mic).toHaveAttribute("aria-label", "Voice input");
+    await expect(mic).toBeEnabled();
+    expect(transcriptionRequests).toBe(1);
+    expect(assistantRequests).toBe(0);
+
+    // Short tap (<300ms) latches into hands-free listening; the follow-up synthetic click must not stop it.
+    await input.fill("");
+    await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+    await touchEvent("touchStart");
+    await touchEvent("touchEnd");
+    await expect(mic).toHaveAttribute("aria-label", "Tap to stop");
+    await page.waitForTimeout(250);
+    await expect(mic).toHaveAttribute("aria-label", "Tap to stop");
+    expect(transcriptionRequests).toBe(1);
+    await touchEvent("touchStart");
+    await touchEvent("touchEnd");
+    await expect(input).toHaveValue("轻点开始的话");
+    expect(transcriptionRequests).toBe(2);
+
+    // Slide up while holding: release cancels the take with no transcription request.
+    await input.fill("");
+    await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+    await touchEvent("touchStart");
+    await expect(composer.getByRole("status")).toContainText("release to finish");
+    await touchEvent("touchMove", x, y - 96);
+    await expect(mic).toHaveAttribute("aria-label", "Release to cancel");
+    await expect(composer.getByRole("status")).toContainText("release to cancel");
+    await touchEvent("touchEnd");
+    await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+    await expect(input).toHaveValue("");
+    expect(transcriptionRequests).toBe(2);
+    expect(assistantRequests).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+});

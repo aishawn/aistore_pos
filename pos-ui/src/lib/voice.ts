@@ -8,6 +8,17 @@ export type VoiceInputMode = "cloud" | "browser" | "unavailable";
  * Long enough for a natural breath between words, short enough to feel responsive. */
 export const VOICE_VAD_SILENCE_MS = 700;
 
+/** Hold-to-talk keeps the mic open until the finger or mouse button lifts. */
+export const VOICE_HOLD_MAX_MS = 60_000;
+/** Click/tap toggle listening keeps the shorter safety cap. */
+export const VOICE_TAP_MAX_MS = 15_000;
+/** A press shorter than this is a tap: it latches into hands-free tap-to-toggle listening. */
+export const VOICE_HOLD_MIN_PRESS_MS = 300;
+/** Sliding this far up (CSS px) while holding arms cancel-on-release. */
+export const VOICE_HOLD_CANCEL_PX = 64;
+
+const VOICE_PERMISSION_KEY = "orithos.voice.micGranted";
+
 /** Opus speech is clear well below the browser's ~100 kbps default. */
 export const VOICE_AUDIO_BITS_PER_SECOND = 32_000;
 
@@ -18,6 +29,73 @@ export function resolveVoiceInputMode(cloudAvailable: boolean, browserAvailable:
 
 export function mergeVoiceTranscript(draft: string, transcript: string): string {
   return [draft.trim(), transcript.trim()].filter(Boolean).join(" ");
+}
+
+export type VoicePermissionState = "granted" | "denied" | "prompt" | "unknown";
+
+/** Ask the Permissions API for microphone state; Safari throws for this name, so treat that as unknown. */
+export async function queryMicrophonePermission(): Promise<VoicePermissionState> {
+  try {
+    const permissions = typeof navigator !== "undefined" ? navigator.permissions : undefined;
+    if (!permissions?.query) return "unknown";
+    const status = await permissions.query({ name: "microphone" as PermissionName });
+    return status.state === "granted" || status.state === "denied" ? status.state : "prompt";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Hold-to-talk only activates after a capture has actually started in this browser.
+ * Where the browser cannot report mic permission, fall back to that local memory. */
+export function canUseHoldToTalk(permission: VoicePermissionState, remembered: boolean): boolean {
+  return permission === "granted" || (permission === "unknown" && remembered);
+}
+
+export function hasRememberedVoicePermission(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(VOICE_PERMISSION_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Called only after getUserMedia/recognition start succeeded. */
+export function rememberVoicePermission(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(VOICE_PERMISSION_KEY, "1");
+  } catch { /* Storage can be full or blocked; just stop remembering. */ }
+}
+
+/** Phones/tablets use hold-to-talk by default; desktop keeps click-to-toggle. */
+export function canHoldToTalkOnThisDevice(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches
+  );
+}
+
+export type VoiceReleaseIntent = "finish" | "latch" | "cancel";
+
+/** What lifting a hold-to-talk press means.
+ * - Cancel armed (slid up) always discards the take.
+ * - A system interruption (pointercancel/blur/hidden tab) ends the take rather than latching.
+ * - A short tap latches hands-free; a real hold finishes and transcribes. */
+export function resolveVoiceReleaseIntent(input: {
+  heldMs: number;
+  cancelArmed: boolean;
+  interrupted?: boolean;
+}): VoiceReleaseIntent {
+  if (input.cancelArmed) return "cancel";
+  if (!input.interrupted && input.heldMs < VOICE_HOLD_MIN_PRESS_MS) return "latch";
+  return "finish";
+}
+
+/** Upward drag on the mic button while holding arms "release to cancel". */
+export function isVoiceCancelDrag(startY: number, currentY: number): boolean {
+  return startY - currentY >= VOICE_HOLD_CANCEL_PX;
 }
 
 /** The browser speech fallback needs a locale; cloud transcription auto-detects. */
@@ -77,8 +155,9 @@ export function canUseWebSpeech(): boolean {
 export type VoiceEndpointPhase = "listening" | "speech" | "ending";
 
 type VadOptions = {
-  /** Stop after this much continuous silence once speech was heard (ms). */
-  silenceMs?: number;
+  /** Stop after this much continuous silence once speech was heard (ms).
+   * Null disables silence auto-stop while hold-to-talk is waiting for the finger to lift. */
+  silenceMs?: number | null;
   /** Ignore very short energy blips (ms). */
   minSpeechMs?: number;
   /** Give up if user never speaks (ms). */
@@ -86,6 +165,13 @@ type VadOptions = {
   /** Absolute RMS floor (0–1). */
   minRms?: number;
   onPhaseChange?: (phase: VoiceEndpointPhase) => void;
+};
+
+export type VoiceCapture = {
+  stop: () => void;
+  done: Promise<{ blob: Blob; mimeType: string; hadSpeech: boolean }>;
+  /** Switch VAD silence auto-stop on/off mid-take (e.g. a short hold that latches into tap mode). */
+  setSilenceMs: (ms: number | null) => void;
 };
 
 /**
@@ -96,10 +182,7 @@ export async function startMediaRecording(opts: {
   maxMs?: number;
   onStarted?: () => void;
   vad?: VadOptions;
-}): Promise<{
-  stop: () => void;
-  done: Promise<{ blob: Blob; mimeType: string; hadSpeech: boolean }>;
-}> {
+}): Promise<VoiceCapture> {
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: {
       echoCancellation: true,
@@ -125,7 +208,7 @@ export async function startMediaRecording(opts: {
   let hadSpeech = false;
 
   const vad = opts.vad ?? {};
-  const silenceMs = vad.silenceMs ?? VOICE_VAD_SILENCE_MS;
+  let silenceMs = vad.silenceMs === undefined ? VOICE_VAD_SILENCE_MS : vad.silenceMs;
   const minSpeechMs = vad.minSpeechMs ?? 160;
   const noSpeechTimeoutMs = vad.noSpeechTimeoutMs ?? 12_000;
   const minRms = vad.minRms ?? 0.006;
@@ -271,7 +354,7 @@ export async function startMediaRecording(opts: {
           } else if (heardSpeech) {
             setPhase("speech");
           }
-        } else if (heardSpeech && lastSpeechAt != null) {
+        } else if (heardSpeech && lastSpeechAt != null && silenceMs != null) {
           const silentFor = now - lastSpeechAt;
           if (silentFor >= silenceMs * 0.5) setPhase("ending");
           if (silentFor >= silenceMs) {
@@ -306,6 +389,7 @@ export async function startMediaRecording(opts: {
   return {
     stop: () => stopRecorder(),
     done,
+    setSilenceMs: (ms) => { silenceMs = ms; },
   };
 }
 

@@ -987,6 +987,16 @@
   border-radius: 50%;
 }
 
+/* Hold-to-talk pill: the same composer keeps its round buttons, but the voice
+   control may widen to show its current press/release state. */
+.ai-composer form > button[data-voice-pill="true"] {
+  width: auto;
+  min-width: 44px;
+  gap: 6px;
+  padding-inline: 14px;
+  border-radius: 9999px;
+}
+
 .ai-composer form > button[type="submit"] {
   width: 46px;
   height: 46px;
