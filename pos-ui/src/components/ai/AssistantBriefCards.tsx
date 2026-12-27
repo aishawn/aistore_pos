@@ -149,11 +149,17 @@ function BriefMetaFooter({ meta }: { meta: BriefMeta }) {
             <time dateTime={meta.timestampRaw ?? undefined} title={meta.timestampRaw ?? undefined} className="tabular-nums">
               {meta.timestampLabel}
             </time>
-            {meta.timeZoneLabel ? <span className="ml-1.5 inline-block whitespace-nowrap">（{meta.timeZoneLabel}）</span> : null}
+            {meta.timeZoneLabel ? (
+              <span className="ml-1.5 inline-block whitespace-nowrap">
+                {zh ? `（${meta.timeZoneLabel}）` : `(${meta.timeZoneLabel})`}
+              </span>
+            ) : null}
           </span>
         </span>
       ) : null}
-      {meta.timeZoneLabel && !meta.timestampLabel ? <span>（{meta.timeZoneLabel}）</span> : null}
+      {meta.timeZoneLabel && !meta.timestampLabel ? (
+        <span>{zh ? `（${meta.timeZoneLabel}）` : `(${meta.timeZoneLabel})`}</span>
+      ) : null}
       {meta.storeLabel ? <span>{meta.storeLabel}</span> : null}
     </footer>
   );
