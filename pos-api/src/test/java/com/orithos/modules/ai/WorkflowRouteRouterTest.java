@@ -80,6 +80,12 @@ class WorkflowRouteRouterTest {
         assertRoute("哪些商品快断货了？", "/stock/replenishment");
         assertRoute("你建议补什么货物？除了那些负数的", "/stock/replenishment");
         assertRoute("建议补哪些货", "/stock/replenishment");
+        assertRoute("明天要进货进哪些", "/stock/replenishment");
+        assertRoute("明天要进货进哪些？", "/stock/replenishment");
+        assertRoute("明天进哪些货", "/stock/replenishment");
+        assertRoute("该进什么货", "/stock/replenishment");
+        assertRoute("要补哪些货", "/stock/replenishment");
+        assertRoute("哪些卖完的明天需要补货", "/stock/replenishment");
         assertRoute("What are we short on?", "/stock/replenishment");
         assertRoute("What are we out of?", "/stock/replenishment");
         assertRoute("Which products are low in stock?", "/stock/replenishment");
@@ -318,6 +324,9 @@ class WorkflowRouteRouterTest {
         assertFalse(WorkflowRouteRouter.hasWriteIntent("最近缺什么货？"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("你建议补什么货物？除了那些负数的"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("What are we short on?"));
+        assertFalse(WorkflowRouteRouter.hasWriteIntent("明天要进货进哪些"));
+        assertFalse(WorkflowRouteRouter.hasWriteIntent("明天进哪些货"));
+        assertFalse(WorkflowRouteRouter.hasWriteIntent("要补哪些货"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("What price should I set for Shiraz?"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("AI会直接下单吗"));
         assertFalse(WorkflowRouteRouter.hasWriteIntent("AI 能自动下采购单吗"));

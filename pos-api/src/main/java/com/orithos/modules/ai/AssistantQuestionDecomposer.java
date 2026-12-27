@@ -60,7 +60,8 @@ public final class AssistantQuestionDecomposer {
             "(?i)最近|近期|近来|这段时间|最近一段时间|\\blately\\b|\\brecently\\b|"
                     + "现在|目前|当前|\\bnow\\b|\\bcurrently\\b|\\bcurrent\\b");
     private static final Pattern LIVE_STOCK_CUE = Pattern.compile(
-            "(?i)库存|存货|\\binventory\\b|\\bstock\\b|slow[- ]?moving|dead\\s+stock|滞销|卖不动");
+            "(?i)库存|存货|补货|进货|订货|备货|缺货|断货|采购|"
+                    + "\\binventory\\b|\\bstock\\b|slow[- ]?moving|dead\\s+stock|滞销|卖不动");
 
     private static final String METRIC_REGEX = String.join("|",
             "gross\\s+profit", "gross\\s+margin", "average\\s+order\\s+value",
@@ -107,6 +108,7 @@ public final class AssistantQuestionDecomposer {
                     + "生意|业绩|经营(?:情况|表现)?|"
                     + "客单价|平均每单|订单(?:数|量|几个)?|交易|成交|件数|售出|卖出|卖了|卖得|卖的|"
                     + "多少单|几单|多少笔|几笔|最好卖|最畅销|最热卖|最受欢迎|冠军|排名|排行|滞销|卖不动|库存|"
+                    + "进货|补货|订货|备货|缺货|断货|采购|"
                     + "(?i)\\b(?:sales|revenue|profit|margin|turnover|takings|income|cash\\s*flow|"
                     + "sold|seller|sellers|aov|tickets?|best[- ]sell(?:er|ing)|top[- ]sell(?:er|ing)|"
                     + "top\\s+(?:\\d+|one|two|three|four|five|ten)\\b|top\\s+(?:product|products|item|items|seller|sellers)|"

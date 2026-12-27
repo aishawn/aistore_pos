@@ -48,6 +48,7 @@ import {
 import { entityActionPage, isReadOnlyEntityOperation } from "@/lib/ai-entity-routing";
 import { assistantCardCtaLabel, assistantCardTitle, assistantSaleActionHref, normalizeAssistantHref, resolveAssistantCardCta } from "@/lib/assistant-card-cta";
 import { assistantCardMetadataValue, messageMetadataAppliesToCards, restoredAssistantCardFields, retryQuestionForAssistantCards } from "@/lib/assistant-chat-history";
+import { expandAssistantAnswerParts } from "@/lib/assistant-compound";
 import { assistantAbortOutcome, type AssistantAbortReason } from "@/lib/assistant-request-state";
 import { assistantCardDisplayStatus, assistantDataTimestampLabel, assistantDisplayDataSource, assistantProvenanceFields, assistantReportDataStatus, assistantReportDateRange, assistantReturnedSalesDateSummary, assistantStoreScopeLabel, formatAssistantReportTableCell, requestedSalesDateRange } from "@/lib/assistant-provenance";
 import { parseReplenishmentBrief, replenishmentTimeZoneLabel } from "@/lib/assistant-replenishment";
@@ -213,6 +214,10 @@ interface ChatMessage {
   table?: { columns: string[]; rows: Record<string, unknown>[] } | null;
   reportId?: number | null;
   cards?: AssistantCard[] | null;
+  /** Independently answered clauses of one compound reply. */
+  parts?: AssistantResponse["parts"];
+  /** Display-only clause number when a compound reply is expanded into separate blocks. */
+  compoundPartIndex?: number | null;
   /** Preferred: one or more in-chat action buttons (navigate only on tap). */
   links?: ChatCta[] | null;
   /** @deprecated prefer links — kept for single-CTA call sites */
@@ -1367,6 +1372,7 @@ export function SellAiPanel({
               table: result.table ?? null,
               reportId: result.reportId ?? null,
               cards: result.cards ?? null,
+              parts: result.parts ?? null,
               retryQuestion: retryQuestionForAssistantCards(result.cards, text)
                 ?? (stockMiss ? text : null),
               ...assistantProvenanceFields(result),
@@ -2251,6 +2257,44 @@ function HistoryView({
   );
 }
 
+/**
+ * Compound replies carry tables/cards per clause instead of at the top level.
+ * Shape every clause like a normal assistant message so existing structured
+ * renderers (sales summary, ranking, replenishment card) still apply.
+ */
+function displayAssistantMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages.flatMap((message) => {
+    if (message.role !== "assistant" || !message.parts?.length) return [message];
+    const lastIndex = message.parts.length - 1;
+    return expandAssistantAnswerParts(message.parts).map((part, index) => ({
+      role: "assistant" as const,
+      text: part.answer,
+      question: part.question,
+      table: part.table,
+      reportId: part.reportId,
+      cards: part.cards,
+      retryQuestion: part.retryQuestion,
+      source: part.source,
+      dataSource: part.dataSource,
+      dataAsOf: part.dataAsOf,
+      storeScope: part.storeScope,
+      reportPeriodFrom: part.reportPeriodFrom,
+      reportPeriodTo: part.reportPeriodTo,
+      reportPeriodRange: part.reportPeriodRange,
+      reportTimeZone: part.reportTimeZone,
+      reportDataStatus: part.reportDataStatus,
+      requestedDateRange: part.requestedDateRange,
+      suggestedFollowUps: index === lastIndex ? message.suggestedFollowUps ?? null : null,
+      diagnostics: {
+        intent: part.intent,
+        latencyMs: 0,
+        status: part.retryQuestion ? "error" as const : "ok" as const,
+      },
+      compoundPartIndex: part.compoundPartIndex,
+    }));
+  });
+}
+
 function DialogueView({
   messages,
   onOpenLink,
@@ -2287,6 +2331,7 @@ function DialogueView({
   const successRate = diagnosticMessages.length
     ? Math.round((successfulResponses / diagnosticMessages.length) * 100)
     : 0;
+  const displayMessages = displayAssistantMessages(messages);
   return (
     <div className={cn("flex min-h-full flex-col p-3.5", isWorkspace && "ai-dialogue")}>
       <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
@@ -2315,7 +2360,7 @@ function DialogueView({
         </p>
       ) : null}
       <div className={cn("space-y-2.5 pb-1", isWorkspace && "ai-dialogue-messages")}>
-        {messages.map((msg, i) => {
+        {displayMessages.map((msg, i) => {
           const links = messageLinks(msg);
           const cards = msg.cards ?? [];
           const tableColumns = msg.table?.columns.filter((col) => !REPORT_TABLE_METADATA_COLUMNS.has(col)) ?? [];
@@ -2374,6 +2419,11 @@ function DialogueView({
                     : "mr-auto rounded-[var(--oh-radius)] border border-[var(--oh-tile-blue-border)] bg-[var(--oh-surface-elevated)] px-3.5 py-2.5 text-[var(--oh-text)] shadow-sm",
             )}
           >
+            {msg.role === "assistant" && msg.compoundPartIndex ? (
+              <p className="mb-1.5 text-[12px] font-semibold leading-5 text-[var(--oh-muted)]">
+                {msg.compoundPartIndex}. {msg.question}
+              </p>
+            ) : null}
             {msg.role === "assistant" && rankingBrief ? (
               <>
                 <RankingBriefCard
@@ -2762,7 +2812,7 @@ function DialogueView({
                 {messageProvenance.join(" · ")}
               </p>
             ) : null}
-            {msg.role === "assistant" && msg.diagnostics && !compact && !isWorkspace ? (
+            {msg.role === "assistant" && msg.diagnostics && !compact && !isWorkspace && !msg.compoundPartIndex ? (
               <details className="mt-2 text-[12px] text-[var(--oh-muted)]"><summary className="min-h-8 cursor-pointer">Response details</summary>
               <span className={cn(
                 "mt-2 block text-[11px] tabular-nums",

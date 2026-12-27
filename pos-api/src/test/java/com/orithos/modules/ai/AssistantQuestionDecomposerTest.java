@@ -19,6 +19,16 @@ class AssistantQuestionDecomposerTest {
     }
 
     @Test
+    void keepsNaturalRestockAdviceInTheSalesRankingCompoundQuestion() {
+        var plan = AssistantQuestionDecomposer.plan(
+                "昨天整体的销量如何？ 卖的最好是哪些？明天要进货进哪些？");
+
+        assertTrue(plan.compound());
+        assertEquals(List.of("昨天整体的销量如何", "卖的最好是哪些", "明天要进货进哪些"),
+                plan.questions());
+    }
+
+    @Test
     void splitsQuestionMarkedReportsWithoutLosingClauses() {
         var plan = AssistantQuestionDecomposer.plan("昨天营业额多少？客单价多少？");
 

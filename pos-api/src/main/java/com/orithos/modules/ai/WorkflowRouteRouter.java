@@ -19,6 +19,25 @@ public final class WorkflowRouteRouter {
     private static final Pattern REPLENISHMENT_NATURAL = Pattern.compile(
             "top up(?: (?:stock|inventory))?|what needs a reorder|帮我看(?:看)?哪些要补货",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * Natural "what should we buy?" wording that does not already contain the
+     * words 「补货」/「缺货」. Examples: 「明天要进货进哪些」「明天进哪些货」
+     * 「要补哪些货」「哪些要补货」「该进什么货」.
+     *
+     * <p>Every branch requires a question word after (or before) a buying verb.
+     * That keeps quantity commands such as 「进货进三箱啤酒」 away from the
+     * read-only advice workflow.
+     */
+    private static final Pattern REPLENISHMENT_QUESTION = Pattern.compile(
+            "(?:要|该|需要|应该|得|可以|能)?\\s*(?:进|补|订|备)货?\\s*(?:要|该|需要|应该|得)?\\s*"
+                    + "(?:进|补|订|备|买|拿|上|来)\\s*(?:哪些|什么|啥|哪几种|哪几款|哪几样|哪种|哪款|哪类)"
+                    + "|(?:要|该|需要|应该|得|可以|能)?\\s*(?:进|补|订|备)货?\\s*"
+                    + "(?:哪些|什么|啥|哪几种|哪几款|哪几样|哪种|哪款|哪类)"
+                    + "|(?:哪些|什么|啥|哪几种|哪几款|哪几样|哪种|哪款|哪类)(?:货|商品|产品|东西|酒|啤酒|饮料)?\\s*"
+                    + "(?:要|该|需要|应该|得|可以|能)?\\s*(?:进|补|订|备)货?"
+                    + "|(?:进|补|订|备)货?(?:的话)?\\s*(?:要|该|需要|应该|得)?\\s*"
+                    + "(?:进|补|订|备|买|拿|上|来)\\s*(?:哪些|什么|啥|哪几种|哪几款|哪几样|哪种|哪款|哪类)",
+            Pattern.CASE_INSENSITIVE);
     private static final Pattern PRICING = Pattern.compile(
             "which prices|which prices need(?: checking| review)|price review|price check|pricing|reprice|which products? should (?:i|we) reprice|which products? need(?: a)? price check|which items? need(?:s)? (?:a )?price review|show (?:me )?(?:the )?price suggestions?|raise the price|lower the price|should (?:i|we) (?:raise|lower|change) .*price|prices? need attention|price suggestion|pricing suggestion|pricing recommendations|suggest(?: a)? price(?: for .*)?|what should (?:i|we) charge|how much should (?:i|we) charge|what should (?:i|we) price|what price should (?:i|we) set|review prices|调价|定价|价格建议|改价|价格调整|哪些价格需要复核|哪些商品需要复核价格|哪些商品需要改价|哪些商品价格不对|(?:价格|售价)(?:合不合理|合理吗|是否合理|是不是合理|贵不贵|偏贵|太贵|太高|太低)",
             Pattern.CASE_INSENSITIVE);
@@ -304,7 +323,7 @@ public final class WorkflowRouteRouter {
         if (BULK_PRICE_LOOKUP.matcher(normalized).find()) {
             return new Override("navigate", "/stock/bulk-price-edit");
         }
-        if ((REPLENISHMENT.matcher(normalized).find() || REPLENISHMENT_NATURAL.matcher(normalized).find())
+        if (looksLikeReplenishment(normalized)
                 && !READ_ONLY_ACTION.matcher(normalized).find()
                 && !WORKFLOW_REPORT_CONTEXT.matcher(normalized).find()) {
             return new Override("navigate", replenishmentRoute(normalized));
@@ -375,6 +394,12 @@ public final class WorkflowRouteRouter {
         return replenishmentRoute(question == null ? "" : question);
     }
 
+    private static boolean looksLikeReplenishment(String normalized) {
+        return REPLENISHMENT.matcher(normalized).find()
+                || REPLENISHMENT_NATURAL.matcher(normalized).find()
+                || REPLENISHMENT_QUESTION.matcher(normalized).find();
+    }
+
     /**
      * Returns true when an utterance explicitly asks the assistant to perform a
      * business mutation. Such questions must fail closed before model
@@ -401,7 +426,7 @@ public final class WorkflowRouteRouter {
                 || normalized.matches("(?is).*(?:收银|结账|收费|收款).{0,20}(?:顾客|客户|销售|付款|货款).*")
                 || (!reportQuestion && ENTITY_WRITE.matcher(normalized).find())) return true;
         if (EXPLICIT_EXECUTION.matcher(normalized).find()
-                && (REPLENISHMENT.matcher(normalized).find()
+                && (looksLikeReplenishment(normalized)
                 || PRICING.matcher(normalized).find()
                 || PRICING_NATURAL.matcher(normalized).find()
                 || normalized.matches(".*\\b(?:order|purchase|buy|replenishment|restock|price|prices|pricing)\\b.*")
@@ -409,8 +434,8 @@ public final class WorkflowRouteRouter {
             return true;
         }
         return READ_ONLY_ACTION.matcher(normalized).find()
-                && (REPLENISHMENT.matcher(normalized).find() || PRICING.matcher(normalized).find()
-                || REPLENISHMENT_NATURAL.matcher(normalized).find() || PRICING_NATURAL.matcher(normalized).find());
+                && (looksLikeReplenishment(normalized) || PRICING.matcher(normalized).find()
+                || PRICING_NATURAL.matcher(normalized).find());
     }
 
     public record Override(String intent, String route) {}
