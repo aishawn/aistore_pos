@@ -901,6 +901,15 @@ html.dark {
   cursor: pointer;
 }
 
+@keyframes shopfront-sync-slide {
+  from { transform: translateX(-110%); }
+  to { transform: translateX(360%); }
+}
+
+.shopfront-sync-indeterminate {
+  animation: shopfront-sync-slide 1.5s ease-in-out infinite;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -921,6 +930,15 @@ html.dark {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shopfront-sync-indeterminate {
+    width: 100% !important;
+    transform: none !important;
+    opacity: 0.45;
+    animation: none !important;
   }
 }
 

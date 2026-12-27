@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, KeyRound, LoaderCircle, RefreshCw, Store } from "lucide-react";
 import { api, apiFailureMessage } from "@/lib/api";
+import { pendingSyncScope, syncProgressDisplay, type ShopfrontSyncProgress } from "@/lib/shopfront-sync-progress";
 
 type ConnectionView = {
   connected: boolean;
@@ -21,6 +22,9 @@ type ConnectionView = {
   pending?: boolean;
   pendingKind?: string | null;
   pendingJobId?: number | null;
+  pendingFromDate?: string | null;
+  pendingToDate?: string | null;
+  progress?: ShopfrontSyncProgress | null;
   initialSalesDone?: boolean;
   lastFullSnapshotAt?: string | null;
   lastCompletedAt?: string | null;
@@ -51,11 +55,13 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [vendor, setVendor] = useState("");
+  const [clock, setClock] = useState<number | null>(null);
 
   const load = useCallback(async (silent = false) => {
     try {
       const next = await api.get<ConnectionView>("/api/integrations/shopfront-ai");
       setView(next);
+      setClock(Date.now());
       if (next.shopfrontVendor) setVendor(next.shopfrontVendor);
       if (!silent) setLoadError(null);
     } catch (cause) {
@@ -69,9 +75,14 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!view?.connected) return;
-    const timer = window.setInterval(() => void load(true), 8000);
+    const timer = window.setInterval(() => void load(true), view.pending ? 4000 : 8000);
     return () => window.clearInterval(timer);
-  }, [view?.connected, load]);
+  }, [view?.connected, view?.pending, load]);
+  useEffect(() => {
+    if (!view?.pending) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [view?.pending]);
 
   async function saveAndTest(event: React.FormEvent) {
     event.preventDefault();
@@ -89,6 +100,7 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
         vendor: vendor.trim(),
       });
       setView(next);
+      setClock(Date.now());
       setUsername("");
       setPassword("");
       setEditing(false);
@@ -124,6 +136,7 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
     setNotice(null);
     try {
       setView(await api.post<ConnectionView>("/api/integrations/shopfront-ai/sync-now"));
+      setClock(Date.now());
       setNotice("Sync queued. This card and the imported-data status will update automatically.");
     } catch (cause) {
       setActionError(apiFailureMessage(cause, "The sync could not be started. Try again.", "Session expired"));
@@ -141,9 +154,9 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
   }
 
   const showForm = !view.connected || editing;
-  const pendingLabel = view.pendingKind === "INITIAL_SALES" ? "Loading sales history"
-    : view.pendingKind === "INITIAL_SNAPSHOT" || view.pendingKind === "FULL_SNAPSHOT" ? "Refreshing products and stock"
-      : view.pendingKind === "INCREMENTAL" ? "Syncing recent sales" : "Syncing";
+  const pendingScope = view.pending
+    ? pendingSyncScope(view.pendingKind, view.pendingFromDate, view.pendingToDate) : null;
+  const progress = view.pending ? syncProgressDisplay(view.progress, clock) : null;
 
   return (
     <section className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
@@ -156,8 +169,9 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
             <h2 className="text-lg font-semibold text-[var(--oh-text)]">Shopfront SCA</h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--oh-text-secondary)]">
               Connect the Shopfront account for this store. Orithos reads products, stock and sales on a schedule and never
-              writes back to Shopfront. Your first sync loads products, current stock and the latest 90 days of sales, so
-              you can try AI without waiting for full history.
+              writes back to Shopfront. Your first snapshot loads the full product catalogue, current stock and the last
+              completed business day of sales. Orithos then backfills the latest 90 days of sales, so you can try AI while
+              history catches up.
             </p>
             {view.shopfrontVendor ? (
               <p className="mt-1 text-xs text-[var(--oh-muted)]">
@@ -192,18 +206,84 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
             </div>
             <div className="rounded-lg border border-[var(--oh-border)] p-3">
               <dt className="text-xs text-[var(--oh-muted)]">Next automatic sync</dt>
-              <dd className="mt-1 text-sm font-semibold">{view.pending ? pendingLabel : when(view.nextRunAt)}</dd>
+              <dd className="mt-1 text-sm font-semibold">{pendingScope?.title ?? when(view.nextRunAt)}</dd>
             </div>
             <div className="rounded-lg border border-[var(--oh-border)] p-3">
               <dt className="text-xs text-[var(--oh-muted)]">Schedule</dt>
               <dd className="mt-1 text-sm font-semibold">Every {view.intervalMinutes ?? 60} minutes</dd>
             </div>
           </dl>
-          {view.pending ? (
-            <p role="status" className="mt-4 flex items-center gap-2 text-sm text-[var(--oh-text-secondary)]">
-              <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
-              {pendingLabel}… First-time loading can take a few minutes. You can leave this page; syncing continues.
-            </p>
+          {view.pending && pendingScope && progress ? (
+            <div className="mt-4 rounded-xl border border-[var(--oh-primary)]/25 bg-[var(--oh-primary)]/5 p-4 sm:p-5" aria-label="Shopfront sync progress">
+              <div className="flex items-start gap-3">
+                <div className={`grid size-9 shrink-0 place-items-center rounded-lg ${progress.needsAttention
+                  ? "bg-amber-100 text-amber-800"
+                  : "bg-[var(--oh-primary)]/10 text-[var(--oh-primary)]"}`}>
+                  {progress.needsAttention
+                    ? <AlertTriangle size={18} aria-hidden="true" />
+                    : <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--oh-primary)]">
+                    {progress.needsAttention ? "Sync needs attention" : "Sync in progress"}
+                  </p>
+                  <h3 className="mt-0.5 text-base font-semibold text-[var(--oh-text)]">{pendingScope.title}</h3>
+                  <p className="mt-1 text-sm leading-6 text-[var(--oh-text-secondary)]">{pendingScope.summary}</p>
+                </div>
+              </div>
+              <div className="mt-4">
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                  <p role="status" aria-live="polite" className="text-sm font-semibold text-[var(--oh-text)]">
+                    {progress.label}{progress.needsAttention ? "" : "…"}
+                  </p>
+                  {progress.percent !== null ? (
+                    <span className="text-sm font-semibold tabular-nums text-[var(--oh-primary)]">{progress.percent}%</span>
+                  ) : null}
+                </div>
+                {progress.percent !== null ? (
+                  <div role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent}
+                    aria-valuetext={`${progress.label}: ${progress.percent}%${progress.detail ? `. ${progress.detail}` : ""}`}
+                    className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[var(--oh-primary)]/15">
+                    <div className="h-full rounded-full bg-[var(--oh-primary)] transition-[width] duration-500 ease-out"
+                      style={{ width: `${progress.percent}%` }} />
+                  </div>
+                ) : (
+                  <div role="progressbar" aria-label={progress.label} aria-valuetext={progress.detail ?? "Sync is running"}
+                    className="relative mt-2 h-2.5 w-full overflow-hidden rounded-full bg-[var(--oh-primary)]/15">
+                    <div className="shopfront-sync-indeterminate absolute inset-y-0 left-0 w-2/5 rounded-full bg-[var(--oh-primary)]" />
+                  </div>
+                )}
+                {(progress.detail || progress.elapsedText) ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--oh-text-secondary)]">
+                    {progress.detail ? <span>{progress.detail}</span> : null}
+                    {progress.etaText ? (
+                      <span className="inline-flex items-center gap-1.5 font-medium text-[var(--oh-text)]">
+                        <Clock3 size={14} aria-hidden="true" /> {progress.etaText}
+                      </span>
+                    ) : progress.percent !== null && !progress.needsAttention ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock3 size={14} aria-hidden="true" /> Calculating time remaining…
+                      </span>
+                    ) : null}
+                    {progress.elapsedText ? <span className="tabular-nums">{progress.elapsedText}</span> : null}
+                  </div>
+                ) : null}
+                {progress.percent !== null && progress.etaText ? (
+                  <p className="mt-1 text-[11px] leading-5 text-[var(--oh-muted)]">
+                    Estimated from the average speed of this stock stage; it adjusts as the sync continues.
+                  </p>
+                ) : null}
+              </div>
+              {pendingScope.next ? (
+                <p className="mt-3 rounded-lg border border-[var(--oh-border)] bg-white/60 px-3 py-2 text-xs leading-5 text-[var(--oh-text-secondary)]">
+                  {pendingScope.next}
+                </p>
+              ) : null}
+              <p className="mt-3 flex items-start gap-1.5 text-xs leading-5 text-[var(--oh-muted)]">
+                <Clock3 size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                <span>Read-only. This card refreshes automatically; you can leave this page and syncing will continue.</span>
+              </p>
+            </div>
           ) : null}
           {!view.pending && !editing ? (
             <div className="mt-4 flex flex-wrap items-center gap-2">

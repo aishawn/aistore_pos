@@ -410,10 +410,17 @@ UNCONSOLIDATED'''
         return rows if isinstance(rows, list) else []
 
     async def fetch_products(
-        self, access_token: str, query: str, *, enrich_suppliers: bool = True
+        self,
+        access_token: str,
+        query: str,
+        *,
+        enrich_suppliers: bool = True,
+        progress_callback: Any | None = None,
     ) -> list[dict[str, Any]]:
         try:
-            nodes = await self._fetch_connection_nodes(access_token, query, "products")
+            nodes = await self._fetch_connection_nodes(
+                access_token, query, "products", progress_callback=progress_callback
+            )
         except ShopfrontError:
             # Shopfront rejects a complete GraphQL page when one optional
             # field is unavailable for a tenant. Keep the catalog usable with
@@ -426,7 +433,9 @@ UNCONSOLIDATED'''
               inventory { quantity outlet { id name } }
             } } } }
             """
-            nodes = await self._fetch_connection_nodes(access_token, fallback, "products")
+            nodes = await self._fetch_connection_nodes(
+                access_token, fallback, "products", progress_callback=progress_callback
+            )
 
         # Optional fields are queried independently. Shopfront GraphQL rejects
         # a whole selection when one field is unavailable for a tenant, so a
@@ -449,6 +458,8 @@ UNCONSOLIDATED'''
             "{ products(first: 100) { edges { node { id inventory { quantity maxQuantity onOrder outlet { id name } } } } } }",
         )
         merged = {str(node.get("id")): dict(node) for node in nodes if isinstance(node, dict) and node.get("id")}
+        if progress_callback is not None:
+            await progress_callback("catalog_details", len(merged))
         # The configured/default query already requests almost every safe
         # catalog field. Re-running every optional selection for all pages
         # multiplies a catalog sync into hundreds of unnecessary requests.
@@ -497,6 +508,8 @@ UNCONSOLIDATED'''
                             target["inventory"] = list(current.values())
             except ShopfrontError:
                 continue
+        if progress_callback is not None:
+            await progress_callback("catalog_details", len(merged))
         # Supplier links are useful catalog enrichment, but they are not part
         # of the first owner report or its stock/sales facts. The initial sync
         # can defer this second full-catalog pass; incremental catalog syncs
@@ -505,7 +518,12 @@ UNCONSOLIDATED'''
             await self._enrich_products_with_suppliers(access_token, merged)
         return list(merged.values())
 
-    async def fetch_products_incremental(self, access_token: str, updated_after: str) -> list[dict[str, Any]]:
+    async def fetch_products_incremental(
+        self,
+        access_token: str,
+        updated_after: str,
+        progress_callback: Any | None = None,
+    ) -> list[dict[str, Any]]:
         """Fetch products changed since the last fully acknowledged catalog sync."""
         base = CATALOG_QUERY.replace(
             "query ShopfrontCatalog($after: Cursor)",
@@ -534,6 +552,8 @@ UNCONSOLIDATED'''
                     continue
                 merged.setdefault(str(node["id"]), {}).update(node)
         await self._enrich_products_with_suppliers(access_token, merged)
+        if progress_callback is not None:
+            await progress_callback("catalog_details", len(merged))
         return list(merged.values())
 
     async def _enrich_products_with_suppliers(

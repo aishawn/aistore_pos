@@ -652,6 +652,8 @@ async def sync_store(
             counts["outlets"] = len(outlet_ids)
         except ShopfrontError as exc:
             counts["warnings"].append({"stage": "outlets", "message": str(exc)[:500]})
+        if progress_callback is not None:
+            await progress_callback("sales", 0)
         try:
             sale_rows = await client.fetch_sales_graphql(token, start.isoformat(), end.isoformat(), store.timezone, progress_callback, outlet_ids or None)
         except ShopfrontError as exc:
@@ -666,6 +668,8 @@ async def sync_store(
             except ShopfrontError as exc:
                 counts["warnings"].append({"stage": "sales_report", "message": str(exc)[:500]})
         sale_rows, duplicate_sales = _dedupe_sales(sale_rows)
+        if progress_callback is not None:
+            await progress_callback("sales_processing", len(sale_rows))
         for row in sale_rows:
             register = row.get("register") if isinstance(row.get("register"), dict) else {}
             outlet = register.get("outlet") if isinstance(register.get("outlet"), dict) else {}
@@ -1005,14 +1009,23 @@ async def sync_store(
             counts["warnings"].append({"stage": "sales", "message": "Complete Sale query returned no rows; saved summaries only."})
         products = []
         if include_catalog:
+            if progress_callback is not None:
+                await progress_callback("catalog", 0)
             try:
+                fetch_kwargs: dict[str, Any] = {}
+                if progress_callback is not None:
+                    fetch_kwargs["progress_callback"] = progress_callback
                 if products_updated_after:
-                    products = await client.fetch_products_incremental(token, products_updated_after)
+                    products = await client.fetch_products_incremental(
+                        token, products_updated_after, **fetch_kwargs
+                    )
                 else:
+                    if not include_supplier_enrichment:
+                        fetch_kwargs["enrich_suppliers"] = False
                     products = await client.fetch_products(
                         token,
                         settings.shopfront_products_query,
-                        **({} if include_supplier_enrichment else {"enrich_suppliers": False}),
+                        **fetch_kwargs,
                     )
                 catalog_sync_complete = True
             except ShopfrontError as exc:
@@ -1142,6 +1155,11 @@ async def sync_store(
                 snapshot_id = scan.snapshot_id
                 scan_status = scan.status
                 resume_cursor = scan.cursor
+                inventory_total = len(products) or None
+                if progress_callback is not None:
+                    await progress_callback(
+                        "inventory", int(scan.product_count or 0), inventory_total
+                    )
                 db.commit()
 
                 async def persist_inventory_page(_field: str, page_nodes: list[dict[str, Any]], next_cursor: str | None, has_next: bool) -> None:
@@ -1171,7 +1189,9 @@ async def sync_store(
                     current_scan.updated_at = datetime.now(timezone.utc)
                     db.commit()
                     if progress_callback is not None:
-                        await progress_callback("products", int(current_scan.product_count or 0))
+                        await progress_callback(
+                            "inventory", int(current_scan.product_count or 0), inventory_total
+                        )
 
                 if scan_status == "fetching":
                     await client.fetch_inventory(

@@ -1,5 +1,6 @@
 package com.orithos.modules.integration.shopfrontai;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.orithos.common.BusinessException;
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.integration.connector.ConnectorService;
@@ -75,11 +76,42 @@ public class ShopfrontAiConnectionService {
             view.put("lastCompletedAt", instant(rs.getTimestamp("last_completed_at")));
             return view;
         }, vendorId, outletId, ADAPTER);
-        if (!rows.isEmpty()) return rows.getFirst();
+        if (!rows.isEmpty()) {
+            Map<String, Object> view = rows.getFirst();
+            if (Boolean.TRUE.equals(view.get("pending"))) {
+                attachSyncProgress(view);
+            }
+            return view;
+        }
         Map<String, Object> empty = new LinkedHashMap<>();
         empty.put("connected", false);
         empty.put("exists", false);
         return empty;
+    }
+
+    /**
+     * Progress is supplementary: a slow or restarted crawler must never make
+     * the connection page itself unavailable. The frontend keeps its generic
+     * running notice when this lookup has no usable result.
+     */
+    private void attachSyncProgress(Map<String, Object> view) {
+        Object rawJobId = view.get("pendingJobId");
+        Object rawStoreKey = view.get("crawlerStoreKey");
+        if (!(rawJobId instanceof Number jobId) || !(rawStoreKey instanceof String storeKey)
+                || storeKey.isBlank()) return;
+        try {
+            JsonNode root = crawler.syncStatus(storeKey);
+            JsonNode jobs = root == null ? null : root.get("data");
+            if (jobs == null || !jobs.isArray()) return;
+            for (JsonNode job : jobs) {
+                if (!job.path("id").canConvertToLong() || job.path("id").asLong() != jobId.longValue()) continue;
+                Map<String, Object> progress = ShopfrontAiSyncProgress.fromJob(job);
+                if (progress != null) view.put("progress", progress);
+                return;
+            }
+        } catch (RuntimeException ignored) {
+            // Connection state is still valid even when live progress is not.
+        }
     }
 
     /**
