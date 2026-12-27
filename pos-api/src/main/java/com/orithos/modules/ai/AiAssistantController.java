@@ -22,6 +22,7 @@ import com.orithos.modules.report.OwnerFirstLookService;
 import com.orithos.security.AdminAccess;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
 import org.slf4j.Logger;
@@ -60,6 +61,7 @@ public class AiAssistantController {
     private final AiReportAuditService auditService;
     private final AiChatHistoryService chatHistoryService;
     private OwnerFirstLookService ownerFirstLook;
+    private AssistantTurnIdempotencyService assistantTurnIdempotencyService;
     @Value("${app.ai.enabled:false}")
     private boolean aiEnabled;
     @Value("${AI_SERVICE_BASE_URL:https://ai.orithos.com.au}")
@@ -101,9 +103,27 @@ public class AiAssistantController {
         this.ownerFirstLook = ownerFirstLook;
     }
 
+    @Autowired
+    void setAssistantTurnIdempotencyService(AssistantTurnIdempotencyService assistantTurnIdempotencyService) {
+        this.assistantTurnIdempotencyService = assistantTurnIdempotencyService;
+    }
+
     /** Phase A: classify intent + return UI instructions; frontend dispatches search/navigation. */
     @PostMapping("/assistant")
-    public ApiResult<AssistantResponse> assistant(@Valid @RequestBody AssistantRequest request) {
+    public ApiResult<AssistantResponse> assistant(@Valid @RequestBody AssistantRequest request,
+                                                   HttpServletRequest httpRequest) {
+        return assistant(request, header(httpRequest, "X-Request-Id", 64),
+                header(httpRequest, "X-Orithos-Extension-Version", 32),
+                header(httpRequest, "X-Orithos-Readiness", 32));
+    }
+
+    /** Direct invocation path used by existing controller unit tests. */
+    ApiResult<AssistantResponse> assistant(AssistantRequest request) {
+        return assistant(request, "unknown", "unknown", "unknown");
+    }
+
+    private ApiResult<AssistantResponse> assistant(AssistantRequest request, String requestId,
+                                                    String extensionVersion, String readiness) {
         String correlationId = AiFailureDiagnostics.correlationId();
         TenantContext tenant = tenantContextFactory.fromSecurity();
         long startedAt = System.nanoTime();
@@ -121,6 +141,37 @@ public class AiAssistantController {
                     "AI assistant is disabled. Configure app.ai.enabled and the remote AI service.");
         }
 
+        AssistantTurnIdempotencyService.Claim turnClaim = null;
+        if (assistantTurnIdempotencyService != null) {
+            turnClaim = assistantTurnIdempotencyService.claim(tenant, outletId, request);
+            if (turnClaim.replay()) {
+                log.info("AI assistant replayed completed turn=true requestId={} clientTurnId={} extensionVersion={} readiness={}",
+                        requestId, request.clientTurnId(), extensionVersion, readiness);
+                return ApiResult.ok(turnClaim.response());
+            }
+        }
+
+        AssistantResponse response;
+        try {
+            response = executeAssistant(service, request, tenant, correlationId, startedAt,
+                    requestId, extensionVersion, readiness);
+        } catch (RuntimeException e) {
+            if (assistantTurnIdempotencyService != null) {
+                assistantTurnIdempotencyService.release(turnClaim);
+            }
+            throw e;
+        }
+        if (assistantTurnIdempotencyService != null) {
+            assistantTurnIdempotencyService.complete(turnClaim, response);
+        }
+        return ApiResult.ok(response);
+    }
+
+    private AssistantResponse executeAssistant(PosAssistantGraphService service, AssistantRequest request,
+                                                 TenantContext tenant,
+                                                 String correlationId, long startedAt,
+                                                 String requestId, String extensionVersion,
+                                                 String readiness) {
         PosAssistantGraphService.AssistantResult result;
         try {
             if (request.attentionCardId() != null && !request.attentionCardId().isBlank()) {
@@ -136,8 +187,9 @@ public class AiAssistantController {
         } catch (Exception e) {
             auditService.recordAssistant(tenant, "unknown", false, elapsedMs(startedAt), request.question(), null);
             Throwable rootCause = rootCauseOf(e);
-            log.warn("AI assistant request failed: correlationId={}, category={}, exceptionType={}, rootCauseType={}, elapsedMs={}",
-                    correlationId, AiFailureDiagnostics.category(e), e.getClass().getSimpleName(), rootCause.getClass().getSimpleName(), elapsedMs(startedAt));
+            log.warn("AI assistant request failed: correlationId={}, category={}, exceptionType={}, rootCauseType={}, elapsedMs={}, requestId={}, clientTurnId={}, extensionVersion={}, readiness={}",
+                    correlationId, AiFailureDiagnostics.category(e), e.getClass().getSimpleName(), rootCause.getClass().getSimpleName(),
+                    elapsedMs(startedAt), requestId, request.clientTurnId(), extensionVersion, readiness);
             // Do not expose provider URLs, request ids, or model configuration details to store staff.
             throw new BusinessException(50210,
                     "AI assistant is temporarily unavailable. Check the AI configuration and try again.");
@@ -148,11 +200,12 @@ public class AiAssistantController {
                 result.answer(), result.reportId(), result.slots(), result.source(), result.dataAsOf(), result.dataSource(),
                 result.storeScope(), result.reportPeriodFrom(), result.reportPeriodTo(),
                 result.reportTimeZone(), result.reportDataStatus(), result.parts());
-        log.info("AI assistant observed fastPathId={} intent={} parts={} assistantMessageIdPersisted={} source={} llmFallback={} sourceCommit={} runtimeCommit={} writeRequests={}",
+        log.info("AI assistant observed fastPathId={} intent={} parts={} assistantMessageIdPersisted={} source={} llmFallback={} sourceCommit={} runtimeCommit={} writeRequests={} requestId={} clientTurnId={} extensionVersion={} readiness={}",
                 result.fastPathId(), result.intent(), result.parts().size(), assistantMessageId != null, result.source(), result.llmFallback(),
-                sourceCommit, runtimeCommit(), result.writeRequests());
+                sourceCommit, runtimeCommit(), result.writeRequests(), requestId, request.clientTurnId(),
+                extensionVersion, readiness);
 
-        return ApiResult.ok(new AssistantResponse(
+        return new AssistantResponse(
                 result.threadId(),
                 result.intent(),
                 result.intentSummary(),
@@ -175,8 +228,7 @@ public class AiAssistantController {
                 result.reportDataStatus(),
                 result.parts(),
                 assistantMessageId,
-                QueryAgentEvidence.from(result)
-        ));
+                QueryAgentEvidence.from(result));
     }
 
     /**
@@ -314,6 +366,15 @@ public class AiAssistantController {
     }
 
     public record RenderedPartsRequest(@Min(1) int renderedParts) {}
+
+    private static String header(HttpServletRequest request, String name, int maxLength) {
+        String raw = request == null ? null : request.getHeader(name);
+        if (raw == null || raw.isBlank()) {
+            return "unknown";
+        }
+        String cleaned = raw.replaceAll("[^A-Za-z0-9._:-]", "_");
+        return cleaned.length() <= maxLength ? cleaned : cleaned.substring(0, maxLength);
+    }
 
     /** Administrator-only, non-sensitive audit schema diagnostics. */
     @GetMapping("/metrics/diagnostics")

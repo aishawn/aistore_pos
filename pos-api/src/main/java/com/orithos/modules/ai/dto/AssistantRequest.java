@@ -20,18 +20,26 @@ public record AssistantRequest(
         @Pattern(regexp = "concise|standard|detailed") String responseLength,
         @Schema(description = "Optional AI Today review-card identifier. The answer is grounded in the authenticated "
                 + "store's stored daily-brief evidence for this card.", example = "inventory-coverage")
-        @Size(max = 160) String attentionCardId
+        @Size(max = 160) String attentionCardId,
+        @Schema(description = "Optional client-generated id for one logical question. Reusing it retries idempotently.",
+                example = "turn-4ae8c7f2-95c1-46a4-abde-650c56d036c1")
+        @Pattern(regexp = "[A-Za-z0-9._:-]{8,128}") String clientTurnId
 ) {
     public AssistantRequest(String question, String threadId, String surface,
                             String responseLanguage, String responseLength) {
-        this(question, threadId, surface, responseLanguage, responseLength, null);
+        this(question, threadId, surface, responseLanguage, responseLength, null, null);
+    }
+
+    public AssistantRequest(String question, String threadId, String surface,
+                            String responseLanguage, String responseLength, String attentionCardId) {
+        this(question, threadId, surface, responseLanguage, responseLength, attentionCardId, null);
     }
 
     public AssistantRequest(String question, String threadId) {
-        this(question, threadId, null, "auto", "standard", null);
+        this(question, threadId, null, "auto", "standard", null, null);
     }
 
     public AssistantRequest(String question, String threadId, String surface) {
-        this(question, threadId, surface, "auto", "standard", null);
+        this(question, threadId, surface, "auto", "standard", null, null);
     }
 }
