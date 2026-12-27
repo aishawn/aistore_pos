@@ -161,6 +161,45 @@ class WorkspaceWriteGuardFilterTest {
         assertNotNull(editChain.getRequest());
     }
 
+    @Test
+    void aiOnlyVoiceTranscriptionReachesTheControllerWhileTheTrialIsActive() throws Exception {
+        authenticate(9L, 7L);
+        when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
+        when(aiTrial.describe(9L, 7L)).thenReturn(
+                new AiTrialService.TrialView("TRIAL", null, null, null, 10L, true,
+                        false, true, "FULL"));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/ai/transcribe");
+        request.setRequestURI("/api/ai/transcribe");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertNotNull(chain.getRequest());
+        assertEquals(200, response.getStatus());
+    }
+
+    @Test
+    void aiOnlyVoiceTranscriptionIsPausedWhenTheTrialExpired() throws Exception {
+        authenticate(9L, 7L);
+        when(workspace.modeForOutlet(9L, 7L)).thenReturn(WorkspaceMode.AI_ONLY);
+        when(aiTrial.describe(9L, 7L)).thenReturn(
+                new AiTrialService.TrialView("EXPIRED", null, null, null, 0L, false,
+                        false, false, "NONE"));
+
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", "/api/ai/transcribe");
+        request.setRequestURI("/api/ai/transcribe");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockFilterChain chain = new MockFilterChain();
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(402, response.getStatus());
+        assertTrue(response.getContentAsString().contains("40250"));
+        assertNull(chain.getRequest());
+    }
+
     private void authenticate(long outletId, long vendorId) {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new AuthUser(5L, "owner", true, outletId, vendorId, "session-a"), null));

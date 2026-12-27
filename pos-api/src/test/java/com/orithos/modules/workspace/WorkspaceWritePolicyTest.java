@@ -57,6 +57,7 @@ class WorkspaceWritePolicyTest {
                 {"POST", "/api/workspace/ai-only-preview"},
                 {"POST", "/api/ai/forecast/stockout-loss"},
                 {"POST", "/api/ai/assistant"},
+                {"POST", "/api/ai/transcribe"},
                 {"POST", "/api/ai/decisions/abc/feedback"},
                 {"POST", "/api/ai/manager/daily-brief/refresh"},
                 {"DELETE", "/api/ai/retail/marks/sku-1"}

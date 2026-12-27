@@ -138,6 +138,18 @@ export function aiOnlyDraftFromSearch(search: string): string | null {
   return draft ? draft.slice(0, 2000) : null;
 }
 
+/**
+ * The AI-only assistant header reuses the POS daily-brief entry, but only while
+ * the store has active AI access. The brief GET can generate content, so it must
+ * stay gated the same way as the AI-only Today page (which mounts it only for
+ * an active trial). POS mode does not use this gate.
+ */
+export function aiOnlyDailyBriefVisible(
+  state: { trial?: { status?: string | null } | null } | null | undefined,
+): boolean {
+  return state?.trial?.status === "TRIAL";
+}
+
 /** A contextual, editable question for an attention item; never an action command. */
 export function attentionAskQuestion(
   card: Pick<AiManagerDailyBriefCard, "type" | "titleEn" | "summaryEn" | "productName">,

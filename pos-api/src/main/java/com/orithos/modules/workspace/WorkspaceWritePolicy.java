@@ -42,6 +42,7 @@ public final class WorkspaceWritePolicy {
             "/api/workspace/ai-only-preview",    // reversible preview over the native ledger; never a ledger write
             "/api/ai/forecast/stockout-loss",   // read-only forecast estimate computed via POST; writes nothing
             "/api/ai/assistant",                 // read-only assistant turn (writes chat history)
+            "/api/ai/transcribe",                // speech-to-text for the assistant composer; writes no store data
             "/api/ai/decisions",                 // accept / dismiss feedback only
             "/api/ai/manager/daily-brief",       // manager brief + feedback
             "/api/ai/retail/marks",              // snooze / hide suggestion marks

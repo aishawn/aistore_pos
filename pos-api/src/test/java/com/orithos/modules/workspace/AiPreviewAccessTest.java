@@ -30,8 +30,15 @@ class AiPreviewAccessTest {
     @Test
     void previewAllowsOnlyTheReadOnlyAssistantAndNotDeepBriefs() {
         assertTrue(AiTrialAccessPolicy.previewAllows("POST", "/api/ai/assistant"));
+        assertTrue(AiTrialAccessPolicy.previewAllows("POST", "/api/ai/transcribe"));
         assertFalse(AiTrialAccessPolicy.previewAllows("POST", "/api/ai/manager/daily-brief/refresh"));
         assertFalse(AiTrialAccessPolicy.previewAllows("POST", "/api/ai/decisions/12/accept"));
         assertFalse(AiTrialAccessPolicy.previewAllows("GET", "/api/ai/assistant"));
+    }
+
+    @Test
+    void assistantVoiceInputFollowsTheSameTrialGateAsAssistantQuestions() {
+        assertTrue(AiTrialAccessPolicy.requiresActiveTrial("POST", "/api/ai/transcribe"));
+        assertFalse(AiTrialAccessPolicy.requiresActiveTrial("GET", "/api/ai/transcribe"));
     }
 }

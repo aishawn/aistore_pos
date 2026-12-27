@@ -14,6 +14,7 @@ public final class AiTrialAccessPolicy {
         String path = normalize(rawPath);
         if (path == null) return false;
         if (path.equals("/api/ai/assistant") || path.startsWith("/api/ai/assistant/")) return true;
+        if (path.equals("/api/ai/transcribe")) return true;
         if (path.equals("/api/ai/manager/daily-brief/refresh")) return true;
         if (path.startsWith("/api/ai/decisions/") && !path.endsWith("/feedback")) return true;
         return false;
@@ -27,7 +28,7 @@ public final class AiTrialAccessPolicy {
     public static boolean previewAllows(String method, String rawPath) {
         if (!"POST".equalsIgnoreCase(method)) return false;
         String path = normalize(rawPath);
-        return "/api/ai/assistant".equals(path);
+        return "/api/ai/assistant".equals(path) || "/api/ai/transcribe".equals(path);
     }
 
     /** Sync/import traffic is allowed while starting a trial, but paused after expiry. */

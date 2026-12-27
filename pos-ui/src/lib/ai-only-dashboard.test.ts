@@ -3,6 +3,7 @@ import { test } from "node:test";
 import type { AiManagerDailyBriefCard } from "./api.ts";
 import {
   aiOnlyAskHref,
+  aiOnlyDailyBriefVisible,
   aiOnlyDraftFromSearch,
   aiOnlyMoney,
   attentionAskQuestion,
@@ -61,6 +62,15 @@ test("the assistant draft comes from ask, is trimmed, and never overrides histor
   assert.equal(aiOnlyDraftFromSearch("?ask=%20%20"), null);
   assert.equal(aiOnlyDraftFromSearch("?chat=thread-1&ask=ignored"), null);
   assert.equal(aiOnlyDraftFromSearch(`?ask=${"x".repeat(2500)}`)?.length, 2000);
+});
+
+test("AI-only shows the assistant daily brief only while AI access is active", () => {
+  assert.equal(aiOnlyDailyBriefVisible({ trial: { status: "TRIAL" } }), true);
+  assert.equal(aiOnlyDailyBriefVisible({ trial: { status: "NOT_STARTED" } }), false);
+  assert.equal(aiOnlyDailyBriefVisible({ trial: { status: "EXPIRED" } }), false);
+  assert.equal(aiOnlyDailyBriefVisible({ trial: null }), false);
+  assert.equal(aiOnlyDailyBriefVisible(null), false);
+  assert.equal(aiOnlyDailyBriefVisible(undefined), false);
 });
 
 test("attention questions use product context instead of the POS action label", () => {

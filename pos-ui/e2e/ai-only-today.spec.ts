@@ -65,7 +65,7 @@ const readiness = {
   inventory: { stockRows: 1200, imported: true },
 };
 
-async function useAiOnlySession(page: Page) {
+async function useAiOnlySession(page: Page, { transcriptionAvailable = false }: { transcriptionAvailable?: boolean } = {}) {
   await page.addInitScript(() => {
     localStorage.setItem("sf_user", JSON.stringify({
       id: "e2e-ai-only",
@@ -148,7 +148,7 @@ async function useAiOnlySession(page: Page) {
           data: {
             enabled: true,
             assistantAvailable: true,
-            transcriptionAvailable: false,
+            transcriptionAvailable,
             aiTriggerKeywords: [],
           },
         },
@@ -182,5 +182,14 @@ test("AI-only Today leads with this week and evidence-backed attention, not POS 
   await expect(page.getByRole("link", { name: /^AI Today$/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Sell$/ })).toHaveCount(0);
   await expect(page.getByText("Create purchase order")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Daily store brief\./ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Daily store brief\. 2 items to review/ })).toBeVisible();
+});
+
+test("AI-only assistant exposes voice input and the daily-brief entry", async ({ page }) => {
+  await useAiOnlySession(page, { transcriptionAvailable: true });
+  await page.goto("/assistant");
+
+  await expect(page.getByRole("textbox", { name: /Ask Orithos AI/i })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Voice input$/ })).toBeEnabled();
+  await expect(page.getByRole("button", { name: /^Daily store brief\. 2 items to review/ })).toBeVisible();
 });

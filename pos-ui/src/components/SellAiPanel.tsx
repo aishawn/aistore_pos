@@ -10,7 +10,7 @@ import {
 } from "@/lib/assistant-operations-preview";
 import { clearOperationsPreviewSnapshots } from "@/lib/assistant-operations-snapshot-cache";
 import { fallbackHrefForQuickAction, questionForQuickAction, shortcutForQuickAction, WORKSPACE_HERO_SHORTCUTS } from "@/lib/assistant-shortcuts";
-import { aiOnlyDraftFromSearch } from "@/lib/ai-only-dashboard";
+import { aiOnlyDailyBriefVisible, aiOnlyDraftFromSearch } from "@/lib/ai-only-dashboard";
 import { EXPIRY_REVIEW_HREF, expiryReviewDateTypeForQuestion, expiryReviewStatusForQuestion, looksLikeAssistantWriteCommand } from "@/lib/assistant-command-routing";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -29,6 +29,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ArrowUpRight, BarChart3, Boxes, ChevronDown, ClipboardList, Eraser, ExternalLink, History, Lightbulb, MessageCircle, PackageSearch, Plus, RefreshCw, Settings2, ShoppingCart, Sparkles, Tag, TrendingUp, Users, Wine, X } from "lucide-react";
 import { cn, formatReportColumnHeader } from "@/lib/utils";
 import {
+  api,
   askAssistant,
   fetchAiChatThread,
   fetchAiChatThreads,
@@ -608,6 +609,9 @@ export function SellAiPanel({
   const [aiEnabled, setAiEnabled] = useState<boolean | null>(null);
   const [clientConfigReady, setClientConfigReady] = useState(false);
   const [transcriptionAvailable, setTranscriptionAvailable] = useState<boolean | null>(null);
+  // AI-only shows the POS daily-brief entry only with active AI access. The brief GET can
+  // generate content, so it must not fire for a store that has not started its trial.
+  const [aiOnlyDailyBriefAvailable, setAiOnlyDailyBriefAvailable] = useState(false);
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [compactViewport, setCompactViewport] = useState(false);
   // Workflows are the assistant's fastest entry point; showing them collapsed hid the only
@@ -1019,6 +1023,15 @@ export function SellAiPanel({
       }).finally(() => { if (!cancelled) setClientConfigReady(true); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (!aiOnly || !workspace || !pagePresentation) return;
+    let cancelled = false;
+    void api.get<{ trial?: { status?: string | null } | null }>("/api/workspace/state")
+      .then((state) => { if (!cancelled) setAiOnlyDailyBriefAvailable(aiOnlyDailyBriefVisible(state)); })
+      .catch(() => { if (!cancelled) setAiOnlyDailyBriefAvailable(false); });
+    return () => { cancelled = true; };
+  }, [aiOnly, workspace, pagePresentation]);
 
   useEffect(() => {
     if (!expanded || !ai?.launchMode) return;
@@ -1774,7 +1787,7 @@ export function SellAiPanel({
             <span><strong>Assistant</strong><span className="ai-workspace-label-sep">/</span><span>Workspace</span></span>
           </div>
           <div className="relative ml-auto flex min-w-0 items-center gap-2 sm:gap-2.5">
-            {workspace && pagePresentation && !aiOnly && <AssistantDailyBriefCard responseLanguage={assistantPreferences.responseLanguage} />}
+            {workspace && pagePresentation && (!aiOnly || aiOnlyDailyBriefAvailable) && <AssistantDailyBriefCard responseLanguage={assistantPreferences.responseLanguage} />}
             <button type="button" onClick={() => void openHistory()} disabled={busy || historyLoading} aria-label="Chat history" title="Chat history" className="ai-header-icon md:hidden"><History size={18} aria-hidden="true" /></button>
             <button type="button" onClick={() => setSettingsOpen(true)} aria-label="Assistant settings" title="Assistant settings" className="ai-header-icon md:hidden"><Settings2 size={18} aria-hidden="true" /></button>
           </div>
