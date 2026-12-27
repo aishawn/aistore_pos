@@ -2520,7 +2520,8 @@ public class ShopfrontIntegrationController {
                     + "FROM shopfront_product_mapping WHERE store_key=? AND status='MAPPED' "
                     + "ORDER BY pos_product_id, source_product_id"
                     + "), scoped AS ("
-                    + "SELECT mp.source_product_id, m.business_date, m.quantity, m.on_order, m.captured_at "
+                    + "SELECT mp.source_product_id, m.business_date, GREATEST(m.quantity, 0) AS quantity, "
+                    + "m.on_order, m.captured_at "
                     + "FROM merged m JOIN mapped mp ON mp.pos_product_id=m.product_id "
                     + "WHERE ?<=0 OR m.business_date >= (SELECT MAX(business_date) - (? - 1) FROM merged)"
                     + ") ";
@@ -3314,8 +3315,8 @@ public class ShopfrontIntegrationController {
                 String sourceId = text(item, "source_id");
                 Long productId = inventoryMappings.get(sourceId);
                 if (productId == null || productId <= 0) continue;
-                // The source store never received opening stock, so its API reports a negative
-                // on-hand. Keep that value for audit and store a non-negative quantity that the
+                // Owner-confirmed: a negative source balance is a data-entry error meaning
+                // zero. Keep that value for audit and store a non-negative quantity that the
                 // storefront and AI can use.
                 BigDecimal sourceQuantity = decimal(item, "quantity", BigDecimal.ZERO);
                 boolean negative = sourceQuantity.signum() < 0;

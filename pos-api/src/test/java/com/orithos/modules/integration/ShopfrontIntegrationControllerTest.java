@@ -858,6 +858,7 @@ class ShopfrontIntegrationControllerTest {
         assertEquals("product-1", rows.get(0).get("source_product_id"));
         assertEquals("2026-12-01", rows.get(0).get("business_date"));
         verify(jdbc).queryForList(contains("WHERE s.outlet_id=?"), any(Object[].class));
+        verify(jdbc).queryForList(contains("GREATEST(m.quantity, 0) AS quantity"), any(Object[].class));
     }
 
     @Test
