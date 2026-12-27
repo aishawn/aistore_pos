@@ -254,6 +254,9 @@ export function assistantDisplayDataSource(
   if (trimmed === "orithos_ledger") {
     return chinese ? "Orithos 门店账本" : "Orithos ledger";
   }
+  if (trimmed === "orithos_daily_brief") {
+    return chinese ? "Orithos 每日简报" : "Orithos daily brief";
+  }
   if (INTERNAL_DATA_SOURCES.has(trimmed)) {
     return chinese ? "门店账本（会话缓存）" : "Orithos ledger (session cache)";
   }

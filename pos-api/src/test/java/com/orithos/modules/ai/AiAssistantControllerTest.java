@@ -241,6 +241,48 @@ class AiAssistantControllerTest {
         assertEquals(40400, missing.getCode());
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void queuedBriefCardIsForwardedToTheGroundedAttentionOverload() {
+        ObjectProvider<PosAssistantGraphService> graph = mock(ObjectProvider.class);
+        PosAssistantGraphService service = mock(PosAssistantGraphService.class);
+        when(graph.getIfAvailable()).thenReturn(service);
+        TenantContext tenant = new TenantContext(55L, 7L, 87L, java.util.List.of(87L),
+                java.util.Set.of(TenantContext.PERM_QUERY));
+        TenantContextFactory tenants = mock(TenantContextFactory.class);
+        when(tenants.fromSecurity()).thenReturn(tenant);
+        AiReportAuditService audit = mock(AiReportAuditService.class);
+        AiChatHistoryService history = mock(AiChatHistoryService.class);
+        PosAssistantGraphService.AssistantResult assistantResult = new PosAssistantGraphService.AssistantResult(
+                "55:7:thread-attention", "brief_attention", "Grounded in the daily brief",
+                "**Inventory data needs review**", java.util.Map.of("attentionCardId", "inventory-coverage"),
+                new com.orithos.modules.ai.dto.UiAction(null, null, null, null), null, null,
+                java.util.List.of(), java.util.List.of(), "manager_brief_attention", "deterministic", false,
+                "2026-12-26T13:00:44.532966Z", "orithos_daily_brief", "current_authenticated_store",
+                "2026-12-27", "2026-12-27", "Australia/Melbourne", "available", java.util.List.of());
+        String question = "Inventory data needs review. Inventory coverage or freshness is below the verified threshold. "
+                + "What should I do next, and what in my store data supports that?";
+        when(service.ask(eq(question), isNull(), eq(tenant), isNull(), eq("auto"), eq("standard"),
+                eq("inventory-coverage"))).thenReturn(assistantResult);
+        when(history.appendTurn(any(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), any(), any())).thenReturn(701L);
+        AiAssistantController controller = new AiAssistantController(
+                graph, mock(ObjectProvider.class), tenants, mock(AiReportSnapshotService.class),
+                mock(AiReportMetricsService.class), audit, history);
+        ReflectionTestUtils.setField(controller, "aiServiceBaseUrl", "https://ai.orithos.com.au");
+        ReflectionTestUtils.setField(controller, "aiServiceToken", "test-token");
+
+        ApiResult<com.orithos.modules.ai.dto.AssistantResponse> result = controller.assistant(
+                new AssistantRequest(question, null, null, "auto", "standard", "inventory-coverage"));
+
+        assertEquals("brief_attention", result.data().intent());
+        assertEquals("orithos_daily_brief", result.data().dataSource());
+        assertEquals("inventory-coverage", result.data().slots().get("attentionCardId"));
+        assertEquals(Long.valueOf(701L), result.data().assistantMessageId());
+        verify(service).ask(eq(question), isNull(), eq(tenant), isNull(), eq("auto"), eq("standard"),
+                eq("inventory-coverage"));
+    }
+
     @SuppressWarnings("unchecked")
     private static AiAssistantController controller(
             ObjectProvider<PosAssistantGraphService> graph,

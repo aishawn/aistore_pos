@@ -123,8 +123,13 @@ public class AiAssistantController {
 
         PosAssistantGraphService.AssistantResult result;
         try {
-            result = service.ask(request.question(), request.threadId(), tenant, request.surface(),
-                    request.responseLanguage(), request.responseLength());
+            if (request.attentionCardId() != null && !request.attentionCardId().isBlank()) {
+                result = service.ask(request.question(), request.threadId(), tenant, request.surface(),
+                        request.responseLanguage(), request.responseLength(), request.attentionCardId());
+            } else {
+                result = service.ask(request.question(), request.threadId(), tenant, request.surface(),
+                        request.responseLanguage(), request.responseLength());
+            }
         } catch (BusinessException e) {
             auditService.recordAssistant(tenant, "unknown", false, elapsedMs(startedAt), request.question(), null);
             throw e;

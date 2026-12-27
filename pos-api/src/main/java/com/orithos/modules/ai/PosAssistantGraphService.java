@@ -14,6 +14,7 @@ import com.orithos.modules.ai.dto.AssistantCardCta;
 import com.orithos.modules.ai.dto.QueryAgentEvidence;
 import com.orithos.modules.ai.dto.ReportTable;
 import com.orithos.modules.ai.dto.UiAction;
+import com.orithos.modules.ai.managerbrief.AiAttentionAdviceService;
 import com.orithos.modules.ai.report.AiReportSnapshotService;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
 import com.orithos.modules.ai.report.ReportJsonCells;
@@ -33,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -51,17 +53,20 @@ public class PosAssistantGraphService {
     private final AiConversationMemory conversationMemory;
     private final StoreContextPackAssembler contextPackAssembler;
     private final AiProperties properties;
+    private final AiAttentionAdviceService attentionAdvice;
 
     public PosAssistantGraphService(CompiledGraph posAssistantGraph,
                                     AiReportSnapshotService snapshotService,
                                     AiConversationMemory conversationMemory,
                                     StoreContextPackAssembler contextPackAssembler,
-                                    AiProperties properties) {
+                                    AiProperties properties,
+                                    AiAttentionAdviceService attentionAdvice) {
         this.posAssistantGraph = posAssistantGraph;
         this.snapshotService = snapshotService;
         this.conversationMemory = conversationMemory;
         this.contextPackAssembler = contextPackAssembler;
         this.properties = properties;
+        this.attentionAdvice = attentionAdvice;
     }
 
     public AssistantResult ask(String question, String threadId, TenantContext tenant) {
@@ -74,6 +79,19 @@ public class PosAssistantGraphService {
 
     public AssistantResult ask(String question, String threadId, TenantContext tenant, String surface,
                                String responseLanguage, String responseLength) {
+        return ask(question, threadId, tenant, surface, responseLanguage, responseLength, null);
+    }
+
+    /**
+     * Answers an AI Today review item from its stored daily-brief evidence. The optional card id
+     * is a structured context hint, not a tenant key: lookup always uses the authenticated tenant's
+     * latest brief, so a caller cannot pull another outlet's card or inject evidence via the prompt.
+     */
+    public AssistantResult ask(String question, String threadId, TenantContext tenant, String surface,
+                               String responseLanguage, String responseLength, String attentionCardId) {
+        if (attentionCardId != null && !attentionCardId.isBlank()) {
+            return answerAttentionCard(question, threadId, tenant, attentionCardId, responseLanguage);
+        }
         String effectiveThreadId = resolveThreadId(threadId, tenant);
         String history = conversationMemory.formatHistory(effectiveThreadId);
         StoreContextPack pack = contextPackAssembler.assemble(
@@ -92,6 +110,48 @@ public class PosAssistantGraphService {
         }
         return askCompound(question, plan, effectiveThreadId, tenant, history, pack,
                 responseLanguage, responseLength);
+    }
+
+    private AssistantResult answerAttentionCard(String question, String threadId, TenantContext tenant,
+                                                String attentionCardId, String responseLanguage) {
+        String effectiveThreadId = resolveThreadId(threadId, tenant);
+        boolean chinese = AssistantResponseLanguage.isChinese(responseLanguage, question);
+        Optional<AiAttentionAdviceService.Advice> found = attentionAdvice.lookup(tenant, attentionCardId.trim());
+        if (found.isEmpty()) {
+            String safeCardId = attentionCardId.trim();
+            Map<String, String> slots = Map.of("attentionCardId",
+                    safeCardId.length() > 160 ? safeCardId.substring(0, 160) : safeCardId);
+            String answer = chinese
+                    ? "今天的每日简报中已找不到这项提醒，我没有可引用的记录来回答。请返回 AI Today 刷新检查后再试。我没有修改任何数据。"
+                    : "I couldn't find that item in today's daily brief, so I don't have recorded evidence to answer it. Return to AI Today to refresh the checks and try again. I have not changed any data.";
+            conversationMemory.append(effectiveThreadId, question, "brief_attention_unavailable", answer, slots);
+            return new AssistantResult(
+                    effectiveThreadId, "brief_attention_unavailable", "Review item is not in today's brief",
+                    answer, slots, null, null, null, List.of(), List.of(),
+                    AiAttentionAdviceService.FAST_PATH_ID, AiAttentionAdviceService.DATA_SOURCE, false,
+                    null, AiAttentionAdviceService.DATA_SOURCE, null, null, null, null, "no_data",
+                    List.of(), AiAttentionAdviceService.INTENT);
+        }
+        AiAttentionAdviceService.Advice advice = found.get();
+        String answer = attentionAdvice.answer(advice, chinese);
+        Map<String, String> slots = new LinkedHashMap<>();
+        slots.put("attentionCardId", advice.card().id());
+        if (advice.card().type() != null) slots.put("attentionType", advice.card().type());
+        if (advice.brief().businessDate() != null) slots.put("businessDate", advice.brief().businessDate().toString());
+        conversationMemory.append(effectiveThreadId, question, AiAttentionAdviceService.INTENT, answer, slots);
+        conversationMemory.saveLastSlots(effectiveThreadId, AiAttentionAdviceService.INTENT, slots);
+        String businessDate = advice.brief().businessDate() == null ? null : advice.brief().businessDate().toString();
+        String dataAsOf = advice.brief().dataAsOf() == null ? null : advice.brief().dataAsOf().toString();
+        String qualityStatus = advice.brief().dataQuality() == null ? null : advice.brief().dataQuality().status();
+        String dataStatus = "FRESH".equalsIgnoreCase(qualityStatus) ? "available" : "incomplete";
+        return new AssistantResult(
+                effectiveThreadId, AiAttentionAdviceService.INTENT,
+                "Explained today's review item from its recorded daily-brief evidence",
+                answer, slots, null, null, null, List.of(), List.of(),
+                AiAttentionAdviceService.FAST_PATH_ID, AiAttentionAdviceService.DATA_SOURCE, false,
+                dataAsOf, AiAttentionAdviceService.DATA_SOURCE, "current_authenticated_store",
+                businessDate, businessDate, advice.brief().timezone(), dataStatus,
+                List.of(), AiAttentionAdviceService.INTENT);
     }
 
     /**

@@ -15,7 +15,12 @@ import {
 } from "lucide-react";
 import { fetchAiManagerDailyBrief, type AiManagerDailyBrief, type AiManagerDailyBriefCard } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { aiOnlyAskHref, attentionAskQuestion, attentionLabel } from "@/lib/ai-only-dashboard";
+import {
+  aiOnlyAskHref,
+  aiOnlyCoveragePercent,
+  attentionAskQuestion,
+  attentionLabel,
+} from "@/lib/ai-only-dashboard";
 
 const COLLAPSED_COUNT = 6;
 
@@ -68,7 +73,7 @@ function evidence(card: AiManagerDailyBriefCard): Array<[string, string]> {
   const refunds = number(data.refundCount7d);
   if (onHand !== null) pairs.push(["On hand", onHand.toLocaleString("en-AU")]);
   if (recent !== null) pairs.push(["Sold in 30 days", recent.toLocaleString("en-AU")]);
-  if (coverage !== null) pairs.push(["Coverage", `${Math.round(coverage * 100)}%`]);
+  if (coverage !== null) pairs.push(["Coverage", aiOnlyCoveragePercent(coverage)]);
   if (gapDays !== null && gapDays > 0) pairs.push(["Missing days", gapDays.toLocaleString("en-AU")]);
   if (refunds !== null) pairs.push(["Refunds, 7 days", refunds.toLocaleString("en-AU")]);
   return pairs.slice(0, 3);
@@ -85,8 +90,8 @@ function qualityText(brief: AiManagerDailyBrief): string {
 /**
  * AI-only "needs attention" queue. The numbers and cards are the existing
  * server-generated manager brief; this view only changes the presentation for
- * an AI-only store and replaces POS-only wording/actions with an ask-Orithos
- * prefill. It never writes to the POS.
+ * an AI-only store and replaces POS-only wording/actions with a question that
+ * opens the assistant and sends automatically. It never writes to the POS.
  */
 export function AiOnlyAttention() {
   const { ready, hasPermission, user } = useAuth();
@@ -138,7 +143,7 @@ export function AiOnlyAttention() {
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px] text-[var(--oh-muted)]">
               <span>{qualityText(current)}</span>
               {current.dataQuality.productCoverage !== null ? (
-                <><span aria-hidden="true">·</span><span>{Math.round(current.dataQuality.productCoverage * 100)}% product coverage</span></>
+                <><span aria-hidden="true">·</span><span>{aiOnlyCoveragePercent(current.dataQuality.productCoverage)} product coverage</span></>
               ) : null}
               {dataAsOf ? <><span aria-hidden="true">·</span><span>Updated {dataAsOf}</span></> : null}
             </p>
@@ -207,7 +212,7 @@ export function AiOnlyAttention() {
                     ) : null}
                   </div>
                   <Link
-                    href={aiOnlyAskHref(attentionAskQuestion(card))}
+                    href={aiOnlyAskHref(attentionAskQuestion(card), card.id)}
                     aria-label={`Ask Orithos about ${card.productName ?? card.titleEn}`}
                     className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 self-start rounded-md border border-[var(--oh-border-strong)] px-3 text-[12.5px] font-semibold text-[var(--oh-text)] no-underline hover:border-[var(--oh-primary)] hover:text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] sm:mt-0"
                   >
@@ -220,7 +225,7 @@ export function AiOnlyAttention() {
           </ul>
           <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--oh-border)] px-5 py-3">
             <p className="text-[11.5px] leading-5 text-[var(--oh-muted)]">
-              These checks come from imported stock, catalogue and completed-sales data. They do not change your POS or place orders. “Ask Orithos” only fills the question box.
+              These checks come from imported stock, catalogue and completed-sales data. They do not change your POS or place orders. “Ask Orithos” opens the assistant and sends a question about this item automatically.
             </p>
             {cards.length > COLLAPSED_COUNT ? (
               <button

@@ -1255,6 +1255,7 @@ async function assistantPostOnce(
   signal: AbortSignal | undefined,
   surface: string | null | undefined,
   preferences: AssistantPreferences | undefined,
+  attentionCardId?: string | null,
 ): Promise<AssistantResponse> {
   return api.post<AssistantResponse>(
     "/api/ai/assistant",
@@ -1264,6 +1265,7 @@ async function assistantPostOnce(
       surface: surface || undefined,
       responseLanguage: preferences?.responseLanguage ?? "auto",
       responseLength: preferences?.responseLength ?? "standard",
+      ...(attentionCardId ? { attentionCardId } : {}),
     },
     { signal },
   );
@@ -1282,13 +1284,14 @@ export function askAssistant(
   signal?: AbortSignal,
   surface?: string | null,
   preferences?: AssistantPreferences,
+  attentionCardId?: string | null,
 ): Promise<AssistantResponse> {
-  const payload = { question, threadId, surface, preferences };
-  return assistantPostOnce(payload.question, payload.threadId, signal, payload.surface, payload.preferences)
+  const payload = { question, threadId, surface, preferences, attentionCardId: attentionCardId?.trim().slice(0, 160) || null };
+  return assistantPostOnce(payload.question, payload.threadId, signal, payload.surface, payload.preferences, payload.attentionCardId)
     .catch(async (error) => {
       if (signal?.aborted || !assistantTransientFailure(error)) throw error;
       await waitForTransientRetry(1200, signal);
-      return assistantPostOnce(payload.question, payload.threadId, signal, payload.surface, payload.preferences);
+      return assistantPostOnce(payload.question, payload.threadId, signal, payload.surface, payload.preferences, payload.attentionCardId);
     });
 }
 

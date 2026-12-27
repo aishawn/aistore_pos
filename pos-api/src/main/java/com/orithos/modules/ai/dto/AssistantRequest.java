@@ -17,13 +17,21 @@ public record AssistantRequest(
         @Pattern(regexp = "auto|en|zh") String responseLanguage,
         @Schema(description = "Response length preference: concise, standard or detailed.",
                 example = "standard")
-        @Pattern(regexp = "concise|standard|detailed") String responseLength
+        @Pattern(regexp = "concise|standard|detailed") String responseLength,
+        @Schema(description = "Optional AI Today review-card identifier. The answer is grounded in the authenticated "
+                + "store's stored daily-brief evidence for this card.", example = "inventory-coverage")
+        @Size(max = 160) String attentionCardId
 ) {
+    public AssistantRequest(String question, String threadId, String surface,
+                            String responseLanguage, String responseLength) {
+        this(question, threadId, surface, responseLanguage, responseLength, null);
+    }
+
     public AssistantRequest(String question, String threadId) {
-        this(question, threadId, null, "auto", "standard");
+        this(question, threadId, null, "auto", "standard", null);
     }
 
     public AssistantRequest(String question, String threadId, String surface) {
-        this(question, threadId, surface, "auto", "standard");
+        this(question, threadId, surface, "auto", "standard", null);
     }
 }

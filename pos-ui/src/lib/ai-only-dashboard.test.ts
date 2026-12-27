@@ -3,6 +3,8 @@ import { test } from "node:test";
 import type { AiManagerDailyBriefCard } from "./api.ts";
 import {
   aiOnlyAskHref,
+  aiOnlyAttentionCardIdFromSearch,
+  aiOnlyCoveragePercent,
   aiOnlyDailyBriefVisible,
   aiOnlyDraftFromSearch,
   aiOnlyMoney,
@@ -62,6 +64,26 @@ test("the assistant draft comes from ask, is trimmed, and never overrides histor
   assert.equal(aiOnlyDraftFromSearch("?ask=%20%20"), null);
   assert.equal(aiOnlyDraftFromSearch("?chat=thread-1&ask=ignored"), null);
   assert.equal(aiOnlyDraftFromSearch(`?ask=${"x".repeat(2500)}`)?.length, 2000);
+});
+
+test("AI Today links carry the review-card id without trusting or losing client context", () => {
+  const href = aiOnlyAskHref("Why was this flagged?", "product-132-recent_sales_no_stock");
+  const params = new URLSearchParams(href.slice(href.indexOf("?")));
+  assert.equal(params.get("ask"), "Why was this flagged?");
+  assert.equal(params.get("attentionCardId"), "product-132-recent_sales_no_stock");
+  assert.equal(aiOnlyAttentionCardIdFromSearch(href), "product-132-recent_sales_no_stock");
+  assert.equal(aiOnlyAttentionCardIdFromSearch("?attentionCardId=%20%20"), null);
+  assert.equal(aiOnlyAttentionCardIdFromSearch("?attentionCardId=x&chat=12"), null);
+  assert.equal(aiOnlyAttentionCardIdFromSearch(`?attentionCardId=${"a".repeat(200)}`)?.length, 160);
+  assert.equal(aiOnlyAttentionCardIdFromSearch(aiOnlyAskHref("No card here")), null);
+});
+
+test("coverage is truncated and never displayed as 100% when records are missing", () => {
+  assert.equal(aiOnlyCoveragePercent(0.998344979771975), "99.83%");
+  assert.equal(aiOnlyCoveragePercent(0.999999), "99.99%");
+  assert.equal(aiOnlyCoveragePercent(0), "0%");
+  assert.equal(aiOnlyCoveragePercent(1), "100%");
+  assert.equal(aiOnlyCoveragePercent(Number.NaN), "");
 });
 
 test("AI-only shows the assistant daily brief only while AI access is active", () => {

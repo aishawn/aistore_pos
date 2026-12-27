@@ -125,17 +125,41 @@ export function buildAiOnlyMetrics(
   ];
 }
 
-/** Assistant links prefill the composer; they never send the question. */
-export function aiOnlyAskHref(question: string): string {
-  return `/assistant?ask=${encodeURIComponent(question.slice(0, 1500))}`;
+/** Assistant links queue a question for automatic send once the assistant is ready. */
+export function aiOnlyAskHref(question: string, attentionCardId?: string): string {
+  const href = `/assistant?ask=${encodeURIComponent(question.slice(0, 1500))}`;
+  const cardId = attentionCardId?.trim();
+  return cardId ? `${href}&attentionCardId=${encodeURIComponent(cardId.slice(0, 160))}` : href;
 }
 
-/** Read the editable draft from an AI-only assistant link; a chat-history link wins. */
+/** Read the queued question from an AI-only assistant link; a chat-history link wins. */
 export function aiOnlyDraftFromSearch(search: string): string | null {
   const params = new URLSearchParams(search);
   if (params.has("chat")) return null;
   const draft = params.get("ask")?.trim();
   return draft ? draft.slice(0, 2000) : null;
+}
+
+/**
+ * The structured review-card context sent with an AI Today question. The backend uses only the
+ * id to load the signed-in store's stored card evidence; client-supplied evidence is never used.
+ */
+export function aiOnlyAttentionCardIdFromSearch(search: string): string | null {
+  const params = new URLSearchParams(search);
+  if (params.has("chat")) return null;
+  const cardId = params.get("attentionCardId")?.trim();
+  return cardId ? cardId.slice(0, 160) : null;
+}
+
+/**
+ * A coverage figure for display. Truncate instead of rounding so a value below the verification
+ * threshold can never be shown as a reassuring "100%".
+ */
+export function aiOnlyCoveragePercent(coverage: number): string {
+  if (!Number.isFinite(coverage)) return "";
+  const percent = Math.max(0, Math.min(100, coverage * 100));
+  const truncated = Math.floor(percent * 100 + 1e-7) / 100;
+  return `${truncated.toLocaleString("en-AU", { maximumFractionDigits: 2 })}%`;
 }
 
 /**

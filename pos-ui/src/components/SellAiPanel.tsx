@@ -10,7 +10,11 @@ import {
 } from "@/lib/assistant-operations-preview";
 import { clearOperationsPreviewSnapshots } from "@/lib/assistant-operations-snapshot-cache";
 import { fallbackHrefForQuickAction, questionForQuickAction, shortcutForQuickAction, WORKSPACE_HERO_SHORTCUTS } from "@/lib/assistant-shortcuts";
-import { aiOnlyDailyBriefVisible, aiOnlyDraftFromSearch } from "@/lib/ai-only-dashboard";
+import {
+  aiOnlyAttentionCardIdFromSearch,
+  aiOnlyDailyBriefVisible,
+  aiOnlyDraftFromSearch,
+} from "@/lib/ai-only-dashboard";
 import { EXPIRY_REVIEW_HREF, expiryReviewDateTypeForQuestion, expiryReviewStatusForQuestion, looksLikeAssistantWriteCommand } from "@/lib/assistant-command-routing";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
@@ -631,6 +635,8 @@ export function SellAiPanel({
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
+  const autoAskRef = useRef<string | null>(null);
+  const attentionRetryRef = useRef<Record<string, string>>({});
   const requestControllerRef = useRef<AbortController | null>(null);
   const requestAbortReasonRef = useRef<AssistantAbortReason | null>(null);
   const floatRef = useRef<HTMLDivElement>(null);
@@ -1198,14 +1204,14 @@ export function SellAiPanel({
     };
   }, [workspace, pagePresentation, clientConfigReady]);
 
-  // "Ask why" and "Ask Orithos" links from the AI-only Today page prefill the
-  // composer. They do not send the question or call a write tool. POS keeps
-  // its existing workspace behaviour; this route is opt-in via ?ask=.
+  // "Ask why" and "Ask Orithos" links from the AI-only Today page carry a queued
+  // question. Keep it visible in the composer while config loads, or as an editable
+  // draft when AI is off. POS keeps its existing workspace behaviour; ?ask= is opt-in.
   useEffect(() => {
     if (!aiOnly || !workspace || !pagePresentation || !clientConfigReady) return;
     const question = aiOnlyDraftFromSearch(window.location.search);
     if (!question) return;
-    // One-time sync from a trusted same-origin link into the editable draft.
+    // One-time sync from a trusted same-origin link into the composer.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- URL entry is the external source for this draft
     setInput(question);
     setQuickActionsOpen(false);
@@ -1219,6 +1225,22 @@ export function SellAiPanel({
     return () => controller.abort();
   }, [workspace, pagePresentation, clientConfigReady, aiEnabled]);
 
+  // Once the assistant is ready, an explicit Ask link sends its question without a
+  // second click. The key guard makes React's development effect replay idempotent.
+  // runIntent is a hoisted function declaration; it keeps the same busy guard, abort
+  // handling and thread continuation as pressing Send, so this adds no second path.
+  useEffect(() => {
+    if (!aiOnly || !workspace || !pagePresentation || !clientConfigReady || aiEnabled !== true) return;
+    const question = aiOnlyDraftFromSearch(window.location.search);
+    if (!question) return;
+    const attentionCardId = aiOnlyAttentionCardIdFromSearch(window.location.search);
+    const key = `${attentionCardId ?? ""}\n${question}`;
+    if (autoAskRef.current === key) return;
+    autoAskRef.current = key;
+    // eslint-disable-next-line react-hooks/immutability -- runIntent is a hoisted declaration; one-shot action queued by a same-origin link
+    void runIntent(question, false, attentionCardId);
+  }, [aiOnly, workspace, pagePresentation, clientConfigReady, aiEnabled]);
+
   function lockAndClearInput() {
     setInput("");
     if (inputRef.current) {
@@ -1227,7 +1249,7 @@ export function SellAiPanel({
     }
   }
 
-  async function runIntent(text: string, retryExistingMessage = false) {
+  async function runIntent(text: string, retryExistingMessage = false, attentionCardId?: string | null) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -1250,9 +1272,15 @@ export function SellAiPanel({
       next[retryIndex] = message;
       return next;
     });
+    // The structured card id survives a retry of the same queued question. It never
+    // replaces the evidence itself: the backend reloads the tenant's stored card.
+    const requestedAttentionCardId = attentionCardId?.trim().slice(0, 160) || null;
+    if (requestedAttentionCardId) attentionRetryRef.current[text] = requestedAttentionCardId;
+    const attentionContext = requestedAttentionCardId
+      ?? (retryExistingMessage ? attentionRetryRef.current[text] ?? null : null);
     const pendingCommand = [...messages].reverse().find((message) => message.command?.status === "PREVIEWED")?.command;
     const isConfirmation = /^(?:确认|确认修改|确认执行|confirm|confirmed|execute)$/i.test(text.trim());
-    if (pendingCommand && isConfirmation) {
+    if (!attentionContext && pendingCommand && isConfirmation) {
       try {
         const command = await confirmAiCommand(pendingCommand.commandId, text.trim(), "VOICE", pendingCommand.version);
         updateCommandMessage(command);
@@ -1272,7 +1300,7 @@ export function SellAiPanel({
       }
     }
     const looksLikeCommand = looksLikeAssistantWriteCommand(text);
-    if (looksLikeCommand && !operationsPreviewIntent(text)) {
+    if (!attentionContext && looksLikeCommand && !operationsPreviewIntent(text)) {
       try {
         const command = await parseAiCommand(text, threadId, surfaceFromPath(pathname));
         appendCommandReply(command, text, retryExistingMessage);
@@ -1299,7 +1327,7 @@ export function SellAiPanel({
         return;
       }
     }
-    if (tryLocalWorkspaceIntent(text)) {
+    if (!attentionContext && tryLocalWorkspaceIntent(text)) {
       busyRef.current = false;
       setBusy(false);
       setThinkingHint(null);
@@ -1328,8 +1356,8 @@ export function SellAiPanel({
       controller.abort();
     }, assistantRequestTimeoutMs(text));
     try {
-      const result = await readOperationsPreview(text, threadId, controller?.signal)
-        ?? await askAssistant(text, threadId, controller?.signal, surfaceFromPath(pathname), assistantPreferences);
+      const result = (attentionContext ? null : await readOperationsPreview(text, threadId, controller?.signal))
+        ?? await askAssistant(text, threadId, controller?.signal, surfaceFromPath(pathname), assistantPreferences, attentionContext);
       if (controller?.signal.aborted && requestAbortReasonRef.current === "user") return;
       if (result.threadId) {
         setThreadId(result.threadId);
