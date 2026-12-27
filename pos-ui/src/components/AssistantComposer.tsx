@@ -12,16 +12,12 @@ import { Mic, Paperclip, Send, Square, X } from "lucide-react";
 import { transcribeAudio } from "@/lib/api";
 import {
   canHoldToTalkOnThisDevice,
-  canUseHoldToTalk,
   canUseMediaRecorder,
   canUseWebSpeech,
   getBrowserVoiceLang,
-  hasRememberedVoicePermission,
   isVoiceCancelDrag,
   mergeVoiceTranscript,
-  queryMicrophonePermission,
   recognizeWithWebSpeech,
-  rememberVoicePermission,
   resolveVoiceInputMode,
   resolveVoiceReleaseIntent,
   startMediaRecording,
@@ -63,7 +59,6 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   const [voiceGesture, setVoiceGesture] = useState<VoiceGesture | null>(null);
   const [cancelArmed, setCancelArmed] = useState(false);
   const [holdCapable, setHoldCapable] = useState(false);
-  const [holdAllowed, setHoldAllowed] = useState(false);
   const [sending, setSending] = useState(false);
   const stop = useRef<(() => void) | null>(null);
   const session = useRef(0);
@@ -80,7 +75,7 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   const discardVoiceRef = useRef(false);
   const silenceRef = useRef<((ms: number | null) => void) | null>(null);
   const lastVoicePointerAtRef = useRef(Number.NEGATIVE_INFINITY);
-  // Touch gestures are fully handled through pointer events once hold-to-talk is active.
+  // Touch gestures are fully handled through pointer events on hold-capable devices.
   // Remember which touch pointers we consumed so the browser's follow-up click cannot toggle the mic again.
   const handledTouchPointersRef = useRef<Set<number>>(new Set());
 
@@ -88,31 +83,6 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   useEffect(() => {
     setBrowserSpeechAvailable(canUseWebSpeech());
     setHoldCapable(canHoldToTalkOnThisDevice());
-  }, []);
-
-  // Hold-to-talk needs an already-allowed microphone so the first ever press can never race
-  // the browser permission prompt. First use stays tap-to-toggle; holds unlock afterwards.
-  useEffect(() => {
-    let cancelled = false;
-    let permissionStatus: PermissionStatus | null = null;
-    const refreshPermission = async () => {
-      const permission = await queryMicrophonePermission();
-      if (!cancelled) setHoldAllowed(canUseHoldToTalk(permission, hasRememberedVoicePermission()));
-    };
-    void refreshPermission();
-    if (navigator.permissions?.query) {
-      navigator.permissions.query({ name: "microphone" as PermissionName })
-        .then((status) => {
-          if (cancelled) return;
-          permissionStatus = status;
-          status.addEventListener?.("change", refreshPermission);
-        })
-        .catch(() => { /* Unknown permission state: fall back to the remembered capture flag. */ });
-    }
-    return () => {
-      cancelled = true;
-      permissionStatus?.removeEventListener?.("change", refreshPermission);
-    };
   }, []);
 
   useEffect(() => () => { session.current++; stop.current?.(); }, []);
@@ -168,8 +138,10 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   const voiceEnabled = resolveVoiceInputMode(voiceAvailable === true, browserSpeechAvailable) !== "unavailable";
   const recording = voicePhase === "holding" || voicePhase === "listening";
   const voiceBusyState = voicePhase !== "idle";
-  const holdUi = holdCapable && holdAllowed;
-  const showVoicePill = holdUi && (voicePhase !== "idle" || !value.trim());
+  // On touch devices the hold gesture itself is the affordance: show it before the
+  // browser has been asked for microphone access. A first press opens the permission
+  // prompt; we never make the user discover a separate tap-to-enable step.
+  const showVoicePill = holdCapable && voiceEnabled;
   const voiceStatus =
     voicePhase === "requesting"
       ? (cancelArmed ? "Release to cancel voice input." : "Allow microphone access to speak…")
@@ -201,13 +173,11 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
           ? "Transcribing voice input"
           : showVoicePill && voicePhase === "requesting"
             ? "Starting voice input"
-            : holdCapable && !holdAllowed
-              ? "Tap to use voice input. Hold to talk after the microphone is allowed."
-              : holdUi
-                ? "Hold to talk. Release to finish; tap to start hands-free."
-                : "Click to speak; click again to finish";
+            : holdCapable
+              ? "Hold to talk. Release to finish; tap to start hands-free."
+              : "Click to speak; click again to finish";
   const voicePlaceholder = !disabled && voiceEnabled && voicePhase === "idle" && holdCapable
-    ? `${placeholder} · ${holdAllowed ? "hold the mic to talk" : "tap the mic to talk"}`
+    ? `${placeholder} · hold to talk`
     : placeholder;
   const voiceButtonDisabled =
     locked || !voiceEnabled || voicePhase === "transcribing" || (voicePhase === "requesting" && voiceGesture !== "hold");
@@ -299,31 +269,19 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
       if (id !== session.current) { capture.stop(); return; }
       stop.current = capture.stop;
       silenceRef.current = capture.setSilenceMs;
-      rememberVoicePermission();
-      setHoldAllowed(true);
       if (mode === "hold" && voiceGestureRef.current === "hold") {
-        if (discardVoiceRef.current) {
+        if (discardVoiceRef.current || cancelArmedRef.current || document.visibilityState === "hidden") {
           // Cancelled while the recorder was starting: release it and drop the take.
+          if (cancelArmedRef.current) discardVoiceRef.current = true;
+          holdPressRef.current = null;
           capture.stop();
           updateVoicePhase("transcribing");
-        } else {
-          const press = holdPressRef.current;
-          if (press?.releasedAt != null) {
-            // The finger lifted while getUserMedia was still starting.
-            const intent = resolveVoiceReleaseIntent({
-              heldMs: press.releasedAt - press.startedAt,
-              cancelArmed: cancelArmedRef.current,
-              interrupted: press.interrupted,
-            });
-            if (intent === "latch") {
-              latchVoiceToListening();
-            } else {
-              if (intent === "cancel") discardVoiceRef.current = true;
-              holdPressRef.current = null;
-              capture.stop();
-              updateVoicePhase("transcribing");
-            }
-          }
+        } else if (holdPressRef.current?.releasedAt != null) {
+          // The finger lifted while getUserMedia was still starting (most likely the
+          // first-use permission prompt). Latch to hands-free so the user can speak as
+          // soon as access is granted instead of ending an empty, never-live capture.
+          // A cancelled drag is handled above, and a hidden tab above ends the take.
+          latchVoiceToListening();
         }
       }
       if (voicePhaseRef.current === "requesting") updateVoicePhase(mode === "hold" ? "holding" : "listening");
@@ -377,8 +335,6 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
       stop.current = null;
       if (discardVoiceRef.current) return;
       if (!transcript.trim()) throw new Error("No speech was recognised. Please try again.");
-      rememberVoicePermission();
-      setHoldAllowed(true);
       onChange(mergeVoiceTranscript(latestValue.current, transcript));
       field.current?.focus();
     } catch (e) {
@@ -409,14 +365,14 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   }
 
   function handleVoiceClick(event: ReactMouseEvent<HTMLButtonElement>) {
-    // Pointer presses are owned by the pointer handlers above once hold-to-talk is active.
+    // Pointer presses are owned by the pointer handlers above on hold-capable devices.
     // Keyboard and assistive-technology clicks (detail 0) still use the original toggle path.
     if (event.detail > 0 && performance.now() - lastVoicePointerAtRef.current < 800) return;
     void voice();
   }
 
   function handleVoicePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
-    if (event.pointerType !== "touch" || !holdCapable || !holdAllowed) return;
+    if (event.pointerType !== "touch" || !holdCapable) return;
     if (disabled || !event.isPrimary) return;
     handledTouchPointersRef.current.add(event.pointerId);
     lastVoicePointerAtRef.current = performance.now();
@@ -521,7 +477,7 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
           {voicePhase === "holding"
             ? <Mic size={16} className="animate-pulse" />
             : recording ? <Square size={15} /> : <Mic size={showVoicePill ? 16 : 18} />}
-          {showVoicePill && <span className="whitespace-nowrap text-xs font-semibold max-[379px]:hidden">{voicePillText}</span>}
+          {showVoicePill && <span className="whitespace-nowrap text-xs font-semibold">{voicePillText}</span>}
         </button>
         {cancelable ? (
           <button type="button" aria-label="Cancel request" title="Cancel request" onClick={onCancel} className={`${button} bg-[var(--oh-danger)] text-white hover:opacity-90`}><Square size={16} fill="currentColor" /></button>

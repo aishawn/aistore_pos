@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { useLocalPreviewSession } from "./fixtures/local-preview";
 
 test("assistant settings default to English and persist response preferences", async ({ page }) => {
@@ -380,52 +380,67 @@ test("mobile voice input keeps its draft through a network outage and recovers o
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
+async function installTouchVoiceMocks(page: Page, options: { holdMicrophoneGrant?: boolean } = {}) {
+  await page.addInitScript(({ holdMicrophoneGrant }) => {
+    localStorage.setItem("sf_user", JSON.stringify({
+      id: "voice-hold-user",
+      name: "Voice Hold User",
+      username: "voice-hold",
+      isAdmin: true,
+      roleCode: "ADMIN",
+      permissions: ["ai.assistant"],
+    }));
+    const originalMatchMedia = window.matchMedia.bind(window);
+    window.matchMedia = (query: string) => {
+      const result = originalMatchMedia(query);
+      if (query.includes("pointer: coarse")) Object.defineProperty(result, "matches", { configurable: true, value: true });
+      return result;
+    };
+    // A fresh visitor has not granted microphone access yet. The touch affordance
+    // and the press gesture must still work while the browser is asking.
+    Object.defineProperty(navigator, "permissions", {
+      configurable: true,
+      value: { query: async (params: { name: string }) => params.name === "microphone" ? Object.assign(new EventTarget(), { state: "prompt" }) : Promise.reject(new Error("unsupported")) },
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () => {
+          if (holdMicrophoneGrant) {
+            await new Promise<void>(resolve => {
+              (window as unknown as { __grantMicrophone?: () => void }).__grantMicrophone = () => resolve();
+            });
+          }
+          return { getTracks: () => [{ stop() {} }] };
+        },
+      },
+    });
+    class MockMediaRecorder {
+      state = "inactive";
+      mimeType = "audio/webm";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onstop: (() => void) | null = null;
+      static isTypeSupported() { return true; }
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        setTimeout(() => {
+          this.ondataavailable?.({ data: new Blob([new Uint8Array(2048)]) });
+          this.onstop?.();
+        }, 0);
+      }
+    }
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: MockMediaRecorder });
+  }, { holdMicrophoneGrant: options.holdMicrophoneGrant ?? false });
+}
+
 test.describe("touch hold-to-talk", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
   test("holding finishes on release, a short tap latches hands-free, and sliding up cancels without transcribing", async ({ page }) => {
     await useLocalPreviewSession(page);
-    await page.addInitScript(() => {
-      localStorage.setItem("sf_user", JSON.stringify({
-        id: "voice-hold-user",
-        name: "Voice Hold User",
-        username: "voice-hold",
-        isAdmin: true,
-        roleCode: "ADMIN",
-        permissions: ["ai.assistant"],
-      }));
-      const originalMatchMedia = window.matchMedia.bind(window);
-      window.matchMedia = (query: string) => {
-        const result = originalMatchMedia(query);
-        if (query.includes("pointer: coarse")) Object.defineProperty(result, "matches", { configurable: true, value: true });
-        return result;
-      };
-      Object.defineProperty(navigator, "permissions", {
-        configurable: true,
-        value: { query: async (params: { name: string }) => params.name === "microphone" ? Object.assign(new EventTarget(), { state: "granted" }) : Promise.reject(new Error("unsupported")) },
-      });
-      Object.defineProperty(navigator, "mediaDevices", {
-        configurable: true,
-        value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) },
-      });
-      class MockMediaRecorder {
-        state = "inactive";
-        mimeType = "audio/webm";
-        ondataavailable: ((event: { data: Blob }) => void) | null = null;
-        onerror: (() => void) | null = null;
-        onstop: (() => void) | null = null;
-        static isTypeSupported() { return true; }
-        start() { this.state = "recording"; }
-        stop() {
-          this.state = "inactive";
-          setTimeout(() => {
-            this.ondataavailable?.({ data: new Blob([new Uint8Array(2048)]) });
-            this.onstop?.();
-          }, 0);
-        }
-      }
-      Object.defineProperty(window, "MediaRecorder", { configurable: true, value: MockMediaRecorder });
-    });
+    await installTouchVoiceMocks(page);
 
     let assistantRequests = 0;
     let transcriptionRequests = 0;
@@ -456,6 +471,7 @@ test.describe("touch hold-to-talk", () => {
     const mic = composer.locator("button[aria-pressed]");
     await expect(mic).toHaveAttribute("data-voice-pill", "true", { timeout: 15_000 });
     await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+    await expect(input).toHaveAttribute("placeholder", /hold to talk/i);
     const box = await mic.boundingBox();
     expect(box).not.toBeNull();
     const x = Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
@@ -472,7 +488,7 @@ test.describe("touch hold-to-talk", () => {
     expect(transcriptionRequests).toBe(0);
     await touchEvent("touchEnd");
     await expect(input).toHaveValue("按住说完的话");
-    await expect(mic).toHaveAttribute("aria-label", "Voice input");
+    await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
     await expect(mic).toBeEnabled();
     expect(transcriptionRequests).toBe(1);
     expect(assistantRequests).toBe(0);
@@ -505,5 +521,123 @@ test.describe("touch hold-to-talk", () => {
     expect(transcriptionRequests).toBe(2);
     expect(assistantRequests).toBe(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+
+  test("a first press survives the microphone permission prompt and latches after an early release", async ({ page }) => {
+    await useLocalPreviewSession(page);
+    await installTouchVoiceMocks(page, { holdMicrophoneGrant: true });
+    let transcriptionRequests = 0;
+    await page.route("**/api/ai/config/client", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ code: 0, message: "ok", data: {
+        enabled: true,
+        assistantAvailable: true,
+        transcriptionAvailable: true,
+        aiTriggerKeywords: [],
+      } }),
+    }));
+    await page.route("**/api/ai/transcribe", async (route) => {
+      transcriptionRequests++;
+      await route.fulfill({ status: 200, json: { code: 0, message: "ok", data: { text: "授权后说的话", lang: "zh" } } });
+    });
+
+    await page.goto("/assistant");
+    const composer = page.locator("[data-assistant-composer]").last();
+    const input = composer.getByLabel("Ask Orithos AI");
+    const mic = composer.locator("button[aria-pressed]");
+    await expect(mic).toHaveAttribute("data-voice-pill", "true", { timeout: 15_000 });
+    await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+    await expect(input).toHaveAttribute("placeholder", /hold to talk/i);
+    const box = await mic.boundingBox();
+    expect(box).not.toBeNull();
+    const x = Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+    const y = Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2);
+    const cdp = await page.context().newCDPSession(page);
+
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await expect(composer.getByRole("status")).toContainText("Allow microphone access");
+    await page.waitForFunction(() => typeof (window as unknown as { __grantMicrophone?: () => void }).__grantMicrophone === "function");
+    // The permission bubble takes longer than the 300ms tap threshold. Releasing the
+    // button while access is still pending must not turn a successful first press into
+    // an immediate, empty stop; it becomes hands-free so the user can speak.
+    await page.waitForTimeout(350);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    expect(transcriptionRequests).toBe(0);
+    await page.evaluate(() => (window as unknown as { __grantMicrophone?: () => void }).__grantMicrophone?.());
+    await expect(mic).toHaveAttribute("aria-label", "Tap to stop");
+    await expect(composer.getByRole("status")).toContainText("tap the mic again to finish");
+    await page.waitForTimeout(300);
+    await expect(mic).toHaveAttribute("aria-label", "Tap to stop");
+    expect(transcriptionRequests).toBe(0);
+
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await expect(input).toHaveValue("授权后说的话");
+    await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+    expect(transcriptionRequests).toBe(1);
+  });
+
+  test("phone landing centers the hero and keeps the full touch prompt visible above the composer", async ({ page }) => {
+    await useLocalPreviewSession(page);
+    await installTouchVoiceMocks(page);
+    await page.route("**/api/ai/config/client", (route) => route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ code: 0, message: "ok", data: {
+        enabled: true,
+        assistantAvailable: true,
+        transcriptionAvailable: true,
+        aiTriggerKeywords: [],
+      } }),
+    }));
+
+    for (const viewport of [{ width: 390, height: 844 }, { width: 360, height: 640 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto("/assistant");
+      const composer = page.locator("[data-assistant-composer]").last();
+      const input = composer.getByLabel("Ask Orithos AI");
+      const mic = composer.locator("button[aria-pressed]");
+      await expect(mic).toHaveAttribute("data-voice-pill", "true", { timeout: 15_000 });
+      await expect(mic).toHaveAttribute("aria-label", "Hold to talk");
+      await expect(mic).toContainText("Hold to talk");
+      await expect(input).toHaveAttribute("placeholder", /hold to talk/i);
+
+      const hero = page.locator(".ai-hero");
+      const title = page.locator(".ai-hero-title");
+      await expect(hero).toBeVisible();
+      expect(await hero.evaluate(element => getComputedStyle(element).textAlign)).toBe("center");
+      expect(await title.evaluate(element => getComputedStyle(element).alignItems)).toBe("center");
+      const heroBox = await hero.boundingBox();
+      const nameBox = await page.locator(".ai-hero-name").boundingBox();
+      expect(heroBox).not.toBeNull();
+      expect(nameBox).not.toBeNull();
+      if (heroBox && nameBox) {
+        const heroCenter = heroBox.x + heroBox.width / 2;
+        const nameCenter = nameBox.x + nameBox.width / 2;
+        expect(Math.abs(heroCenter - nameCenter)).toBeLessThanOrEqual(2);
+      }
+
+      const formBox = await composer.locator("form").boundingBox();
+      const lastStarterBox = await page.locator(".ai-starter").last().boundingBox();
+      const inputBox = await input.boundingBox();
+      const micBox = await mic.boundingBox();
+      expect(formBox).not.toBeNull();
+      expect(lastStarterBox).not.toBeNull();
+      expect(inputBox).not.toBeNull();
+      expect(micBox).not.toBeNull();
+      if (formBox && lastStarterBox && inputBox && micBox) {
+        expect(lastStarterBox.y + lastStarterBox.height).toBeLessThanOrEqual(formBox.y + 1);
+        expect(inputBox.width).toBeGreaterThanOrEqual(260);
+        expect(inputBox.y + inputBox.height).toBeLessThanOrEqual(micBox.y + 2);
+        expect(micBox.width).toBeGreaterThanOrEqual(110);
+      }
+      const scroller = await page.locator(".ai-workspace-scroll").evaluate(element => ({
+        clientHeight: element.clientHeight,
+        scrollHeight: element.scrollHeight,
+      }));
+      expect(scroller.scrollHeight).toBeLessThanOrEqual(scroller.clientHeight + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
   });
 });

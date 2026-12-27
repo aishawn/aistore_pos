@@ -9,7 +9,6 @@ import {
   VOICE_TAP_MAX_MS,
   VOICE_VAD_SILENCE_MS,
   buildRecorderOptions,
-  canUseHoldToTalk,
   isVoiceCancelDrag,
   mergeVoiceTranscript,
   getBrowserVoiceLang,
@@ -48,14 +47,6 @@ test("a short press taps hands-free, a hold finishes, sliding up cancels and int
   assert.equal(isVoiceCancelDrag(200, 136), true);
   assert.equal(isVoiceCancelDrag(200, 137), false);
   assert.equal(isVoiceCancelDrag(200, 260), false);
-});
-
-test("hold-to-talk unlocks only for a granted microphone, or remembered capture where the browser cannot report permission", () => {
-  assert.equal(canUseHoldToTalk("granted", false), true);
-  assert.equal(canUseHoldToTalk("prompt", true), false);
-  assert.equal(canUseHoldToTalk("denied", true), false);
-  assert.equal(canUseHoldToTalk("unknown", false), false);
-  assert.equal(canUseHoldToTalk("unknown", true), true);
 });
 
 test("voice input does not expose selectable or persisted language preferences", () => {

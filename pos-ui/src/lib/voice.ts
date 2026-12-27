@@ -17,8 +17,6 @@ export const VOICE_HOLD_MIN_PRESS_MS = 300;
 /** Sliding this far up (CSS px) while holding arms cancel-on-release. */
 export const VOICE_HOLD_CANCEL_PX = 64;
 
-const VOICE_PERMISSION_KEY = "orithos.voice.micGranted";
-
 /** Opus speech is clear well below the browser's ~100 kbps default. */
 export const VOICE_AUDIO_BITS_PER_SECOND = 32_000;
 
@@ -29,43 +27,6 @@ export function resolveVoiceInputMode(cloudAvailable: boolean, browserAvailable:
 
 export function mergeVoiceTranscript(draft: string, transcript: string): string {
   return [draft.trim(), transcript.trim()].filter(Boolean).join(" ");
-}
-
-export type VoicePermissionState = "granted" | "denied" | "prompt" | "unknown";
-
-/** Ask the Permissions API for microphone state; Safari throws for this name, so treat that as unknown. */
-export async function queryMicrophonePermission(): Promise<VoicePermissionState> {
-  try {
-    const permissions = typeof navigator !== "undefined" ? navigator.permissions : undefined;
-    if (!permissions?.query) return "unknown";
-    const status = await permissions.query({ name: "microphone" as PermissionName });
-    return status.state === "granted" || status.state === "denied" ? status.state : "prompt";
-  } catch {
-    return "unknown";
-  }
-}
-
-/** Hold-to-talk only activates after a capture has actually started in this browser.
- * Where the browser cannot report mic permission, fall back to that local memory. */
-export function canUseHoldToTalk(permission: VoicePermissionState, remembered: boolean): boolean {
-  return permission === "granted" || (permission === "unknown" && remembered);
-}
-
-export function hasRememberedVoicePermission(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    return window.localStorage.getItem(VOICE_PERMISSION_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-/** Called only after getUserMedia/recognition start succeeded. */
-export function rememberVoicePermission(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(VOICE_PERMISSION_KEY, "1");
-  } catch { /* Storage can be full or blocked; just stop remembering. */ }
 }
 
 /** Phones/tablets use hold-to-talk by default; desktop keeps click-to-toggle. */
