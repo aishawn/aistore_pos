@@ -905,6 +905,76 @@
   background: rgba(255, 255, 255, 0.06);
 }
 
+/* ── Shared auto-growing composer field ──────────────────────────────── */
+
+/* One line by default, then grow with wrapped lines. CSS owns the cap so the
+ * desktop workspace can show four lines while phones show three. Once the cap
+ * is reached the textarea itself scrolls; the native scrollbar stays inside
+ * the field instead of covering the action buttons. */
+[data-assistant-composer] form > textarea.ai-composer-field {
+  --composer-max-lines: 4;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  max-height: calc(var(--composer-max-lines) * 1.5em + 22px);
+  flex: 1 1 0%;
+  margin: 0;
+  padding: 11px 4px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  color: var(--oh-text);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* Workspace scroll containers inherit a custom scrollbar-color, which makes
+   * Chromium ignore the ::-webkit-scrollbar styling below. Reset it so the
+   * in-field scrollbar stays visible and follows the composer's own theme. */
+  scrollbar-color: auto;
+  overscroll-behavior: contain;
+  box-shadow: none;
+  caret-color: var(--oh-primary);
+}
+
+[data-assistant-composer] form > textarea.ai-composer-field::placeholder {
+  color: var(--oh-placeholder);
+  opacity: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+[data-assistant-composer] form > textarea.ai-composer-field::-webkit-scrollbar {
+  width: 6px;
+}
+
+[data-assistant-composer] form > textarea.ai-composer-field::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+[data-assistant-composer] form > textarea.ai-composer-field::-webkit-scrollbar-thumb {
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, currentColor 24%, transparent);
+  background-clip: padding-box;
+}
+
+[data-assistant-composer] form > textarea.ai-composer-field::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, currentColor 42%, transparent);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  [data-assistant-composer] form > textarea.ai-composer-field {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, currentColor 30%, transparent) transparent;
+  }
+}
+
 /* ── Workspace composer ───────────────────────────────────────────────── */
 
 .ai-composer-dock {
@@ -952,16 +1022,17 @@
   border-color: var(--ai-accent-bright);
 }
 
-.ai-composer form > input:not([type="file"]) {
-  height: 48px;
-  padding: 0 4px;
+.ai-composer form > textarea.ai-composer-field {
+  min-height: 48px;
+  max-height: calc(var(--composer-max-lines) * 1.4em + 26px);
+  padding: 13px 4px;
   color: var(--ai-ink-strong);
   font-family: var(--font-sans);
   font-size: 15.5px;
   line-height: 1.4;
 }
 
-.ai-composer form > input:not([type="file"])::placeholder {
+.ai-composer form > textarea.ai-composer-field::placeholder {
   color: var(--ai-ink-soft);
   opacity: 1;
 }
@@ -2097,18 +2168,21 @@
 @media (max-width: 520px) {
   [data-assistant-composer] form {
     flex-wrap: wrap;
+    align-items: center;
     column-gap: 6px;
     row-gap: 4px;
     border-radius: 22px;
     padding: 6px 8px 8px;
   }
 
-  [data-assistant-composer] form > input:not([type="file"]) {
+  [data-assistant-composer] form > textarea.ai-composer-field {
+    --composer-max-lines: 3;
     order: -1;
     flex: 0 0 100%;
     width: 100%;
-    height: 40px;
-    padding: 0 8px;
+    min-height: 40px;
+    max-height: calc(var(--composer-max-lines) * 1.35em + 18px);
+    padding: 9px 8px;
     /* 16px prevents iOS Safari from zooming the page when the composer focuses. */
     font-size: 16px;
     line-height: 1.35;

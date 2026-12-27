@@ -109,7 +109,7 @@ export function OverviewPageContent({
   useEffect(() => {
     if (active !== "radial" || transitionState !== "leaving") return;
     const timer = window.setTimeout(() => {
-      const selector = transitionSource === "ai-bar" ? '.ov-ai-bar input[aria-label="Ask Orithos AI"]' : ".ov-ring-center";
+      const selector = transitionSource === "ai-bar" ? '.ov-ai-bar textarea[aria-label="Ask Orithos AI"]' : ".ov-ring-center";
       document.querySelector<HTMLElement>(selector)?.focus();
       finishAssistantTransition();
     }, 180);
@@ -374,7 +374,7 @@ function DashboardAiBar({ onSend, disabled }: { onSend: (question: string, eleme
   if (!hasPermission("ai.assistant")) return null;
   return (
     <div ref={bar} className="ov-ai-bar ov-ai-composer ov-ai-mobile-dock">
-      <AssistantComposer value={input} onChange={setInput} disabled={disabled || available === false} voiceAvailable={voiceAvailable} placeholder={available === false ? "AI chat is off for this store" : "Ask Orithos anything about your store..."} onSend={question => onSend(question, bar.current ?? undefined)} />
+      <AssistantComposer value={input} onChange={setInput} disabled={disabled || available === false} voiceAvailable={voiceAvailable} placeholder={available === false ? "AI chat is off for this store" : "Ask Orithos about your store..."} onSend={question => onSend(question, bar.current ?? undefined)} />
     </div>
   );
 }

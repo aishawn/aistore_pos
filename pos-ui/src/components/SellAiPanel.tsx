@@ -629,7 +629,7 @@ export function SellAiPanel({
   const [assistantPreferences, setAssistantPreferences] = useState<AssistantPreferences>(loadAssistantPreferences);
   const threadLoadRef = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const busyRef = useRef(false);
   const requestControllerRef = useRef<AbortController | null>(null);
   const requestAbortReasonRef = useRef<AssistantAbortReason | null>(null);

@@ -2,8 +2,10 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type RefObject,
@@ -36,6 +38,24 @@ type HoldPress = {
   interrupted: boolean;
 };
 
+/** Grow with wrapped lines up to the CSS max-height; the native scrollbar takes over after that. */
+function resizeComposerField(field: HTMLTextAreaElement | null) {
+  if (!field) return;
+  if (field.value.length === 0) {
+    // A wrapped placeholder can inflate scrollHeight; an empty composer should
+    // always rest at its single-row height instead of growing around the hint.
+    field.style.height = "";
+    field.dataset.overflow = "false";
+    field.scrollTop = 0;
+    return;
+  }
+  field.style.height = "auto";
+  field.style.height = `${field.scrollHeight}px`;
+  const overflowing = field.scrollHeight > field.clientHeight + 1;
+  field.dataset.overflow = overflowing ? "true" : "false";
+  if (!overflowing) field.scrollTop = 0;
+}
+
 /** Shared, editable composer. Attachments are included as text in the chat request. */
 export function AssistantComposer({ value, onChange, onSend, onCancel, cancelable = false, disabled = false, voiceAvailable, inputRef, placeholder = "Ask Orithos AI…", variant = "default" }: {
   value: string;
@@ -45,12 +65,12 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   cancelable?: boolean;
   disabled?: boolean;
   voiceAvailable: boolean | null;
-  inputRef?: RefObject<HTMLInputElement | null>;
+  inputRef?: RefObject<HTMLTextAreaElement | null>;
   placeholder?: string;
   /** "workspace" opts into the dedicated assistant page's paper-and-ink composer. */
   variant?: "default" | "workspace";
 }) {
-  const fallbackRef = useRef<HTMLInputElement>(null);
+  const fallbackRef = useRef<HTMLTextAreaElement>(null);
   const field = inputRef ?? fallbackRef;
   const picker = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -86,6 +106,33 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   }, []);
 
   useEffect(() => () => { session.current++; stop.current?.(); }, []);
+  useLayoutEffect(() => {
+    resizeComposerField(field.current);
+  }, [field, value]);
+  useEffect(() => {
+    const node = field.current;
+    if (!node) return;
+    let active = true;
+    let lastWidth = node.clientWidth;
+    const resizeForWidth = () => {
+      if (!active || node.clientWidth === lastWidth) return;
+      lastWidth = node.clientWidth;
+      resizeComposerField(node);
+    };
+    const observer = new ResizeObserver(resizeForWidth);
+    observer.observe(node);
+    const frame = window.requestAnimationFrame(resizeForWidth);
+    void document.fonts?.ready.then(() => {
+      if (!active) return;
+      lastWidth = -1;
+      resizeForWidth();
+    });
+    return () => {
+      active = false;
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [field]);
   useEffect(() => {
     if (!disabled) return;
     session.current++;
@@ -371,6 +418,20 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
     void voice();
   }
 
+  function handleFieldKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== "Enter") return;
+    if (event.nativeEvent.isComposing) {
+      event.preventDefault();
+      return;
+    }
+    if (event.shiftKey || event.altKey) return;
+    // Keep the return key as a newline on phone/tablet keyboards. Hardware keyboards
+    // keep the familiar Enter-to-send behaviour; Shift+Enter inserts a new line.
+    if (window.matchMedia("(hover: none) and (pointer: coarse)").matches) return;
+    event.preventDefault();
+    void send();
+  }
+
   function handleVoicePointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
     if (event.pointerType !== "touch" || !holdCapable) return;
     if (disabled || !event.isPrimary) return;
@@ -445,7 +506,7 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
   return (
     <div className={`w-full min-w-0${variant === "workspace" ? " ai-composer" : ""}`} data-assistant-composer data-variant={variant}>
       {files.length > 0 && <div className="mb-2 flex flex-wrap gap-2 px-3">{files.map((file, index) => <span key={index} className="flex max-w-full items-center gap-1 rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-xs text-[var(--oh-text)]"><span className="truncate">{file.name}</span><button type="button" disabled={locked} aria-label={`Remove ${file.name}`} onClick={() => setFiles(files.filter((_, i) => i !== index))} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"><X size={14} /></button></span>)}</div>}
-      <form className="flex min-w-0 items-center gap-1 rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-1.5 shadow-[0_16px_40px_rgba(65,87,126,.16)] transition focus-within:border-[var(--oh-primary)]/50 focus-within:shadow-[0_16px_40px_rgba(65,87,126,.16),0_0_0_3px_var(--oh-orange-muted)] sm:gap-2" onSubmit={event => { event.preventDefault(); void send(); }}>
+      <form className="flex min-w-0 items-end gap-1 rounded-[26px] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-1.5 shadow-[0_16px_40px_rgba(65,87,126,.16)] transition focus-within:border-[var(--oh-primary)]/50 focus-within:shadow-[0_16px_40px_rgba(65,87,126,.16),0_0_0_3px_var(--oh-orange-muted)] sm:gap-2" onSubmit={event => { event.preventDefault(); void send(); }}>
         <input ref={picker} type="file" multiple accept=".txt,.csv,.md,.json,.tsv,.log" className="hidden" aria-label="Choose attachments" onChange={event => {
           const selected = [...files, ...Array.from(event.target.files ?? [])];
           event.target.value = "";
@@ -455,7 +516,7 @@ export function AssistantComposer({ value, onChange, onSend, onCancel, cancelabl
           setFiles(selected); setError(null);
         }} />
         <button type="button" aria-label="Attach files" title="Attach text, CSV, Markdown or JSON (20 KB total; message limit 4,000 characters)" disabled={locked || voiceBusyState} onClick={() => picker.current?.click()} className={`${button} text-[var(--oh-muted)] hover:bg-[var(--oh-orange-light)]`}><Paperclip size={18} /></button>
-        <input ref={field} aria-label="Ask Orithos AI" value={value} disabled={locked || voicePhase !== "idle"} onChange={event => onChange(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault(); }} placeholder={voicePlaceholder} className="h-11 min-w-0 flex-1 bg-transparent text-[14px] text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)]" />
+        <textarea ref={field} rows={1} aria-label="Ask Orithos AI" value={value} disabled={locked || voicePhase !== "idle"} onChange={event => onChange(event.target.value)} onKeyDown={handleFieldKeyDown} placeholder={voicePlaceholder} className="ai-composer-field min-w-0 flex-1 resize-none bg-transparent text-[14px] text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)]" />
         <button
           type="button"
           aria-label={voiceAriaLabel}

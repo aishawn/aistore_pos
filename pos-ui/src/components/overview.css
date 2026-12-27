@@ -838,7 +838,6 @@
   .ov-radial-side { margin-top: 0; padding-top: 20px; gap: 16px; }
   .ov-pulse-panel, .ov-insights-panel { border-radius: 20px; }
   .ov-ai-bar { align-items: stretch; flex-wrap: wrap; border-radius: 24px; padding: 10px 12px; }
-  .ov-ai-bar input { order: 1; flex-basis: calc(100% - 70px); }
   .ov-ai-suggestions { order: 3; width: 100%; overflow-x: auto; padding-top: 2px; }
   .ov-ai-suggestions button { flex: 0 0 auto; }
   .ov-ai-send { order: 1; margin-left: auto; }
@@ -1125,8 +1124,8 @@
   }
 }
 .ov-ai-bar-spark { flex: 0 0 auto; color: var(--brand-orange); }
-.ov-ai-bar input { min-width: 0; flex: 1; height: 44px; border: 0; outline: 0; background: transparent; color: var(--ov-ink); font-size: 14px; }
-.ov-ai-bar input::placeholder { color: #6b7485; opacity: 1; }
+.ov-ai-bar [data-assistant-composer] textarea.ai-composer-field { color: var(--ov-ink); }
+.ov-ai-bar [data-assistant-composer] textarea.ai-composer-field::placeholder { color: #6b7485; opacity: 1; }
 .ov-ai-suggestions { display: flex; align-items: center; gap: 6px; }
 .ov-ai-suggestions button { display: inline-flex; align-items: center; gap: 5px; min-height: 38px; padding: 0 10px; color: #536078; background: #f4f6fa; border: 1px solid #e3e8f0; border-radius: 20px; font-size: 12px; white-space: nowrap; }
 .ov-ai-suggestions button:hover { background: #fff; border-color: #cfd9e8; }
@@ -1842,11 +1841,11 @@
   border-color: var(--brand-dashboard-control-border) !important;
   box-shadow: inset 0 1px rgba(229, 238, 250, 0.1), 0 2px 8px rgba(0, 0, 0, 0.18) !important;
 }
-.dark .ov-ai-composer [data-assistant-composer] input {
+.dark .ov-ai-composer [data-assistant-composer] textarea {
   color: var(--brand-ink-strong) !important;
   caret-color: var(--brand-orange);
 }
-.dark .ov-ai-composer [data-assistant-composer] input::placeholder {
+.dark .ov-ai-composer [data-assistant-composer] textarea::placeholder {
   color: var(--brand-dashboard-placeholder) !important;
   opacity: 1;
 }
@@ -2117,7 +2116,6 @@
 .ov-ai-composer > [data-assistant-composer] { flex: 1; min-width: 0; }
 .ov-ai-composer .ov-ai-suggestions { flex-shrink: 0; justify-content: flex-end; flex-wrap: wrap; padding: 0 6px 8px; }
 .ov-ai-composer .ov-ai-suggestions button:disabled { cursor: not-allowed; opacity: .5; }
-.ov-ai-composer input { order: 0; flex-basis: auto; }
 @media (max-width: 1100px) {
   .ov-ai-bar.ov-ai-composer { flex-direction: column; align-items: stretch; }
   .ov-ai-composer .ov-ai-suggestions { padding-bottom: 2px; }
