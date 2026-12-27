@@ -1418,51 +1418,6 @@ def sync_status(store: str | None = None, db: Session = Depends(get_db)) -> dict
     return {"data": [{"id": j.id, "store": j.store_key, "type": j.job_type, "status": j.status, "phase": j.phase, "attempts": j.attempts, "from": j.from_date, "to": j.to_date, "cursor": j.cursor_date, "heartbeat_at": j.heartbeat_at, "error": j.error, "created_at": j.created_at, "started_at": j.started_at, "finished_at": j.finished_at, "payload": j.payload} for j in jobs]}
 
 
-def record_sync_progress(
-    db: Session,
-    job_id: int,
-    stage: str,
-    item_count: int,
-    total: int | None = None,
-) -> None:
-    """Save stage progress for the connection page without a schema change.
-
-    ``phase`` remains the compact legacy/logging marker.  The structured copy
-    in ``payload.progress`` can also carry a total when Shopfront's cursor API
-    does not expose one up front (inventory uses the fetched catalogue size).
-    """
-    job = db.get(SyncJob, job_id)
-    if job is None or job.status == "cancelled":
-        return
-    now = datetime.now(timezone.utc)
-    processed = max(0, int(item_count))
-    payload = dict(job.payload or {})
-    previous = payload.get("progress")
-    previous = previous if isinstance(previous, dict) else {}
-    same_stage = previous.get("stage") == stage
-    stage_started_at = previous.get("stage_started_at") if same_stage else None
-    if not isinstance(stage_started_at, str) or not stage_started_at:
-        stage_started_at = now.isoformat()
-    total_count = max(0, int(total)) if total is not None else None
-    if total_count is None and same_stage and isinstance(previous.get("total"), int):
-        total_count = previous["total"]
-    progress = {
-        "stage": stage,
-        "processed": processed,
-        "stage_started_at": stage_started_at,
-        "updated_at": now.isoformat(),
-    }
-    if total_count is not None and total_count > 0:
-        progress["total"] = total_count
-    payload["progress"] = progress
-    # JSON columns do not detect in-place mutation; assign a new object so
-    # SQLAlchemy persists the structured progress with the heartbeat.
-    job.payload = payload
-    job.phase = f"{stage}:fetched:{processed}"
-    job.heartbeat_at = now
-    db.commit()
-
-
 @app.get("/shopfront-audit")
 def shopfront_audit(store: str = "skr", db: Session = Depends(get_db)) -> dict:
     require_store(store, db)
@@ -2586,10 +2541,15 @@ async def _sync_history_chunk(
                     finally:
                         heartbeat_db.close()
 
-        async def report_progress(field: str, item_count: int, total: int | None = None) -> None:
+        async def report_progress(field: str, item_count: int) -> None:
             if job_id is None:
                 return
-            record_sync_progress(db, job_id, field, item_count, total)
+            job = db.get(SyncJob, job_id)
+            if job is None or job.status == "cancelled":
+                return
+            job.phase = f"{field}:fetched:{item_count}"
+            job.heartbeat_at = datetime.now(timezone.utc)
+            db.commit()
 
         # Keep the run open until the POS/Odoo mirror has acknowledged every
         # batch. A source-only completion must never advance the history cursor
