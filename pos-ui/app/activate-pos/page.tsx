@@ -5,6 +5,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
 import { api, apiFailureMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useRequestedReturnPath } from "@/lib/use-auth-return-path";
 
 type ActivationPreflight = {
   canExecute: boolean;
@@ -42,6 +43,11 @@ type MigrationGuidance = {
 
 export default function ActivatePosPage() {
   const { user, ready } = useAuth();
+  const requestedReturnPath = useRequestedReturnPath();
+  const returnTo = requestedReturnPath ?? "/dashboard";
+  const storeModeHref = requestedReturnPath
+    ? `/settings/store-mode?next=${encodeURIComponent(requestedReturnPath)}`
+    : "/settings/store-mode";
   const [activation, setActivation] = useState<Activation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -137,7 +143,7 @@ export default function ActivatePosPage() {
             handled by Orithos POS; switching back resumes it immediately on the same ledger.
           </p>
           {user?.isAdmin ? (
-            <Link href="/settings/store-mode" className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline">
+            <Link href={storeModeHref} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline">
               Go to Store mode
               <ArrowRight size={16} aria-hidden="true" />
             </Link>
@@ -176,7 +182,8 @@ export default function ActivatePosPage() {
     setError(null);
     try {
       await api.post<Activation>(`/api/pos-activation/${activation.id}/execute`);
-      window.location.assign("/dashboard");
+      // Continue to the page that sent the user here after the mode changed.
+      window.location.assign(returnTo);
     } catch (err) {
       setError(apiFailureMessage(err, "The switch did not complete. Your store is still AI-only.", "Session expired"));
     } finally {

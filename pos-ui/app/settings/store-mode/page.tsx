@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowRight, CheckCircle2, Info, Sparkles } from "lucide-react";
 import { api, apiFailureMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { useRequestedReturnPath } from "@/lib/use-auth-return-path";
 
 type UndoStatus = { available: boolean; reason?: string | null };
 type WorkspaceState = {
@@ -20,6 +21,10 @@ const SECONDARY_ACTION =
 
 export default function WorkspaceSettingsPage() {
   const { user, ready } = useAuth();
+  const requestedReturnPath = useRequestedReturnPath();
+  const activatePosHref = requestedReturnPath
+    ? `/activate-pos?next=${encodeURIComponent(requestedReturnPath)}`
+    : "/activate-pos";
   const [undoStatus, setUndoStatus] = useState<UndoStatus | null>(null);
   const [undoError, setUndoError] = useState<string | null>(null);
   const [undoLoading, setUndoLoading] = useState(false);
@@ -77,7 +82,13 @@ export default function WorkspaceSettingsPage() {
     setPreviewError(null);
     try {
       await api.post("/api/workspace/ai-only-preview", { enabled });
-      window.location.reload();
+      if (enabled) {
+        window.location.reload();
+      } else {
+        // Returning to POS mode makes the page that sent the user here usable
+        // again. Without an explicit destination, reload Store mode as before.
+        window.location.assign(requestedReturnPath ?? "/settings/store-mode");
+      }
     } catch (err) {
       setPreviewError(apiFailureMessage(
         err,
@@ -171,7 +182,7 @@ export default function WorkspaceSettingsPage() {
                     before the first Orithos sale.
                   </p>
                   {isAdmin ? (
-                    <Link href="/activate-pos" className={`${PRIMARY_ACTION} mt-3`}>
+                    <Link href={activatePosHref} className={`${PRIMARY_ACTION} mt-3`}>
                       Review switch to Orithos POS
                       <ArrowRight size={16} aria-hidden="true" />
                     </Link>
@@ -222,7 +233,7 @@ export default function WorkspaceSettingsPage() {
                         opening snapshot. Undo returns this outlet to AI-only and makes the existing POS the authority
                         again.
                       </p>
-                      <Link href="/activate-pos" className={`${SECONDARY_ACTION} mt-3`}>
+                      <Link href={activatePosHref} className={`${SECONDARY_ACTION} mt-3`}>
                         Review undo before your first sale
                         <ArrowRight size={16} aria-hidden="true" />
                       </Link>

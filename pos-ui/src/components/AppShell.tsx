@@ -19,6 +19,8 @@ import { StoreDateTimeProvider } from "@/lib/store-date-time-context";
 import { FrontendUpdateNotice } from "@/components/FrontendUpdateNotice";
 import { SampleDataBanner } from "@/components/SampleDataBanner";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { AiOnlyRouteGate } from "@/components/AiOnlyRouteGate";
+import { isAiOnlyPathAllowed } from "@/lib/workspace-route-policy";
 import {
   controlPlaneLandingPath,
   isControlPlaneHost,
@@ -50,12 +52,6 @@ function isCustomerDisplayPath(pathname: string): boolean {
 const SIDEBAR_OPEN_KEY = "orithos-sidebar-open";
 const ODOO_REGISTER_PATHS = new Set(["/", "/register", "/sell"]);
 const subscribeToHost = () => () => {};
-
-/** Client-side mirror of the AI-only navigation boundary. The API remains the authority. */
-function isAiOnlyPathAllowed(pathname: string): boolean {
-  const allowed = ["/ai", "/assistant", "/connections", "/activate-pos", "/settings/account", "/settings/store-mode", "/settings/workspace", "/stock/replenishment", "/stock/price-suggestions"];
-  return allowed.some((path) => pathname === path || pathname.startsWith(`${path}/`));
-}
 
 /** Orithos application shell — persistent sidebar + white header + content area. */
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -142,10 +138,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         return;
       }
       router.replace(storeLandingPath(next, user));
-      return;
-    }
-    if (user?.workspaceMode === "AI_ONLY" && !chromeless && !isAiOnlyPathAllowed(pathname)) {
-      router.replace("/ai");
       return;
     }
   }, [ready, user, chromeless, pathname, router, onControlPlaneHost, recoverSession, sessionRecovering]);
@@ -235,8 +227,13 @@ function AppShellChrome({
 }) {
   const { openCloseRegister } = useCloseRegisterUi();
   const { openSalesHistory } = useSalesHistoryUi();
-  const hideStoreChrome = isOverviewPath(pathname) || isAssistantPath(pathname) || isCustomerDisplayPath(pathname);
   const aiOnly = workspaceMode === "AI_ONLY";
+  // Explain the boundary in place instead of redirecting. Every entry point
+  // (assistant links, deep links, bookmarks) then keeps its context, and the
+  // same policy hides non-AI destinations from the AI-only sidebar.
+  const aiOnlyBlocked = aiOnly && !isAiOnlyPathAllowed(pathname);
+  const hideStoreChrome = !aiOnlyBlocked
+    && (isOverviewPath(pathname) || isAssistantPath(pathname) || isCustomerDisplayPath(pathname));
 
   const userMenu = (
     <UserMenu
@@ -269,12 +266,15 @@ function AppShellChrome({
       id="main-content"
       tabIndex={-1}
       className={`relative min-h-0 flex-1 outline-none ${
-        !isOverviewPath(pathname) && !isAssistantPath(pathname) && !isCustomerDisplayPath(pathname)
+        aiOnlyBlocked
+          || (!isOverviewPath(pathname) && !isAssistantPath(pathname) && !isCustomerDisplayPath(pathname))
           ? "oh-workspace-main"
           : ""
       }`}
     >
-      {ODOO_REGISTER_PATHS.has(pathname) ? children : <SellScreenProvider>{children}</SellScreenProvider>}
+      {aiOnlyBlocked ? (
+        <AiOnlyRouteGate pathname={pathname} />
+      ) : ODOO_REGISTER_PATHS.has(pathname) ? children : <SellScreenProvider>{children}</SellScreenProvider>}
     </main>
   );
 

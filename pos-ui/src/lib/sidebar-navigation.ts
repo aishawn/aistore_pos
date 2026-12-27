@@ -8,6 +8,8 @@
  * - Legacy `/…/odoo` paths are redirects only; do not revive Classic MySQL pages.
  */
 
+import { isAiOnlyPathAllowed } from "./workspace-route-policy.ts";
+
 export interface SidebarItem {
   label: string;
   href: string;
@@ -301,6 +303,23 @@ function allowed(
   return options?.hasPermission?.(permission) === true;
 }
 
+/** Keep AI-only navigation inside the same read-only route boundary as AppShell. */
+function onlyAiOnlyRoutes(entries: (SidebarItem | SidebarGroup)[]): (SidebarItem | SidebarGroup)[] {
+  return entries.flatMap<SidebarItem | SidebarGroup>((entry) => {
+    if ("items" in entry) {
+      const items = entry.items.flatMap((item): (SidebarGroupItem | SidebarSubGroup)[] => {
+        if (isSidebarSubGroup(item)) {
+          const children = item.items.filter((child) => isAiOnlyPathAllowed(child.href));
+          return children.length ? [{ ...item, items: children }] : [];
+        }
+        return isAiOnlyPathAllowed(item.href) ? [item] : [];
+      });
+      return items.length ? [{ ...entry, items }] : [];
+    }
+    return isAiOnlyPathAllowed(entry.href) ? [entry] : [];
+  });
+}
+
 /**
  * Primary store navigation. Pass `isAdmin` so admin-only ops links (e.g. AI
  * query health) stay out of cashier sidebars.
@@ -326,5 +345,6 @@ export function getSidebarNavigation(options?: SidebarNavOptions): (SidebarItem 
     if (!allowed(options, entry.permission)) return [];
     return [entry];
   });
-  return showClassic && options?.workspaceMode !== "AI_ONLY" ? [...main, ...SIDEBAR_CLASSIC_DEBUG] : main;
+  const allowedMain = options?.workspaceMode === "AI_ONLY" ? onlyAiOnlyRoutes(main) : main;
+  return showClassic && options?.workspaceMode !== "AI_ONLY" ? [...allowedMain, ...SIDEBAR_CLASSIC_DEBUG] : allowedMain;
 }

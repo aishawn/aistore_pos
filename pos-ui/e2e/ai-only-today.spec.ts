@@ -65,6 +65,19 @@ const readiness = {
   inventory: { stockRows: 1200, imported: true },
 };
 
+const REPORT = {
+  id: 7001,
+  intent: "report_sales",
+  question: "Which products sell best?",
+  title: "Top products",
+  table: {
+    columns: ["Product", "Units"],
+    rows: [{ Product: "Pale Ale", Units: 42 }],
+  },
+  slots: { from: "2026-12-01", to: TODAY },
+  createdAt: "2026-12-23T18:10:00Z",
+};
+
 async function useAiOnlySession(page: Page, { transcriptionAvailable = false }: { transcriptionAvailable?: boolean } = {}) {
   await page.addInitScript(() => {
     localStorage.setItem("sf_user", JSON.stringify({
@@ -136,6 +149,10 @@ async function useAiOnlySession(page: Page, { transcriptionAvailable = false }: 
       await route.fulfill({ status: 200, json: { code: 0, data } });
       return;
     }
+    if (url.pathname === "/api/ai/reports/7001") {
+      await route.fulfill({ status: 200, json: { code: 0, data: REPORT } });
+      return;
+    }
     if (url.pathname === "/api/ai/manager/daily-brief") {
       await route.fulfill({ status: 200, json: { code: 0, data: DAILY_BRIEF } });
       return;
@@ -192,4 +209,40 @@ test("AI-only assistant exposes voice input and the daily-brief entry", async ({
   await expect(page.getByRole("textbox", { name: /Ask Orithos AI/i })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Voice input$/ })).toBeEnabled();
   await expect(page.getByRole("button", { name: /^Daily store brief\. 2 items to review/ })).toBeVisible();
+});
+
+test("AI-only opens a read-only report at its own URL instead of redirecting to Today", async ({ page }) => {
+  await useAiOnlySession(page);
+  await page.goto("/reports/ai/7001?from=assistant");
+
+  await expect(page.getByText("Which products sell best?", { exact: true })).toBeVisible();
+  await expect(page.getByText("Report Type", { exact: true })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Pale Ale", exact: true })).toBeVisible();
+  await expect(page.locator("tbody").getByRole("cell", { name: "42", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/reports\/ai\/7001\?from=assistant$/);
+});
+
+test("AI-only keeps a POS page URL and offers an explicit path to store mode", async ({ page }) => {
+  await useAiOnlySession(page);
+  await page.goto("/products?q=pale");
+
+  await expect(page.getByRole("heading", { name: "This page needs Orithos POS" })).toBeVisible();
+  await expect(page.getByText(/Nothing has been changed\./)).toBeVisible();
+  await expect(page).toHaveURL(/\/products\?q=pale$/);
+  await expect(page.getByRole("link", { name: "Back to AI Today" })).toHaveAttribute("href", "/ai");
+
+  const gateStoreModeLink = page.getByRole("link", { name: "Review store mode" });
+  await expect(gateStoreModeLink).toHaveAttribute(
+    "href",
+    "/settings/store-mode?next=%2Fproducts%3Fq%3Dpale",
+  );
+  await gateStoreModeLink.click();
+
+  await expect(page).toHaveURL(/\/settings\/store-mode\?next=%2Fproducts%3Fq%3Dpale$/);
+  const activateLink = page.getByRole("link", { name: "Review switch to Orithos POS" });
+  await expect(activateLink).toHaveAttribute("href", "/activate-pos?next=%2Fproducts%3Fq%3Dpale");
+  await activateLink.click();
+
+  await expect(page).toHaveURL(/\/activate-pos\?next=%2Fproducts%3Fq%3Dpale$/);
+  await expect(page.getByRole("heading", { name: "Use Orithos for checkout" })).toBeVisible();
 });
