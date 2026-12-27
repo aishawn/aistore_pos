@@ -103,8 +103,8 @@ export function pendingSyncScope(
 }
 
 /**
- * Only inventory sends a trustworthy total. Sales and catalogue reads show
- * their observed counts and elapsed time, never an invented percentage or ETA.
+ * Show a real percentage only when the crawler has supplied both the completed
+ * count and a source-derived total. Before that, keep the bar indeterminate.
  * ETA is a rough remaining-time estimate from the average rate of this stage.
  */
 export function syncProgressDisplay(
@@ -141,26 +141,49 @@ export function syncProgressDisplay(
     detail = total !== null
       ? `${NUMBER.format(Math.min(processed, total))} of ${NUMBER.format(total)} stock records checked`
       : `${NUMBER.format(processed)} stock records checked`;
-    if (total !== null && total > 0) {
-      percent = processed >= total ? 99 : Math.max(0, Math.min(99, Math.floor((processed / total) * 100)));
-      if (processed > 0 && processed < total && elapsedSeconds !== null && elapsedSeconds >= 3) {
-        etaText = estimate(Math.ceil(((total - processed) * elapsedSeconds) / processed));
-      }
-    }
   } else if (stage === "sales") {
-    detail = processed !== null && processed > 0 ? `${NUMBER.format(processed)} sales fetched so far` : null;
+    detail = processed !== null
+      ? total !== null
+        ? `${NUMBER.format(Math.min(processed, total))} of ${NUMBER.format(total)} sales fetched`
+        : processed > 0 ? `${NUMBER.format(processed)} sales fetched so far` : null
+      : null;
   } else if (stage === "sales_processing") {
-    detail = processed !== null && processed > 0 ? `${NUMBER.format(processed)} unique sales ready to process` : null;
+    detail = processed !== null
+      ? total !== null
+        ? `${NUMBER.format(Math.min(processed, total))} of ${NUMBER.format(total)} sales prepared`
+        : processed > 0 ? `${NUMBER.format(processed)} unique sales ready to process` : null
+      : null;
   } else if (stage === "products" || stage === "catalog") {
-    detail = processed !== null && processed > 0 ? `${NUMBER.format(processed)} products fetched so far` : null;
+    detail = processed !== null
+      ? total !== null
+        ? `${NUMBER.format(Math.min(processed, total))} of ${NUMBER.format(total)} products fetched`
+        : processed > 0 ? `${NUMBER.format(processed)} products fetched so far` : null
+      : null;
   } else if (stage === "catalog_details") {
-    detail = processed !== null && processed > 0 ? `${NUMBER.format(processed)} products found; completing details` : null;
+    detail = processed !== null
+      ? total !== null
+        ? `${NUMBER.format(Math.min(processed, total))} of ${NUMBER.format(total)} product details checked`
+        : processed > 0 ? `${NUMBER.format(processed)} products found; completing details` : null
+      : null;
   } else if (stage === "pos_import") {
     detail = "Shopfront read complete. Records are being saved and promoted in Orithos.";
   } else if (stage === "queued") {
     detail = "A sync worker will pick up this job next.";
   } else if (stage === "failed") {
     detail = "Check the last error below before trying again.";
+  }
+
+  if (
+    processed !== null
+    && total !== null
+    && total > 0
+    && (stage === "inventory" || stage === "sales" || stage === "sales_processing"
+      || stage === "catalog" || stage === "products" || stage === "catalog_details")
+  ) {
+    percent = processed >= total ? 99 : Math.max(0, Math.min(99, Math.floor((processed / total) * 100)));
+    if (processed > 0 && processed < total && elapsedSeconds !== null && elapsedSeconds >= 3) {
+      etaText = estimate(Math.ceil(((total - processed) * elapsedSeconds) / processed));
+    }
   }
 
   return {

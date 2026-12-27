@@ -31,6 +31,38 @@ test("sales and catalogue progress never invent a percentage or ETA", () => {
   assert.equal(catalog.detail, "320 products fetched so far");
 });
 
+test("source totals add real bars and estimates to sales and catalogue stages", () => {
+  const sales = syncProgressDisplay({
+    stage: "sales",
+    processed: 120,
+    total: 480,
+    stageStartedAt: "2026-12-27T09:00:00Z",
+  }, Date.parse("2026-12-27T09:00:30Z"));
+  assert.equal(sales.percent, 25);
+  assert.equal(sales.detail, "120 of 480 sales fetched");
+  assert.match(sales.etaText ?? "", /2 min remaining/);
+
+  const catalog = syncProgressDisplay({
+    stage: "catalog",
+    processed: 320,
+    total: 600,
+    stageStartedAt: "2026-12-27T09:00:00Z",
+  }, Date.parse("2026-12-27T09:00:30Z"));
+  assert.equal(catalog.percent, 53);
+  assert.equal(catalog.detail, "320 of 600 products fetched");
+  assert.match(catalog.etaText ?? "", /30 seconds remaining/);
+
+  const details = syncProgressDisplay({
+    stage: "catalog_details",
+    processed: 100,
+    total: 1000,
+    stageStartedAt: "2026-12-27T09:00:00Z",
+  }, Date.parse("2026-12-27T09:01:00Z"));
+  assert.equal(details.percent, 10);
+  assert.equal(details.detail, "100 of 1,000 product details checked");
+  assert.match(details.etaText ?? "", /9 min remaining/);
+});
+
 test("a stock total with no elapsed sample does not claim an estimate", () => {
   const view = syncProgressDisplay({ stage: "inventory", processed: 100, total: 1000 });
   assert.equal(view.percent, 10);

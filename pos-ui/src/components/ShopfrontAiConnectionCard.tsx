@@ -270,7 +270,7 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
                 ) : null}
                 {progress.percent !== null && progress.etaText ? (
                   <p className="mt-1 text-[11px] leading-5 text-[var(--oh-muted)]">
-                    Estimated from the average speed of this stock stage; it adjusts as the sync continues.
+                    Estimated from the average speed of the current stage; it adjusts as the sync continues.
                   </p>
                 ) : null}
               </div>
