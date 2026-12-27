@@ -1,5 +1,9 @@
 # 门店助手、语音与历史：验证与效果
 
+## 2026-12-27 AI-only 只读报表与原地 gate
+
+实现来源 `1fb9a517177faefa35b62f478819f666fa58fa63`；Demo 公共只读 `/api/public/version` 返回前后端相同 SHA（frontend builtAt `2026-12-27T12:23:53.475Z`，backend builtAt `2026-12-27T12:23:52Z`）。在 `pos-ui` 执行 `npm run typecheck` 退出 0；`node src/lib/workspace-route-policy.test.ts` 3/3 PASS；定向执行两条新增 Playwright 用例 2/2 PASS（本地拦截 API fixture：`/reports/ai/7001?from=assistant` 保留 URL 并渲染只读表格，`/products?q=pale` 保留 URL、显示说明并沿 store-mode → activate-pos 保留 `next`）。运行完整 `e2e/ai-only-today.spec.ts` 时为 3 通过 1 失败：其他未提交的自动发送实验清空输入，使旧 “AI-only Today leads...” 用例的 prefill 断言失败，该失败不计为通过，也不属于已提交改动。未执行已认证线上 UI 验收、真实 store-mode 切换或业务写入；fixture 只证明 UI 路由与展示。详见[本次验证记录](../../../../test-sessions/2026-12-27-ai-only-report-navigation.md)。
+
 ## 2026-11-20 侍酒推荐推断档案提示
 
 侍酒推断提示代码提交 `25b2d726`；随后 Demo 与 SKR 前后端均运行 `ae39da3d60aba024b5ab8e2c161b9f1709eed1d3`。新增可重复的 `recommendation-inference-provenance` UAT 检查后，两店只读推荐验收各 8/8 通过；每店返回 3 张卡片，响应均有布尔型 `inferred`，本轮样本均为 `true`。Microsoft Edge 浏览器流程在两店均显示 3 个 `Estimated profile` 标记，进入商品详情后显示估算档案与搭配提示。没有模型调用或 POS 业务写入。该轮只验证字段及告知展示，不代表推断品鉴资料准确；准确性仍需标注样本和侍酒师/店员评分。详见[本轮记录](../../../../test-sessions/2026-11-20-sommelier-inference-profile-uat.md)。

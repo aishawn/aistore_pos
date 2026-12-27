@@ -1,6 +1,14 @@
 # 门店助手、语音与历史：设计与实现
 
-更新日期：2026-11-13；代码基线见[基线](../../../baseline.md)。负责人待指定。
+更新日期：2026-12-27；代码基线见[基线](../../../baseline.md)。负责人待指定。
+
+## AI-only 导航与只读报表（2026-12-27）
+
+AI-only 的边界是“只读”，不是“只能看侧边栏列出的页面”。客户端在 [workspace-route-policy.ts](../../../../../pos-ui/src/lib/workspace-route-policy.ts) 维护单一白名单：既有 AI Today、助手、库存/定价建议、连接和设置入口之外，放行 `/reports/ai` 及其只读 AI 报表详情。`/reports/sales`、商品、收银、采购等其他 POS 工作区仍被拦截；API 写保护和权限仍是最终权威，前端白名单只决定导航和显示。
+
+`AppShell` 不再把不在白名单的 AI-only 页面静默重定向到 `/ai`；它在原 URL 上用 [AiOnlyRouteGate.tsx](../../../../../pos-ui/src/components/AiOnlyRouteGate.tsx) 说明该页面需要 Orithos POS、尚未更改任何内容。管理员看到 Review store mode 入口，非管理员看到联系管理员的提示。侧边栏使用同一策略过滤，避免展示点击后才被拦截的入口。完整只读 AI 报表（含助手 “View full report” 链接）可直接打开，URL 和查询参数保留。
+
+需要切换模式时，gate 把当前 pathname+search 作为经 `normalizeAuthReturnPath` 校验的同源 `next` 带到 store-mode；store-mode 与 activate-pos 逐步保留该值。activate-pos 只在用户明确执行切换且成功后返回该路径，没有 next 时仍回 `/dashboard`。从 AI-only preview 切回 POS 模式时也回到该路径，未提供时仍重载 store-mode。不会因为点一个链接而自动切换模式；取消或撤销不会使用 POS 返回路径。`normalizeAuthReturnPath` 继续拒绝外站、协议相对和认证页地址。
 
 ## 业务与数据流
 
