@@ -140,6 +140,18 @@ class AssistantQuestionDecomposerTest {
     }
 
     @Test
+    void splitsBuyerHeadcountAfterTheSameTurnWinnerAndOnlyAcceptsReadOnlyCountFollowUps() {
+        var plan = AssistantQuestionDecomposer.plan("昨天卖的最好的商品是？又多少人买了这个商品？");
+
+        assertEquals(List.of("昨天卖的最好的商品是", "多少人买了这个商品"), plan.questions());
+        assertTrue(PosAssistantGraphService.supportsDecomposedBuyerHeadcountFollowUp(plan));
+
+        var contactFollowUp = AssistantQuestionDecomposer.plan(
+                "昨天卖的最好的商品是？又有哪些客户买了这个商品，给我他们的电话？");
+        assertFalse(PosAssistantGraphService.supportsDecomposedBuyerHeadcountFollowUp(contactFollowUp));
+    }
+
+    @Test
     void caresAboutMinimumNeededQuestionsMoreThanRawMetricCount() {
         var plan = AssistantQuestionDecomposer.plan("昨天销量、营业额和客单价分别是多少？");
 

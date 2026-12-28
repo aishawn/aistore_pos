@@ -1,5 +1,6 @@
 package com.orithos.modules.ai;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -18,6 +19,23 @@ public final class WorkflowRouteRouter {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern REPLENISHMENT_NATURAL = Pattern.compile(
             "top up(?: (?:stock|inventory))?|what needs a reorder|帮我看(?:看)?哪些要补货",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * Advice wording such as 「给我一些采购的建议」。 The generic replenishment
+     * pattern only has the contiguous 「采购建议」, so keep advice requests with
+     * possessive/qualifying words inside the same deterministic workflow.
+     */
+    private static final Pattern REPLENISHMENT_ADVICE = Pattern.compile(
+            "(?:采购|进货|订货|备货|补货)(?:方面|方向|策略|上)?的?(?:该|应该|要)?(?:有|给)?"
+                    + "(?:什么|哪些|一些|一点|几点|几条|一个|一份)?(?:建议|意见|推荐|方案)"
+                    + "|(?:该|应该)?怎么(?:样)?(?:去)?(?:备货|进货|补货|订货)(?![单记录历史报表])"
+                    + "|\\b(?:purchas(?:e|ing)|procurement|buying|ordering|replenishment|restock(?:ing)?)\\s+"
+                    + "(?:advice|recommendations?|suggestions?|plans?)\\b"
+                    + "|\\badvice\\s+(?:on|about|for)\\s+"
+                    + "(?:purchas(?:e|ing)|procurement|buying|ordering|replenishment|restock(?:ing)?)\\b"
+                    + "|\\bhow\\s+(?:should|do|can|would)\\s+(?:we|i)\\s+"
+                    + "(?:restock|replenish|reorder|order|buy|purchase)\\b"
+                    + "|\\bhow\\s+to\\s+(?:restock|replenish|reorder)\\b",
             Pattern.CASE_INSENSITIVE);
     /**
      * Natural "what should we buy?" wording that does not already contain the
@@ -153,11 +171,45 @@ public final class WorkflowRouteRouter {
             Pattern.CASE_INSENSITIVE);
     private static final Pattern WORKFLOW_REPORT_CONTEXT = Pattern.compile(
             "(?:how much|how many|what (?:was|were)) .*"
-                    + "(?:purchase|purchases|reorder(?:ing)?|replenishment|restock(?:ing)?|pricing|price)"
-                    + "|(?:purchase|purchases|reorder(?:ing)?|replenishment|restock(?:ing)?|pricing|price) .*"
+                    + "(?:purchas(?:e|es|ing)?|reorder(?:ing)?|replenishment|restock(?:ing)?|pricing|price)"
+                    + "|(?:purchas(?:e|es|ing)?|reorder(?:ing)?|replenishment|restock(?:ing)?|pricing|price) .*"
                     + "(?:report|history|cost|spend|spent|paid|last|past|previous|yesterday|week|month)"
                     + "|(?:上个月|本月|上周|昨天).*?(?:采购|补货|定价|价格).*?(?:多少|花了|成本|报告|历史|建议|推荐)"
                     + "|(?:定价|价格).*?(?:建议|推荐).*?(?:上个月|本月|上周|昨天)",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * A request for purchasing advice explicitly grounded in revenue is still
+     * advice, not a request for a purchase-cost or revenue-history report. Keep
+     * the report guard for those historical questions; only this unambiguous
+     * advice framing bypasses the generic "period + purchase + advice" block.
+     */
+    private static final Pattern REVENUE_GROUNDED_ADVICE = Pattern.compile(
+            "(?:根据|基于|按照|结合|参考|参照|依据|按).{0,24}?"
+                    + "(?:营业额|营收|销售收入|销售金额|流水|进账).{0,24}?"
+                    + "(?:采购|进货|订货|备货|补货).{0,16}?(?:建议|意见|推荐|方案)"
+                    + "|(?:采购|进货|订货|备货|补货).{0,12}?(?:建议|意见|推荐|方案).{0,12}?"
+                    + "(?:根据|基于|按照|结合|参考|参照|依据|按).{0,24}?"
+                    + "(?:营业额|营收|销售收入|销售金额|流水|进账)"
+                    + "|\\b(?:based\\s+on|given|using|according\\s+to|from)\\b.{0,48}?"
+                    + "\\b(?:revenue|turnover|takings|sales\\s+(?:revenue|income))\\b.{0,48}?"
+                    + "\\b(?:purchas(?:e|ing)|procurement|buying|ordering|replenishment|restock(?:ing)?)\\b.{0,32}?"
+                    + "\\b(?:advice|recommendations?|suggestions?|plan)\\b"
+                    + "|\\b(?:purchas(?:e|ing)|procurement|buying|ordering|replenishment|restock(?:ing)?)\\s+"
+                    + "(?:advice|recommendations?|suggestions?|plan)\\b.{0,32}?"
+                    + "\\b(?:based\\s+on|given|using|according\\s+to|from)\\b.{0,48}?"
+                    + "\\b(?:revenue|turnover|takings|sales\\s+(?:revenue|income))\\b",
+            Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    /**
+     * The revenue-advice exemption only covers an advice request, not a second
+     * request for the purchase or revenue history behind it. Inspect only the
+     * tail after the advice phrase so words such as "营业额" in the grounding
+     * clause never count as another report request.
+     */
+    private static final Pattern REPORT_REQUEST_AFTER_ADVICE = Pattern.compile(
+            "\\b(?:history|records?|details?|breakdown|reports?|costs?|spending|profit|margins?|orders?|invoices?|"
+                    + "how\\s+much|how\\s+many|what\\s+(?:was|were)|list|show|display|compare|trend)\\b"
+                    + "|(?:历史|记录|明细|详情|报表|报告|成本|支出|花费|利润|毛利|订单|发票|"
+                    + "多少|哪些|列出|显示|查看|对比|趋势|每天|每日|逐日)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern READ_ONLY_ACTION = Pattern.compile(
             "\\b(?:create|add|edit|update|delete|remove|merge|import|upload|receive|return|transfer|adjust|confirm|approve|save|start|begin|submit|send|publish)\\b|"
@@ -325,7 +377,8 @@ public final class WorkflowRouteRouter {
         }
         if (looksLikeReplenishment(normalized)
                 && !READ_ONLY_ACTION.matcher(normalized).find()
-                && !WORKFLOW_REPORT_CONTEXT.matcher(normalized).find()) {
+                && (!WORKFLOW_REPORT_CONTEXT.matcher(normalized).find()
+                || isRevenueGroundedAdviceOnly(normalized))) {
             return new Override("navigate", replenishmentRoute(normalized));
         }
         if ((PRICING.matcher(normalized).find() || PRICING_NATURAL.matcher(normalized).find())
@@ -397,7 +450,26 @@ public final class WorkflowRouteRouter {
     private static boolean looksLikeReplenishment(String normalized) {
         return REPLENISHMENT.matcher(normalized).find()
                 || REPLENISHMENT_NATURAL.matcher(normalized).find()
-                || REPLENISHMENT_QUESTION.matcher(normalized).find();
+                || REPLENISHMENT_QUESTION.matcher(normalized).find()
+                || REPLENISHMENT_ADVICE.matcher(normalized).find();
+    }
+
+    private static boolean isRevenueGroundedAdviceOnly(String normalized) {
+        Matcher advice = REVENUE_GROUNDED_ADVICE.matcher(normalized);
+        return advice.find() && !REPORT_REQUEST_AFTER_ADVICE.matcher(normalized.substring(advice.end())).find();
+    }
+
+    /**
+     * Public semantic check for the grounded-question planner. It is true only
+     * for an advice-only request explicitly grounded in revenue; history/cost
+     * questions and mixed report requests remain outside this exception.
+     */
+    public static boolean isRevenueGroundedReplenishmentAdvice(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String normalized = AssistantFastPathRouter.normalize(question);
+        return looksLikeReplenishment(normalized) && isRevenueGroundedAdviceOnly(normalized);
     }
 
     /**

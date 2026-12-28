@@ -5,6 +5,7 @@ import com.alibaba.cloud.ai.graph.NodeOutput;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.state.StateSnapshot;
 import com.orithos.config.CorrelationIdContext;
+import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.context.StoreContextPack;
 import com.orithos.modules.ai.context.StoreContextPackAssembler;
@@ -96,13 +97,32 @@ public class PosAssistantGraphService {
         String history = conversationMemory.formatHistory(effectiveThreadId);
         StoreContextPack pack = contextPackAssembler.assemble(
                 tenant, effectiveThreadId, FollowUpSupport.normalizeSurface(surface));
+        // 「根据这几天的营业额，给我采购建议」 contains two supported directions
+        // but no exact period. Ask once about the result the user wants; do not
+        // split it into two unrelated clarification bubbles.
+        if (AssistantGroundedQuestionPlanner.needsRevenueAdviceClarification(question)) {
+            return askSingle(question.trim(), question, effectiveThreadId, tenant, history, pack, true,
+                    responseLanguage, responseLength);
+        }
         // A same-turn pronoun can refer to rows the previous clause would compute. Do not
         // split it into an independent store-wide report; let the deterministic classifier
         // ask for the concrete category/product instead.
-        AssistantQuestionDecomposer.Plan plan = ReportAdhocRouter.hasTrailingRevenueQualifier(question)
-                || ReportAdhocRouter.needsReferenceClarification(question)
-                ? new AssistantQuestionDecomposer.Plan(List.of(question.trim()), false)
-                : AssistantQuestionDecomposer.plan(question);
+        AssistantQuestionDecomposer.Plan single = new AssistantQuestionDecomposer.Plan(
+                List.of(question == null ? "" : question.trim()), false);
+        AssistantQuestionDecomposer.Plan plan;
+        AssistantQuestionDecomposer.Plan groundedPlan =
+                AssistantGroundedQuestionPlanner.plan(question, pack);
+        if (groundedPlan != null) {
+            plan = groundedPlan;
+        } else if (ReportAdhocRouter.hasTrailingRevenueQualifier(question)) {
+            plan = single;
+        } else {
+            plan = AssistantQuestionDecomposer.plan(question);
+            if (ReportAdhocRouter.needsReferenceClarification(question)
+                    && !supportsDecomposedBuyerHeadcountFollowUp(plan)) {
+                plan = single;
+            }
+        }
         if (!plan.compound()) {
             String singleQuestion = plan.questions().isEmpty() ? question : plan.questions().getFirst();
             return askSingle(singleQuestion, question, effectiveThreadId, tenant, history, pack, true,
@@ -110,6 +130,30 @@ public class PosAssistantGraphService {
         }
         return askCompound(question, plan, effectiveThreadId, tenant, history, pack,
                 responseLanguage, responseLength);
+    }
+
+    /**
+     * "昨天卖得最好的商品是什么，又有多少人买了这个商品" has a safe same-turn reading:
+     * the first clause names the product, and the second asks only for its buyer count.
+     * A category-ranking or other anaphor does not name a concrete object and must keep the
+     * existing clarification path. Customer analytics/contact scopes are never split here.
+     */
+    static boolean supportsDecomposedBuyerHeadcountFollowUp(AssistantQuestionDecomposer.Plan plan) {
+        if (plan == null || plan.questions().size() < 2) {
+            return false;
+        }
+        String first = plan.questions().getFirst();
+        if (ReportAdhocRouter.needsReferenceClarification(first)
+                || CustomerQuestionScope.classify(first) != null) {
+            return false;
+        }
+        for (int i = 1; i < plan.questions().size(); i++) {
+            if (CustomerQuestionScope.classify(plan.questions().get(i))
+                    != CustomerQuestionScope.Kind.BUYER_HEADCOUNT) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private AssistantResult answerAttentionCard(String question, String threadId, TenantContext tenant,
@@ -289,22 +333,26 @@ public class PosAssistantGraphService {
         List<AssistantResult> results = new ArrayList<>();
         List<String> writeRequests = new ArrayList<>();
         AssistantResult lastSuccessful = null;
+        AssistantResult continuityAnchor = null;
         RuntimeException firstFailure = null;
         boolean anyLlmFallback = false;
         for (int i = 0; i < plan.questions().size(); i++) {
             String clause = plan.questions().get(i);
             String effectiveQuestion = clause;
             StoreContextPack partPack = pack;
-            if (lastSuccessful != null) {
+            if (continuityAnchor != null) {
                 effectiveQuestion = AssistantQuestionDecomposer.inheritPeriod(
-                        clause, lastSuccessful.reportPeriodFrom(), lastSuccessful.reportPeriodTo());
-                partPack = pack.withContinuity(lastSuccessful.intent(), lastSuccessful.slots());
+                        clause, continuityAnchor.reportPeriodFrom(), continuityAnchor.reportPeriodTo());
+                partPack = pack.withContinuity(continuityAnchor.intent(), continuityAnchor.slots());
             }
             try {
                 AssistantResult result = askSingle(effectiveQuestion, clause, effectiveThreadId, tenant,
                         history, partPack, false, responseLanguage, responseLength);
                 results.add(result);
                 lastSuccessful = result;
+                if (result.intent().equals(result.continuityIntent())) {
+                    continuityAnchor = result;
+                }
                 anyLlmFallback |= result.llmFallback();
                 for (String request : result.writeRequests()) {
                     if (!writeRequests.contains(request)) {
@@ -330,9 +378,10 @@ public class PosAssistantGraphService {
 
         boolean chinese = isChinese(originalQuestion);
         String composedAnswer = combineAnswers(parts, plan.truncated(), chinese);
-        conversationMemory.append(effectiveThreadId, originalQuestion, lastSuccessful.intent(),
-                composedAnswer, lastSuccessful.slots());
-        conversationMemory.saveLastSlots(effectiveThreadId, lastSuccessful.intent(), lastSuccessful.slots());
+        AssistantResult contextResult = continuityAnchor != null ? continuityAnchor : lastSuccessful;
+        conversationMemory.append(effectiveThreadId, originalQuestion, contextResult.intent(),
+                composedAnswer, contextResult.slots());
+        conversationMemory.saveLastSlots(effectiveThreadId, contextResult.intent(), contextResult.slots());
 
         return new AssistantResult(
                 effectiveThreadId,
@@ -340,7 +389,7 @@ public class PosAssistantGraphService {
                 chinese ? "已分别回答 " + plan.questions().size() + " 个问题"
                         : "Answered " + plan.questions().size() + " questions separately",
                 composedAnswer,
-                lastSuccessful.slots(),
+                contextResult.slots(),
                 null,
                 null,
                 null,
@@ -349,7 +398,7 @@ public class PosAssistantGraphService {
                 "compound_questions",
                 "compound",
                 anyLlmFallback,
-                lastSuccessful.dataAsOf(),
+                contextResult.dataAsOf(),
                 commonValue(parts, AssistantAnswerPart::dataSource),
                 commonValue(parts, AssistantAnswerPart::storeScope),
                 commonValue(parts, AssistantAnswerPart::reportPeriodFrom),
@@ -357,7 +406,7 @@ public class PosAssistantGraphService {
                 commonValue(parts, AssistantAnswerPart::reportTimeZone),
                 combinedDataStatus(parts),
                 List.copyOf(parts),
-                lastSuccessful.intent()
+                contextResult.intent()
         );
     }
 

@@ -1,5 +1,6 @@
 package com.orithos.modules.ai;
 
+import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.report.ReportPeriodResolver;
 
@@ -151,7 +152,8 @@ public final class AssistantQuestionDecomposer {
     private static final Pattern LEADING_CONNECTOR = Pattern.compile(
             "(?is)^(?:另外(?:再)?|此外|同时|还有一个(?:问题)?|还有(?!多少|几)|以及|"
                     + "顺便(?:问一下|问下|问一句|问问|问|看一下|看下|看看|帮我查一下|帮我查下|查一下|查下)?|"
-                    + "然后(?:再)?|接着|再者|再问(?:一下|下)?|再帮我(?:看看|查一下|查下|查查)|"
+                    + "然后(?:再)?|接着|再者|再问(?:一下|下)?|又(?:问(?:一下|下)?|想知道|想问)?|"
+                    + "再帮我(?:看看|查一下|查下|查查)|"
                     + "再告诉我|顺便告诉我|另一个问题|第二(?:个)?问题(?:是)?|对了(?:还有)?|"
                     + "and\\s+also\\b|also\\b|furthermore\\b|moreover\\b|additionally\\b|besides\\b|on\\s+top\\s+of\\s+that\\b|"
                     + "plus\\b|and\\s+then\\b|and\\b|what\\s+about\\b|how\\s+about\\b|while\\s+you(?:'re|\\s+are)\\s+at\\s+it\\b|by\\s+the\\s+way\\b|btw\\b)"
@@ -490,7 +492,9 @@ public final class AssistantQuestionDecomposer {
     private static final Pattern CN_QUESTION_CONNECTOR = Pattern.compile(
             "(?is)(?:[，,;；、]\\s*)?(?:"
                     + "另外(?:再)?|此外|同时|顺便(?:问一下|问下|问一句|问问|问|看一下|看下|看看|帮我查一下|帮我查下|查一下|查下)?|"
-                    + "然后(?:再)?|接着|再者|再问(?:一下|下)?|再帮我(?:看看|查一下|查下|查查)|再告诉我|"
+                    + "然后(?:再)?|接着|再者|再问(?:一下|下)?|"
+                    + "又(?:问(?:一下|下)?|想知道|想问)?(?=(?:有|多少|几|谁|什么|哪|怎么|如何|是否|可以|能|会|要|还))|"
+                    + "再帮我(?:看看|查一下|查下|查查)|再告诉我|"
                     + "还有一个(?:问题)?|另一个问题|第二(?:个)?问题(?:是)?|对了(?:还有)?|"
                     + "还有(?!多少|几)(?=哪|谁|什|怎|多|有|能|是|卖|昨|今|前|库|现|营|销|毛|客|平|订|交|件|上|这|本|大|一共|总)"
                     + ")(?:[，,：:\\s]+|(?=[\\u3400-\\u9fff]))");
@@ -712,7 +716,8 @@ public final class AssistantQuestionDecomposer {
         if (clause == null || clause.isBlank()) {
             return false;
         }
-        return isContextualFollowUp(clause) || ANALYTICAL_CUE.matcher(clause).find();
+        return isContextualFollowUp(clause) || ANALYTICAL_CUE.matcher(clause).find()
+                || CustomerQuestionScope.classify(clause) == CustomerQuestionScope.Kind.BUYER_HEADCOUNT;
     }
 
     private static boolean looksInterrogative(String clause) {

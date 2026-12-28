@@ -369,6 +369,33 @@ class WorkflowRouteRouterTest {
         }
     }
 
+    @Test
+    void revenueGroundedPurchasingAdviceRoutesToReplenishmentWithoutOpeningHistoryReports() {
+        assertRoute("根据最近一周的营业额情况，给我一些采购的建议", "/stock/replenishment");
+        assertRoute("根据上周的营业额情况，给我一些采购的建议", "/stock/replenishment");
+        assertRoute("参考上周营业额给我点补货方面的建议", "/stock/replenishment");
+        assertRoute("帮我看看该怎么备货", "/stock/replenishment");
+        assertRoute("进货有什么建议", "/stock/replenishment");
+        assertRoute("How should we restock?", "/stock/replenishment");
+        assertRoute("Give me purchasing advice based on last week's revenue", "/stock/replenishment");
+        assertRoute("Based on last week's revenue, give me some replenishment suggestions", "/stock/replenishment");
+
+        for (String question : new String[]{
+                "上周采购建议带来了多少营业额",
+                "上个月采购建议带来的销售额是多少",
+                "How much revenue did last week's purchasing advice bring?",
+                "上周采购记录是什么",
+                "How much did we spend on purchases last month?",
+                "What did we spend on replenishment last week?",
+                "根据上周营业额给我采购建议，并显示上周采购记录",
+                "根据上周营业额给我采购建议，同时列出采购成本",
+                "怎么查看上周的采购订单历史",
+                "Give me purchasing advice based on last week's revenue and show last week's purchase history"
+        }) {
+            assertNull(WorkflowRouteRouter.maybeOverride(question), question);
+        }
+    }
+
     private static void assertRoute(String question, String route) {
         WorkflowRouteRouter.Override override = WorkflowRouteRouter.maybeOverride(question);
         assertEquals("navigate", override.intent());

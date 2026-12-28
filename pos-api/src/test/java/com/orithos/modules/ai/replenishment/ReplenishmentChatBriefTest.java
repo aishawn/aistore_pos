@@ -380,4 +380,29 @@ class ReplenishmentChatBriefTest {
         assertFalse(chinese.contains("按近期销售速度与 21 天覆盖目标估算"));
         assertFalse(chinese.contains("已按你的要求排除负库存商品"));
     }
+
+    @Test
+    void revenueGroundedAdviceDisclosesTheActualDriversOfReplenishmentQuantities() {
+        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+                21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
+                        3d, 3d, null, 6d))));
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        String chinese = brief.brief("根据最近一周的营业额情况，给我一些采购的建议", tenant);
+        assertTrue(chinese.contains("不是用营业额直接推算的"));
+        assertTrue(chinese.contains("近期销售速度、当前库存和覆盖目标"));
+        assertTrue(chinese.contains("VB Cans"));
+
+        String english = brief.brief("Give me purchasing advice based on last week's revenue", tenant);
+        assertTrue(english.contains("not calculated from revenue"));
+        assertTrue(english.contains("recent sales pace, current stock and the cover target"));
+        assertTrue(english.contains("VB Cans"));
+
+        String ordinary = brief.brief("What should I restock?", tenant);
+        assertFalse(ordinary.contains("not calculated from revenue"));
+        String ordinaryChinese = brief.brief("哪些商品需要补货？", tenant);
+        assertFalse(ordinaryChinese.contains("不是用营业额直接推算的"));
+    }
 }

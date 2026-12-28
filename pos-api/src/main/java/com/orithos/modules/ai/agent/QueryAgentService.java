@@ -324,7 +324,11 @@ public class QueryAgentService {
         }
         return chinese
                 ? "这个分析目前不在受支持的只读报表能力中，我不会改用其他指标或排行榜来代替。可以继续查销售额、销量、平均客单价、商品排行、库存或滞销。"
-                : "That analysis is not in the supported read-only report capabilities, and I will not substitute another metric or ranking. I can still answer sales, units, average ticket, product rankings, stock or dead-stock questions.";
+                        + "如果你想看采购建议，可以问“根据最近一周的营业额给我一些采购建议”，我会打开补货建议并说明数量是怎么估算的。"
+                : "That analysis is not in the supported read-only report capabilities, and I will not substitute another metric or ranking. "
+                        + "I can still answer sales, units, average ticket, product rankings, stock or dead-stock questions. "
+                        + "For purchasing guidance, ask “Give me purchasing advice based on last week's revenue”; "
+                        + "I'll open replenishment suggestions and explain how the quantities are estimated.";
     }
 
     private static String normalizeMissing(String missing) {

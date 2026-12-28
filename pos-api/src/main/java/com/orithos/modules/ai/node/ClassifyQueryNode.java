@@ -6,6 +6,7 @@ import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.action.NodeAction;
 import com.orithos.modules.ai.AiProperties;
 import com.orithos.modules.ai.AssistantFastPathRouter;
+import com.orithos.modules.ai.AssistantGroundedQuestionPlanner;
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.AssistantTenantContext;
 import com.orithos.modules.ai.WorkflowRouteRouter;
@@ -645,6 +646,18 @@ public class ClassifyQueryNode implements NodeAction {
             return shortcutResult(earlyProfitIntent,
                     isChinese(question) ? "正在查询商品毛利排名。" : "Checking the product gross-profit ranking.",
                     Map.of(), "", "", "", "");
+        }
+
+        String revenueAdviceClarification =
+                AssistantGroundedQuestionPlanner.revenueAdviceClarification(question);
+        if (revenueAdviceClarification != null) {
+            log.info("Ambiguous revenue-grounded advice clarified once before workflow routing");
+            Map<String, Object> clarified = shortcutResult("qa", revenueAdviceClarification,
+                    Map.of(), "", "", "", "");
+            clarified.put("fast_path_id", "revenue_advice_clarification");
+            clarified.put("route_source", "deterministic");
+            clarified.put("llm_fallback", false);
+            return clarified;
         }
 
         // Explicit workflow requests are deterministic navigation intents. Resolve
@@ -1579,14 +1592,25 @@ public class ClassifyQueryNode implements NodeAction {
                                     String.format(Locale.ROOT, "%,d", stats.completedSales()), pct);
         }
         String focus = lastSlots == null ? null : lastSlots.get("focus_product_name");
+        String units = lastSlots == null ? null : lastSlots.get("focus_product_units");
+        String displayUnits = units != null && units.matches("\\d[\\d,]*(?:\\.0+)?")
+                ? units.replaceFirst("\\.0+$", "") : null;
+        String confirmedZh = focus == null || focus.isBlank() ? ""
+                : "上一项已确认的商品是「" + focus + "」"
+                        + (displayUnits == null ? "。" : "，销量为 " + displayUnits + " 件。");
+        String confirmedEn = focus == null || focus.isBlank() ? ""
+                : "The previous answer identified \"" + focus + "\""
+                        + (displayUnits == null ? ". " : " with " + displayUnits + " units sold. ");
         String message;
         if (kind == CustomerQuestionScope.Kind.BUYER_HEADCOUNT) {
             message = chinese
                     ? "无法可靠统计“有多少人购买”。" + coverage
+                            + confirmedZh
                             + "销售账本只能给出销量件数和交易笔数，它们都不等于去重后的顾客人数；"
                             + (focus == null || focus.isBlank() ? "" : "我也不会把「" + focus + "」的销量当作人数。")
                             + " 如需继续核对该商品，可以改问“这个商品昨天卖了多少件？”"
                     : "I cannot reliably count how many people bought something. " + coverage
+                            + " " + confirmedEn
                             + " Units sold and transaction counts are not unique customer counts."
                             + (focus == null || focus.isBlank() ? "" : " I will not present units of \"" + focus + "\" as people.")
                             + " You can ask how many units of this product were sold instead.";

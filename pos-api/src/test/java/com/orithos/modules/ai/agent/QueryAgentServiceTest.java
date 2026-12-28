@@ -82,6 +82,8 @@ class QueryAgentServiceTest {
         assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, unsupported.status());
         assertEquals("CAPABILITY_NOT_REGISTERED", unsupported.reasonCode());
         assertTrue(unsupported.message().contains("不会改用其他指标"));
+        assertTrue(unsupported.message().contains("采购建议"));
+        assertTrue(unsupported.message().contains("怎么估算"));
         assertTrue(unsupported.slots().isEmpty());
 
         when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong()))

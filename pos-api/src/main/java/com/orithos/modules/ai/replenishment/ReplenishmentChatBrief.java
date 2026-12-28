@@ -35,6 +35,7 @@ public class ReplenishmentChatBrief {
     public String brief(String question, TenantContext tenant) {
         long startedAt = System.nanoTime();
         boolean chinese = isChinese(question);
+        String revenueNote = asksAboutRevenue(question) ? " " + revenueDisclosure(chinese) : "";
         boolean alcoholOnly = isAlcoholScoped(question);
         int coverageDays = asksForNextWeek(question) ? 7 : 21;
         if (tenant == null) {
@@ -56,7 +57,7 @@ public class ReplenishmentChatBrief {
                 return chinese
                         ? "所选期间没有可验证的销售历史，未生成补货数量。请先同步销售数据或打开补货页面核查。" + sourceNote
                         : "No verifiable sales history is available for this period, so no replenishment quantities were generated. "
-                                + "Sync sales data or open replenishment to review." + sourceNote;
+                                + "Sync sales data or open replenishment to review." + sourceNote + revenueNote;
             }
             if ("DATA_INCOMPLETE".equalsIgnoreCase(plan.dataQualityStatus())
                     && (plan.top() == null || plan.top().isEmpty())) {
@@ -64,17 +65,17 @@ public class ReplenishmentChatBrief {
                 String gaps = String.join(", ", plan.dataGaps().stream().limit(3).toList());
                 return chinese
                         ? "补货建议数据不完整，暂不生成数量：" + gaps + "。" + sourceNote
-                                + "已转人工审核；" + incompleteDataGuidance(plan, true)
+                                + "已转人工审核；" + incompleteDataGuidance(plan, true) + revenueNote
                         : "Replenishment data is incomplete, so no quantities were generated: "
                                 + gaps + ". " + sourceNote
-                                + " Manual review is required. " + incompleteDataGuidance(plan, false);
+                                + " Manual review is required. " + incompleteDataGuidance(plan, false) + revenueNote;
             }
             if (plan.itemsNeedingOrder() <= 0 || plan.top() == null || plan.top().isEmpty()) {
                 logOutcome("success_empty", dataGapCount, startedAt);
                 return chinese
                         ? "当前库存可覆盖未来 " + plan.coverageDays() + " 天，暂时没有补货数量建议。" + sourceNote + "打开补货页面查看。"
                         : "No restock quantities are suggested right now — forecast stock covers the " + plan.coverageDays() + "-day target window. "
-                                + sourceNote + " Tap below to open replenishment.";
+                                + sourceNote + " Tap below to open replenishment." + revenueNote;
             }
             StringBuilder sb = new StringBuilder();
             if (chinese) {
@@ -84,6 +85,9 @@ public class ReplenishmentChatBrief {
                 sb.append("Top restock suggestions (").append(plan.coverageDays()).append("d cover): ")
                         .append(plan.itemsNeedingOrder()).append(" item")
                         .append(plan.itemsNeedingOrder() == 1 ? "" : "s").append(" need order.\n");
+            }
+            if (!revenueNote.isEmpty()) {
+                sb.append(revenueNote.trim()).append('\n');
             }
             if (asksToExcludeNegativeStock(question)) {
                 sb.append(chinese
@@ -255,6 +259,17 @@ public class ReplenishmentChatBrief {
 
     static boolean asksForNextWeek(String text) {
         return text != null && text.matches("(?is).*(下周|未来一周|接下来一周|未来7天|未来 7 天|next week|coming week|next 7 days|next seven days).*");
+    }
+
+    static boolean asksAboutRevenue(String text) {
+        return text != null && text.matches("(?is).*(营业额|营收|销售收入|销售金额|流水|进账|\\brevenue\\b|\\bturnover\\b|\\btakings\\b|\\bsales\\s+(?:revenue|income)\\b).*");
+    }
+
+    private static String revenueDisclosure(boolean chinese) {
+        return chinese
+                ? "补货数量按近期销售速度、当前库存和覆盖目标估算，不是用营业额直接推算的；营业额本身不足以决定进货量。"
+                : "Replenishment quantities are estimated from the recent sales pace, current stock and the cover target; "
+                        + "they are not calculated from revenue. Revenue alone is not enough to decide how much to order.";
     }
 
     /** True when the user asks which goods are short, not only "what should we order". */
