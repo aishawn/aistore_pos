@@ -151,7 +151,7 @@ export function Sidebar({
       </div>
 
       {giftCapability.error && <button type="button" disabled={giftCapability.loading} onClick={giftCapability.refresh} className="mx-3 min-h-11 rounded border border-white/20 px-2 text-xs text-white">Gift cards: retry availability</button>}
-      <nav className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
+      <nav className="oh-sidebar-nav-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-4">
         <ul className="flex flex-col gap-1">
           {navigation.map((entry) =>
             isGroup(entry) ? (

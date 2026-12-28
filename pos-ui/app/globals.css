@@ -568,6 +568,18 @@ html::-webkit-scrollbar-track {
   background: transparent;
 }
 
+/* Sidebar navigation stays scrollable with wheel/touch/keyboard, but its scrollbar is hidden (UI-001). */
+.oh-sidebar-nav-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.oh-sidebar-nav-scroll::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   html.theme-transition,
   html.theme-transition body,
