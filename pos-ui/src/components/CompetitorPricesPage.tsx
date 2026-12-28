@@ -1,9 +1,12 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
@@ -11,8 +14,10 @@ import {
   ExternalLink,
   Info,
   LoaderCircle,
+  MoreHorizontal,
   RefreshCw,
   Search,
+  Settings2,
   ShieldCheck,
   Store,
   X,
@@ -32,9 +37,11 @@ import {
 } from "@/lib/competitor-prices";
 import {
   GAP_FLAG_PCT,
+  COMPETITOR_SOURCE_BLOCKER_LABEL,
   competitorSourceBlocker,
   countShadowEligible,
   gapSeverity,
+  isBlockingSource,
   matchesOverviewFilters,
   overviewCsv,
   quoteAgeDays,
@@ -123,6 +130,90 @@ function freshnessLabel(iso: string | null, now: number): string {
   return age === 0 ? "captured today" : `captured ${age}d ago`;
 }
 
+type SortKey = "product" | "sales" | "market";
+
+/**
+ * Header clicks cycle each column between its natural direction and the reverse.
+ * The old sort dropdown is gone (UI-022); mobile gets its own compact button row.
+ */
+function nextSort(current: OverviewSortId, key: SortKey): OverviewSortId {
+  if (key === "product") return current === "name" ? "nameDesc" : "name";
+  if (key === "sales") return current === "sales" ? "salesAsc" : "sales";
+  return current === "gap" ? "gapAsc" : "gap";
+}
+
+function sortDirection(current: OverviewSortId, key: SortKey): "ascending" | "descending" | "none" {
+  if (key === "product") return current === "name" ? "ascending" : current === "nameDesc" ? "descending" : "none";
+  if (key === "sales") return current === "sales" ? "descending" : current === "salesAsc" ? "ascending" : "none";
+  return current === "gap" ? "descending" : current === "gapAsc" ? "ascending" : "none";
+}
+
+function SortHeader({
+  label,
+  direction,
+  onClick,
+  title,
+  align = "left",
+}: {
+  label: string;
+  direction: "ascending" | "descending" | "none";
+  onClick: () => void;
+  title: string;
+  align?: "left" | "right";
+}) {
+  const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowUpDown;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      className={cn(
+        "flex min-h-11 w-full items-center gap-1 text-[11px] font-semibold uppercase tracking-wide transition-colors hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]",
+        align === "right" ? "justify-end px-2" : "justify-start px-3",
+        direction === "none" ? "text-[var(--oh-muted)]" : "text-[var(--oh-text)]",
+      )}
+    >
+      <span>{label}</span>
+      <Icon
+        size={12}
+        aria-hidden="true"
+        className={cn("shrink-0", direction === "none" ? "opacity-60" : "text-[var(--oh-primary)]")}
+      />
+    </button>
+  );
+}
+
+function ApprovalBar({
+  count,
+  approving,
+  onClear,
+  onApprove,
+  className,
+}: {
+  count: number;
+  approving: boolean;
+  onClear: () => void;
+  onApprove: () => void;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-wrap items-center justify-between gap-3 border-t border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3", className)}>
+      <p className="text-sm text-[var(--oh-text-secondary)]">
+        <span className="font-semibold tabular-nums text-[var(--oh-text)]">{count}</span> pending quote{count === 1 ? "" : "s"} selected for approval
+      </p>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={onClear} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]">
+          Clear
+        </button>
+        <button type="button" onClick={onApprove} disabled={approving} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
+          {approving ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <ShieldCheck size={15} aria-hidden="true" />}
+          Approve {count}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function reviewPill(status: CompetitorPriceQuote["reviewStatus"]) {
   if (status === "VERIFIED") {
     return <span className="inline-flex rounded-full bg-[var(--oh-tile-green-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-green-text)]">Verified</span>;
@@ -135,7 +226,7 @@ function reviewPill(status: CompetitorPriceQuote["reviewStatus"]) {
 
 function referencePill(status: string, action: string) {
   if (status === "REVIEW_PURCHASE") {
-    return <span className="inline-flex rounded-full bg-[var(--oh-tile-red-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-red-text)]">Review purchase</span>;
+    return <span className="inline-flex rounded-full bg-[var(--oh-tile-orange-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-orange-text)]">Review purchase</span>;
   }
   if (status === "STALE") {
     return <span className="inline-flex rounded-full bg-[var(--oh-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-text-secondary)]">Stale</span>;
@@ -147,19 +238,19 @@ function referencePill(status: string, action: string) {
     return <span className="inline-flex rounded-full bg-[var(--oh-tile-blue-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-blue-text)]">Promotion locked</span>;
   }
   if (action === "RAISE") {
-    return <span className="inline-flex rounded-full bg-[var(--oh-tile-blue-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-blue-text)]">Raise</span>;
+    return <span className="inline-flex rounded-full bg-[var(--oh-tile-green-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-green-text)]">Raise</span>;
   }
   if (action === "LOWER") {
     return <span className="inline-flex rounded-full bg-[var(--oh-tile-orange-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-orange-text)]">Lower</span>;
   }
-  return <span className="inline-flex rounded-full bg-[var(--oh-tile-green-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-green-text)]">Hold</span>;
+  return <span className="inline-flex rounded-full bg-[var(--oh-surface-muted)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-text-secondary)]">Hold</span>;
 }
 
 const GAP_TONE: Record<GapSeverity, string> = {
-  risk: "bg-[var(--oh-tile-red-bg)] text-[var(--oh-tile-red-text)]",
-  watch: "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]",
+  risk: "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]",
+  watch: "bg-[var(--oh-surface-muted)] text-[var(--oh-tile-orange-text)]",
   level: "bg-[var(--oh-surface-muted)] text-[var(--oh-text-secondary)]",
-  opportunity: "bg-[var(--oh-tile-blue-bg)] text-[var(--oh-tile-blue-text)]",
+  opportunity: "bg-[var(--oh-tile-green-bg)] text-[var(--oh-tile-green-text)]",
 };
 
 function gapChip(gapPct: number | null) {
@@ -187,8 +278,9 @@ function observedLabel(iso: string, timezone: string, now: number): string {
 }
 
 /**
- * One competitor price. Freshness and review state live in the column header now, so
- * the cell carries only the two numbers a buyer reads: pack price and unit price.
+ * One competitor price. The cell carries only the two numbers a buyer reads: pack
+ * price and unit price. Freshness, review state and capture region live in the
+ * tooltip so the header stays one clean label (UX-03).
  */
 function SourceCell({ price, timezone, now }: { price?: CompetitorSourcePrice; timezone: string; now: number }) {
   if (!price) {
@@ -212,175 +304,268 @@ function SourceCell({ price, timezone, now }: { price?: CompetitorSourcePrice; t
   );
 }
 
-function ItemDetail({
+function ItemDrawer({
   item,
   timezone,
   now,
   isAdmin,
   selected,
+  approving,
+  selectedCount,
   onToggleQuote,
+  onClearSelection,
+  onApproveSelected,
+  onClose,
 }: {
   item: CompetitorPriceItem;
   timezone: string;
   now: number;
   isAdmin: boolean;
   selected: Set<number>;
+  approving: boolean;
+  selectedCount: number;
   onToggleQuote: (id: number) => void;
+  onClearSelection: () => void;
+  onApproveSelected: () => void;
+  onClose: () => void;
 }) {
   const reference = referenceTierFor(item);
+  const dialogRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const titleId = `competitor-item-title-${item.productId}`;
+
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const focusable = [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [tabindex]")]
+        .filter((element) => element.tabIndex >= 0 && !element.hasAttribute("disabled"));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [onClose]);
+
   return (
-    <div className="grid gap-4 border-t border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-4 xl:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Captured quotes</h3>
-          <p className="text-xs text-[var(--oh-muted)]">
-            Pack prices include GST as published by the retailer. Comparisons use your {item.comparison.ourQuantity > 1 ? `${item.comparison.ourQuantity}-unit case` : "single-unit"} tier.
-          </p>
-        </div>
-        <div className="mt-2 overflow-x-auto">
-          <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-            <thead>
-              <tr className="text-[11px] uppercase tracking-wide text-[var(--oh-muted)]">
-                {isAdmin && <th className="w-9 px-2 py-2"><span className="sr-only">Select</span></th>}
-                <th className="px-2 py-2">Source</th>
-                <th className="px-2 py-2">Matched product</th>
-                <th className="px-2 py-2 text-right">Pack</th>
-                <th className="px-2 py-2 text-right">Pack price</th>
-                <th className="px-2 py-2 text-right">Per unit</th>
-                <th className="px-2 py-2 text-right">Per litre</th>
-                <th className="px-2 py-2">Type</th>
-                <th className="px-2 py-2"><span className="sr-only">Evidence</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {item.quotes.map((quote) => (
-                <tr key={quote.id} className="border-t border-[var(--oh-border)]">
-                  {isAdmin && (
-                    <td className="px-2 py-2">
-                      {quote.reviewStatus === "PENDING_REVIEW" ? (
-                        <input
-                          type="checkbox"
-                          checked={selected.has(quote.id)}
-                          onChange={() => onToggleQuote(quote.id)}
-                          aria-label={`Select ${quote.sourceName} quote for approval`}
-                          className="size-4 rounded border-[var(--oh-border-strong)] text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-                        />
-                      ) : null}
-                    </td>
-                  )}
-                  <td className="px-2 py-2">
-                    <span className="block font-medium text-[var(--oh-text)]">{quote.sourceName}</span>
-                    <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--oh-muted)]">
-                      {reviewPill(quote.reviewStatus)}
-                      <span>{observedLabel(quote.observedAt, timezone, now)}</span>
-                      {shadowEligibility(item, quote).eligible && (
-                        <span
-                          className="inline-flex rounded-full bg-[var(--oh-tile-blue-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-blue-text)]"
-                          title="Shadow rule: confidence ≥95%, standard price, same case pack"
-                        >
-                          Auto-eligible
-                        </span>
-                      )}
-                    </span>
-                  </td>
-                  <td className="max-w-[220px] px-2 py-2">
-                    <span className="block truncate text-[var(--oh-text-secondary)]" title={quote.competitorProductName}>
-                      {quote.competitorProductName}
-                    </span>
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-[var(--oh-text-secondary)]">
-                    {quote.packSize} × {quote.volumeMl ?? "?"}mL
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums text-[var(--oh-text)]">{moneyExact.format(quote.observedPrice)}</td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-[var(--oh-text)]">{moneyExact.format(quote.observedPrice / quote.packSize)}</td>
-                  <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-[var(--oh-text-secondary)]">
-                    {quote.perLitre == null ? "—" : `${moneyExact.format(quote.perLitre)}/L`}
-                  </td>
-                  <td className="whitespace-nowrap px-2 py-2 text-xs text-[var(--oh-text-secondary)]">{quote.priceType.toLowerCase()}</td>
-                  <td className="px-2 py-2">
-                    <a
-                      href={quote.sourceUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={`Open the ${quote.sourceName} price for ${item.name}`}
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--oh-primary)] hover:underline"
-                    >
-                      Open <ExternalLink size={12} aria-hidden="true" />
-                    </a>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {item.quotes.length === 0 && (
-          <p className="mt-2 text-sm text-[var(--oh-muted)]">No quote was matched to this product in the window.</p>
-        )}
-      </div>
-
-      <aside className="flex min-w-0 flex-col gap-3">
-        <section className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3">
-          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Your tiers</h3>
-          <dl className="mt-2 flex flex-col gap-1.5 text-sm">
-            {item.tiers.map((tier) => (
-              <div key={tier.quantity} className="flex items-baseline justify-between gap-2">
-                <dt className="text-[var(--oh-text-secondary)]">
-                  {tier.quantity <= 1.01 ? "Single" : `${tier.quantity} pack`}
-                </dt>
-                <dd className="tabular-nums text-[var(--oh-text)]">
-                  {moneyExact.format(tier.unitPrice)}/u
-                  {tier.quantity > 1.01 && (
-                    <span className="ml-1 text-xs text-[var(--oh-muted)]">({moneyExact.format(tier.packPrice)} pack)</span>
-                  )}
-                </dd>
-              </div>
-            ))}
-            {item.tiers.length === 0 && <p className="text-sm text-[var(--oh-muted)]">No shelf price on file.</p>}
-          </dl>
-        </section>
-
-        <section className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-semibold text-[var(--oh-text)]">Verified market reference</h3>
-            {referencePill(reference?.status ?? "NO_DATA", reference?.action ?? "HOLD")}
-          </div>
-          {reference && reference.status !== "NO_DATA" ? (
-            <dl className="mt-2 flex flex-col gap-1.5 text-sm">
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-[var(--oh-text-secondary)]">Reference per unit</dt>
-                <dd className="tabular-nums text-[var(--oh-text)]">{moneyExact.format(reference.referenceUnitPrice)}</dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-[var(--oh-text-secondary)]">Reference per litre</dt>
-                <dd className="tabular-nums text-[var(--oh-text)]">{moneyExact.format(reference.referencePerLitre)}/L</dd>
-              </div>
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-[var(--oh-text-secondary)]">Sources</dt>
-                <dd className="tabular-nums text-[var(--oh-text)]">{reference.sourceCount}</dd>
-              </div>
-              {reference.suggestedUnitPrice != null && (
-                <div className="flex items-baseline justify-between gap-2">
-                  <dt className="text-[var(--oh-text-secondary)]">Suggested shelf</dt>
-                  <dd className="font-semibold tabular-nums text-[var(--oh-text)]">{moneyExact.format(reference.suggestedUnitPrice)}</dd>
-                </div>
-              )}
-            </dl>
-          ) : (
-            <p className="mt-2 text-sm leading-5 text-[var(--oh-muted)]">
-              Verified quotes drive the weighted reference (Dan Murphy&apos;s 0.40). Approve pending quotes below to enable it.
+    <div className="fixed inset-0 z-50 flex justify-end" role="presentation">
+      <button
+        type="button"
+        aria-label="Close quote details"
+        onClick={onClose}
+        tabIndex={-1}
+        className="absolute inset-0 cursor-default bg-[rgba(15,23,42,0.42)]"
+      />
+      <section
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        className="relative flex h-full w-full max-w-[780px] flex-col border-l border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-2xl"
+      >
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3 md:px-5">
+          <div className="min-w-0">
+            <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Quote details</p>
+            <h2 id={titleId} className="truncate text-base font-semibold text-[var(--oh-text)]" title={item.name}>{friendlyProductName(item.name)}</h2>
+            <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
+              {item.volumeMl ? `${item.volumeMl}mL` : "Volume not set"} · {whole.format(item.units28d)} sold (28d) · {item.caseQuantity > 1 ? `${item.caseQuantity} per case` : "each"}
             </p>
-          )}
-          {reference && reference.reasons.length > 0 && (
-            <ul className="mt-2 flex flex-wrap gap-1">
-              {reference.reasons.map((reason) => (
-                <li key={reason} className="rounded bg-[var(--oh-surface-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--oh-text-secondary)]">
-                  {reason.replaceAll("_", " ").toLowerCase()}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </aside>
+          </div>
+          <button
+            ref={closeRef}
+            type="button"
+            onClick={onClose}
+            aria-label="Close quote details"
+            className="grid size-11 shrink-0 place-items-center rounded-lg border border-[var(--oh-border)] text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 md:px-5">
+          <section aria-label="Pricing context" className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 md:p-4">
+            <div className="grid gap-4 md:grid-cols-2 md:gap-6">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold text-[var(--oh-text)]">Your tiers</h3>
+                <dl className="mt-2 flex flex-col gap-1.5 text-sm">
+                  {item.tiers.map((tier) => (
+                    <div key={tier.quantity} className="flex items-baseline justify-between gap-2">
+                      <dt className="text-[var(--oh-text-secondary)]">
+                        {tier.quantity <= 1.01 ? "Single" : `${tier.quantity} pack`}
+                      </dt>
+                      <dd className="tabular-nums text-[var(--oh-text)]">
+                        {moneyExact.format(tier.unitPrice)}/u
+                        {tier.quantity > 1.01 && (
+                          <span className="ml-1 text-xs text-[var(--oh-muted)]">({moneyExact.format(tier.packPrice)} pack)</span>
+                        )}
+                      </dd>
+                    </div>
+                  ))}
+                  {item.tiers.length === 0 && <p className="text-sm text-[var(--oh-muted)]">No shelf price on file.</p>}
+                </dl>
+              </div>
+              <div className="min-w-0 border-t border-[var(--oh-border)] pt-4 md:border-l md:border-t-0 md:pl-6 md:pt-0">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-[var(--oh-text)]">Verified market reference</h3>
+                  {referencePill(reference?.status ?? "NO_DATA", reference?.action ?? "HOLD")}
+                </div>
+                {reference && reference.status !== "NO_DATA" ? (
+                  <dl className="mt-2 flex flex-col gap-1.5 text-sm">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-[var(--oh-text-secondary)]">Reference per unit</dt>
+                      <dd className="tabular-nums text-[var(--oh-text)]">{moneyExact.format(reference.referenceUnitPrice)}</dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-[var(--oh-text-secondary)]">Reference per litre</dt>
+                      <dd className="tabular-nums text-[var(--oh-text)]">{moneyExact.format(reference.referencePerLitre)}/L</dd>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <dt className="text-[var(--oh-text-secondary)]">Sources</dt>
+                      <dd className="tabular-nums text-[var(--oh-text)]">{reference.sourceCount}</dd>
+                    </div>
+                    {reference.suggestedUnitPrice != null && (
+                      <div className="flex items-baseline justify-between gap-2">
+                        <dt className="text-[var(--oh-text-secondary)]">Suggested shelf</dt>
+                        <dd className="font-semibold tabular-nums text-[var(--oh-text)]">{moneyExact.format(reference.suggestedUnitPrice)}</dd>
+                      </div>
+                    )}
+                  </dl>
+                ) : (
+                  <p className="mt-2 text-sm leading-5 text-[var(--oh-muted)]">
+                    Verified quotes drive the weighted reference (Dan Murphy&apos;s 0.40). Approve pending quotes below to enable it.
+                  </p>
+                )}
+                {reference && reference.reasons.length > 0 && (
+                  <ul className="mt-2 flex flex-wrap gap-1">
+                    {reference.reasons.map((reason) => (
+                      <li key={reason} className="rounded bg-[var(--oh-surface-muted)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--oh-text-secondary)]">
+                        {reason.replaceAll("_", " ").toLowerCase()}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <section aria-label="Captured quotes" className="min-w-0">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[var(--oh-text)]">Captured quotes</h3>
+              <p className="text-xs text-[var(--oh-muted)]">
+                Pack prices include GST as published by the retailer. Comparisons use your {item.comparison.ourQuantity > 1 ? `${item.comparison.ourQuantity}-unit case` : "single-unit"} tier.
+              </p>
+            </div>
+            <div className="mt-2 overflow-x-auto">
+              <table className="w-full min-w-[680px] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="text-[11px] uppercase tracking-wide text-[var(--oh-muted)]">
+                    {isAdmin && <th className="w-9 px-2 py-2"><span className="sr-only">Select</span></th>}
+                    <th className="px-2 py-2">Source</th>
+                    <th className="px-2 py-2">Matched product</th>
+                    <th className="px-2 py-2 text-right">Pack</th>
+                    <th className="px-2 py-2 text-right">Pack price</th>
+                    <th className="px-2 py-2 text-right">Per unit</th>
+                    <th className="px-2 py-2 text-right">Per litre</th>
+                    <th className="px-2 py-2">Type</th>
+                    <th className="px-2 py-2"><span className="sr-only">Evidence</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {item.quotes.map((quote) => (
+                    <tr key={quote.id} className="border-t border-[var(--oh-border)]">
+                      {isAdmin && (
+                        <td className="px-2 py-2">
+                          {quote.reviewStatus === "PENDING_REVIEW" ? (
+                            <input
+                              type="checkbox"
+                              checked={selected.has(quote.id)}
+                              onChange={() => onToggleQuote(quote.id)}
+                              aria-label={`Select ${quote.sourceName} quote for approval`}
+                              className="size-4 rounded border-[var(--oh-border-strong)] text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                            />
+                          ) : null}
+                        </td>
+                      )}
+                      <td className="px-2 py-2">
+                        <span className="block font-medium text-[var(--oh-text)]">{quote.sourceName}</span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--oh-muted)]">
+                          {reviewPill(quote.reviewStatus)}
+                          <span>{observedLabel(quote.observedAt, timezone, now)}</span>
+                          {shadowEligibility(item, quote).eligible && (
+                            <span
+                              className="inline-flex rounded-full bg-[var(--oh-tile-blue-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--oh-tile-blue-text)]"
+                              title="Shadow rule: confidence ≥95%, standard price, same case pack"
+                            >
+                              Auto-eligible
+                            </span>
+                          )}
+                        </span>
+                      </td>
+                      <td className="max-w-[220px] px-2 py-2">
+                        <span className="block truncate text-[var(--oh-text-secondary)]" title={quote.competitorProductName}>
+                          {quote.competitorProductName}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-[var(--oh-text-secondary)]">
+                        {quote.packSize} × {quote.volumeMl ?? "?"}mL
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right font-semibold tabular-nums text-[var(--oh-text)]">{moneyExact.format(quote.observedPrice)}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-[var(--oh-text)]">{moneyExact.format(quote.observedPrice / quote.packSize)}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums text-[var(--oh-text-secondary)]">
+                        {quote.perLitre == null ? "—" : `${moneyExact.format(quote.perLitre)}/L`}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-2 text-xs text-[var(--oh-text-secondary)]">{quote.priceType.toLowerCase()}</td>
+                      <td className="px-2 py-2">
+                        <a
+                          href={quote.sourceUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`Open the ${quote.sourceName} price for ${item.name}`}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--oh-primary)] hover:underline"
+                        >
+                          Open <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {item.quotes.length === 0 && (
+              <p className="mt-2 text-sm text-[var(--oh-muted)]">No quote was matched to this product in the window.</p>
+            )}
+          </section>
+        </div>
+
+        {isAdmin && selectedCount > 0 && (
+          <footer className="shrink-0">
+            <ApprovalBar count={selectedCount} approving={approving} onClear={onClearSelection} onApprove={onApproveSelected} />
+          </footer>
+        )}
+      </section>
     </div>
   );
 }
@@ -400,6 +585,8 @@ export function CompetitorPricesPage() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(() => new Set());
   const [approving, setApproving] = useState(false);
+  const moreMenuRef = useRef<HTMLDetailsElement>(null);
+  const closeDrawer = useCallback(() => setExpandedId(null), []);
 
   const load = useCallback(async (quiet = false) => {
     if (quiet) setRefreshing(true);
@@ -419,6 +606,22 @@ export function CompetitorPricesPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    function onPointerDown(event: PointerEvent) {
+      const menu = moreMenuRef.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && moreMenuRef.current?.open) moreMenuRef.current.open = false;
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   const items = useMemo(() => data?.items ?? [], [data]);
   const timezone = data?.timezone ?? "Australia/Melbourne";
@@ -471,6 +674,7 @@ export function CompetitorPricesPage() {
       : baseRows.filter((item) => matchesOverviewFilters(item, { filter, query: "", sourceKey: "all" }));
     return sortOverviewItems(filtered, sort);
   }, [baseRows, filter, sort]);
+  const drawerItem = expandedId == null ? null : items.find((item) => item.productId === expandedId) ?? null;
 
   const selectedIds = useMemo(() => [...selected], [selected]);
 
@@ -506,6 +710,7 @@ export function CompetitorPricesPage() {
       );
       setNotice(`Approved ${result.reviewed} quote${result.reviewed === 1 ? "" : "s"}${result.skipped > 0 ? `, skipped ${result.skipped}` : ""}.`);
       setSelected(new Set());
+      setExpandedId(null);
       await load(true);
     } catch (failure) {
       setError(apiFailureMessage(failure, "Could not approve the selected quotes.", "Your session expired. Sign in again."));
@@ -529,31 +734,29 @@ export function CompetitorPricesPage() {
   if (loading && !data) {
     return (
       <div className="flex h-full flex-col overflow-hidden bg-[var(--oh-surface)]">
-        <div className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-4 md:px-6">
+        <div className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3 md:px-6">
           <div className="h-6 w-52 animate-pulse rounded bg-[var(--oh-border)]" />
-          <div className="mt-2 h-4 w-96 max-w-full animate-pulse rounded bg-[var(--oh-border)]" />
         </div>
-        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 p-4 md:p-6">
+        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 p-4 md:p-6">
           <div className="h-24 animate-pulse rounded-xl bg-[var(--oh-border)]" />
-          <div className="h-14 animate-pulse rounded-xl bg-[var(--oh-border)]" />
+          <div className="h-11 animate-pulse rounded-xl bg-[var(--oh-border)]" />
           <div className="h-80 animate-pulse rounded-xl bg-[var(--oh-border)]" />
         </div>
       </div>
     );
   }
 
-  const columnCount = 5 + reportingSources.length;
   const reportedCount = reportingSources.length;
   const blockerCount = (id: "BLOCKED" | "NOT_REVIEWED" | "DISABLED" | "NO_REGION" | "FAILED") =>
     sources.filter((source) => competitorSourceBlocker(source) === id).length;
   const strippedBlockers = blockerCount("BLOCKED");
   const noRegionSources = blockerCount("NO_REGION");
   const disabledSources = blockerCount("DISABLED");
-  const stripTone = failedSources.length > 0 || strippedBlockers > 0
-    ? "border-[var(--oh-tile-red-border)] bg-[var(--oh-tile-red-bg)]"
+  const statusDotTone = failedSources.length > 0 || strippedBlockers > 0
+    ? "bg-[var(--oh-tile-red-text)]"
     : attentionSources.length > 0
-      ? "border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)]"
-      : "border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]";
+      ? "bg-[var(--oh-tile-orange-text)]"
+      : "bg-[var(--oh-tile-green-text)]";
   const stripProblems = [
     failedSources.length > 0
       ? `${failedSources.map((source) => shortSourceName(source.name)).join(", ")} did not complete the last run`
@@ -572,55 +775,74 @@ export function CompetitorPricesPage() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--oh-surface)] font-sans">
       <header className="shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
-        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 px-4 py-4 md:flex-row md:items-start md:justify-between md:px-6">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <h1 className="oh-type-title text-[var(--oh-text)]">Competitor prices</h1>
-              <details className="relative">
-                <summary
-                  aria-label="How this page works"
-                  className="grid size-6 cursor-pointer list-none place-items-center rounded-full text-[var(--oh-muted)] hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden"
-                >
-                  <Info size={14} aria-hidden="true" />
-                </summary>
-                <div className="absolute left-0 top-8 z-30 w-80 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 text-xs leading-5 text-[var(--oh-text-secondary)] shadow-[var(--oh-shadow-card)]">
+        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between md:px-6">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1 className="oh-type-title text-[var(--oh-text)]">Competitor prices</h1>
+            <details className="relative">
+              <summary
+                aria-label="How this page works"
+                className="grid size-6 cursor-pointer list-none place-items-center rounded-full text-[var(--oh-muted)] hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden"
+              >
+                <Info size={14} aria-hidden="true" />
+              </summary>
+              <div className="absolute left-0 top-8 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 text-xs leading-5 text-[var(--oh-text-secondary)] shadow-[var(--oh-shadow-card)]">
+                <p className="font-semibold text-[var(--oh-text)]">How to read this page</p>
+                <p className="mt-1">
                   Daily shelf prices from Dan Murphy&apos;s, BWS, Liquorland and First Choice, matched to your 28-day
-                  sellers. The market reference weights Dan Murphy&apos;s at 0.40. Captured region and time are shown on
-                  each source card — check they match this store before acting on a gap.
-                </div>
-              </details>
-            </div>
-            <p className="mt-1 max-w-3xl text-sm leading-5 text-[var(--oh-muted)]">
-              Daily shelf prices matched to your 28-day sellers. Read-only — nothing here changes a shelf price.
-            </p>
+                  sellers. The market reference weights Dan Murphy&apos;s at 0.40.
+                </p>
+                <p className="mt-1.5">
+                  Our price is per unit in AUD including GST; single and case-pack prices sit below each unit price.
+                  Competitor pack prices include GST as published. Captured region and time are in each source
+                  tooltip — check they match this store before acting on a gap.
+                </p>
+                <p className="mt-1.5">Read-only — nothing here changes a shelf price.</p>
+              </div>
+            </details>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link
-              href="/stock/price-suggestions"
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-            >
-              Price suggestions
-              <ArrowUpRight size={15} aria-hidden="true" />
-            </Link>
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => void load(true)}
               disabled={refreshing}
               aria-label="Refresh competitor prices"
               title="Refresh competitor prices"
-              className="grid size-11 place-items-center rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60 sm:px-3"
             >
-              {refreshing ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+              {refreshing ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
+              <span className="hidden sm:inline">Refresh</span>
             </button>
-            <button
-              type="button"
-              onClick={downloadCsv}
-              disabled={visible.length === 0}
-              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Download size={15} aria-hidden="true" />
-              Export
-            </button>
+            <details ref={moreMenuRef} className="relative">
+              <summary
+                className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden"
+              >
+                <MoreHorizontal size={16} aria-hidden="true" />
+                More
+                <ChevronDown size={14} aria-hidden="true" />
+              </summary>
+              <div className="absolute right-0 top-12 z-40 w-56 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-1 shadow-[var(--oh-shadow-card)]">
+                <Link
+                  href="/stock/price-suggestions"
+                  onClick={() => { if (moreMenuRef.current) moreMenuRef.current.open = false; }}
+                  className="flex min-h-11 items-center justify-between gap-2 rounded-lg px-3 text-sm font-medium text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]"
+                >
+                  Price suggestions
+                  <ArrowUpRight size={14} aria-hidden="true" />
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    downloadCsv();
+                    if (moreMenuRef.current) moreMenuRef.current.open = false;
+                  }}
+                  disabled={visible.length === 0}
+                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg px-3 text-left text-sm font-medium text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Export CSV
+                  <Download size={14} aria-hidden="true" />
+                </button>
+              </div>
+            </details>
           </div>
         </div>
       </header>
@@ -673,45 +895,69 @@ export function CompetitorPricesPage() {
           </section>
 
           {sources.length > 0 && (
-            <section
+            <details
               aria-label="Competitor source status"
-              className={cn("flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border px-4 py-3 shadow-[var(--oh-shadow-card)]", stripTone)}
+              className="group overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]"
             >
-              <span
-                className={cn(
-                  "size-2 shrink-0 rounded-full",
-                  failedSources.length > 0 || strippedBlockers > 0
-                    ? "bg-[var(--oh-tile-red-text)]"
-                    : attentionSources.length > 0
-                      ? "bg-[var(--oh-tile-orange-text)]"
-                      : "bg-[var(--oh-tile-green-text)]",
-                )}
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1 text-sm text-[var(--oh-text-secondary)]">
-                <span className="font-semibold text-[var(--oh-text)]">
+              <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2.5 text-sm text-[var(--oh-text-secondary)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden">
+                <span className={cn("size-2 shrink-0 rounded-full", statusDotTone)} aria-hidden="true" />
+                <span className="min-w-0 font-semibold text-[var(--oh-text)]">
                   {whole.format(reportedCount)} of {whole.format(sources.length)} sources reporting
                 </span>
-                {stripProblems.length > 0 && <> · {stripProblems.join(" · ")}</>}
-              </span>
-              <Link
-                href="/settings/price-intelligence/sources"
-                className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-              >
-                Manage sources
-                <ArrowUpRight size={14} aria-hidden="true" />
-              </Link>
-            </section>
-          )}
-
-          {shadowCount > 0 && (
-            <div role="status" className="flex items-start gap-2 rounded-xl border border-[var(--oh-tile-blue-border)] bg-[var(--oh-tile-blue-bg)] px-4 py-3 text-sm text-[var(--oh-tile-blue-text)]">
-              <ShieldCheck size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>
-                <span className="font-semibold tabular-nums">{shadowCount}</span> pending quote{shadowCount === 1 ? "" : "s"} meet the
-                shadow auto-verification rule: confidence ≥95%, standard price, and the same case pack. Shadow mode only — nothing is approved automatically.
-              </span>
-            </div>
+                {stripProblems.length > 0 && (
+                  <span>· {stripProblems.length} {stripProblems.length === 1 ? "issue" : "issues"}</span>
+                )}
+                {(summary?.pendingQuotes ?? 0) > 0 && (
+                  <span>
+                    · {whole.format(summary?.pendingQuotes ?? 0)} pending
+                    {shadowCount > 0 ? `, ${whole.format(shadowCount)} auto-eligible` : ""}
+                  </span>
+                )}
+                <span className="ml-auto inline-flex shrink-0 items-center gap-1 pl-2 text-xs font-medium text-[var(--oh-muted)]">
+                  Details
+                  <ChevronDown size={15} aria-hidden="true" className="transition-transform group-open:rotate-180" />
+                </span>
+              </summary>
+              <div className="border-t border-[var(--oh-border)] px-4 py-3">
+                <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-[var(--oh-text-secondary)]">
+                  {sources.map((source) => {
+                    const blocker = competitorSourceBlocker(source);
+                    return (
+                      <li key={source.id} className="inline-flex items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "size-1.5 shrink-0 rounded-full",
+                            blocker === "OK"
+                              ? "bg-[var(--oh-tile-green-text)]"
+                              : isBlockingSource(blocker)
+                                ? "bg-[var(--oh-tile-orange-text)]"
+                                : "bg-[var(--oh-muted)]",
+                          )}
+                          aria-hidden="true"
+                        />
+                        <span className="font-medium text-[var(--oh-text)]">{shortSourceName(source.name)}</span>
+                        <span>{COMPETITOR_SOURCE_BLOCKER_LABEL[blocker]}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {stripProblems.length > 0 && (
+                  <p className="mt-3 flex items-start gap-2 rounded-lg bg-[var(--oh-surface)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]">
+                    <AlertCircle size={16} className="mt-0.5 shrink-0 text-[var(--oh-tile-orange-text)]" aria-hidden="true" />
+                    <span>{stripProblems.join(" · ")}</span>
+                  </p>
+                )}
+                <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-[var(--oh-text-secondary)]">
+                  <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[var(--oh-muted)]" aria-hidden="true" />
+                  <span>
+                    {shadowCount > 0
+                      ? `${whole.format(shadowCount)} pending quote${shadowCount === 1 ? "" : "s"} meet the shadow auto-verification rule: confidence ≥95%, standard price, and the same case pack. `
+                      : ""}
+                    Shadow mode only — nothing is approved automatically.
+                  </span>
+                </p>
+              </div>
+            </details>
           )}
 
           {error && (
@@ -727,14 +973,14 @@ export function CompetitorPricesPage() {
           )}
 
           {notice && (
-            <div role="status" className="flex items-center gap-2 rounded-xl border border-[var(--oh-tile-green-border)] bg-[var(--oh-tile-green-bg)] px-4 py-3 text-sm text-[var(--oh-tile-green-text)]">
-              <ShieldCheck size={17} aria-hidden="true" />
+            <div role="status" className="flex items-center gap-2 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-2.5 text-sm text-[var(--oh-text)]">
+              <ShieldCheck size={16} className="shrink-0 text-[var(--oh-tile-green-text)]" aria-hidden="true" />
               {notice}
             </div>
           )}
 
           <section aria-busy={refreshing} className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
-            <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] px-3 py-3 xl:flex-row xl:items-center xl:justify-between">
+            <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-3">
               <div role="group" aria-label="Filter competitor prices" className="-mx-1 flex min-w-0 gap-1 overflow-x-auto px-1 pb-1 xl:mx-0 xl:flex-1 xl:flex-wrap xl:overflow-visible xl:px-0 xl:pb-0">
                 {FILTERS.map((option) => {
                   const active = filter === option.id;
@@ -760,32 +1006,19 @@ export function CompetitorPricesPage() {
                   );
                 })}
               </div>
-              {/* On phones the source, search and sort controls cannot share one
-               * row: flex shrink squeezed the search field to 35px while its
-               * input overpainted the sort select. Lead with a full-width
-               * search and place the two selects side by side underneath. */}
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-                <label className="min-w-0">
-                  <span className="sr-only">Filter by competitor source</span>
-                  <select
-                    value={sourceKey}
-                    onChange={(event) => setSourceKey(event.target.value)}
-                    className="h-11 w-full max-w-[190px] rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-auto"
-                  >
-                    <option value="all">All sources</option>
-                    {reportingSources.map((source) => (
-                      <option key={source.id} value={source.sourceKey}>{source.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="relative order-first col-span-2 min-w-0 sm:order-none sm:flex-none">
+              {/* On phones the sort control is a row of buttons and the search
+               * field takes the full width, so nothing can squeeze or
+               * overpaint the source select. Desktop sorting lives in the
+               * table headers; no separate sort <select> is rendered. */}
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                <label className="relative min-w-0 sm:w-52 sm:flex-none">
                   <span className="sr-only">Search products</span>
                   <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--oh-muted)]" />
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Search product"
-                    className="h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-52"
+                    className="h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] pl-8 pr-8 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
                   />
                   {query && (
                     <button type="button" onClick={() => setQuery("")} aria-label="Clear product search" className="absolute right-0 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center text-[var(--oh-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
@@ -793,19 +1026,62 @@ export function CompetitorPricesPage() {
                     </button>
                   )}
                 </label>
-                <label className="min-w-0">
-                  <span className="sr-only">Sort products</span>
-                  <select
-                    value={sort}
-                    onChange={(event) => setSort(event.target.value as OverviewSortId)}
-                    className="h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-auto"
+                <div className="flex min-w-0 items-center gap-2">
+                  <label className="min-w-0 flex-1 sm:flex-none">
+                    <span className="sr-only">Filter by competitor source</span>
+                    <select
+                      value={sourceKey}
+                      onChange={(event) => setSourceKey(event.target.value)}
+                      className="h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] sm:w-auto sm:max-w-[190px]"
+                    >
+                      <option value="all">All sources</option>
+                      {reportingSources.map((source) => (
+                        <option key={source.id} value={source.sourceKey}>{source.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <Link
+                    href="/settings/price-intelligence/sources"
+                    aria-label="Manage competitor sources"
+                    title="Manage competitor sources"
+                    className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                   >
-                    <option value="sales">28-day sales</option>
-                    <option value="gap">Dearest vs market</option>
-                    <option value="gapAsc">Cheapest vs market</option>
-                    <option value="name">Name A–Z</option>
-                  </select>
-                </label>
+                    <Settings2 size={15} aria-hidden="true" />
+                    <span className="hidden xl:inline">Manage sources</span>
+                  </Link>
+                </div>
+                <div role="group" aria-label="Sort products" className="flex min-w-0 flex-1 items-center gap-1 lg:hidden">
+                  {([
+                    { key: "sales", label: "Sold 28d" },
+                    { key: "product", label: "Name" },
+                    { key: "market", label: "vs market" },
+                  ] as const).map((option) => {
+                    const direction = sortDirection(sort, option.key);
+                    return (
+                      <button
+                        key={option.key}
+                        type="button"
+                        aria-pressed={direction !== "none"}
+                        onClick={() => setSort(nextSort(sort, option.key))}
+                        className={cn(
+                          "inline-flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg border px-2.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]",
+                          direction !== "none"
+                            ? "border-transparent bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"
+                            : "border-[var(--oh-border)] bg-[var(--oh-surface)] text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)]",
+                        )}
+                      >
+                        {option.label}
+                        {direction === "ascending" ? (
+                          <ArrowUp size={13} aria-hidden="true" />
+                        ) : direction === "descending" ? (
+                          <ArrowDown size={13} aria-hidden="true" />
+                        ) : (
+                          <ArrowUpDown size={13} aria-hidden="true" className="opacity-60" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
 
@@ -838,24 +1114,59 @@ export function CompetitorPricesPage() {
                   <table className="w-full min-w-[920px] border-collapse text-left text-sm">
                     <thead>
                       <tr className="bg-[var(--oh-surface)] text-[11px] uppercase tracking-wide text-[var(--oh-muted)]">
-                        <th scope="col" className="px-3 py-2.5 font-semibold">Product</th>
-                        <th scope="col" className="px-2 py-2.5 text-right font-semibold">
-                          Sold 28d
+                        <th
+                          scope="col"
+                          aria-sort={sortDirection(sort, "product")}
+                          className="p-0"
+                        >
+                          <SortHeader
+                            label="Product"
+                            direction={sortDirection(sort, "product")}
+                            title="Sort by product name (A–Z / Z–A)"
+                            onClick={() => setSort(nextSort(sort, "product"))}
+                          />
                         </th>
-                        <th scope="col" className="px-2 py-2.5 text-right font-semibold">
+                        <th
+                          scope="col"
+                          aria-sort={sortDirection(sort, "sales")}
+                          className="w-28 p-0"
+                        >
+                          <SortHeader
+                            label="Sold 28d"
+                            direction={sortDirection(sort, "sales")}
+                            title="Sort by units sold in the last 28 days (most / least)"
+                            align="right"
+                            onClick={() => setSort(nextSort(sort, "sales"))}
+                          />
+                        </th>
+                        <th
+                          scope="col"
+                          className="px-2 py-2.5 text-right font-semibold"
+                          title="Our shelf price per unit in AUD including GST. Single and case-pack prices sit below each unit price."
+                        >
                           <span className="block">Our price</span>
-                          <span className="block text-[10px] font-normal normal-case tracking-normal text-[var(--oh-muted)]">per unit</span>
+                          <span className="block text-[10px] font-normal normal-case tracking-normal text-[var(--oh-muted)]">per unit, incl. GST</span>
                         </th>
                         {reportingSources.map((source) => (
-                          <th key={source.id} scope="col" className="px-2 py-2.5 text-right font-semibold" title={source.name}>
-                            <span className="block">{shortSourceName(source.name)}</span>
-                            <span className="block text-[10px] font-normal normal-case tracking-normal text-[var(--oh-muted)]">
-                              {freshnessLabel(source.lastObservedAt, now)}
-                            </span>
+                          <th
+                            key={source.id}
+                            scope="col"
+                            className="px-2 py-2.5 text-right font-semibold"
+                            title={`${source.name} — ${freshnessLabel(source.lastObservedAt, now)}. Capture region and time are in each price tooltip.`}
+                          >
+                            {shortSourceName(source.name)}
                           </th>
                         ))}
-                        <th scope="col" className="px-2 py-2.5 text-right font-semibold">vs market</th>
-                        <th scope="col" className="w-9 px-2 py-2.5"><span className="sr-only">Details</span></th>
+                        <th scope="col" aria-sort={sortDirection(sort, "market")} className="w-32 p-0">
+                          <SortHeader
+                            label="vs market"
+                            direction={sortDirection(sort, "market")}
+                            title="Sort by gap vs the market reference (dearest / cheapest)"
+                            align="right"
+                            onClick={() => setSort(nextSort(sort, "market"))}
+                          />
+                        </th>
+                        <th scope="col" className="w-12 p-0"><span className="sr-only">Details</span></th>
                       </tr>
                     </thead>
                     <tbody>
@@ -867,10 +1178,12 @@ export function CompetitorPricesPage() {
                           ? shortSourceName(sourceNameByKey.get(item.comparison.lowestSource) ?? item.comparison.lowestSource)
                           : null;
                         return (
-                          <Fragment key={item.productId}>
-                            <tr className={cn("align-top transition-colors hover:bg-[var(--oh-surface)]", expanded && "bg-[var(--oh-surface)]")}>
+                          <tr
+                            key={item.productId}
+                            className={cn("align-top transition-colors hover:bg-[var(--oh-surface)]", expanded && "bg-[var(--oh-surface)]")}
+                          >
                               <td className="px-3 py-3">
-                                <button type="button" onClick={() => toggleExpanded(item.productId)} aria-expanded={expanded} className="flex w-full items-start gap-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+                                <button type="button" onClick={() => toggleExpanded(item.productId)} aria-haspopup="dialog" aria-expanded={expanded} className="flex w-full items-start gap-2 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
                                   <span className="min-w-0">
                                     <span className="block truncate font-semibold text-[var(--oh-text)]" title={item.name}>{friendlyProductName(item.name)}</span>
                                     <span className="mt-0.5 block text-xs text-[var(--oh-muted)]">
@@ -910,28 +1223,20 @@ export function CompetitorPricesPage() {
                                   )}
                                   {reference?.status === "REVIEW_PURCHASE" && (
                                     <span
-                                      className="text-[11px] font-semibold text-[var(--oh-tile-red-text)]"
+                                      className="text-[11px] font-semibold text-[var(--oh-tile-orange-text)]"
                                       title="Dan Murphy's unit price is below your cost plus the 8% margin floor."
                                     >
-                                      DM at your cost floor
+                                      DM at your cost floor — review purchase
                                     </span>
                                   )}
                                 </div>
                               </td>
                               <td className="px-2 py-3 text-right">
-                                <button type="button" onClick={() => toggleExpanded(item.productId)} aria-label={expanded ? "Hide quote details" : "Show quote details"} aria-expanded={expanded} className="inline-grid size-8 place-items-center rounded-md text-[var(--oh-muted)] hover:bg-[var(--oh-surface-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+                                <button type="button" onClick={() => toggleExpanded(item.productId)} aria-label={expanded ? "Hide quote details" : "Show quote details"} aria-haspopup="dialog" aria-expanded={expanded} className="inline-grid size-9 place-items-center rounded-md text-[var(--oh-muted)] hover:bg-[var(--oh-surface-muted)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
                                   {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                                 </button>
                               </td>
-                            </tr>
-                            {expanded && (
-                              <tr>
-                                <td colSpan={columnCount} className="p-0">
-                                  <ItemDetail item={item} timezone={timezone} now={now} isAdmin={isAdmin} selected={selected} onToggleQuote={toggleQuote} />
-                                </td>
-                              </tr>
-                            )}
-                          </Fragment>
+                          </tr>
                         );
                       })}
                     </tbody>
@@ -947,7 +1252,7 @@ export function CompetitorPricesPage() {
                       : null;
                     return (
                       <article key={item.productId} role="listitem" className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
-                        <button type="button" onClick={() => toggleExpanded(item.productId)} aria-expanded={expanded} className="flex w-full items-start justify-between gap-3 p-3 text-left">
+                        <button type="button" onClick={() => toggleExpanded(item.productId)} aria-haspopup="dialog" aria-expanded={expanded} className="flex w-full items-start justify-between gap-3 p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)]">
                           <span className="min-w-0">
                             <span className="block truncate font-semibold text-[var(--oh-text)]" title={item.name}>{friendlyProductName(item.name)}</span>
                             <span className="mt-0.5 block text-xs text-[var(--oh-muted)]">
@@ -980,27 +1285,19 @@ export function CompetitorPricesPage() {
                             );
                           })}
                         </dl>
-                        {expanded && <ItemDetail item={item} timezone={timezone} now={now} isAdmin={isAdmin} selected={selected} onToggleQuote={toggleQuote} />}
                       </article>
                     );
                   })}
                 </div>
 
-                {isAdmin && selectedIds.length > 0 && (
-                  <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
-                    <p className="text-sm text-[var(--oh-text-secondary)]">
-                      <span className="font-semibold tabular-nums text-[var(--oh-text)]">{selectedIds.length}</span> pending quote{selectedIds.length === 1 ? "" : "s"} selected for approval
-                    </p>
-                    <div className="flex items-center gap-2">
-                      <button type="button" onClick={() => setSelected(new Set())} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]">
-                        Clear
-                      </button>
-                      <button type="button" onClick={() => void approveSelected()} disabled={approving} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
-                        {approving ? <LoaderCircle size={15} className="animate-spin" /> : <ShieldCheck size={15} />}
-                        Approve {selectedIds.length}
-                      </button>
-                    </div>
-                  </div>
+                {isAdmin && selectedIds.length > 0 && !drawerItem && (
+                  <ApprovalBar
+                    className="sticky bottom-0 z-10 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]"
+                    count={selectedIds.length}
+                    approving={approving}
+                    onClear={() => setSelected(new Set())}
+                    onApprove={() => void approveSelected()}
+                  />
                 )}
               </>
             )}
@@ -1054,6 +1351,22 @@ export function CompetitorPricesPage() {
           )}
         </div>
       </main>
+
+      {drawerItem && (
+        <ItemDrawer
+          item={drawerItem}
+          timezone={timezone}
+          now={now}
+          isAdmin={isAdmin}
+          selected={selected}
+          approving={approving}
+          selectedCount={selectedIds.length}
+          onToggleQuote={toggleQuote}
+          onClearSelection={() => setSelected(new Set())}
+          onApproveSelected={() => void approveSelected()}
+          onClose={closeDrawer}
+        />
+      )}
     </div>
   );
 }

@@ -276,10 +276,14 @@ for (const width of [393, 320]) {
       };
       const wrapper = element.closest("label")!.parentElement!;
       const selects = Array.from(wrapper.querySelectorAll("select")).map(bounds);
+      const sortButtons = Array.from(
+        wrapper.querySelectorAll('[role="group"][aria-label="Sort products"] button'),
+      ).map(bounds);
       return {
         input: bounds(element),
         label: bounds(element.closest("label")!),
         selects,
+        sortButtons,
         group: bounds(wrapper),
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth,
@@ -288,14 +292,22 @@ for (const width of [393, 320]) {
 
     expect(controls.input.width, "search field gets usable phone width").toBeGreaterThan(150);
     expect(controls.input.width).toBeLessThanOrEqual(controls.label.width + 1);
-    expect(controls.selects).toHaveLength(2);
-    for (const select of controls.selects) {
-      expect(select.width, "source and sort selects remain readable").toBeGreaterThan(100);
-      expect(overlaps(controls.input, select), "search must not paint over a select").toBe(false);
-      expect(select.x + select.width).toBeLessThanOrEqual(controls.group.right + 1);
+    // UI-022: the sort dropdown was replaced by table-header sorting on
+    // desktop and a compact button row on phones, so only the source select remains.
+    expect(controls.selects, "only the source select is rendered").toHaveLength(1);
+    const source = controls.selects[0];
+    expect(source.width, "source select remains readable").toBeGreaterThan(100);
+    expect(overlaps(controls.input, source), "search must not paint over the source select").toBe(false);
+    expect(source.x + source.width).toBeLessThanOrEqual(controls.group.right + 1);
+    expect(controls.input.bottom, "search leads the filter stack on phones").toBeLessThanOrEqual(source.y + 1);
+    expect(controls.sortButtons, "phone sort row offers Sold 28d, Name and vs market").toHaveLength(3);
+    for (const button of controls.sortButtons) {
+      expect(button.height, "sort buttons keep a 44px touch target").toBeGreaterThanOrEqual(44);
+      expect(button.width).toBeGreaterThanOrEqual(60);
+      expect(overlaps(button, controls.input), "sort buttons must not paint over the search field").toBe(false);
+      expect(overlaps(button, source), "sort buttons must not paint over the source select").toBe(false);
+      expect(button.x + button.width).toBeLessThanOrEqual(controls.innerWidth);
     }
-    expect(overlaps(controls.selects[0], controls.selects[1])).toBe(false);
-    expect(controls.input.bottom, "search leads the filter stack on phones").toBeLessThanOrEqual(controls.selects[0].y);
     expect(controls.scrollWidth).toBeLessThanOrEqual(controls.innerWidth);
   });
 }

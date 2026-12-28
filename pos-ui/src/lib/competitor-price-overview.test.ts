@@ -178,6 +178,10 @@ test("sorts by sales, largest gap first, and name", () => {
     ["Beta", "Alpha"]);
   assert.deepEqual(sortOverviewItems([highSalesNoGap, lowSalesWideGap], "name").map((row) => row.name),
     ["Alpha", "Zed"]);
+  assert.deepEqual(sortOverviewItems([lowSalesWideGap, highSalesNoGap], "salesAsc").map((row) => row.name),
+    ["Alpha", "Zed"]);
+  assert.deepEqual(sortOverviewItems([lowSalesWideGap, highSalesNoGap], "nameDesc").map((row) => row.name),
+    ["Zed", "Alpha"]);
 });
 
 test("finds the reference tier and pending quote ids", () => {

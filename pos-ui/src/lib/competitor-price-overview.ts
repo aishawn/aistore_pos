@@ -6,7 +6,7 @@ import type {
 } from "./competitor-prices";
 
 export type OverviewFilterId = "all" | "gap" | "under" | "review" | "auto" | "noprice";
-export type OverviewSortId = "sales" | "gap" | "gapAsc" | "name";
+export type OverviewSortId = "sales" | "salesAsc" | "gap" | "gapAsc" | "name" | "nameDesc";
 
 const DAY_MS = 86_400_000;
 
@@ -113,8 +113,9 @@ export function matchesOverviewFilters(
 
 export function sortOverviewItems(items: CompetitorPriceItem[], sort: OverviewSortId): CompetitorPriceItem[] {
   const copy = [...items];
-  if (sort === "name") {
-    copy.sort((a, b) => a.name.localeCompare(b.name));
+  if (sort === "name" || sort === "nameDesc") {
+    const direction = sort === "name" ? 1 : -1;
+    copy.sort((a, b) => direction * a.name.localeCompare(b.name));
     return copy;
   }
   if (sort === "gap" || sort === "gapAsc") {
@@ -129,7 +130,8 @@ export function sortOverviewItems(items: CompetitorPriceItem[], sort: OverviewSo
     });
     return copy;
   }
-  copy.sort((a, b) => b.units28d - a.units28d || a.name.localeCompare(b.name));
+  const direction = sort === "salesAsc" ? -1 : 1;
+  copy.sort((a, b) => direction * (b.units28d - a.units28d) || a.name.localeCompare(b.name));
   return copy;
 }
 
