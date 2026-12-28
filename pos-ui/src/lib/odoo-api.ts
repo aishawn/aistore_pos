@@ -1675,6 +1675,7 @@ export async function getOdooGiftCards(query?: string, offset = 0, limit = 40): 
   module: string | null;
   message?: string;
   items: OdooGiftCardRecord[];
+  total: number;
   hasNext: boolean;
 }> {
   void query;
@@ -1685,6 +1686,7 @@ export async function getOdooGiftCards(query?: string, offset = 0, limit = 40): 
     module: null,
     message: "Orithos gift-card ledger is not enabled for this store yet. Issuing and balances will return when loyalty cards are migrated.",
     items: [],
+    total: 0,
     hasNext: false,
   };
 }

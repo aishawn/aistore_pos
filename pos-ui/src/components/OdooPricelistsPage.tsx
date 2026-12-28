@@ -13,10 +13,9 @@ import {
   AdminSearchInput,
   AdminSecondaryButton,
 } from "@/components/admin/AdminPageLayout";
+import { ListPagination } from "@/components/admin/Pagination";
 import {
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   LoaderCircle,
   Pencil,
@@ -48,7 +47,6 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 250);
   const [offset, setOffset] = useState(0);
-  const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -76,7 +74,6 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
       if (request !== revision.current) return;
       setItems(page.items);
       setTotal(page.total);
-      setHasNext(page.hasNext);
     } catch (cause) {
       if (request !== revision.current) return;
       setError(cause instanceof Error ? cause.message : "Could not load price lists.");
@@ -310,13 +307,16 @@ export function OdooPricelistsPage({ embedded = false }: { embedded?: boolean } 
         </ul>
       </section>
 
-      <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--oh-muted)]">
-        <span>{items.length ? `Showing ${offset + 1}–${offset + items.length} of ${total}` : "No records"}</span>
-        <div className="flex gap-2">
-          <button type="button" disabled={offset === 0 || loading} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))} aria-label="Previous page" className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-40"><ChevronLeft size={16} /></button>
-          <button type="button" disabled={!hasNext || loading} onClick={() => setOffset((value) => value + PAGE_SIZE)} aria-label="Next page" className="grid size-11 place-items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] disabled:opacity-40"><ChevronRight size={16} /></button>
-        </div>
-      </footer>
+      <ListPagination
+        page={Math.floor(offset / PAGE_SIZE) + 1}
+        size={PAGE_SIZE}
+        total={total}
+        onPage={(next) => setOffset((next - 1) * PAGE_SIZE)}
+        itemLabel="price lists"
+        disabled={loading}
+        ariaLabel="Price lists pagination"
+        className="mt-4"
+      />
 
       {dialogOpen && (
         <ModalOverlay className="fixed inset-0 z-[90] grid place-items-center bg-slate-950/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !busy) setDialogOpen(false); }}>

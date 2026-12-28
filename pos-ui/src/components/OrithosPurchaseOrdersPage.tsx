@@ -10,6 +10,7 @@ import { useApi, useApiList } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { Modal } from "@/components/admin/Modal";
 import { CreatePurchaseOrderModal } from "@/components/admin/CreatePurchaseOrderModal";
+import { ListPagination } from "@/components/admin/Pagination";
 import {
   DEFAULT_ORDER_FILTERS,
   formatOrderListReference,
@@ -140,9 +141,6 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
     ...orderFiltersToQuery(appliedFilters),
   });
   const filtered = purchaseOrderFiltersActive(appliedFilters);
-  const totalPages = Math.max(1, Math.ceil(result.total / 40));
-  const firstRow = result.total === 0 ? 0 : (page - 1) * 40 + 1;
-  const lastRow = Math.min(page * 40, result.total);
 
   function applyFilters() {
     setAppliedFilters({ ...draftFilters });
@@ -202,7 +200,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
       <section
         aria-label="Purchase order filters"
-        className="rounded-xl border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)] md:p-5"
+        className="shrink-0 rounded-xl border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)] md:p-5"
       >
         <OrdersFilterPanel
           filters={draftFilters}
@@ -215,7 +213,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
         />
       </section>
       {result.error && (
-        <div role="alert" className="flex items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+        <div role="alert" className="flex shrink-0 items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           <span>{result.error}</span>
           <button type="button" onClick={result.reload} className="font-semibold">
             Retry
@@ -223,7 +221,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
         </div>
       )}
       {!result.loading && !result.error && result.items.length === 0 && (
-        <div className="grid min-h-64 place-items-center rounded-xl border border-dashed border-[var(--oh-border-strong)] bg-white p-8 text-center">
+        <div className="grid min-h-64 shrink-0 place-items-center rounded-xl border border-dashed border-[var(--oh-border-strong)] bg-white p-8 text-center">
           <div>
             <FileText className="mx-auto text-[var(--oh-primary)]" size={28} />
             <h2 className="mt-3 text-sm font-semibold">
@@ -258,7 +256,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
         </div>
       )}
       {result.items.length > 0 && (
-        <section className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)]">
+        <section className="shrink-0 overflow-hidden rounded-xl border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3">
             <p className="text-sm text-[var(--oh-muted)]">
               <span className="font-semibold tabular-nums text-[var(--oh-text)]">{result.total}</span>{" "}
@@ -269,7 +267,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
                 type="button"
                 onClick={result.reload}
                 disabled={result.loading}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] disabled:opacity-60"
+                className="inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--oh-border)] bg-white px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] disabled:opacity-60"
               >
                 <RefreshCw size={16} className={result.loading ? "animate-spin" : ""} aria-hidden />
                 Refresh
@@ -277,7 +275,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
               <button
                 type="button"
                 onClick={() => setCreateOpen(true)}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)]"
+                className="inline-flex h-11 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)]"
               >
                 <Plus size={16} aria-hidden />
                 New purchase order
@@ -388,31 +386,16 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           </div>
         </section>
       )}
-      {result.total > 0 && (
-        <nav aria-label="Purchase orders pagination" className="flex flex-wrap items-center justify-between gap-2 text-sm text-[var(--oh-muted)]">
-          <span>
-            Showing {firstRow}–{lastRow} of {result.total} orders · Page {page} of {totalPages} · 40 per page
-          </span>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setPage((value) => Math.max(1, value - 1))}
-              disabled={page === 1 || result.loading}
-              className="min-h-10 rounded-md border px-3 disabled:opacity-40"
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              onClick={() => setPage((value) => value + 1)}
-              disabled={page * 40 >= result.total || result.loading}
-              className="min-h-10 rounded-md border px-3 disabled:opacity-40"
-            >
-              Next
-            </button>
-          </div>
-        </nav>
-      )}
+      <ListPagination
+        page={page}
+        size={40}
+        total={result.total}
+        onPage={setPage}
+        itemLabel="orders"
+        disabled={result.loading}
+        ariaLabel="Purchase orders pagination"
+        className="shrink-0"
+      />
       {createOpen && <CreatePurchaseOrderModal onClose={() => setCreateOpen(false)} onCreated={(order) => router.push(`/orders/${order.id}/view`)} />}
       {receivingOrderId != null && (
         <Modal

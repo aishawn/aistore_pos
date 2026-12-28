@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { AlertCircle, Gift, LoaderCircle, RefreshCw, Search } from "lucide-react";
 import { AdminPageLayout, AdminSecondaryButton } from "@/components/admin/AdminPageLayout";
+import { ListPagination } from "@/components/admin/Pagination";
 import { getRetailGiftCards, getOrithosSession, type RetailGiftCardRecord } from "@/lib/retail-api";
 import { useDebouncedValue } from "@/hooks/useApi";
 
@@ -16,10 +17,10 @@ export function OdooGiftCardsPage() {
   const [available, setAvailable] = useState<boolean | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [items, setItems] = useState<RetailGiftCardRecord[]>([]);
+  const [total, setTotal] = useState(0);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query, 250);
   const [offset, setOffset] = useState(0);
-  const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -39,7 +40,7 @@ export function OdooGiftCardsPage() {
       setAvailable(page.available);
       setMessage(page.message ?? null);
       setItems(page.items);
-      setHasNext(page.hasNext);
+      setTotal(page.total);
     } catch (cause) {
       if (request !== revision.current) return;
       setError(cause instanceof Error ? cause.message : "Could not load gift cards.");
@@ -141,13 +142,16 @@ export function OdooGiftCardsPage() {
               ))}
             </div>
           </section>
-          <footer className="mt-4 flex flex-wrap items-center justify-between gap-2 pr-32 text-sm text-[var(--oh-muted)]">
-            <span>{items.length ? `Showing ${offset + 1}–${offset + items.length}` : "No records"}</span>
-            <div className="flex gap-2">
-              <button type="button" disabled={offset === 0 || loading} onClick={() => setOffset((value) => Math.max(0, value - PAGE_SIZE))} className="inline-flex h-11 items-center rounded-lg border border-[var(--oh-border)] bg-white px-3 disabled:opacity-40">Previous</button>
-              <button type="button" disabled={!hasNext || loading} onClick={() => setOffset((value) => value + PAGE_SIZE)} className="inline-flex h-11 items-center rounded-lg border border-[var(--oh-border)] bg-white px-3 disabled:opacity-40">Next</button>
-            </div>
-          </footer>
+          <ListPagination
+            page={Math.floor(offset / PAGE_SIZE) + 1}
+            size={PAGE_SIZE}
+            total={total}
+            onPage={(next) => setOffset((next - 1) * PAGE_SIZE)}
+            itemLabel="gift cards"
+            disabled={loading}
+            ariaLabel="Gift cards pagination"
+            className="mt-4"
+          />
         </>
       )}
 

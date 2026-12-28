@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth";
 import { naturalSortRows } from "@/lib/natural-sort";
 import type { CustomerListItem } from "@/lib/api";
 import { NativeCustomerViewModal } from "@/components/NativeCustomerViewModal";
+import { ListPagination } from "@/components/admin/Pagination";
 
 const PAGE_SIZE = 40;
 
@@ -57,8 +58,6 @@ export function NativeCustomerDirectoryPage() {
     setPage(1);
   }
 
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-
   return (
     <main className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto bg-[var(--oh-surface)] px-4 pb-6 md:px-6">
       <header className="mt-5 flex flex-wrap items-end justify-between gap-3">
@@ -96,7 +95,16 @@ export function NativeCustomerDirectoryPage() {
               ))}</tbody>
             </table>
           </div>
-          <footer className="flex items-center justify-between gap-3 text-sm text-[var(--oh-muted)]"><span>Page {page} of {pageCount}</span><div className="flex gap-2"><button type="button" disabled={page <= 1 || loading} onClick={() => setPage((value) => value - 1)} className="min-h-11 rounded border border-[var(--oh-border)] bg-white px-3 disabled:opacity-50">Previous</button><button type="button" disabled={page >= pageCount || loading} onClick={() => setPage((value) => value + 1)} className="min-h-11 rounded border border-[var(--oh-border)] bg-white px-3 disabled:opacity-50">Next</button></div></footer>
+          <ListPagination
+            page={page}
+            size={PAGE_SIZE}
+            total={total}
+            onPage={setPage}
+            itemLabel="customers"
+            disabled={loading}
+            ariaLabel="Customers pagination"
+            className="shrink-0"
+          />
         </>
       )}
       <NativeCustomerViewModal customerId={selectedCustomer?.id ?? null} onClose={() => setSelectedCustomer(null)} />

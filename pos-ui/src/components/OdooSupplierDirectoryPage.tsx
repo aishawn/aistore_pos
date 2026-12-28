@@ -12,7 +12,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Search,
   Store,
   Trash2,
   UserPlus,
@@ -22,6 +21,13 @@ import { api, type Page } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { Sparkline } from "@/components/admin/Sparkline";
+import {
+  AdminPageLayout,
+  AdminPrimaryButton,
+  AdminSearchInput,
+  AdminSecondaryButton,
+} from "@/components/admin/AdminPageLayout";
+import { ListPagination } from "@/components/admin/Pagination";
 
 const PAGE_SIZE = 40;
 
@@ -84,16 +90,10 @@ function SupplierDirectory() {
   const [checkingConnection, setCheckingConnection] = useState(true);
   const [items, setItems] = useState<SupplierRecord[]>([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const nextOffset = useRef(0);
-  const requestBusy = useRef(false);
   const loadedFilters = useRef("");
-  const failedAppend = useRef(false);
-  const [hasNext, setHasNext] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const sentinel = useRef<HTMLDivElement>(null);
-  const scrollRoot = useRef<HTMLElement>(null);
   const [loading, setLoading] = useState(true);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,7 +124,9 @@ function SupplierDirectory() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      setDebouncedQuery(query.trim());
+      const next = query.trim();
+      setDebouncedQuery((current) => (current === next ? current : next));
+      setPage(1);
     }, 250);
     return () => window.clearTimeout(timer);
   }, [query]);
@@ -145,51 +147,40 @@ function SupplierDirectory() {
     return () => { cancelled = true; };
   }, [connectionRetryKey]);
 
-  const loadSuppliers = useCallback(async (append = false) => {
+  const loadSuppliers = useCallback(async (pageNumber: number) => {
     if (connected !== true) return;
-    if (append && requestBusy.current) return;
-    requestBusy.current = true;
-    const offset = append ? nextOffset.current : 0;
-    const pageNumber = Math.floor(offset / PAGE_SIZE) + 1;
-    if (!append) { setHasNext(false); nextOffset.current = 0; }
     const revision = ++requestRevision.current;
-    if (append) setLoadingMore(true); else setLoading(true);
+    setLoading(true);
     setError(null);
     try {
-      const page = await api.get<Page<SupplierRecord>>("/api/suppliers", {
+      const result = await api.get<Page<SupplierRecord>>("/api/suppliers", {
         name: debouncedQuery || undefined,
         page: pageNumber,
         size: PAGE_SIZE,
       });
       if (revision !== requestRevision.current) return;
-      if (append && !page.items.length && offset < page.total) throw new Error("The next batch was empty. Retry to continue.");
-      setItems((previous) => append ? [...previous, ...page.items.filter((row) => !previous.some((item) => item.id === row.id))] : page.items);
-      setTotal(page.total);
-      nextOffset.current = offset + page.items.length;
-      setHasNext(nextOffset.current < page.total);
+      const lastPage = Math.max(1, Math.ceil(result.total / PAGE_SIZE));
+      if (!result.items.length && result.total > 0 && pageNumber > lastPage) {
+        // Rows on this page were removed (delete/merge); fall back to the last page that still has rows.
+        setPage(lastPage);
+        return;
+      }
+      setItems(result.items);
+      setTotal(result.total);
       setLastLoadedAt(Date.now());
     } catch (cause) {
-      if (revision === requestRevision.current) { failedAppend.current = append; setError(cause instanceof Error ? cause.message : "Could not load Orithos suppliers."); }
+      if (revision === requestRevision.current) setError(cause instanceof Error ? cause.message : "Could not load Orithos suppliers.");
     } finally {
-      if (revision === requestRevision.current) { requestBusy.current = false; setLoading(false); setLoadingMore(false); }
+      if (revision === requestRevision.current) setLoading(false);
     }
   }, [connected, debouncedQuery]);
 
   useEffect(() => {
     const filters = JSON.stringify([connected, debouncedQuery]);
     if (loadedFilters.current !== filters) { setItems([]); setTotal(0); loadedFilters.current = filters; }
-    scrollRoot.current?.scrollTo({ top: 0 });
-    void loadSuppliers();
-    return () => { requestRevision.current += 1; requestBusy.current = false; };
-  }, [loadSuppliers, refreshKey, connected, debouncedQuery]);
-  useEffect(() => {
-    const node = sentinel.current; const root = scrollRoot.current;
-    if (!node || !root) return;
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting) && hasNext && !loading && !loadingMore && !error) void loadSuppliers(true);
-    }, { root, rootMargin: "480px 0px" });
-    observer.observe(node); return () => observer.disconnect();
-  }, [hasNext, loading, loadingMore, error, loadSuppliers]);
+    void loadSuppliers(page);
+    return () => { requestRevision.current += 1; };
+  }, [loadSuppliers, refreshKey, connected, debouncedQuery, page]);
 
   async function createSupplier(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -207,6 +198,7 @@ function SupplierDirectory() {
       setCreateForm({ name: "", phone: "", email: "", vat: "", ref: "" });
       setQuery("");
       setDebouncedQuery("");
+      setPage(1);
       setRefreshKey((value) => value + 1);
     } catch (cause) {
       setCreateError(cause instanceof Error ? cause.message : "Could not create the supplier.");
@@ -270,31 +262,42 @@ function SupplierDirectory() {
   );
 
   return (
-    <main ref={scrollRoot} data-testid="supplier-results-scroll" className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto overscroll-y-contain bg-[var(--oh-surface)] px-4 pb-4 md:px-6 md:pb-6">
-      <header className="mt-4 flex flex-col items-stretch gap-3 md:mt-6 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="oh-type-title text-[var(--oh-text)]">Suppliers</h1>
+    <div data-testid="supplier-results-scroll" className="h-full min-h-0">
+      <AdminPageLayout
+        compact
+        title="Suppliers"
+        subtitle={`Supplier contacts available to your Orithos staff account.${lastLoadedAt !== null ? ` Last refreshed ${new Date(lastLoadedAt).toLocaleTimeString()}.` : ""}`}
+        count={connected === false || (loading && items.length === 0) ? undefined : total}
+        countLabel="Results"
+        actions={
+          <>
+            <AdminSecondaryButton onClick={() => setRefreshKey((value) => value + 1)} disabled={connected !== true || loading} title="Refresh suppliers">
+              {loading ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />} Refresh
+            </AdminSecondaryButton>
             {canManage && (
-              <>
-                <button type="button" onClick={openCreateSupplier} disabled={connected !== true} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-60"><Plus size={16} /> Add Supplier</button>
-                <button type="button" onClick={() => { setMergeError(null); setMergeOpen(true); }} disabled={connected !== true || items.length < 2} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-60"><GitMerge size={16} /> Merge Suppliers</button>
-              </>
+              <AdminSecondaryButton onClick={() => { setMergeError(null); setMergeOpen(true); }} disabled={connected !== true || items.length < 2}>
+                <GitMerge size={16} /> Merge Suppliers
+              </AdminSecondaryButton>
             )}
-            <button type="button" onClick={() => setRefreshKey((value) => value + 1)} disabled={connected !== true || loading} aria-label="Refresh suppliers" title="Refresh suppliers" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-[var(--oh-border)] bg-white text-sm font-medium text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto sm:gap-2 sm:px-3">
-              {loading ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />}<span className="hidden sm:inline">Refresh</span>
-            </button>
-          </div>
-          <p className="mt-1 text-sm text-[var(--oh-muted)]">Supplier contacts available to your Orithos staff account.{lastLoadedAt !== null && <span className="ml-2">Last refreshed {new Date(lastLoadedAt).toLocaleTimeString()}.</span>}</p>
-        </div>
-        <div className="shrink-0 text-right" aria-live="polite">
-          <p className="text-3xl font-bold tabular-nums leading-none text-[var(--oh-text)]">{loading && items.length === 0 ? "—" : total.toLocaleString("en-AU")}</p>
-          <p className="mt-1 text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Results</p>
-        </div>
-      </header>
-
+            {canManage && (
+              <AdminPrimaryButton onClick={openCreateSupplier} disabled={connected !== true}>
+                <Plus size={16} /> Add Supplier
+              </AdminPrimaryButton>
+            )}
+          </>
+        }
+        search={connected === false ? undefined : (
+          <AdminSearchInput
+            label="Search suppliers"
+            value={query}
+            onChange={setQuery}
+            placeholder="Search by name, phone, email, ABN or reference"
+          />
+        )}
+        fullBleed
+      >
       {connected === false ? (
-        <section className="grid flex-1 place-items-center rounded-lg border border-[var(--oh-border)] bg-white p-8 text-center">
+        <section className="grid min-h-64 place-items-center rounded-lg border border-[var(--oh-border)] bg-white p-8 text-center">
           <div className="max-w-md">
             <AlertCircle className="mx-auto text-amber-600" size={28} />
             <h2 className="mt-3 text-lg font-semibold text-[var(--oh-text)]">Supplier service unavailable</h2>
@@ -305,12 +308,8 @@ function SupplierDirectory() {
           </div>
         </section>
       ) : (
-        <>
-          <label className="flex h-11 w-full items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 transition-colors focus-within:border-[var(--oh-primary)] focus-within:ring-2 focus-within:ring-[var(--oh-primary)]/15">
-            <Search size={17} className="text-[var(--oh-muted)]" />
-            <input aria-label="Search suppliers by name, phone, email, ABN or reference" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--oh-placeholder)]" />
-          </label>
-          {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm leading-5 text-rose-800"><span>{error}{items.length > 0 && " The list below is the last successful result and may be out of date."}</span><button type="button" onClick={() => void loadSuppliers(failedAppend.current)} disabled={loading} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-rose-300 bg-white px-3 font-semibold text-rose-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">{loading ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />} Retry</button></div>}
+        <div className="flex flex-col gap-3">
+          {error && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm leading-5 text-rose-800"><span>{error}{items.length > 0 && " The list below is the last successful result and may be out of date."}</span><button type="button" onClick={() => void loadSuppliers(page)} disabled={loading} className="inline-flex min-h-11 items-center gap-2 rounded-md border border-rose-300 bg-white px-3 font-semibold text-rose-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">{loading ? <LoaderCircle size={14} className="animate-spin" /> : <RefreshCw size={14} />} Retry</button></div>}
 
           <section className="shrink-0 overflow-visible rounded-lg border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)]">
             <table aria-label="Orithos suppliers" className="hidden w-full min-w-[860px] border-collapse text-left text-sm xl:table">
@@ -341,7 +340,7 @@ function SupplierDirectory() {
                       </td>
                       <td className="px-4 py-3 text-center tabular-nums text-[var(--oh-text)]">{Number(supplier.productCount ?? 0).toLocaleString("en-AU")}</td>
                       <td className="px-4 py-3">
-                        <div className="mx-auto flex min-w-[140px] max-w-[180px] flex-col items-center gap-1" title="Units sold per day over the past 30 Adelaide business days">
+                        <div className="mx-auto flex min-w-[140px] max-w-[180px] flex-col items-center gap-1" title="Units sold per day over the past 30 business days">
                           <Sparkline points={points} width={140} height={36} />
                           <span className="text-[11px] tabular-nums text-[var(--oh-muted)]">{points.length ? `${units.toLocaleString("en-AU")} units · 30d` : "Performance unavailable"}</span>
                         </div>
@@ -420,11 +419,17 @@ function SupplierDirectory() {
             </div>
           </section>
 
-          {items.length > 0 && <footer ref={sentinel} className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]" aria-live="polite">
-            {loadingMore ? "Loading more suppliers…" : hasNext ? `Loaded ${items.length} of ${total.toLocaleString("en-AU")} suppliers` : `${total.toLocaleString("en-AU")} suppliers`}
-            {hasNext && <button type="button" disabled={loading || loadingMore || Boolean(error)} onClick={() => void loadSuppliers(true)} className="min-h-11 rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
-          </footer>}
-        </>
+          <ListPagination
+            page={page}
+            size={PAGE_SIZE}
+            total={total}
+            onPage={setPage}
+            itemLabel="suppliers"
+            disabled={loading}
+            ariaLabel="Suppliers pagination"
+            className="shrink-0"
+          />
+        </div>
       )}
       {createOpen && <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/50 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !creating) setCreateOpen(false); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="supplier-create-title" className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-xl border border-[var(--oh-border)] bg-white shadow-2xl">
@@ -492,6 +497,7 @@ function SupplierDirectory() {
           </section>
         </div>
       )}
-    </main>
+      </AdminPageLayout>
+    </div>
   );
 }
