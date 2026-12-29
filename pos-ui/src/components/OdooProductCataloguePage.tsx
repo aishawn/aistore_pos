@@ -65,6 +65,14 @@ const PRODUCT_STATUS_OPTIONS = [
 ] as const;
 const ALL_PRODUCT_STATUSES = PRODUCT_STATUS_OPTIONS.map((option) => option.value);
 
+// Shopfront hides lookup options that no product uses; mirror that so the
+// dropdowns describe the catalogue instead of every leftover lookup row.
+function facetSelectOptions(options: ProductFilterOptions[keyof ProductFilterOptions]): { value: string; label: string }[] {
+  return (options ?? [])
+    .filter((option) => option.productCount == null || option.productCount > 0)
+    .map((option) => ({ value: option.id, label: option.name }));
+}
+
 function productStatusBadge(product: RetailProductRecord) {
   const raw = String(product.shopfront_source_status || (product.active ? "ACTIVE" : "NOT_ACTIVE")).toUpperCase();
   const status = raw === "INACTIVE" || raw === "ARCHIVED" ? "NOT_ACTIVE" : raw;
@@ -183,6 +191,13 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const [query, setQuery] = useState(() => inventoryReturn?.query ?? searchParams.get("q") ?? "");
   const [debouncedQuery, setDebouncedQuery] = useState(() => inventoryReturn?.query ?? searchParams.get("q") ?? "");
   const [categoryId, setCategoryId] = useState<number | null>(() => inventoryReturn?.categoryId ?? null);
+  const [brandId, setBrandId] = useState<number | null>(null);
+  const [familyId, setFamilyId] = useState<number | null>(null);
+  const [tagId, setTagId] = useState<number | null>(null);
+  const [supplierId, setSupplierId] = useState<number | null>(null);
+  const [typeFilter, setTypeFilter] = useState("");
+  const [taxRateId, setTaxRateId] = useState<number | null>(null);
+  const [costTaxRateId, setCostTaxRateId] = useState<number | null>(null);
   // Match Shopfront Products default: Status = Active.
   const [statusFilters, setStatusFilters] = useState<string[]>(() => {
     const restored = inventoryReturn?.statusFilters.filter((value) => (ALL_PRODUCT_STATUSES as readonly string[]).includes(value)) ?? [];
@@ -336,14 +351,28 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
 
   const catalogueProductFilters = useMemo((): ProductCatalogueFilters => ({
     statuses: statusFilters.length === ALL_PRODUCT_STATUSES.length ? null : statusFilters.join(","),
-  }), [statusFilters]);
+    brandId,
+    familyId,
+    tagId,
+    supplierId,
+    type: typeFilter || null,
+    taxRateId,
+    costTaxRateId,
+  }), [brandId, costTaxRateId, familyId, statusFilters, supplierId, tagId, taxRateId, typeFilter]);
 
   const catalogueFiltersActive = useCallback(() => Boolean(
     debouncedQuery
     || categoryId
+    || brandId !== null
+    || familyId !== null
+    || tagId !== null
+    || supplierId !== null
+    || typeFilter !== ""
+    || taxRateId !== null
+    || costTaxRateId !== null
     || !(statusFilters.length === 1 && statusFilters[0] === "ACTIVE")
     || catalogueView !== "all",
-  ), [catalogueView, categoryId, debouncedQuery, statusFilters]);
+  ), [brandId, catalogueView, categoryId, costTaxRateId, debouncedQuery, familyId, statusFilters, supplierId, tagId, taxRateId, typeFilter]);
 
   const showImportDisplayNote = useMemo(
     () => items.some((product) => {
@@ -562,7 +591,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     if (dialog === "cost-reconciliation") { setLoading(false); return; }
     const key = JSON.stringify([
       categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter,
-      statusFilters,
+      statusFilters, brandId, familyId, tagId, supplierId, typeFilter, taxRateId, costTaxRateId,
     ]);
     if (loadedQuery.current !== key) {
       setItems([]);
@@ -571,7 +600,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     scrollRoot.current?.scrollTo({ top: 0 });
     void loadProducts();
     return () => { requestRevision.current += 1; requestBusy.current = false; };
-  }, [loadProducts, refreshKey, categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter, dialog, statusFilters]);
+  }, [loadProducts, refreshKey, categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter, dialog, statusFilters, brandId, familyId, tagId, supplierId, typeFilter, taxRateId, costTaxRateId]);
 
   const restoredInventoryReturn = useRef(false);
   useEffect(() => {
@@ -703,6 +732,13 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     setQuery("");
     setDebouncedQuery("");
     setCategoryId(null);
+    setBrandId(null);
+    setFamilyId(null);
+    setTagId(null);
+    setSupplierId(null);
+    setTypeFilter("");
+    setTaxRateId(null);
+    setCostTaxRateId(null);
     setStatusFilters(["ACTIVE"]);
     setCatalogueView("all");
     if (inventoryReport) setInventoryFilter("all");
@@ -941,26 +977,89 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                 <Search size={17} className="text-[var(--oh-muted)]" />
                 <input aria-label="Search products by name, barcode or SKU" value={query} onChange={(event) => { requestRevision.current += 1; setLoading(true); setQuery(event.target.value); }} placeholder="Search product, barcode or SKU" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--oh-placeholder)]" />
               </label>
-              {/* Keep filters to the columns this table actually shows. The API
-                  still accepts brand/family/tag/supplier/type/tax filters for
-                  other callers; exposing them without a result column makes
-                  the filter-to-column relationship impossible to verify. */}
-              <div className="grid items-end gap-3 sm:grid-cols-2 lg:max-w-xl">
+              {/* Match the Shopfront Products filter set so the same lookups and
+                  counts can be compared on both systems. */}
+              <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <FilterDropdownSelect
+                  label="Brand"
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.brands)}
+                  value={brandId != null ? String(brandId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setBrandId(value ? Number(value) : null); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
                 <FilterDropdownSelect
                   label="Category"
-                  placeholder="Category"
-                  options={(filterOptions?.categories ?? []).map((option) => ({ value: option.id, label: option.name }))}
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.categories)}
                   value={categoryId ? String(categoryId) : ""}
                   onChange={selectCategory}
                   disabled={categoryLoading}
                   ariaBusy={categoryLoading}
                 />
+                <FilterDropdownSelect
+                  label="Family"
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.families)}
+                  value={familyId != null ? String(familyId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setFamilyId(value ? Number(value) : null); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+                <FilterDropdownSelect
+                  label="Tag"
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.tags)}
+                  value={tagId != null ? String(tagId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setTagId(value ? Number(value) : null); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+                <FilterDropdownSelect
+                  label="Supplier"
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.suppliers)}
+                  value={supplierId != null ? String(supplierId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setSupplierId(value ? Number(value) : null); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+              </div>
+              <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:max-w-4xl">
                 <FilterMultiSelect
                   label="Status"
-                  placeholder="Status"
+                  placeholder="Select..."
                   options={PRODUCT_STATUS_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
                   values={statusFilters}
                   onChange={(values) => { requestRevision.current += 1; setLoading(true); setStatusFilters(values); }}
+                />
+                <FilterDropdownSelect
+                  label="Type"
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.types)}
+                  value={typeFilter}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setTypeFilter(value); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+                <FilterDropdownSelect
+                  label="Retail Tax Rate"
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.taxRates)}
+                  value={taxRateId != null ? String(taxRateId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setTaxRateId(value ? Number(value) : null); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
+                />
+                <FilterDropdownSelect
+                  label="Purchase Tax Rate"
+                  placeholder="Select..."
+                  options={facetSelectOptions(filterOptions?.costTaxRates)}
+                  value={costTaxRateId != null ? String(costTaxRateId) : ""}
+                  onChange={(value) => { requestRevision.current += 1; setLoading(true); setCostTaxRateId(value ? Number(value) : null); }}
+                  disabled={categoryLoading}
+                  ariaBusy={categoryLoading}
                 />
               </div>
               {catalogueFiltersActive() && <div className="flex flex-wrap items-center gap-2">
