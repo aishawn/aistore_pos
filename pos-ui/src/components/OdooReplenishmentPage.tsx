@@ -505,7 +505,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const negativeStockCount = data?.reviewIssueCounts?.NEGATIVE_STOCK ?? 0;
   const hasDailyInventorySamples = inventoryHistoryHasDailySamples(data?.inventoryHistory);
   const inventoryQualityGaps = inventoryHistoryHasQualityGaps(data?.inventoryHistory);
-  const outOfStockWithDemand = (data?.products ?? []).filter((product) => product.onHand <= 0 && product.soldUnits > 0).length;
   const urgentRiskCount = (data?.products ?? []).filter((product) => product.risk === "HIGH" || (product.onHand <= 0 && product.soldUnits > 0)).length;
   const forecastReadinessSummary = useMemo(() => forecastReadiness(data?.products ?? []), [data?.products]);
   const missingDataCount = (data?.products ?? []).filter((product) =>
@@ -748,7 +747,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             {alcoholOnly ? <span>Alcohol scope · recognized product, category and family keywords; unclassified products excluded</span> : null}
             <span>{planCoverageDays}-day coverage</span>
             {data?.generatedAt ? <span>· Updated {formatStoreDateTime(data.generatedAt, storeTimezone)}</span> : null}
-            {data?.forecast && <span>· {data.forecast.enabled && data.forecast.status === "AVAILABLE" ? `AI forecast v${data.forecast.modelVersion ?? "8"}` : "Rules preview · AI forecast unavailable"}</span>}
             <button
               type="button"
               onClick={() => setStockDataOpen(true)}
@@ -857,39 +855,36 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             type="button"
             onClick={() => setListFilter("urgent")}
             aria-pressed={listFilter === "urgent"}
-            className={`flex items-start gap-3 rounded-xl border bg-white px-4 py-3 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "urgent" ? "border-red-300 ring-2 ring-red-100" : "border-[var(--oh-border)]"}`}
+            className={`flex items-center gap-3 rounded-xl border bg-white px-4 py-4 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "urgent" ? "border-red-300 ring-2 ring-red-100" : "border-[var(--oh-border)]"}`}
           >
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-700"><AlertCircle size={18} aria-hidden="true" /></span>
             <span className="min-w-0">
               <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Urgent stockouts</span>
-              <span className="mt-0.5 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(urgentRiskCount)}</span>
-              <span className="mt-0.5 block text-[11px] leading-4 text-[var(--oh-muted)]">High risk, or out of stock with sales</span>
+              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(urgentRiskCount)}</span>
             </span>
           </button>
           <button
             type="button"
             onClick={() => setListFilter("suggestions")}
             aria-pressed={listFilter === "suggestions"}
-            className={`flex items-start gap-3 rounded-xl border bg-white px-4 py-3 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "suggestions" ? "border-orange-300 ring-2 ring-orange-100" : "border-[var(--oh-border)]"}`}
+            className={`flex items-center gap-3 rounded-xl border bg-white px-4 py-4 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "suggestions" ? "border-orange-300 ring-2 ring-orange-100" : "border-[var(--oh-border)]"}`}
           >
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"><ShoppingCart size={18} aria-hidden="true" /></span>
             <span className="min-w-0">
               <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">To order</span>
-              <span className="mt-0.5 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(orderReadyItems.length)} <span className="text-xs font-medium text-[var(--oh-muted)]">SKUs · {number.format(totalOrderReadyUnits)} units</span></span>
-              <span className="mt-0.5 block text-[11px] leading-4 text-[var(--oh-muted)]">Suggested for the next {planCoverageDays} days</span>
+              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(orderReadyItems.length)} <span className="text-xs font-medium text-[var(--oh-muted)]">SKUs · {number.format(totalOrderReadyUnits)} units</span></span>
             </span>
           </button>
           <button
             type="button"
             onClick={() => setListFilter("review")}
             aria-pressed={listFilter === "review"}
-            className={`flex items-start gap-3 rounded-xl border bg-white px-4 py-3 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "review" ? "border-amber-300 ring-2 ring-amber-100" : "border-[var(--oh-border)]"}`}
+            className={`flex items-center gap-3 rounded-xl border bg-white px-4 py-4 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "review" ? "border-amber-300 ring-2 ring-amber-100" : "border-[var(--oh-border)]"}`}
           >
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-800"><CircleHelp size={18} aria-hidden="true" /></span>
             <span className="min-w-0">
-              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Needs data review</span>
-              <span className="mt-0.5 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(data.reviewRequiredCount ?? 0)}</span>
-              <span className="mt-0.5 block text-[11px] leading-4 text-[var(--oh-muted)]">Catalogue or stock flags before ordering</span>
+              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Needs review</span>
+              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(data.reviewRequiredCount ?? 0)}</span>
             </span>
           </button>
         </section>
@@ -906,28 +901,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               {selectedSuggested.length > 0 ? ` · ${number.format(selectedSuggested.length)} selected` : ""}
               {rfqSelectionTrimmed ? ` · draft uses top ${MAX_RFQ_LINES} by priority` : draftRfqEnabled ? ` · up to ${MAX_RFQ_LINES} per draft` : ""}
             </p>
-            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--oh-muted)]">
-              <span>
-                <strong className="tabular-nums text-[var(--oh-text)]">{number.format(orderReadyItems.length)}</strong> ready · {number.format(totalOrderReadyUnits)} units
-                {data?.businessMetrics?.suggestedOrderValue != null
-                  ? ` · ${data.businessMetrics.suggestedOrderValue.toLocaleString("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: 0, maximumFractionDigits: 0 })} est.`
-                  : ""}
-              </span>
-              <button
-                type="button"
-                onClick={() => setListFilter("out_of_stock")}
-                className="inline-flex items-center gap-1 rounded-sm font-medium text-[var(--oh-text-secondary)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-              >
-                <strong className="tabular-nums text-red-700">{number.format(outOfStockWithDemand)}</strong> OOS with sales
-              </button>
-              <button
-                type="button"
-                onClick={() => setListFilter("review")}
-                className="inline-flex items-center gap-1 rounded-sm font-medium text-[var(--oh-text-secondary)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-              >
-                <strong className="tabular-nums">{number.format(data?.reviewRequiredCount ?? 0)}</strong> catalog flags
-              </button>
-            </div>
             {selectedSuggested.length > 0 && selectedSupplierId == null && (
               <p className="mt-1 text-xs text-amber-800">Select products from one supplier for this draft RFQ.</p>
             )}
