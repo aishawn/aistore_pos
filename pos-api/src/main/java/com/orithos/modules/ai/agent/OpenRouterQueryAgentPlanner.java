@@ -62,6 +62,7 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
             - 退款金额/笔数、折扣→report_sales_adjustments；支付方式金额/占比→report_payment_mix；缺时间须 clarify(time)。
             - 关班/交班现金对账、现金差异→report_register_closures；缺时间须 clarify(time)。
             - 库存健康、零库存/缺库存记录 SKU 数→report_inventory_health；不是补货建议或库存金额。
+            - 要补/需要补多少种（类）商品、进货种类数→不是 report_stock_summary（那是正库存件数与负库存 SKU 数）；用 unsupported 或让用户改问补货建议（由工作流处理）。
             - 已收货采购订单成本/供应商采购金额→report_purchase_summary；缺时间 clarify(time)，未收/在途订单不属此能力。
             - 客户账面欠款总额/正余额账户数→report_customer_owing_summary；不是可收回应收或坏账。
             - 哪些商品缺成本/成本覆盖率→report_cost_coverage；仅当前商品字段，不是历史销售行缺成本审计。

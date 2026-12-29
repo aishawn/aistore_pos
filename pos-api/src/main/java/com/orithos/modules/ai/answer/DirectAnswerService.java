@@ -9,6 +9,7 @@ import com.orithos.modules.tax.TaxRate;
 import com.orithos.modules.tax.TaxRateMapper;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
+import com.orithos.modules.report.ReportQueryService;
 import com.orithos.modules.product.CompetitorPriceObservation;
 import com.orithos.modules.product.mapper.CompetitorPriceMapper;
 import com.orithos.security.AdminAccess;
@@ -81,6 +82,11 @@ public class DirectAnswerService {
                     + "|.*(?:税率|tax\\s+rate|tax\\s+percentage).{0,20}(?:多少|是什么|怎么算|what|how\\s+much|percent).*"
                     + "|.*(?:what(?:'s|\\s+is)|whats).{0,16}(?:the\\s+)?(?:gst|tax)\\s*(?:rate|percentage).*"
     );
+    private static final Pattern PURCHASE_ORDER_COUNT = Pattern.compile(
+            "(?is).*(?:有多少|几|多少条|几条|多少个|一共|总共|目前|现在|当前|count|how\\s+many).{0,24}"
+                    + "(?:订购单|采购单|采购订单|purchase\\s+orders?|(?<![a-z0-9])p[.]?o[.]?s?(?![a-z0-9])).*"
+                    + "|.*(?:订购单|采购单|采购订单|purchase\\s+orders?).{0,24}"
+                    + "(?:有多少|几|多少条|几条|多少个|一共|总共|count|how\\s+many).*");
 
     private final StoreSalesForecastService forecasts;
     private final NativeAiReportQueryService reports;
@@ -140,7 +146,38 @@ public class DirectAnswerService {
         if (COMPETITOR_QUESTION.matcher(question).matches() || looksLikeCompetitorRequest(question)) {
             return Optional.of(competitorAnswer(question, tenant, chinese));
         }
+        if (looksLikePurchaseOrderCount(question)) {
+            return Optional.of(purchaseOrderCountAnswer(tenant, chinese));
+        }
         return Optional.empty();
+    }
+
+    public static boolean looksLikePurchaseOrderCount(String question) {
+        return question != null && !question.isBlank() && PURCHASE_ORDER_COUNT.matcher(question).matches();
+    }
+
+    private Answer purchaseOrderCountAnswer(TenantContext tenant, boolean chinese) {
+        Long outletId = tenant == null ? null : tenant.requireOutletId();
+        if (outletId == null) {
+            return new Answer("qa",
+                    chinese ? "请先选择门店后再查询采购单数量。" : "Select a store before I can count purchase orders.",
+                    "purchase_order_count", null, null, null, null, null, "needs_clarification");
+        }
+        ReportQueryService.PurchaseOrderCounts counts;
+        try {
+            counts = reports.purchaseOrderCounts(tenant.vendorId(), outletId);
+        } catch (RuntimeException ex) {
+            return new Answer("qa",
+                    chinese ? "暂时无法读取采购单数量，请稍后重试。" : "Purchase order counts are unavailable right now. Please try again shortly.",
+                    "purchase_order_count", null, null, null, null, null, "unavailable");
+        }
+        long total = counts.total();
+        long outstanding = counts.outstanding();
+        String text = chinese
+                ? "当前门店共有 **" + total + "** 条采购订购单，其中 **" + outstanding + "** 条仍在进行中（尚未收货完成且未取消）。如需逐笔查看，可点击下方打开采购单列表。"
+                : "This store has **" + total + "** purchase order(s); **" + outstanding + "** are still in progress (not fully received and not cancelled). Tap below to open the list in Orithos if you want details.";
+        return new Answer("qa", text, "purchase_order_count",
+                Instant.now().toString(), "orithos_native_ledger", null, null, null, "available");
     }
 
     private static boolean looksLikeForecastRequest(String question) {

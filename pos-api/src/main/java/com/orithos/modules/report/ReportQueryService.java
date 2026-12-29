@@ -373,6 +373,24 @@ public class ReportQueryService {
         };
     }
 
+    public record PurchaseOrderCounts(long total, long outstanding) {}
+
+    /** Counts native purchase orders (type ORDER) for the authenticated outlet. */
+    public PurchaseOrderCounts purchaseOrderCounts(long vendorId, long outletId) {
+        requireReportOutlet(vendorId, outletId);
+        Map<String, Object> row = jdbc.queryForMap("""
+                SELECT COUNT(*) AS total,
+                       COUNT(*) FILTER (
+                           WHERE status NOT IN ('RECEIVED', 'CANCELLED')
+                       ) AS outstanding
+                FROM purchase_order
+                WHERE outlet_id = ? AND type = 'ORDER'
+                """, outletId);
+        long total = row.get("total") instanceof Number n ? n.longValue() : 0L;
+        long outstanding = row.get("outstanding") instanceof Number n ? n.longValue() : 0L;
+        return new PurchaseOrderCounts(total, outstanding);
+    }
+
     private Map<String, Object> purchaseSyncDiagnostics(long outletId, LocalDate from, LocalDate to) {
         Map<String, Object> diagnostics = new LinkedHashMap<>();
         Long nativeAll = jdbc.queryForObject("""

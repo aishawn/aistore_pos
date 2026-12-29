@@ -1,0 +1,59 @@
+Ask Orithos AI beside the POS you already use. Sales, stock and reorder answers — no migration required.
+
+Orithos Assistant brings your store's AI into Chrome's side panel, right beside the checkout you already work in. Ask about sales, stock and reordering in plain language, and get clear answers grounded in your own connected Orithos store data.
+
+🏆 Built for the way you already work
+✅ Keep your POS. No new checkout, no migration, no extra tab to manage.
+✅ See the number first. Sales snapshots lead with the figure that matters.
+✅ Know what needs attention. Turn recent sales and verifiable stock into clear reorder suggestions.
+✅ Stay in control. Read-only by design, with the data source and reporting period shown in your answers.
+
+—— WHAT YOU CAN DO WITH ORITHOS ——
+
+1️⃣ Ask your store anything
+Type a question such as "What were my total sales today?", "Which products are selling well?" or "What should I reorder?" — then read the answer beside your POS.
+✅ Sales, product ranking and replenishment answers come as structured briefs, not walls of text.
+✅ The key figure or first action leads, and data gaps are called out clearly.
+✅ Copy an answer with one click when you need to keep a number.
+
+2️⃣ See a clear sales snapshot
+Start with the latest imported business day: takings, sales count, average sale, top sellers and stock warnings.
+✅ Key figures, date range and data source at a glance.
+✅ As your history finishes loading, fuller answers and your first detailed report unlock.
+✅ If you ask before the history is ready, Orithos tells you honestly instead of guessing from one day.
+
+3️⃣ Reorder with confidence
+See what is out of stock or low, what needs ordering, and which products need attention.
+✅ Suggested quantities use recent sales pace, a cover target and verifiable stock.
+✅ Negative, missing or stale stock is excluded from suggested quantities and flagged for review.
+✅ Open the full replenishment view in Orithos when you are ready.
+
+4️⃣ Find your best sellers
+Rank products by units sold and see the sales value behind them.
+✅ Spot the top products for the period you ask about.
+✅ See units and sales value together.
+✅ See how far ahead the leader is when the data supports it.
+
+5️⃣ Make it work beside your checkout
+The panel stays beside your POS tab and never navigates it away. "Return to my POS" takes you back.
+✅ Optional "Ask Orithos" button on the POS sites you choose, enabled one site at a time.
+✅ Type or press the microphone to dictate a question; edit the transcript before sending.
+✅ English or 简体中文. Choose concise, standard or detailed answers. Adapts to light and dark themes.
+
+—— READ-ONLY BY DESIGN ——
+The extension is a read-only view. It does not change stock, prices or sales, and it does not read or send the text, forms, screenshots, cookies or customer data of your POS page. It does not log in to or import data from your POS.
+
+When you ask a question, the extension sends the question, your selected answer options and your Orithos session token to your own Orithos store at the *.orithos.com.au address you signed in to. Responses are used only to answer you and show your reports. There is no advertising, analytics or third-party tracking, and no remote code is loaded. Tokens and chats are kept in Chrome's session storage and are cleared on sign-out or when Chrome restarts. Voice is recorded only after you press the microphone button; the clip is sent to your store's transcription service, or handled by Chrome's speech recognition where available.
+
+—— BEFORE YOU INSTALL ——
+✅ You need an Orithos store account with access to the assistant. If you still use another POS, that normally means an AI-only Orithos workspace whose store data (products, stock, sales) is connected read-only.
+✅ Supported POS connections depend on your POS. Orithos reads the data it already has from your connected store.
+✅ Answers follow the permissions of the Orithos account you sign in with.
+✅ Requires Chrome 116 or newer.
+
+—— GETTING STARTED ——
+1️⃣ Click the Orithos Assistant icon to open the side panel.
+2️⃣ Create an AI workspace, or sign in with your existing Orithos store.
+3️⃣ Keep your POS open and start asking. Add the "Ask Orithos" button to a POS site only if you want it.
+
+Orithos Assistant is built for retail owners and their teams. It complements the Orithos web app — it is the same assistant, in Chrome's side panel.

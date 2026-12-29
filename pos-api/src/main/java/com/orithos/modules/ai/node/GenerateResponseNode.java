@@ -276,6 +276,11 @@ public class GenerateResponseNode implements NodeAction {
 
     private static String cannedAnswer(String intent, String summary, String question) {
         if (summary != null && !summary.isBlank()) {
+            if ("entity lookup".equalsIgnoreCase(summary.trim())) {
+                return isChinese(question)
+                        ? "我可以在 Orithos 里帮你打开对应的列表或明细；如果问题是数量、汇总或报表，请直接问“有多少条…”或时间范围，我会先给数字。"
+                        : "I can open the matching list in Orithos. For counts or summaries, ask directly (for example “how many purchase orders”) and I will answer with numbers first.";
+            }
             if (isChinese(question)) {
                 String localized = localizedPlaceholder(summary.trim());
                 if (localized != null) return localized;

@@ -7,6 +7,7 @@ import com.alibaba.cloud.ai.graph.state.StateSnapshot;
 import com.orithos.config.CorrelationIdContext;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.FollowUpSupport;
+import com.orithos.modules.ai.context.ReportAnswerContext;
 import com.orithos.modules.ai.context.StoreContextPack;
 import com.orithos.modules.ai.context.StoreContextPackAssembler;
 import com.orithos.modules.ai.dto.AssistantAnswerPart;
@@ -264,7 +265,7 @@ public class PosAssistantGraphService {
             ReportTable table = tableFrom(data);
             String answer = stringValue(data, "answer");
             String intent = stringValue(data, "intent");
-            slots = withProductFocus(intent, slots, table);
+            slots = withAnswerContext(intent, withProductFocus(intent, slots, table), table);
             String fastPathId = stringValue(data, "fast_path_id");
             String source = stringValue(data, "route_source");
             boolean llmFallback = Boolean.parseBoolean(stringValue(data, "llm_fallback"));
@@ -511,6 +512,17 @@ public class PosAssistantGraphService {
      * question or a model guess, and must never turn a product follow-up into a
      * store-wide quantity answer.
      */
+    private static Map<String, String> withAnswerContext(
+            String intent, Map<String, String> slots, ReportTable table) {
+        Map<String, String> captured = ReportAnswerContext.captureIntoSlots(intent, table);
+        if (captured.isEmpty()) {
+            return slots;
+        }
+        Map<String, String> merged = new LinkedHashMap<>(slots == null ? Map.of() : slots);
+        merged.putAll(captured);
+        return Collections.unmodifiableMap(merged);
+    }
+
     private static Map<String, String> withProductFocus(
             String intent, Map<String, String> slots, ReportTable table) {
         if (!("report_top_product".equals(intent) || "report_top_product_revenue".equals(intent))

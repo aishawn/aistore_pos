@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Legacy POS · Sales dashboard</title>
+    <style>
+      * { box-sizing: border-box; }
+      body { margin: 0; background: #f1f3f5; color: #29323c; font: 14px/1.45 -apple-system, "Segoe UI", Arial, sans-serif; }
+      .topbar { display: flex; align-items: center; gap: 26px; height: 58px; padding: 0 30px; color: #edf2f8; background: #202b35; }
+      .topbar strong { font-size: 18px; letter-spacing: .02em; }
+      .topbar span { color: #b9c5d1; font-size: 12px; }
+      .topbar .online { margin-left: auto; padding: 3px 9px; border-radius: 999px; background: #1c4a3d; color: #8ce2b6; font-size: 11px; }
+      .subbar { display: flex; align-items: center; gap: 18px; height: 42px; padding: 0 30px; border-bottom: 1px solid #d8dee5; background: #fff; color: #52606e; font-size: 12px; }
+      .subbar b { border-bottom: 2px solid #2e73b8; padding: 12px 0 9px; color: #1f4f82; font-weight: 600; }
+      main { max-width: 1080px; padding: 28px 30px 120px; }
+      h1 { margin: 0 0 4px; color: #1e2a35; font-size: 25px; font-weight: 600; letter-spacing: -.02em; }
+      .meta { margin: 0 0 22px; color: #6b7682; font-size: 12px; }
+      .filters { display: flex; gap: 8px; margin-bottom: 18px; }
+      .chip { padding: 7px 14px; border: 1px solid #cdd5dd; border-radius: 4px; background: #fff; color: #42505d; font-size: 12px; }
+      .chip.active { border-color: #2e73b8; background: #2e73b8; color: #fff; }
+      .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+      .card { min-width: 0; padding: 16px 16px 14px; border: 1px solid #dce2e8; border-radius: 4px; background: #fff; }
+      .card small { display: block; color: #73808c; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+      .card strong { display: block; margin: 8px 0 2px; color: #1d2b37; font-size: 27px; font-weight: 600; letter-spacing: -.025em; }
+      .card span { color: #73808c; font-size: 11px; }
+      .chart { padding: 18px 20px 16px; border: 1px solid #dce2e8; border-radius: 4px; background: #fff; }
+      .chart h2 { margin: 0 0 12px; color: #2b3945; font-size: 15px; font-weight: 600; }
+      .bars { display: flex; align-items: flex-end; gap: 10px; height: 170px; padding: 10px 6px 0; border-bottom: 1px solid #cbd4dc; background: repeating-linear-gradient(#f1f4f7 0 1px, transparent 1px 42px); }
+      .bars i { display: block; flex: 1; border-radius: 2px 2px 0 0; background: #6a8fc4; }
+      .labels { display: flex; gap: 10px; padding: 6px 6px 0; color: #7b8793; font-size: 10px; text-align: center; }
+      .labels span { flex: 1; }
+      .notice { margin-top: 18px; padding: 11px 14px; border: 1px solid #eedaa9; border-radius: 4px; background: #fff9e9; color: #776020; font-size: 12px; }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <strong>Retail POS</strong>
+      <span>Need assistance? Check out our help center.</span>
+      <span class="online">● ONLINE</span>
+    </header>
+    <nav class="subbar" aria-label="Legacy POS sections">
+      <b>Reporting dashboard</b><span>Sales</span><span>Stock</span><span>Customers</span><span>Setup</span>
+    </nav>
+    <main>
+      <h1>Reporting dashboard</h1>
+      <p class="meta">Sales report · Today, 26 Dec 2026 · All registers</p>
+      <div class="filters">
+        <span class="chip active">Today</span><span class="chip">Yesterday</span><span class="chip">This week</span><span class="chip">This month</span>
+      </div>
+      <section class="grid" aria-label="Today at a glance">
+        <div class="card"><small>Net sales</small><strong>$12,480.50</strong><span>103 sales</span></div>
+        <div class="card"><small>Average sale</small><strong>$121.17</strong><span>+$8.41 vs last week</span></div>
+        <div class="card"><small>Gross profit</small><strong>$5,310.40</strong><span>42.6% margin</span></div>
+        <div class="card"><small>Items sold</small><strong>386</strong><span>18.4 baskets per hour</span></div>
+      </section>
+      <section class="chart" aria-label="Sales by hour">
+        <h2>Sales by hour</h2>
+        <div class="bars" aria-hidden="true">
+          <i style="height:17%"></i><i style="height:31%"></i><i style="height:25%"></i><i style="height:44%"></i>
+          <i style="height:69%"></i><i style="height:83%"></i><i style="height:58%"></i><i style="height:74%"></i>
+          <i style="height:39%"></i><i style="height:21%"></i>
+        </div>
+        <div class="labels" aria-hidden="true"><span>8am</span><span>9am</span><span>10am</span><span>11am</span><span>12pm</span><span>1pm</span><span>2pm</span><span>3pm</span><span>4pm</span><span>5pm</span></div>
+      </section>
+    </main>
+  </body>
+</html>

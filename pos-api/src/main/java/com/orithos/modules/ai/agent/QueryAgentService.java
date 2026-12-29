@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.agent;
 
 import com.orithos.modules.ai.AssistantResponseLanguage;
+import com.orithos.modules.ai.WorkflowRouteRouter;
 import com.orithos.modules.ai.answer.SystemKnowledge;
 import com.orithos.modules.ai.gateway.AiTenantContext;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
@@ -194,6 +195,11 @@ public class QueryAgentService {
                             unsupportedMessage(question, "UNSUPPORTED_METRIC"), "UNSUPPORTED_METRIC");
                 }
                 if ("report_stock_summary".equals(validation.capability())
+                        && WorkflowRouteRouter.looksLikeReplenishmentQuestion(question)) {
+                    return QueryAgentOutcome.unsupported(
+                            unsupportedMessage(question, "MISROUTED_RESTOCK_COUNT"), "MISROUTED_RESTOCK_COUNT");
+                }
+                if ("report_stock_summary".equals(validation.capability())
                         && ReportAdhocRouter.isStockQuantityRanking(question)) {
                     return QueryAgentOutcome.unsupported(
                             unsupportedMessage(question, "UNSUPPORTED_STOCK_RANKING"), "UNSUPPORTED_STOCK_RANKING");
@@ -329,6 +335,12 @@ public class QueryAgentService {
             return chinese
                     ? "目前没有按当前库存件数给商品排行的报表，也不会把全店库存概况当作库存排行。可以查具体商品的库存、全店库存概况、库存资金占用或滞销商品。"
                     : "There is no report that ranks products by current stock quantity, and I will not substitute the storewide stock summary. You can check a specific product, the storewide summary, inventory value, or dead stock.";
+        }
+        if ("MISROUTED_RESTOCK_COUNT".equals(reasonCode)) {
+            return chinese
+                    ? "要补多少种商品属于补货建议，不是全店正/负库存概况。可以问“哪些商品需要补货”或“要补哪些货”，我会按销售速度和覆盖天数给出需要订购的商品种类数与建议量。"
+                    : "How many product types need restocking is a replenishment question, not the storewide positive/negative stock summary. "
+                            + "Ask which items need restocking or what to order; I'll return the SKU count and suggested quantities from sales pace and cover days.";
         }
         if ("PROFIT_RANKING_UNSUPPORTED".equals(reasonCode)) {
             return chinese

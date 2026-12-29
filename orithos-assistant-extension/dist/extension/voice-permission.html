@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="voicePermissionPageTitle">Turn on voice input</title>
+  <link rel="stylesheet" href="voice-permission.css">
+</head>
+<body>
+  <main class="voice-page">
+    <header class="voice-brand">
+      <span class="voice-brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"></path>
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"></path>
+          <path d="M12 18v3"></path>
+        </svg>
+      </span>
+      <span class="voice-brand-name">ORITHOS <span>ASSISTANT</span></span>
+    </header>
+
+    <section id="voice-permission-card" class="voice-card" data-state="requesting" aria-live="polite">
+      <div class="voice-card-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"></path>
+          <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"></path>
+          <path d="M12 18v3"></path>
+        </svg>
+      </div>
+
+      <h1 id="voice-permission-title" data-i18n="voicePermissionPageTitle">Turn on voice input</h1>
+      <p id="voice-permission-message" class="voice-card-message" data-i18n="voicePermissionPageIntro"></p>
+      <p id="voice-permission-detail" class="voice-card-detail" data-i18n="voicePermissionPageRequesting"></p>
+
+      <div class="voice-card-actions">
+        <button id="voice-permission-retry" class="voice-primary" type="button" data-i18n="voiceRetry" hidden>Try again</button>
+        <button id="voice-permission-settings" class="voice-secondary" type="button" data-i18n="voiceOpenSettings" hidden>Microphone settings</button>
+        <button id="voice-permission-close" class="voice-quiet" type="button" data-i18n="voiceCloseTab">Close tab</button>
+      </div>
+
+      <div id="voice-permission-steps" class="voice-steps" hidden>
+        <h2 data-i18n="voicePermissionPageStepsTitle">If Chrome doesn't ask</h2>
+        <ol>
+          <li data-i18n="voicePermissionPageStep1">Open Microphone settings.</li>
+          <li data-i18n="voicePermissionPageStep2">Find Orithos Assistant and choose Allow.</li>
+          <li data-i18n="voicePermissionPageStep3">Return to this tab and select Try again.</li>
+        </ol>
+      </div>
+
+      <p class="voice-privacy" data-i18n="voicePermissionPagePrivacy"></p>
+    </section>
+  </main>
+  <script type="module" src="voice-permission.js"></script>
+</body>
+</html>

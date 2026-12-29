@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1280, initial-scale=1" />
+    <title>Orithos Assistant for POS — Store screenshot 1280x800</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 1280px;
+        height: 800px;
+        margin: 0;
+        overflow: hidden;
+        background: #0b1422;
+      }
+
+      body {
+        font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: geometricPrecision;
+      }
+
+      .canvas {
+        position: relative;
+        width: 1280px;
+        height: 800px;
+        overflow: hidden;
+        isolation: isolate;
+        background:
+          radial-gradient(39% 80% at 91% -10%, rgba(255, 139, 69, 0.34) 0%, rgba(255, 139, 69, 0.07) 46%, transparent 72%),
+          radial-gradient(46% 74% at -4% 112%, rgba(94, 143, 213, 0.23) 0%, transparent 67%),
+          linear-gradient(132deg, #0a1320 0%, #0f1b2c 52%, #142337 100%);
+      }
+
+      .canvas::before {
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        content: "";
+        opacity: 0.34;
+        background-image: radial-gradient(rgba(226, 234, 245, 0.23) 0.7px, transparent 0.7px);
+        background-size: 17px 17px;
+        mask-image: linear-gradient(115deg, black 0%, transparent 46%);
+      }
+
+      .topline {
+        position: absolute;
+        top: 18px;
+        right: 42px;
+        left: 42px;
+        display: flex;
+        align-items: center;
+        height: 30px;
+      }
+
+      .mark {
+        width: 25px;
+        height: 25px;
+        flex: none;
+        border: 4.5px solid #fb923c;
+        border-radius: 50%;
+      }
+
+      .wordmark {
+        margin-left: 9px;
+        color: #fdf8f0;
+        font-size: 23px;
+        font-weight: 680;
+        letter-spacing: -0.035em;
+        line-height: 1;
+      }
+
+      .descriptor {
+        margin-left: 16px;
+        padding-left: 16px;
+        border-left: 1px solid rgba(255, 241, 228, 0.27);
+        color: #ffc59e;
+        font-size: 10.5px;
+        font-weight: 650;
+        letter-spacing: 0.135em;
+        line-height: 16px;
+        text-transform: uppercase;
+      }
+
+      .status {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+        color: #f2d7c4;
+        font-size: 10.5px;
+        font-weight: 650;
+        letter-spacing: 0.135em;
+        line-height: 1;
+        text-transform: uppercase;
+      }
+
+      .status::before {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #ffad70;
+        content: "";
+      }
+
+      .headline-row {
+        position: absolute;
+        top: 51px;
+        right: 42px;
+        left: 42px;
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+      }
+
+      h1 {
+        margin: 0;
+        color: #fffaf3;
+        font-size: 49px;
+        font-weight: 690;
+        letter-spacing: -0.052em;
+        line-height: 1.12;
+      }
+
+      h1 em {
+        color: #ffad70;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 53px;
+        font-weight: 400;
+        letter-spacing: -0.04em;
+      }
+
+      .caption {
+        padding-bottom: 9px;
+        color: #d5dfeb;
+        font-size: 18.5px;
+        font-weight: 420;
+        letter-spacing: -0.004em;
+        line-height: 1.4;
+        text-align: right;
+      }
+
+      .caption strong {
+        color: #ffd0ae;
+        font-weight: 590;
+      }
+
+      .frame {
+        position: absolute;
+        top: 126px;
+        left: 15px;
+        width: 1250px;
+        height: 629px;
+        overflow: hidden;
+        border-radius: 17px;
+        background: #f5f7fb;
+        box-shadow:
+          0 0 0 1px rgba(235, 241, 250, 0.22),
+          0 18px 44px rgba(0, 3, 9, 0.33);
+      }
+
+      .frame img {
+        display: block;
+        width: 1250px;
+        height: 629px;
+        object-fit: fill;
+      }
+
+      .foot {
+        position: absolute;
+        right: 42px;
+        bottom: 15px;
+        left: 42px;
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        color: #c8d4e2;
+        font-size: 13px;
+        font-weight: 480;
+        letter-spacing: 0.008em;
+        line-height: 1;
+      }
+
+      .foot span {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+      }
+
+      .foot svg {
+        width: 15px;
+        height: 15px;
+        flex: none;
+        color: #ffad70;
+      }
+
+      .foot .demo {
+        margin-left: auto;
+        color: #ffc59e;
+        font-size: 10.5px;
+        font-weight: 650;
+        letter-spacing: 0.115em;
+        text-transform: uppercase;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="canvas">
+      <div class="topline">
+        <span class="mark" aria-hidden="true"></span>
+        <span class="wordmark">Orithos</span>
+        <span class="descriptor">Assistant for POS</span>
+        <span class="status">Product view · demo workspace</span>
+      </div>
+
+      <div class="headline-row">
+        <h1>Your store, <em>answered.</em></h1>
+        <p class="caption">
+          Sales, stock and reorder answers — <strong>right beside your POS.</strong>
+        </p>
+      </div>
+
+      <div class="frame">
+        <img src="../source/_retouched-source.png" alt="Orithos Assistant side panel beside the Orithos AI Today workspace, with demo store data." />
+      </div>
+
+      <div class="foot">
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3.2 19 6v5.3c0 4.3-2.8 7.7-7 9.5-4.2-1.8-7-5.2-7-9.5V6l7-2.8Z" />
+            <path d="m8.6 12 2.3 2.3 4.5-4.7" />
+          </svg>
+          Read-only by design
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 7.2 12 3l8 4.2v9.6L12 21l-8-4.2V7.2Z" />
+            <path d="m4.4 7.4 7.6 4.2 7.6-4.2M12 11.6V21" />
+          </svg>
+          No migration required
+        </span>
+        <span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3.2" y="4.4" width="17.6" height="15.2" rx="3" />
+            <path d="M3.5 9h17M14.7 9v10.6" />
+            <path d="M6.7 6.7h.01M9.1 6.7h.01" stroke-width="2.3" />
+          </svg>
+          Works in Chrome's side panel
+        </span>
+        <span class="demo">Demo data · illustrative figures</span>
+      </div>
+    </main>
+  </body>
+</html>

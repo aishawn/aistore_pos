@@ -86,6 +86,10 @@ class WorkflowRouteRouterTest {
         assertRoute("该进什么货", "/stock/replenishment");
         assertRoute("要补哪些货", "/stock/replenishment");
         assertRoute("哪些卖完的明天需要补货", "/stock/replenishment");
+        assertRoute("最近需要补多少种类商品的货？", "/stock/replenishment");
+        assertRoute("需要补多少种商品", "/stock/replenishment");
+        assertRoute("要补几类货", "/stock/replenishment");
+        assertRoute("How many products need to restock?", "/stock/replenishment");
         assertRoute("What are we short on?", "/stock/replenishment");
         assertRoute("What are we out of?", "/stock/replenishment");
         assertRoute("Which products are low in stock?", "/stock/replenishment");
@@ -394,6 +398,12 @@ class WorkflowRouteRouterTest {
         }) {
             assertNull(WorkflowRouteRouter.maybeOverride(question), question);
         }
+    }
+
+    @Test
+    void purchaseOrderCountBypassesOrderNavigation() {
+        assertNull(WorkflowRouteRouter.maybeOverride("目前有多少条订购单？"));
+        assertNull(WorkflowRouteRouter.maybeOverride("How many purchase orders are there?"));
     }
 
     private static void assertRoute(String question, String route) {

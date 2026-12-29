@@ -8,6 +8,7 @@ import com.orithos.modules.tax.TaxRateMapper;
 import com.orithos.modules.ai.agent.CapabilityRegistry;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
+import com.orithos.modules.report.ReportQueryService;
 import com.orithos.modules.product.CompetitorPriceObservation;
 import com.orithos.modules.product.mapper.CompetitorPriceMapper;
 import com.orithos.security.AuthUser;
@@ -322,5 +323,18 @@ class DirectAnswerServiceTest {
 
         assertTrue(service.tryAnswer("今天销售额多少？", TENANT).isEmpty());
         assertTrue(service.tryAnswer("How long does delivery take?", TENANT).isEmpty());
+    }
+
+    @Test
+    void purchaseOrderCountQuestionReturnsNativeLedgerCounts() {
+        when(reports.purchaseOrderCounts(VENDOR, OUTLET)).thenReturn(new ReportQueryService.PurchaseOrderCounts(42, 7));
+        DirectAnswerService.Answer zh = service.tryAnswer("目前有多少条订购单？", TENANT).orElseThrow();
+        assertEquals("purchase_order_count", zh.fastPathId());
+        assertTrue(zh.answer().contains("42"));
+        assertTrue(zh.answer().contains("7"));
+        assertEquals("orithos_native_ledger", zh.dataSource());
+
+        assertTrue(DirectAnswerService.looksLikePurchaseOrderCount("How many purchase orders do we have?"));
+        assertFalse(DirectAnswerService.looksLikePurchaseOrderCount("Open purchase orders"));
     }
 }

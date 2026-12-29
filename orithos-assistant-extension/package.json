@@ -1,0 +1,22 @@
+{
+  "name": "orithos-assistant-extension",
+  "version": "0.5.7",
+  "private": true,
+  "type": "module",
+  "description": "Orithos Assistant in Chrome's side panel — for retailers who are not ready to migrate POS.",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:e2e": "node tests/e2e/extension.e2e.mjs",
+    "test:readiness": "node tests/e2e/readiness.e2e.mjs",
+    "test:handoff": "node tests/e2e/handoff.e2e.mjs",
+    "test:brand-page": "node tests/e2e/brand-assistant.visual.mjs",
+    "test:brand-start": "node tests/e2e/brand-start.visual.mjs",
+    "test:ux": "node tests/e2e/ux.e2e.mjs",
+    "test:voice-permission": "node tests/e2e/voice-permission.e2e.mjs",
+    "package": "node scripts/package.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "^1.57.0"
+  }
+}

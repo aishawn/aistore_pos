@@ -41,6 +41,10 @@ public class NativeAiReportQueryService {
         this(dataSources, templates, reportQueryService, System::currentTimeMillis);
     }
 
+    public ReportQueryService.PurchaseOrderCounts purchaseOrderCounts(long vendorId, long outletId) {
+        return reportQueryService.purchaseOrderCounts(vendorId, outletId);
+    }
+
     NativeAiReportQueryService(AiReportDataSourceRegistry dataSources,
                                ReportTemplateRegistry templates,
                                ReportQueryService reportQueryService,

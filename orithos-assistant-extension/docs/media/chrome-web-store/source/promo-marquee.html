@@ -1,0 +1,695 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=1400, initial-scale=1" />
+    <title>Orithos Assistant for POS — Marquee promo tile</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 1400px;
+        height: 560px;
+        margin: 0;
+        overflow: hidden;
+        background: #151c28;
+      }
+
+      body {
+        font-family: "Segoe UI Variable Display", "Segoe UI", Arial, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        text-rendering: geometricPrecision;
+      }
+
+      .banner {
+        position: relative;
+        width: 1400px;
+        height: 560px;
+        overflow: hidden;
+        isolation: isolate;
+        background:
+          radial-gradient(49% 116% at 79% 31%, rgba(251, 146, 60, 0.25) 0%, rgba(56, 39, 31, 0.50) 42%, transparent 72%),
+          radial-gradient(43% 86% at -2% 110%, rgba(147, 180, 255, 0.11) 0%, transparent 67%),
+          linear-gradient(133deg, #151c28 0%, #192333 52%, #1c2738 100%);
+      }
+
+      .banner::before {
+        position: absolute;
+        inset: 0;
+        z-index: -2;
+        content: "";
+        opacity: 0.34;
+        background-image: radial-gradient(rgba(237, 242, 248, 0.22) 0.7px, transparent 0.7px);
+        background-size: 17px 17px;
+        mask-image: linear-gradient(118deg, black 0%, transparent 42%);
+      }
+
+      .banner::after {
+        position: absolute;
+        z-index: -2;
+        top: -146px;
+        right: -104px;
+        width: 640px;
+        height: 640px;
+        border: 50px solid rgba(240, 90, 23, 0.09);
+        border-radius: 50%;
+        content: "";
+      }
+
+      .copy {
+        position: absolute;
+        z-index: 2;
+        top: 49px;
+        left: 76px;
+        width: 760px;
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        height: 35px;
+        gap: 12px;
+      }
+
+      .mark {
+        width: 34px;
+        height: 34px;
+        flex: none;
+        border: 6px solid #f05a17;
+        border-radius: 50%;
+      }
+
+      .wordmark {
+        color: #f8fafc;
+        font-size: 31px;
+        font-weight: 680;
+        letter-spacing: -0.04em;
+        line-height: 1;
+      }
+
+      .divider {
+        width: 1px;
+        height: 22px;
+        margin: 0 6px 0 8px;
+        background: rgba(237, 242, 248, 0.24);
+      }
+
+      .descriptor {
+        color: #fdba8c;
+        font-size: 14px;
+        font-weight: 650;
+        letter-spacing: 0.145em;
+        line-height: 1;
+        text-transform: uppercase;
+      }
+
+      h1 {
+        margin: 35px 0 0;
+        color: #f8fafc;
+        font-size: 102px;
+        font-weight: 690;
+        letter-spacing: -0.058em;
+        line-height: 0.855;
+      }
+
+      h1 em {
+        display: inline-block;
+        margin-top: 6px;
+        color: #fb923c;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 110px;
+        font-weight: 400;
+        letter-spacing: -0.045em;
+        line-height: 0.93;
+      }
+
+      .lede {
+        max-width: 720px;
+        margin: 28px 0 0;
+        color: #c6d0de;
+        font-size: 25px;
+        font-weight: 420;
+        letter-spacing: -0.012em;
+        line-height: 1.49;
+        text-wrap: balance;
+      }
+
+      .lede strong {
+        color: #fdba8c;
+        font-weight: 590;
+      }
+
+      .proof {
+        display: flex;
+        align-items: center;
+        gap: 11px;
+        margin-top: 27px;
+      }
+
+      .proof span {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        height: 37px;
+        padding: 0 15px 0 12px;
+        border: 1px solid rgba(237, 242, 248, 0.16);
+        border-radius: 999px;
+        background: rgba(32, 42, 56, 0.55);
+        color: #edf2f8;
+        font-size: 15px;
+        font-weight: 520;
+        letter-spacing: 0.004em;
+        line-height: 1;
+        white-space: nowrap;
+      }
+
+      .proof svg {
+        width: 17px;
+        height: 17px;
+        flex: none;
+        color: #fb923c;
+      }
+
+      /* Product illustration: a redrawn demo view of the real side-panel entry screen. */
+      .panel-shell {
+        position: absolute;
+        z-index: 2;
+        top: 27px;
+        right: 92px;
+        width: 352px;
+        height: 510px;
+        border: 1px solid rgba(255, 255, 255, 0.72);
+        border-radius: 27px;
+        background: #fbfcff;
+        box-shadow:
+          0 38px 82px rgba(1, 8, 19, 0.56),
+          0 4px 14px rgba(1, 8, 19, 0.30);
+        overflow: hidden;
+      }
+
+      .panel-orbit {
+        position: absolute;
+        z-index: 0;
+        right: 23px;
+        top: 78px;
+        width: 490px;
+        height: 490px;
+        border: 2px solid rgba(251, 146, 60, 0.22);
+        border-radius: 50%;
+      }
+
+      .panel-orbit::before {
+        position: absolute;
+        top: 29px;
+        left: 42px;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: #fb923c;
+        box-shadow: 0 0 22px rgba(251, 146, 60, 0.5);
+        content: "";
+      }
+
+      .panel {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+        background:
+          radial-gradient(76% 38% at 0% 6%, rgba(255, 218, 185, 0.70) 0%, transparent 76%),
+          radial-gradient(68% 34% at 100% 6%, rgba(207, 222, 255, 0.72) 0%, transparent 76%),
+          linear-gradient(180deg, #fffcfa 0%, #f8faff 48%, #fbfdff 100%);
+        color: #1c2636;
+      }
+
+      .panel-header {
+        display: flex;
+        align-items: center;
+        height: 43px;
+        padding: 0 16px;
+        flex: none;
+        background: rgba(255, 255, 255, 0.82);
+      }
+
+      .panel-header .mark {
+        width: 20px;
+        height: 20px;
+        border-width: 3.6px;
+        border-color: #f05a17;
+      }
+
+      .panel-name {
+        margin-left: 8px;
+        font-size: 15px;
+        font-weight: 660;
+        letter-spacing: -0.015em;
+      }
+
+      .top-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: auto;
+      }
+
+      .plus {
+        color: #7c8795;
+        font-size: 22px;
+        font-weight: 300;
+        line-height: 1;
+      }
+
+      .avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 25px;
+        height: 25px;
+        border-radius: 50%;
+        background: #fff5ed;
+        box-shadow: inset 0 0 0 1px #e8dfd8;
+        color: #343e4c;
+        font-size: 11px;
+        font-weight: 560;
+        line-height: 1;
+      }
+
+      .panel-context {
+        display: flex;
+        align-items: center;
+        height: 25px;
+        padding: 0 16px;
+        flex: none;
+        background: rgba(255, 255, 255, 0.64);
+        color: #5a6879;
+        font-size: 9.8px;
+        font-weight: 480;
+        letter-spacing: 0.005em;
+        line-height: 1;
+      }
+
+      .live-dot {
+        width: 6px;
+        height: 6px;
+        margin-right: 6px;
+        flex: none;
+        border-radius: 50%;
+        background: #1a8b75;
+      }
+
+      .panel-context strong {
+        margin-right: 8px;
+        color: #182435;
+        font-size: 9.6px;
+        font-weight: 700;
+        letter-spacing: 0.028em;
+      }
+
+      .panel-body {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+        padding: 17px 18px 0;
+        text-align: center;
+      }
+
+      .intelligence {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        color: #b85222;
+        font-size: 8.3px;
+        font-weight: 720;
+        letter-spacing: 0.185em;
+        line-height: 1;
+      }
+
+      .intelligence::before,
+      .intelligence::after {
+        width: 26px;
+        height: 1px;
+        background: #de9f7e;
+        content: "";
+      }
+
+      .panel-hello {
+        margin: 8px 0 0;
+        color: #6b7787;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 12.5px;
+        line-height: 1.2;
+      }
+
+      .panel h2 {
+        margin: 3px 0 0;
+        color: #111b2c;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 39px;
+        font-weight: 400;
+        letter-spacing: -0.038em;
+        line-height: 1.12;
+      }
+
+      .panel-sub {
+        margin: 6px 0 0;
+        color: #526073;
+        font-size: 11.7px;
+        font-weight: 420;
+        line-height: 1.56;
+      }
+
+      .start-label {
+        margin-top: 13px;
+        color: #566273;
+        font-size: 8.1px;
+        font-weight: 690;
+        letter-spacing: 0.165em;
+        line-height: 1;
+      }
+
+      .prompts {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        margin-top: 9px;
+        text-align: left;
+      }
+
+      .prompt {
+        position: relative;
+        height: 72px;
+        padding: 8px 10px 8px 11px;
+        border: 1px solid rgba(220, 202, 189, 0.62);
+        border-radius: 13px;
+        background: rgba(255, 255, 255, 0.73);
+        box-shadow: 0 2px 5px rgba(37, 53, 80, 0.035);
+      }
+
+      .prompt-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        height: 25px;
+      }
+
+      .prompt-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+      }
+
+      .prompt-icon svg {
+        width: 14px;
+        height: 14px;
+      }
+
+      .prompt:nth-child(1) .prompt-icon {
+        background: #ffedd9;
+        color: #b94d19;
+      }
+
+      .prompt:nth-child(2) .prompt-icon {
+        background: #e6eaff;
+        color: #425cc5;
+      }
+
+      .prompt:nth-child(3) .prompt-icon {
+        background: #dcf5ec;
+        color: #19765d;
+      }
+
+      .prompt:nth-child(4) .prompt-icon {
+        background: #e9e2ff;
+        color: #6442b6;
+      }
+
+      .arrow {
+        margin-top: 1px;
+        color: #7d8795;
+        font-size: 15px;
+        font-weight: 400;
+        line-height: 1;
+      }
+
+      .prompt-kicker {
+        display: block;
+        margin-top: 4px;
+        color: #657181;
+        font-size: 6.5px;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        line-height: 1;
+        text-transform: uppercase;
+      }
+
+      .prompt-title {
+        display: block;
+        margin-top: 3px;
+        color: #172235;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        line-height: 1.12;
+        white-space: nowrap;
+      }
+
+      .composer {
+        display: flex;
+        align-items: center;
+        height: 44px;
+        margin-top: auto;
+        padding: 0 5px 0 13px;
+        flex: none;
+        border: 1.5px solid #edb294;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.91);
+        box-shadow: 0 3px 10px rgba(183, 92, 49, 0.08);
+      }
+
+      .composer svg.mic {
+        width: 15px;
+        height: 15px;
+        flex: none;
+        color: #556476;
+      }
+
+      .composer span {
+        margin-left: 8px;
+        color: #768394;
+        font-size: 12.2px;
+        font-weight: 400;
+        line-height: 1;
+      }
+
+      .send {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        margin-left: auto;
+        flex: none;
+        border-radius: 50%;
+        background: #df9a7d;
+      }
+
+      .send svg {
+        width: 15px;
+        height: 15px;
+        color: #fffdfb;
+      }
+
+      .panel-foot {
+        margin-top: 8px;
+        padding-bottom: 13px;
+        flex: none;
+        color: #41576b;
+        font-size: 8.5px;
+        font-weight: 460;
+        line-height: 1.46;
+        text-align: left;
+      }
+
+      .panel-foot strong {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        color: #2d5c51;
+        font-size: 8.4px;
+        font-weight: 610;
+      }
+
+      .panel-foot svg {
+        width: 10px;
+        height: 10px;
+        color: #297d68;
+      }
+
+    </style>
+  </head>
+  <body>
+    <main class="banner">
+      <section class="copy">
+        <div class="brand">
+          <span class="mark" aria-hidden="true"></span>
+          <span class="wordmark">Orithos</span>
+          <span class="divider" aria-hidden="true"></span>
+          <span class="descriptor">Assistant for POS</span>
+        </div>
+
+        <h1>
+          Your store,<br />
+          <em>answered.</em>
+        </h1>
+
+        <p class="lede">
+          Sales, stock and reorder answers — right beside the POS you already use.
+          <strong>No migration required.</strong>
+        </p>
+
+        <div class="proof">
+          <span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3.2 19 6v5.3c0 4.3-2.8 7.7-7 9.5-4.2-1.8-7-5.2-7-9.5V6l7-2.8Z" />
+              <path d="m8.6 12 2.3 2.3 4.5-4.7" />
+            </svg>
+            Read-only by design
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3.2" y="4.4" width="17.6" height="15.2" rx="3" />
+              <path d="M3.5 9h17M14.7 9v10.6" />
+              <path d="M6.7 6.7h.01M9.1 6.7h.01" stroke-width="2.3" />
+            </svg>
+            Works in Chrome's side panel
+          </span>
+          <span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3.8c3.8 2.1 6.3 5.6 6.3 9.8 0 3-1.3 5.4-3.4 7.1H9.1c-2.1-1.7-3.4-4.1-3.4-7.1 0-4.2 2.5-7.7 6.3-9.8Z" />
+              <circle cx="12" cy="11.1" r="2.2" />
+            </svg>
+            Grounded in your store data
+          </span>
+        </div>
+      </section>
+
+      <div class="panel-shell" role="img" aria-label="Illustrative demo of the Ask Orithos AI assistant side panel">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="mark" aria-hidden="true"></span>
+            <span class="panel-name">Orithos Assistant</span>
+            <span class="top-actions" aria-hidden="true">
+              <span class="plus">+</span>
+              <span class="avatar">S</span>
+            </span>
+          </div>
+          <div class="panel-context">
+            <span class="live-dot" aria-hidden="true"></span>
+            <strong>DEMO STORE</strong>
+            <span>Using demo store data</span>
+          </div>
+
+          <div class="panel-body">
+            <div class="intelligence">ORITHOS INTELLIGENCE</div>
+            <p class="panel-hello">Hello, Alex.</p>
+            <h2>Ask Orithos AI.</h2>
+            <p class="panel-sub">
+              Your store's numbers, in plain English.<br />
+              Ask about stock, sales, or what deserves<br />
+              your attention next.
+            </p>
+            <div class="start-label">START WITH A QUESTION</div>
+
+            <div class="prompts">
+              <div class="prompt">
+                <div class="prompt-top">
+                  <span class="prompt-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+                      <path d="m12 3 8 4.3v9.4L12 21l-8-4.3V7.3L12 3Z" />
+                      <path d="m4.3 7.6 7.7 4.2 7.7-4.2M12 11.8V21" />
+                    </svg>
+                  </span>
+                  <span class="arrow">↗</span>
+                </div>
+                <span class="prompt-kicker">01 · Inventory</span>
+                <span class="prompt-title">Restock priorities</span>
+              </div>
+              <div class="prompt">
+                <div class="prompt-top">
+                  <span class="prompt-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                      <path d="M5 19V5M5 19h15" />
+                      <path d="M9 15v-4M13 15V8M17 15v-2" />
+                    </svg>
+                  </span>
+                  <span class="arrow">↗</span>
+                </div>
+                <span class="prompt-kicker">02 · Performance</span>
+                <span class="prompt-title">Analyse sales</span>
+              </div>
+              <div class="prompt">
+                <div class="prompt-top">
+                  <span class="prompt-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                      <path d="M7 4.5h10v15H7z" />
+                      <path d="M9.5 8.5h5M9.5 12h5M9.5 15.5h3" />
+                    </svg>
+                  </span>
+                  <span class="arrow">↗</span>
+                </div>
+                <span class="prompt-kicker">03 · Purchasing</span>
+                <span class="prompt-title">Review purchase needs</span>
+              </div>
+              <div class="prompt">
+                <div class="prompt-top">
+                  <span class="prompt-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                      <path d="M9 18h6M10 21h4" />
+                      <path d="M8.5 14.3a6 6 0 1 1 7 0V16h-7v-1.7Z" />
+                    </svg>
+                  </span>
+                  <span class="arrow">↗</span>
+                </div>
+                <span class="prompt-kicker">04 · Growth</span>
+                <span class="prompt-title">See top sellers</span>
+              </div>
+            </div>
+
+            <div class="composer">
+              <svg class="mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="2.8" width="6" height="11" rx="3" />
+                <path d="M5.5 11.3a6.5 6.5 0 0 0 13 0M12 17.8V21M8.8 21h6.4" />
+              </svg>
+              <span>Ask about sales, stock...</span>
+              <span class="send" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />
+                </svg>
+              </span>
+            </div>
+            <div class="panel-foot">
+              <strong>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3.2 19 6v5.3c0 4.3-2.8 7.7-7 9.5-4.2-1.8-7-5.2-7-9.5V6l7-2.8Z" />
+                  <path d="m8.6 12 2.3 2.3 4.5-4.7" />
+                </svg>
+                Read-only · your POS stays untouched
+              </strong>
+              Orithos uses your connected store data. Check figures before acting.
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-orbit" aria-hidden="true"></div>
+    </main>
+  </body>
+</html>

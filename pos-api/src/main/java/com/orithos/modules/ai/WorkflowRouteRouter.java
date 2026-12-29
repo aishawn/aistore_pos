@@ -1,5 +1,7 @@
 package com.orithos.modules.ai;
 
+import com.orithos.modules.ai.answer.DirectAnswerService;
+
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -55,6 +57,19 @@ public final class WorkflowRouteRouter {
                     + "(?:要|该|需要|应该|得|可以|能)?\\s*(?:进|补|订|备)货?"
                     + "|(?:进|补|订|备)货?(?:的话)?\\s*(?:要|该|需要|应该|得)?\\s*"
                     + "(?:进|补|订|备|买|拿|上|来)\\s*(?:哪些|什么|啥|哪几种|哪几款|哪几样|哪种|哪款|哪类)",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * Count-focused restock wording that splits 「补货」 (e.g. 「需要补多少种类商品的货」).
+     * The main {@link #REPLENISHMENT} pattern requires contiguous 补货/缺货 tokens.
+     */
+    private static final Pattern REPLENISHMENT_COUNT = Pattern.compile(
+            "(?:最近|近期|这几天|这段时间).{0,12}(?:需要|要|得|该)(?:进|补|订|备)"
+                    + "|(?:需要|要|得|该)(?:进|补|订|备)(?:多少|几)(?:种|类|款|样)(?:的)?(?:商品|产品|货|东西|sku)?"
+                    + "|(?:进|补|订|备)(?:多少|几)(?:种|类|款|样)(?:的)?(?:商品|产品|货|东西)"
+                    + "|\\bhow many (?:kinds?|types?|sorts?) of (?:products?|items?|goods?|skus?)"
+                    + ".{0,28}(?:need|should|to|require).{0,20}(?:restock|reorder|replenish|order|buy)"
+                    + "|\\bhow many (?:products?|items?|skus?|goods?)"
+                    + ".{0,28}(?:need|should|to|require).{0,20}(?:restock|reorder|replenish|order|buy)",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern PRICING = Pattern.compile(
             "which prices|which prices need(?: checking| review)|price review|price check|pricing|reprice|which products? should (?:i|we) reprice|which products? need(?: a)? price check|which items? need(?:s)? (?:a )?price review|show (?:me )?(?:the )?price suggestions?|raise the price|lower the price|should (?:i|we) (?:raise|lower|change) .*price|prices? need attention|price suggestion|pricing suggestion|pricing recommendations|suggest(?: a)? price(?: for .*)?|what should (?:i|we) charge|how much should (?:i|we) charge|what should (?:i|we) price|what price should (?:i|we) set|review prices|调价|定价|价格建议|改价|价格调整|哪些价格需要复核|哪些商品需要复核价格|哪些商品需要改价|哪些商品价格不对|(?:价格|售价)(?:合不合理|合理吗|是否合理|是不是合理|贵不贵|偏贵|太贵|太高|太低)",
@@ -346,6 +361,7 @@ public final class WorkflowRouteRouter {
         }
         if (!READ_ONLY_ACTION.matcher(normalized).find()
                 && !WORKFLOW_REPORT_CONTEXT.matcher(normalized).find()
+                && !DirectAnswerService.looksLikePurchaseOrderCount(question)
                 && ORDER_LOOKUP.matcher(normalized).find()) {
             return new Override("navigate", "/orders");
         }
@@ -378,7 +394,8 @@ public final class WorkflowRouteRouter {
         if (looksLikeReplenishment(normalized)
                 && !READ_ONLY_ACTION.matcher(normalized).find()
                 && (!WORKFLOW_REPORT_CONTEXT.matcher(normalized).find()
-                || isRevenueGroundedAdviceOnly(normalized))) {
+                || isRevenueGroundedAdviceOnly(normalized)
+                || REPLENISHMENT_COUNT.matcher(normalized).find())) {
             return new Override("navigate", replenishmentRoute(normalized));
         }
         if ((PRICING.matcher(normalized).find() || PRICING_NATURAL.matcher(normalized).find())
@@ -451,7 +468,16 @@ public final class WorkflowRouteRouter {
         return REPLENISHMENT.matcher(normalized).find()
                 || REPLENISHMENT_NATURAL.matcher(normalized).find()
                 || REPLENISHMENT_QUESTION.matcher(normalized).find()
-                || REPLENISHMENT_ADVICE.matcher(normalized).find();
+                || REPLENISHMENT_ADVICE.matcher(normalized).find()
+                || REPLENISHMENT_COUNT.matcher(normalized).find();
+    }
+
+    /** Exposed for query-agent guards and tests; uses the same rules as workflow routing. */
+    public static boolean looksLikeReplenishmentQuestion(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        return looksLikeReplenishment(AssistantFastPathRouter.normalize(question));
     }
 
     private static boolean isRevenueGroundedAdviceOnly(String normalized) {

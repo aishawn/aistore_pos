@@ -1,0 +1,257 @@
+:root {
+  color-scheme: light;
+  --ink: #1f1b16;
+  --muted: #6f6558;
+  --line: #e7dfd1;
+  --page: #f7f3eb;
+  --card: #fffdf9;
+  --accent: #b45309;
+  --accent-soft: #fff1df;
+  --danger: #b42318;
+  --danger-soft: #fff0ee;
+  --success: #1f7a4d;
+  --success-soft: #e9f7ef;
+  --focus: #d97706;
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background:
+    radial-gradient(circle at 12% 0%, #fff7e8 0, transparent 42%),
+    radial-gradient(circle at 100% 10%, #eef6f0 0, transparent 38%),
+    var(--page);
+  color: var(--ink);
+}
+
+.voice-page {
+  width: min(100% - 32px, 620px);
+  margin: 0 auto;
+  padding: 40px 0 56px;
+}
+
+.voice-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+
+.voice-brand-mark {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--ink);
+  color: #fff8ee;
+}
+
+.voice-brand-name {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 750;
+  letter-spacing: 0.14em;
+}
+
+.voice-brand-name span {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.voice-card {
+  padding: 38px 36px 32px;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  background: var(--card);
+  box-shadow: 0 24px 60px -34px rgba(47, 36, 20, 0.35);
+}
+
+.voice-card-badge {
+  display: inline-flex;
+  width: 62px;
+  height: 62px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+  border-radius: 20px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.voice-card[data-state="granted"] .voice-card-badge {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.voice-card[data-state="denied"] .voice-card-badge,
+.voice-card[data-state="failed"] .voice-card-badge,
+.voice-card[data-state="unsupported"] .voice-card-badge {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.voice-card[data-state="no-device"] .voice-card-badge,
+.voice-card[data-state="device-busy"] .voice-card-badge {
+  background: #fdf3e4;
+  color: #9a5b09;
+}
+
+.voice-card h1 {
+  margin: 0 0 12px;
+  font-size: clamp(25px, 4vw, 32px);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+}
+
+.voice-card-message {
+  margin: 0;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+.voice-card-detail {
+  margin: 16px 0 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: #7a3d07;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.voice-card-detail[hidden] {
+  display: none;
+}
+
+.voice-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.voice-card-actions button {
+  min-height: 42px;
+  padding: 10px 18px;
+  border-radius: 11px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.voice-primary {
+  border: 1px solid var(--ink);
+  background: var(--ink);
+  color: #fffaf2;
+}
+
+.voice-primary:hover {
+  background: #3a3229;
+}
+
+.voice-secondary {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--ink);
+}
+
+.voice-secondary:hover {
+  border-color: #cdbfab;
+  background: #fbf7f0;
+}
+
+.voice-quiet {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.voice-quiet:hover {
+  background: #f5efe5;
+  color: var(--ink);
+}
+
+.voice-card-actions button:focus-visible,
+.voice-card a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.voice-card-actions button[hidden] {
+  display: none;
+}
+
+.voice-steps {
+  margin-top: 22px;
+  padding: 18px 20px;
+  border: 1px dashed #d9cdbb;
+  border-radius: 16px;
+  background: #fbf8f2;
+}
+
+.voice-steps h2 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.voice-steps ol {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.voice-steps li + li {
+  margin-top: 4px;
+}
+
+.voice-privacy {
+  margin: 24px 0 0;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.65;
+}
+
+.voice-steps[hidden] {
+  display: none;
+}
+
+@media (max-width: 520px) {
+  .voice-page {
+    width: min(100% - 22px, 620px);
+    padding-top: 22px;
+  }
+
+  .voice-card {
+    padding: 28px 20px 24px;
+    border-radius: 20px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto;
+  }
+}

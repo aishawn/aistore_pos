@@ -22,6 +22,7 @@ import com.orithos.modules.ai.configstore.IntentSanitizeService;
 import com.orithos.modules.ai.configstore.IntentSanitizeService.RawIntent;
 import com.orithos.modules.ai.configstore.IntentSanitizeService.SanitizedIntent;
 import com.orithos.modules.ai.context.FollowUpSupport;
+import com.orithos.modules.ai.context.ReportAnswerContext;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.KnownDataGapGuard;
 import com.orithos.modules.ai.context.UnsupportedQuestionScope;
@@ -427,6 +428,20 @@ public class ClassifyQueryNode implements NodeAction {
                         continuation.status());
                 return continuationResult;
             }
+        }
+        Optional<String> reportFollowUp = ReportAnswerContext.tryAnswer(
+                question, lastIntent, lastSlots, isChinese(question));
+        if (reportFollowUp.isPresent()) {
+            log.info("Report-answer context follow-up (before workflow/report routing)");
+            Map<String, String> carry = lastSlots == null ? Map.of() : new LinkedHashMap<>(lastSlots);
+            Map<String, Object> answered = shortcutResult("qa", reportFollowUp.get(), carry, "", "", "", "");
+            answered.put("fast_path_id", "report_answer_follow_up");
+            answered.put("route_source", "deterministic");
+            answered.put("llm_fallback", false);
+            if (FollowUpSupport.isReportIntent(lastIntent)) {
+                answered.put("continuity_intent", lastIntent);
+            }
+            return answered;
         }
         String conversationHistory = optionalString(state, "conversation_history");
         CustomerQuestionScope.Kind customerScope = CustomerQuestionScope.classify(question);
@@ -1023,6 +1038,9 @@ public class ClassifyQueryNode implements NodeAction {
         if (answer.periodTo() != null) out.put("report_period_to", answer.periodTo());
         if (answer.timeZone() != null) out.put("report_time_zone", answer.timeZone());
         out.put("report_data_status", answer.dataStatus());
+        if ("purchase_order_count".equals(answer.fastPathId())) {
+            out.put("ui_route", "/orders");
+        }
         return out;
     }
 

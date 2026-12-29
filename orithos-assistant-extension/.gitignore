@@ -1,0 +1,8 @@
+node_modules/
+dist/stage/
+.env
+.env.*
+*.log
+tests/e2e/*.png
+tests/e2e/explore-*.mjs
+tests/e2e/debug-*.mjs

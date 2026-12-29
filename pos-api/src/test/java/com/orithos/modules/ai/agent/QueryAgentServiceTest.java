@@ -235,6 +235,19 @@ class QueryAgentServiceTest {
     }
 
     @Test
+    void restockSkuCountCannotBeRelabelledAsStockSummary() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_stock_summary", null, null,
+                        null, null, null, null, null)));
+
+        QueryAgentOutcome restock = service.evaluate("最近需要补多少种类商品的货？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.UNSUPPORTED, restock.status());
+        assertEquals("MISROUTED_RESTOCK_COUNT", restock.reasonCode());
+        assertTrue(restock.message().contains("补货建议"));
+    }
+
+    @Test
     void explicitStockValueLimitIsRejectedInsteadOfSilentlyShowingTheFixedTopEight() {
         when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
                 new QueryAgentDecision("query", "report_stock_value", null, null,
