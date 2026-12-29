@@ -72,7 +72,13 @@ public final class ReportAnswerContext {
             return Optional.empty();
         }
         if (PLAIN_LANGUAGE.matcher(question.trim()).matches()) {
-            return Optional.of(plainLanguage(ctxIntent, lastSlots, chinese));
+            // Only the inventory templates are deterministic. For every other report
+            // ("上周营业额是多少?" -> "说大白话") fall through to the main assistant,
+            // which rewrites the previous answer with the conversation history; the old
+            // canned meta-reply ("Please name the number you mean") did not answer the
+            // request at all and ignored the numbers already on screen.
+            String plain = plainLanguage(ctxIntent, lastSlots, chinese);
+            return plain == null || plain.isBlank() ? Optional.empty() : Optional.of(plain);
         }
         Matcher compare = METRIC_COMPARE.matcher(question.trim());
         if (compare.find()) {
@@ -202,9 +208,9 @@ public final class ReportAnswerContext {
             }
             return "In plain terms: that was an inventory health snapshot — counts of SKUs with stock, negative stock, recorded zero, and missing rows. It is not replenishment advice.";
         }
-        return chinese
-                ? "上一轮是报表数字。请直接说你想弄懂哪个数字，或问「A 和 B 的区别」（A、B 用上一轮出现的数字）。"
-                : "The last answer was report metrics. Name the number you mean, or ask how two numbers from that answer differ.";
+        // Not a templated report: let the main assistant explain the previous answer
+        // in plain language from the conversation history.
+        return null;
     }
 
     private static String label(String key, boolean chinese) {

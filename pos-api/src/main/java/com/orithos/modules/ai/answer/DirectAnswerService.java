@@ -23,6 +23,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -87,6 +88,23 @@ public class DirectAnswerService {
                     + "(?:订购单|采购单|采购订单|purchase\\s+orders?|(?<![a-z0-9])p[.]?o[.]?s?(?![a-z0-9])).*"
                     + "|.*(?:订购单|采购单|采购订单|purchase\\s+orders?).{0,24}"
                     + "(?:有多少|几|多少条|几条|多少个|一共|总共|count|how\\s+many).*");
+    private static final String PURCHASE_ORDER_WORDS =
+            "采购单|采购订单|订购单|采购\\s*order|purchase\\s+orders?|(?<![a-z0-9])p[.]?o[.]?s?(?![a-z0-9])";
+    private static final String RECENT_WORDS =
+            "最近|近期|近来|上一次|上次|刚才|刚刚|今天|今日|昨天|昨日|本周|这周|本月|这个月"
+                    + "|latest|recent|recently|lately|today|yesterday|this\\s+week|this\\s+month";
+    private static final Pattern RECENT_PURCHASE_ORDERS = Pattern.compile(
+            "(?is).*(?:" + RECENT_WORDS + ").{0,40}(?:" + PURCHASE_ORDER_WORDS + ").*"
+                    + "|.*(?:" + PURCHASE_ORDER_WORDS + ").{0,40}(?:" + RECENT_WORDS + ").*"
+                    + "|.*(?:下过|下了|有下|place|placed|create|created|raise|raised|made|make|open|opened)"
+                    + ".{0,16}(?:" + PURCHASE_ORDER_WORDS + ").*");
+    private static final Pattern RECENT_PURCHASED_PRODUCTS = Pattern.compile(
+            "(?is).*(?:" + RECENT_WORDS + ").{0,24}"
+                    + "(?:采购|进货|进了?|购入|买了?|订购|purchase|bought|buy|ordered|order).{0,40}"
+                    + "(?:什么|哪些|啥|哪几|哪些货|哪些商品|什么商品|什么产品|哪些产品|商品|产品|货|记录|明细|清单|列表"
+                    + "|items?|products?|skus?|what|which).*"
+                    + "|.*(?:what|which|did|have).{0,40}(?:purchase|bought|buy|ordered|order)"
+                    + ".{0,40}(?:recently|lately|recent|today|yesterday|this\\s+week|this\\s+month).*");
 
     private final StoreSalesForecastService forecasts;
     private final NativeAiReportQueryService reports;
@@ -149,11 +167,25 @@ public class DirectAnswerService {
         if (looksLikePurchaseOrderCount(question)) {
             return Optional.of(purchaseOrderCountAnswer(tenant, chinese));
         }
+        if (looksLikeRecentPurchaseOrders(question)) {
+            return Optional.of(recentPurchaseOrdersAnswer(question, tenant, chinese));
+        }
+        if (looksLikeRecentPurchasedProducts(question)) {
+            return Optional.of(recentPurchasedProductsAnswer(question, tenant, chinese));
+        }
         return Optional.empty();
     }
 
     public static boolean looksLikePurchaseOrderCount(String question) {
         return question != null && !question.isBlank() && PURCHASE_ORDER_COUNT.matcher(question).matches();
+    }
+
+    public static boolean looksLikeRecentPurchaseOrders(String question) {
+        return question != null && !question.isBlank() && RECENT_PURCHASE_ORDERS.matcher(question).matches();
+    }
+
+    public static boolean looksLikeRecentPurchasedProducts(String question) {
+        return question != null && !question.isBlank() && RECENT_PURCHASED_PRODUCTS.matcher(question).matches();
     }
 
     private Answer purchaseOrderCountAnswer(TenantContext tenant, boolean chinese) {
@@ -178,6 +210,165 @@ public class DirectAnswerService {
                 : "This store has **" + total + "** purchase order(s); **" + outstanding + "** are still in progress (not fully received and not cancelled). Tap below to open the list in Orithos if you want details.";
         return new Answer("qa", text, "purchase_order_count",
                 Instant.now().toString(), "orithos_native_ledger", null, null, null, "available");
+    }
+
+    /** The business-day window backing a "recent" purchase question: {from, to} inclusive. */
+    private static LocalDate[] purchaseWindow(String question, LocalDate today) {
+        String q = question.toLowerCase(Locale.ROOT);
+        if (q.contains("今天") || q.contains("今日") || q.contains("today")) return new LocalDate[]{today, today};
+        if (q.contains("昨天") || q.contains("昨日") || q.contains("yesterday")) {
+            LocalDate day = today.minusDays(1);
+            return new LocalDate[]{day, day};
+        }
+        if (q.contains("本周") || q.contains("这周") || q.contains("this week")) {
+            return new LocalDate[]{today.with(DayOfWeek.MONDAY), today};
+        }
+        if (q.contains("本月") || q.contains("这个月") || q.contains("this month")) {
+            return new LocalDate[]{today.withDayOfMonth(1), today};
+        }
+        return new LocalDate[]{today.minusDays(29), today};
+    }
+
+    private static String windowLabel(LocalDate from, LocalDate to, boolean chinese) {
+        if (from.equals(to)) return chinese ? from + " 当天" : from.toString();
+        return chinese ? from + " 至 " + to : from + " to " + to;
+    }
+
+    private static String orderStatusLabel(String status, boolean chinese) {
+        if (status == null) return chinese ? "状态未知" : "unknown";
+        return switch (status) {
+            case "RECEIVED" -> chinese ? "已收货" : "received";
+            case "PARTIALLY_RECEIVED" -> chinese ? "部分收货" : "partially received";
+            case "SENT" -> chinese ? "已发送" : "sent";
+            case "OPEN" -> chinese ? "待处理/未发送" : "open";
+            case "CANCELLED" -> chinese ? "已取消" : "cancelled";
+            default -> status;
+        };
+    }
+
+    private static String productStatusLabel(String status, boolean chinese) {
+        if (status == null) return chinese ? "状态未知" : "unknown";
+        return switch (status) {
+            case "ACTIVE" -> chinese ? "在售" : "active";
+            case "INACTIVE" -> chinese ? "停用" : "inactive";
+            case "NOT_IN_CATALOGUE" -> chinese ? "不在商品目录" : "not in catalogue";
+            default -> status;
+        };
+    }
+
+    private static String quantityText(Object value) {
+        if (value instanceof BigDecimal decimal) return decimal.stripTrailingZeros().toPlainString();
+        if (value instanceof Number number) {
+            return new BigDecimal(number.toString()).stripTrailingZeros().toPlainString();
+        }
+        return value == null ? "0" : value.toString();
+    }
+
+    private Answer recentPurchaseOrdersAnswer(String question, TenantContext tenant, boolean chinese) {
+        Long outletId = tenant == null ? null : tenant.requireOutletId();
+        if (outletId == null) {
+            return new Answer("qa",
+                    chinese ? "请先选择门店后再查询采购单。" : "Select a store before I can check purchase orders.",
+                    "recent_purchase_orders", null, null, null, null, null, "needs_clarification");
+        }
+        LocalDate today = LocalDate.now(reports.businessTimezone(tenant));
+        LocalDate[] window = purchaseWindow(question, today);
+        LocalDate from = window[0];
+        LocalDate to = window[1];
+        String zone = reports.businessTimezone(tenant).getId();
+        NativeAiReportQueryService.RecentPurchaseOrders recent;
+        ReportQueryService.PurchaseOrderCounts counts;
+        try {
+            recent = reports.recentPurchaseOrders(tenant, from, to);
+            counts = recent.error() == null ? reports.purchaseOrderCounts(tenant.vendorId(), outletId) : null;
+        } catch (RuntimeException ex) {
+            recent = null;
+            counts = null;
+        }
+        if (recent == null || recent.error() != null || counts == null) {
+            return new Answer("qa",
+                    chinese ? "暂时无法读取采购单记录，请稍后重试。" : "Purchase order records are unavailable right now. Please try again shortly.",
+                    "recent_purchase_orders", null, null, from.toString(), to.toString(), zone, "unavailable");
+        }
+        String label = windowLabel(from, to, chinese);
+        StringBuilder text = new StringBuilder();
+        if (recent.orderCount() == 0) {
+            text.append(chinese
+                    ? "最近没有新的采购单：" + label + "内没有未取消的采购单。"
+                    : "No new purchase orders: there are no non-cancelled purchase orders in " + label + ".");
+        } else {
+            Map<String, Object> latest = recent.rows().isEmpty() ? Map.of() : recent.rows().get(0);
+            text.append(chinese
+                    ? "有采购单：" + label + "内共 **" + recent.orderCount() + "** 条未取消的采购单，最近一条下单日期是 " + latest.get("order_date") + "。"
+                    : "Yes — **" + recent.orderCount() + "** non-cancelled purchase orders in " + label + "; the latest order date is " + latest.get("order_date") + ".");
+            text.append(chinese ? "\n\n最近几笔：" : "\n\nLatest:");
+            for (Map<String, Object> row : recent.rows()) {
+                String supplier = row.get("supplier_name") == null || row.get("supplier_name").toString().isBlank()
+                        ? "" : " · " + row.get("supplier_name");
+                text.append("\n- #").append(row.get("id")).append(" · ").append(row.get("order_date"))
+                        .append(supplier).append(" · ")
+                        .append(orderStatusLabel(row.get("status") == null ? null : row.get("status").toString(), chinese));
+            }
+        }
+        text.append(chinese
+                ? "\n\n门店累计 **" + counts.total() + "** 条采购单，其中 **" + counts.outstanding() + "** 条仍在进行中（尚未收货完成且未取消）。如需逐笔查看，可打开采购单列表。"
+                : "\n\nStore total: **" + counts.total() + "** purchase orders, **" + counts.outstanding() + "** still in progress (not fully received and not cancelled). Open the purchase order list for line-by-line details.");
+        return new Answer("qa", text.toString(), "recent_purchase_orders",
+                Instant.now().toString(), "orithos_native_ledger", from.toString(), to.toString(), zone, "available");
+    }
+
+    private Answer recentPurchasedProductsAnswer(String question, TenantContext tenant, boolean chinese) {
+        Long outletId = tenant == null ? null : tenant.requireOutletId();
+        if (outletId == null) {
+            return new Answer("qa",
+                    chinese ? "请先选择门店后再查询采购记录。" : "Select a store before I can check purchase history.",
+                    "recent_purchased_products", null, null, null, null, null, "needs_clarification");
+        }
+        LocalDate today = LocalDate.now(reports.businessTimezone(tenant));
+        LocalDate[] window = purchaseWindow(question, today);
+        LocalDate from = window[0];
+        LocalDate to = window[1];
+        String zone = reports.businessTimezone(tenant).getId();
+        NativeAiReportQueryService.RecentPurchasedProducts recent;
+        try {
+            recent = reports.recentPurchasedProducts(tenant, from, to);
+        } catch (RuntimeException ex) {
+            recent = null;
+        }
+        if (recent == null || recent.error() != null) {
+            return new Answer("qa",
+                    chinese ? "暂时无法读取采购记录，请稍后重试。" : "Purchase history is unavailable right now. Please try again shortly.",
+                    "recent_purchased_products", null, null, from.toString(), to.toString(), zone, "unavailable");
+        }
+        String label = windowLabel(from, to, chinese);
+        StringBuilder text = new StringBuilder();
+        if (recent.productCount() == 0) {
+            text.append(chinese
+                    ? label + "内没有采购记录（不含已取消的采购单）。"
+                    : "No purchases in " + label + " (excluding cancelled purchase orders).");
+        } else {
+            text.append(chinese
+                    ? label + "内共 **" + recent.orderCount() + "** 条采购单，涉及 **" + recent.productCount() + "** 种商品。最近采购的商品及当前状态："
+                    : "**" + recent.orderCount() + "** purchase orders in " + label + " covered **" + recent.productCount() + "** product(s). Recently purchased products and their current status:");
+            for (Map<String, Object> row : recent.rows()) {
+                String status = row.get("order_statuses") == null ? "" : row.get("order_statuses").toString();
+                String orderStatus = java.util.Arrays.stream(status.split(","))
+                        .filter(s -> !s.isBlank())
+                        .map(s -> orderStatusLabel(s.trim(), chinese))
+                        .distinct()
+                        .reduce((a, b) -> a + "/" + b).orElse(chinese ? "状态未知" : "unknown");
+                text.append(chinese
+                        ? "\n- " + row.get("name") + "（#" + row.get("product_id") + "）· 商品状态：" + productStatusLabel(row.get("status") == null ? null : row.get("status").toString(), true)
+                        + " · 最近采购：" + row.get("last_order_date") + "（" + orderStatus + "）· 在手数量：" + quantityText(row.get("quantity_on_hand"))
+                        : "\n- " + row.get("name") + " (#" + row.get("product_id") + ") · product status: " + productStatusLabel(row.get("status") == null ? null : row.get("status").toString(), false)
+                        + " · last purchased: " + row.get("last_order_date") + " (" + orderStatus + ") · on hand: " + quantityText(row.get("quantity_on_hand")));
+            }
+            text.append(chinese
+                    ? "\n\n以上按最近采购日期列出前 " + recent.rows().size() + " 种商品。"
+                    : "\n\nTop " + recent.rows().size() + " product(s) by most recent purchase date.");
+        }
+        return new Answer("qa", text.toString(), "recent_purchased_products",
+                Instant.now().toString(), "orithos_native_ledger", from.toString(), to.toString(), zone, "available");
     }
 
     private static boolean looksLikeForecastRequest(String question) {

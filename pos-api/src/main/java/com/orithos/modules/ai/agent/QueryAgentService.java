@@ -145,6 +145,14 @@ public class QueryAgentService {
         if (knowledge.isPresent()) {
             return QueryAgentOutcome.answer(knowledge.get().answer(), knowledge.get().topicId());
         }
+        // Product-identity lookups ("1330是什么商品", "5084和1330的区别") are answered
+        // by the main assistant's product lookup tool from verified catalogue data.
+        // Handing them to the report planner would apply its "no exact report
+        // capability -> unsupported" contract to a question that is not a report,
+        // producing a refusal or a stock clarification for an answerable lookup.
+        if (ProductEntityQuestion.matches(question)) {
+            return QueryAgentOutcome.notApplicable();
+        }
         if (!planner.isConfigured()) {
             return unavailable(question, "PLANNER_NOT_CONFIGURED");
         }

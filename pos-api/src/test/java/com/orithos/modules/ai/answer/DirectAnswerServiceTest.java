@@ -21,6 +21,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -336,5 +337,84 @@ class DirectAnswerServiceTest {
 
         assertTrue(DirectAnswerService.looksLikePurchaseOrderCount("How many purchase orders do we have?"));
         assertFalse(DirectAnswerService.looksLikePurchaseOrderCount("Open purchase orders"));
+    }
+
+    @Test
+    void recentPurchaseOrdersQuestionAnswersFromNativeLedger() {
+        ZoneId melbourne = ZoneId.of("Australia/Melbourne");
+        LocalDate today = LocalDate.now(melbourne);
+        when(reports.businessTimezone(TENANT)).thenReturn(melbourne);
+        when(reports.recentPurchaseOrders(any(), any(), any())).thenReturn(
+                new NativeAiReportQueryService.RecentPurchaseOrders(
+                        List.of(Map.of("id", 6676, "order_date", "2026-12-28", "status", "RECEIVED",
+                                        "supplier_name", "HU HUI GROCERY", "line_count", 1, "total_cost", 90)),
+                        919L, 730L, today.minusDays(29), today, null));
+        when(reports.purchaseOrderCounts(VENDOR, OUTLET)).thenReturn(new ReportQueryService.PurchaseOrderCounts(2567, 9));
+
+        DirectAnswerService.Answer zh = service.tryAnswer("最近有下采购单吗?", TENANT).orElseThrow();
+        assertEquals("recent_purchase_orders", zh.fastPathId());
+        assertTrue(zh.answer().contains("919"), zh.answer());
+        assertTrue(zh.answer().contains("#6676"), zh.answer());
+        assertTrue(zh.answer().contains("HU HUI GROCERY"), zh.answer());
+        assertTrue(zh.answer().contains("已收货"), zh.answer());
+        assertTrue(zh.answer().contains("2567"), zh.answer());
+        assertTrue(zh.answer().contains("9"), zh.answer());
+        assertEquals("orithos_native_ledger", zh.dataSource());
+        assertEquals(today.minusDays(29).toString(), zh.periodFrom());
+        assertEquals(today.toString(), zh.periodTo());
+
+        // English phrasing and "today" window.
+        DirectAnswerService.Answer en = service.tryAnswer("Did we place any purchase orders lately?", TENANT).orElseThrow();
+        assertEquals("recent_purchase_orders", en.fastPathId());
+        assertTrue(en.answer().contains("919"), en.answer());
+        when(reports.recentPurchaseOrders(any(), any(), any())).thenReturn(
+                new NativeAiReportQueryService.RecentPurchaseOrders(List.of(), 0L, 0L, today, today, null));
+        when(reports.purchaseOrderCounts(VENDOR, OUTLET)).thenReturn(new ReportQueryService.PurchaseOrderCounts(2567, 9));
+        DirectAnswerService.Answer none = service.tryAnswer("今天有下采购单吗？", TENANT).orElseThrow();
+        assertEquals("recent_purchase_orders", none.fastPathId());
+        assertTrue(none.answer().contains("没有新的采购单"), none.answer());
+        assertEquals(today.toString(), none.periodFrom());
+        assertEquals(today.toString(), none.periodTo());
+
+        assertTrue(DirectAnswerService.looksLikeRecentPurchaseOrders("最近有下采购单吗?"));
+        assertTrue(DirectAnswerService.looksLikeRecentPurchaseOrders("any recent purchase orders?"));
+        assertFalse(DirectAnswerService.looksLikePurchaseOrderCount("最近有下采购单吗?"));
+        assertFalse(DirectAnswerService.looksLikeRecentPurchaseOrders("查看采购单"));
+        assertFalse(DirectAnswerService.looksLikeRecentPurchaseOrders("采购单成本汇总"));
+        assertFalse(DirectAnswerService.looksLikeRecentPurchaseOrders("最近采购了什么商品，目前商品的状态"));
+    }
+
+    @Test
+    void recentPurchasedProductsQuestionAnswersWithCurrentStatus() {
+        ZoneId melbourne = ZoneId.of("Australia/Melbourne");
+        LocalDate today = LocalDate.now(melbourne);
+        when(reports.businessTimezone(TENANT)).thenReturn(melbourne);
+        when(reports.recentPurchasedProducts(any(), any(), any())).thenReturn(
+                new NativeAiReportQueryService.RecentPurchasedProducts(
+                        List.of(Map.of("product_id", 2375L, "name", "Free Range Egg 700G", "status", "ACTIVE",
+                                        "category_name", "DELI", "quantity", new BigDecimal("15.0000"),
+                                        "last_order_date", "2026-12-28", "order_count", 3L,
+                                        "order_statuses", "RECEIVED", "quantity_on_hand", new BigDecimal("13.0000"))),
+                        919L, 730L, today.minusDays(29), today, null));
+
+        DirectAnswerService.Answer zh = service.tryAnswer("最近采购了什么商品，目前商品的状态", TENANT).orElseThrow();
+        assertEquals("recent_purchased_products", zh.fastPathId());
+        assertEquals("orithos_native_ledger", zh.dataSource());
+        assertTrue(zh.answer().contains("Free Range Egg 700G"), zh.answer());
+        assertTrue(zh.answer().contains("商品状态：在售"), zh.answer());
+        assertTrue(zh.answer().contains("已收货"), zh.answer());
+        assertTrue(zh.answer().contains("在手数量：13"), zh.answer());
+        assertTrue(zh.answer().contains("919"), zh.answer());
+        assertTrue(zh.answer().contains("730"), zh.answer());
+        assertEquals(today.minusDays(29).toString(), zh.periodFrom());
+        assertEquals(today.toString(), zh.periodTo());
+
+        assertTrue(DirectAnswerService.looksLikeRecentPurchasedProducts("最近采购了什么商品，目前商品的状态"));
+        assertTrue(DirectAnswerService.looksLikeRecentPurchasedProducts("最近进了什么货"));
+        assertTrue(DirectAnswerService.looksLikeRecentPurchasedProducts("what products did we purchase recently?"));
+        assertFalse(DirectAnswerService.looksLikeRecentPurchasedProducts("最近补货建议有哪些"));
+        assertFalse(DirectAnswerService.looksLikeRecentPurchasedProducts("最近销售了什么商品"));
+        assertFalse(DirectAnswerService.looksLikeRecentPurchasedProducts("1330是什么商品?"));
+        assertFalse(DirectAnswerService.looksLikeRecentPurchasedProducts("5084和1330的区别"));
     }
 }

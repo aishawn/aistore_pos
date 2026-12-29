@@ -105,6 +105,41 @@ public class PosAssistantTools {
                 .collect(Collectors.joining(" | "));
     }
 
+    @Tool(description = "Look up a product's identity and current snapshot in the store catalogue: name, status, category, shelf price, barcode and on-hand quantity. Use when the user asks what a product/SKU code or barcode is, or compares specific products. Read-only.")
+    public String lookupProduct(
+            @ToolParam(description = "Product id/SKU code, barcode, or product name") String productCode) {
+        if (productCode == null || productCode.isBlank()) {
+            return "NEED_PRODUCT: tell me which product code, barcode or name to look up.";
+        }
+        TenantContext tenant = AssistantTenantContext.get();
+        if (tenant == null) {
+            return "NO_STORE: sign in to a store first.";
+        }
+        NativeAiReportQueryService.ProductSearchResult result = queryService.lookupProduct(tenant, productCode.trim());
+        if (result.error() != null) {
+            return switch (result.error()) {
+                case "NO_OUTLET" -> "NO_STORE: this account is not bound to a store.";
+                case "NO_PERMISSION" -> "NO_PERMISSION: product lookup is not permitted for this account.";
+                case "NATIVE_REPORT_UNAVAILABLE" -> "Product lookup unavailable. Please try again shortly.";
+                case "NEED_PRODUCT" -> "NEED_PRODUCT: tell me which product code, barcode or name to look up.";
+                default -> "Product lookup unavailable. Please try again shortly.";
+            };
+        }
+        List<Map<String, Object>> rows = result.rows();
+        if (rows == null || rows.isEmpty()) {
+            return "No catalogue matches for \"" + productCode.trim() + "\".";
+        }
+        return rows.stream()
+                .map(row -> "id=" + row.getOrDefault("id", "")
+                        + " name=" + row.getOrDefault("name", "")
+                        + " status=" + row.getOrDefault("status", "")
+                        + " category=" + row.getOrDefault("category_name", "")
+                        + " price=" + row.getOrDefault("list_price", "")
+                        + " barcode=" + row.getOrDefault("barcode", "")
+                        + " qty=" + row.getOrDefault("quantity", ""))
+                .collect(Collectors.joining(" | "));
+    }
+
     private String runReport(String intent, Map<String, String> slots, String label) {
         TenantContext tenant = AssistantTenantContext.get();
         if (tenant == null) {

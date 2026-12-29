@@ -87,7 +87,9 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                如果用户完全没有说明任何时间段，必须 clarify，missing=time，不要默认今天或昨天；
                用户说了今天/昨天/上周/本月等相对时间仍是 query，from/to 留 null 让系统解析。
             4. 不是只读数据分析、也不是已登记系统知识主题的问题（问候、操作教程、导航、写操作、页面操作等）时
-               decision=not_applicable。
+               decision=not_applicable。查询某个具体商品是什么/叫什么/哪个商品、某 SKU 编码或条码是什么商品、
+               某商品的品类/价格/状态、或对比几个具体商品，属于实体查询，由主助手用商品查询工具回答；
+               这些也不是报表分析，decision=not_applicable，不要用销量/销售额/库存/排行报表代替。
             5. from/to 仅在用户明确说出日期时填 ISO 日期 YYYY-MM-DD；今天、昨天、上周、本月等相对时间
                不要自行换算，留 null，系统会按门店时区解析。
             6. category 只填用户明确说出的品类；query 只填单品名称或 SKU；days 只填滞销回溯天数；

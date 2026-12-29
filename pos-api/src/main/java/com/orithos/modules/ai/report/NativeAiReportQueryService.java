@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -390,6 +391,61 @@ public class NativeAiReportQueryService {
         }
     }
 
+    /**
+     * Resolve a product's identity - id/SKU code, barcode, or name - to the store's
+     * catalogue row, including inactive products, so "what is X" and "compare X and Y"
+     * can be answered from verified data instead of a fabricated meaning. Read-only.
+     */
+    public ProductSearchResult lookupProduct(TenantContext tenant, String query) {
+        String error = validateCatalogTenant(tenant);
+        if (error != null) return ProductSearchResult.fail(error);
+        if (query == null || query.isBlank()) return ProductSearchResult.fail("NEED_PRODUCT");
+        try {
+            long outletId = tenant.requireOutletId();
+            int rowLimit = 8;
+            String term = query.trim().replaceAll("\\s+", " ");
+            var jdbc = dataSources.jdbc(outletId);
+            List<Map<String, Object>> rows = List.of();
+            if (term.matches("\\d{1,18}")) {
+                rows = jdbc.queryForList("""
+                        SELECT p.id, p.name, p.status, p.category_name, p.list_price, p.barcode,
+                               COALESCE(i.quantity, 0) AS quantity
+                        FROM ai_rpt_product p
+                        LEFT JOIN ai_rpt_inventory i ON i.product_id = p.id AND i.outlet_id = p.outlet_id
+                        WHERE p.outlet_id = ? AND p.id = ?
+                        LIMIT 1
+                        """, outletId, Long.parseLong(term));
+            }
+            if (rows.isEmpty()) {
+                rows = jdbc.queryForList("""
+                        SELECT DISTINCT ON (p.id) p.id, p.name, p.status, p.category_name, p.list_price, p.barcode,
+                               COALESCE(i.quantity, 0) AS quantity
+                        FROM ai_rpt_product_barcode b
+                        JOIN ai_rpt_product p ON p.id = b.product_id AND p.outlet_id = b.outlet_id
+                        LEFT JOIN ai_rpt_inventory i ON i.product_id = p.id AND i.outlet_id = p.outlet_id
+                        WHERE b.outlet_id = ? AND b.code = ?
+                        ORDER BY p.id, p.name
+                        LIMIT ?
+                        """, outletId, term, rowLimit);
+            }
+            if (rows.isEmpty()) {
+                rows = jdbc.queryForList("""
+                        SELECT p.id, p.name, p.status, p.category_name, p.list_price, p.barcode,
+                               COALESCE(i.quantity, 0) AS quantity
+                        FROM ai_rpt_product p
+                        LEFT JOIN ai_rpt_inventory i ON i.product_id = p.id AND i.outlet_id = p.outlet_id
+                        WHERE p.outlet_id = ?
+                          AND regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE ?
+                        ORDER BY CASE WHEN p.status = 'ACTIVE' THEN 0 ELSE 1 END, p.name, p.id
+                        LIMIT ?
+                        """, outletId, "%" + term + "%", rowLimit);
+            }
+            return ProductSearchResult.ok(rows);
+        } catch (DataAccessException | IllegalStateException e) {
+            return ProductSearchResult.fail("NATIVE_REPORT_UNAVAILABLE");
+        }
+    }
+
     private static void addProductCandidates(Map<Long, String> target, List<Map<String, Object>> rows) {
         for (Map<String, Object> row : rows) {
             if (row.get("id") instanceof Number id && id.longValue() > 0) {
@@ -594,6 +650,124 @@ public class NativeAiReportQueryService {
     public record ProductCatalogResult(List<Map<String, Object>> rows, String error) {
         static ProductCatalogResult ok(List<Map<String, Object>> rows) { return new ProductCatalogResult(rows, null); }
         static ProductCatalogResult fail(String error) { return new ProductCatalogResult(List.of(), error); }
+    }
+
+    /**
+     * Recent non-cancelled purchase orders for the authenticated store, newest first.
+     * Rows carry id, order_date, status, supplier_name, line_count and total_cost.
+     */
+    public RecentPurchaseOrders recentPurchaseOrders(TenantContext tenant, LocalDate from, LocalDate to) {
+        String error = validateCatalogTenant(tenant);
+        if (error != null) return RecentPurchaseOrders.fail(error);
+        try {
+            long outletId = tenant.requireOutletId();
+            LocalDate end = to != null ? to : LocalDate.now(businessTimezone(tenant));
+            LocalDate start = from != null ? from : end.minusDays(29);
+            var jdbc = dataSources.jdbc(outletId);
+            Map<String, Object> totals = jdbc.queryForMap("""
+                    SELECT COUNT(*) AS orders, COUNT(DISTINCT op.product_id) AS products
+                    FROM purchase_order po
+                    LEFT JOIN order_product op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
+                    WHERE po.outlet_id = ? AND po.type = 'ORDER'
+                      AND po.status <> 'CANCELLED'
+                      AND po.order_date IS NOT NULL
+                      AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)
+                    """, outletId, start, end);
+            List<Map<String, Object>> rows = jdbc.queryForList("""
+                    SELECT po.id, po.order_date, po.status,
+                           COALESCE(s.name, '') AS supplier_name,
+                           po.line_count, po.total_cost
+                    FROM purchase_order po
+                    LEFT JOIN supplier s ON s.id = po.from_id AND s.outlet_id = po.outlet_id
+                    WHERE po.outlet_id = ? AND po.type = 'ORDER'
+                      AND po.status <> 'CANCELLED'
+                      AND po.order_date IS NOT NULL
+                      AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)
+                    ORDER BY po.order_date DESC, po.id DESC
+                    LIMIT ?
+                    """, outletId, start, end, 5);
+            long orders = totals.get("orders") instanceof Number n ? n.longValue() : 0L;
+            long products = totals.get("products") instanceof Number n ? n.longValue() : 0L;
+            return new RecentPurchaseOrders(rows, orders, products, start, end, null);
+        } catch (DataAccessException | IllegalStateException e) {
+            return RecentPurchaseOrders.fail("NATIVE_REPORT_UNAVAILABLE");
+        }
+    }
+
+    /**
+     * Products bought in non-cancelled purchase orders in the window, with the latest
+     * catalogue status and the current on-hand quantity. Quantity is the received
+     * quantity when present, otherwise the ordered quantity.
+     */
+    public RecentPurchasedProducts recentPurchasedProducts(TenantContext tenant, LocalDate from, LocalDate to) {
+        String error = validateCatalogTenant(tenant);
+        if (error != null) return RecentPurchasedProducts.fail(error);
+        try {
+            long outletId = tenant.requireOutletId();
+            LocalDate end = to != null ? to : LocalDate.now(businessTimezone(tenant));
+            LocalDate start = from != null ? from : end.minusDays(29);
+            var jdbc = dataSources.jdbc(outletId);
+            Map<String, Object> totals = jdbc.queryForMap("""
+                    SELECT COUNT(DISTINCT po.id) AS orders, COUNT(DISTINCT op.product_id) AS products
+                    FROM purchase_order po
+                    JOIN order_product op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
+                    WHERE po.outlet_id = ? AND po.type = 'ORDER'
+                      AND po.status <> 'CANCELLED'
+                      AND po.order_date IS NOT NULL
+                      AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)
+                    """, outletId, start, end);
+            List<Map<String, Object>> rows = jdbc.queryForList("""
+                    SELECT op.product_id,
+                           COALESCE(MAX(p.name), MAX(op.supplier_code), 'Product #' || op.product_id) AS name,
+                           COALESCE(MAX(p.status), 'NOT_IN_CATALOGUE') AS status,
+                           COALESCE(MAX(p.category_name), '') AS category_name,
+                           SUM(CASE WHEN op.received_quantity > 0 THEN op.received_quantity ELSE op.ordered_quantity END) AS quantity,
+                           MAX(po.order_date) AS last_order_date,
+                           COUNT(DISTINCT po.id) AS order_count,
+                           string_agg(DISTINCT po.status, ',' ORDER BY po.status) AS order_statuses,
+                           COALESCE(MAX(i.quantity), 0) AS quantity_on_hand
+                    FROM purchase_order po
+                    JOIN order_product op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
+                    LEFT JOIN ai_rpt_product p ON p.id = op.product_id AND p.outlet_id = op.outlet_id
+                    LEFT JOIN ai_rpt_inventory i ON i.product_id = op.product_id AND i.outlet_id = op.outlet_id
+                    WHERE po.outlet_id = ? AND po.type = 'ORDER'
+                      AND po.status <> 'CANCELLED'
+                      AND po.order_date IS NOT NULL
+                      AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)
+                    GROUP BY op.product_id
+                    ORDER BY MAX(po.order_date) DESC,
+                             SUM(CASE WHEN op.received_quantity > 0 THEN op.received_quantity ELSE op.ordered_quantity END) DESC,
+                             op.product_id
+                    LIMIT ?
+                    """, outletId, start, end, 8);
+            long orders = totals.get("orders") instanceof Number n ? n.longValue() : 0L;
+            long products = totals.get("products") instanceof Number n ? n.longValue() : 0L;
+            return new RecentPurchasedProducts(rows, orders, products, start, end, null);
+        } catch (DataAccessException | IllegalStateException e) {
+            return RecentPurchasedProducts.fail("NATIVE_REPORT_UNAVAILABLE");
+        }
+    }
+
+    public record RecentPurchaseOrders(List<Map<String, Object>> rows, long orderCount, long productCount,
+                                       LocalDate from, LocalDate to, String error) {
+        static RecentPurchaseOrders ok(List<Map<String, Object>> rows, long orderCount, long productCount,
+                                       LocalDate from, LocalDate to) {
+            return new RecentPurchaseOrders(rows, orderCount, productCount, from, to, null);
+        }
+        static RecentPurchaseOrders fail(String error) {
+            return new RecentPurchaseOrders(List.of(), 0L, 0L, null, null, error);
+        }
+    }
+
+    public record RecentPurchasedProducts(List<Map<String, Object>> rows, long orderCount, long productCount,
+                                          LocalDate from, LocalDate to, String error) {
+        static RecentPurchasedProducts ok(List<Map<String, Object>> rows, long orderCount, long productCount,
+                                          LocalDate from, LocalDate to) {
+            return new RecentPurchasedProducts(rows, orderCount, productCount, from, to, null);
+        }
+        static RecentPurchasedProducts fail(String error) {
+            return new RecentPurchasedProducts(List.of(), 0L, 0L, null, null, error);
+        }
     }
 
     public record CustomerLinkageResult(long completedSales, long linkedSales, String error) {
