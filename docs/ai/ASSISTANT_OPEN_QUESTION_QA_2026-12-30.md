@@ -1,0 +1,174 @@
+# AI 助手开放式问答质量整改（2026-12-30）
+
+日期：2026-12-30（Asia/Shanghai）
+
+范围：Orithos POS AI 助手（网站 `surface=assistant` 与
+Orithos Assistant 浏览器插件 `surface=browser_extension`）。两者复用同一条后端问答链路：
+`POST /api/ai/assistant` → `AiAssistantController` → 问答图谱与工具层，因此 网站修复 = 插件修复。
+
+本报告记录：问题复盘、当前问答架构、本轮根因与修复、测试用例与结果、剩余能力边界。
+
+---
+
+## 1. 问题复盘
+
+用户提供的线上截图显示开放式、多轮追问的真实使用：
+
+| 截图问题 | 当时表现 |
+| --- | --- |
+| 昨天销量如何？ | 正常返回结构化的 Sales snapshot 卡片 |
+| 销售数据存了多久的？2 年？ | 返回系统知识（无保存上限），但出现生硬兜底文案 |
+| 没听懂，说大白话 | 「Orithos 现在无法完成这个请求，请稍后重试。」（RESPONSE 链路失败） |
+| 1330 是什么商品？/ 5084 和 1330 的区别 | 只返回占位文案「Search product」 |
+| 最近的采购单 / 最近采购了什么商品，目前状态 | 「正在打开对应页面」或「Entity lookup」，没有直接回答 |
+| 最近需要补多少种商品的货 | 结构化数据表，但文本与表格口径不一致 |
+| 哪个客户喜欢在我们家买商品 | 只显示「Showing customers for …」的后台查询 |
+| 最近需要补多少种商品的货？ | 出现「当前有正库存 67035 件…5084 个商品中有 0 个负库存」与「负库存属于数据异常」前后矛盾 |
+
+结论：**不是模型不够强，而是模型被一连串确定性路由缺陷、权限限制、占位返回、
+参数契约问题挡在了真正的问答链路之外**。同一个模型在链路修通后能正确回答开放式追问。
+
+---
+
+## 2. 当前问答架构（生产）
+
+```
+Browser / Chrome Extension  (POST /api/ai/assistant, surface=assistant|browser_extension)
+        │
+        ▼
+AiAssistantController ── ask(...) ──▶ PosAssistantGraphService (LangGraph 风格问答图谱)
+        │
+        ▼
+ClassifyQueryNode  (确定性优先，LLM 兜底)
+        ├─ ① AssistantFastPathRouter：问候/能力/直答等确定性快路径
+        ├─ ② DirectAnswerService：需要权威数据的确定性直答
+        │      · 商品身份/条码/SKU 核对（新）
+        │      · 库存、采购单、采购商品清单（新）
+        │      · 客户洞察（仅当关联度足够，否则如实拒答）
+        │      · 报表定义/时间口径/系统知识
+        ├─ ③ FastIntentRouter：LLM 语义意图分类（search_product/report_* 等）
+        ├─ ④ QueryAgentService（OpenRouter planner → 原生报表 SQL → 摘要）
+        │      · 只读查询出站：orithos_o{outlet}.ai_rpt_* 视图，按门店隔离
+        │      · 每门店独立只读连接池 AiReportDataSourceRegistry，DB 角色 orithos_ai_ro_o{outlet}
+        │      · 时间范围/能力校验失败时返回 query_agent_clarify / query_agent_unsupported
+        └─ ⑤ 旧版 RESPOND 兜底 → GenerateResponseNode
+                │
+                ├─ system prompt = DB 配置的 respond_system（AI 设置）+ 代码追加的货币口径
+                ├─ PosAssistantTools：lookupProduct / searchProducts / 报表工具等
+                ├─ RemoteAiGateway.completeWithTools → Spring AI ChatClient
+                │      primary=qwen-plus，失败回退 qwen-flash，maxRetries=1
+                └─ 统一工具结果 → 模型生成最终自然语言答案
+        │
+        ▼
+AiGateway (Orithos AI Services, FastAPI: /v1/chat/completions 代理到上游模型)
+        │
+        ▼
+模型供应商（Qwen / OpenRouter）
+
+数据层（Orithos 原生，只读）：
+  public.ai_rpt_product（商品主数据）
+  public.purchase_order / order_product / supplier（通过新建的租户 AI 视图只读暴露）
+  ai_rpt_purchase_order / ai_rpt_purchase_order_item  ← 本轮新增，自动建在 orithos_o{outlet}
+```
+
+关键设计约束（不能绕过）：
+
+- AI 数据访问必须租户隔离：per-outlet 只读账号只能读 `ai_rpt_*` 视图，不能读基础表。
+- 金额/毛利/销量口径以原生报表为准；时间口径使用门店时区 `Australia/Melbourne`。
+- 敏感数据不足时如实拒答，不编造（如客户身份关联不足、供应商不完整）。
+
+---
+
+## 3. 本轮根因与修复
+
+| # | 现象 | 根因 | 修复 | 提交 |
+| --- | --- | --- | --- | --- |
+| 1 | 模型回答「AI 回复服务暂时不可用」 | Spring AI 的 `CallResponseSpec` 只能被消费一次：`response.content()` 后再 `response.chatResponse()` 会抛 `IllegalStateException: No CallAdvisors available to execute`，工具链路全部失败降级 | 只取一次 `ChatResponse`，文本与 usage 都从同一个对象派生 | `6025bbe1` |
+| 2 | 「最近有下采购单吗 / 最近采购了什么」只打开页面或占位提示 | 门店只读 AI 账号没有 base 表权限；`recentPurchaseOrders` SQL 抛异常被吞成 `native_report_unavailable` | 新增租户视图 `ai_rpt_purchase_order`、`ai_rpt_purchase_order_item` 并授权只读；原生报表改读视图；订单数用 `COUNT(DISTINCT po.id)`；确定性直答返回订单数/最近商品/状态/库存 | `27846340`、`ac13f62f` |
+| 3 | 「1330 是什么商品？」只回「Search product」 | 商品身份问题走了 LLM 快速意图 `search_product`，该分支只回模型摘要占位文案 | 新增 `ProductEntityQuestion` + `DirectAnswerService` 目录直答（SKU/条码精确匹配，A$ 售价、库存、条码、在售状态），并把 `lookupProduct` 登记为工具；QueryAgentService 加护栏 | `27846340`、`687c169c` |
+| 4 | 排名追问「它还有多少库存？」变成澄清问题 | `withProductFocus` 要求上一步表格恰好 1 行才写入 `focus_product_*`；排行榜 10 行导致后续「它」没有指代对象 | 非空即可聚焦：取排名第一行作为后续指代焦点（id/名称/销量），并在测试中固化 | `687c169c` |
+| 5 | 部署后后端启动崩溃（迁移失败） | 新增的 AI 视图引用了 `purchase_order` 精度列，`PurchaseOrderSourcePrecisionSchemaMigrator` 的 `ALTER COLUMN` 被依赖视图阻塞 | 列已是 `numeric(20,8)` 时跳过 ALTER；首次路径先删 AI 视图再迁移，AI 层懒加载自动重建视图 | `06745412` |
+| 6 | 「5084 和 1330 的区别」金额写成 `$4.99`/`¥` | 响应模型 system prompt 没有强约束货币口径 | `GenerateResponseNode` 追加 `RESPONSE_CURRENCY_POLICY`：一律 `A$`，不得写裸 `$`/`¥`/`USD`，价格按工具结果原样引用 | `74cc8453` |
+| 7 | 「最近哪个商品卖得最好？」被模型猜成「今天」 | OpenRouter planner prompt 规则未覆盖「最近/近期/recently」这类模糊时间 | planner 规则补充：未给明确天数/日期的「最近/近期」视为缺失 time 参数，必须先澄清时间范围，不能默认今天/昨天/7 天 | `74cc8453` |
+| 8 | 规则补充后「最近」仍偶发被模型填成当天并直接出报表（planner 输出不稳定） | `QueryAgentPlanValidator.mentionsPeriod` 只要 `from/to` 非空或问题含「最近」就判为有周期，确定性护栏没有生效 | 新增确定性 `vagueRecentPeriod` 护栏：`requiresPeriod` 能力在无明确周期的「最近/近期/recently」问法下先澄清时间；含天数/日期（如「最近 7 天」「最近一个月」）仍按正常计划执行 | `daf307c0`（远程 `2c5fbb33`） |
+| 9 | S7「哪个客户喜欢在我们家买商品」与 S12「谁买得最多」的覆盖率数字不一致（164,472/392 vs 163,559/276） | 客户洞察拒答走 `ai_rpt_customer_sale` 视图（含未完成/退款状态），客户目录走 `CustomerDirectoryReader.linkage` | 客户洞察统一复用 `CustomerDirectoryService.coverage`（`CustomerDirectoryReader.linkage`），回退仅限异常/为空 | `7ffc17d5`（远程 `1511537a`） |
+
+附带加固：`0d75c31e` 把 AI 工具往返测试改为容器构建可自包含。
+
+---
+
+## 4. 测试设计与结果
+
+### 4.1 测试脚本
+
+`.local/ai-open-probe/probe.mjs`：真实登录线上站点 → 以固定 `threadId` 逐轮 POST
+`/api/ai/assistant`（`surface=assistant|browser_extension`）→ 打印每轮 `ms/intent/fastPathId/source/llmFallback/answer`
+并写出原始 JSON 到 `.local/ai-open-probe/out/`。场景文件：`scenarios-after-fix.json`（12 个场景）、`scenarios-s2-s9.json`。
+
+### 4.2 场景与结果（SKR 线上，修复后版本）
+
+线上已验证版本：frontend/backend 均为 `1511537a`（2026-12-29T19:57:15Z 构建，SKR 与 Demo 版本接口均已确认）。
+12 个场景均在修复后通过（`full-skr-assistant-1511537a.txt`）：
+
+| 场景 | 问法 | 实际结果 |
+| --- | --- | --- |
+| S1 | 昨天销量如何？→ 销售数据存了多久的？2 年？→ 没听懂，说大白话 | t1 1.8s 确定性销售额/毛利；t2 0.8s 系统知识：无 2 年保存上限、目标回溯 2010-01-01、90 天只是就绪覆盖门槛；t3 10.5s 模型用大白话解释（LLM） |
+| S2 | 1330 是什么商品？ | 1.1s `product_identity` 确定性直答：MARS MALTESERS PCH 140GM、GROCERIES、在售、A$6.99、库存 12、条码 9300682047500 |
+| S3 | 5084 和 1330 的区别 | 9.5s 模型对比两商品（类别、用途、售价 A$4.99/A$6.99、库存 0/12、条码），金额均为 A$ |
+| S4 | 最近有下采购单吗？ | 0.9s 确定性直答：2026-12-01 至 2026-12-30 内 62 条未取消采购单，最近下单 2026-12-28，列出最近几笔 |
+| S5 | 最近采购了什么商品，目前商品的状态 | 0.9s 确定性直答：62 条采购单、730 种商品；列出最近采购商品、在售状态、最近采购日期与在手数量 |
+| S6 | 最近需要补多少种商品的货？ | 15.4s 打开 `/stock/replenishment`，给出 157 个商品建议补货，文本与数据口径一致 |
+| S7 | 哪个客户喜欢在我们家买商品？ | 1.0s 确定性如实拒答：163,559 笔已完成销售中仅 276 笔（0.2%）关联客户账户，不给偏好/排名结论 |
+| S8 | 最近需要补多少种商品的货？ | 1.6s 同 S6，157 个商品 |
+| S9 | 最近哪个商品卖得最好？→ 那昨天呢？→ 它还有多少库存？ | t1 2.0s 确定性澄清「要查哪个时间段？」；t2 1.8s 模型报表（2026-12-29 前 10 名，STONE&WOOD PACIFIC ALE 330ML 192 件/AUD 719.92 第一）；t3 0.9s 确定性库存 18 件 |
+| S10 | 昨天销量如何？→ 没听懂，说大白话 | 1.2s 报表 → 5.1s 模型用大白话解释 A$3982.76 / 毛利 A$922.38 |
+| S11 | 昨天卖了多少钱？毛利多少？卖得最多的是什么商品？ | 1.2s 复合拆 3 问逐答（销售额/毛利/排行）；已知限制：part2 沿用整份销售报表 |
+| S12 | 谁买得最多？→ 为什么？→ 可以做什么？ | t1 0.9s 客户目录（11 位客户，276/163,559 关联）；t2 1.8s 不支持能力如实拒答；t3 6.5s 模型能力清单 |
+
+### 4.3 插件与网站同链路验证
+
+`surface=browser_extension` 在最终版本 `1511537a` 复跑 S2/S3/S9：S2 0.7s 商品直答、S3 7.4s 模型对比 A$、
+S9 t1 1.7s 澄清、t2 1.7s 排名、t3 0.7s 库存 18，与网站一致（同一 `POST /api/ai/assistant` 后端路径，仅前端展示不同）。
+
+### 4.4 单元/聚焦测试
+
+- `RemoteAiGatewayToolTest`（工具响应只读一次）
+- `ProductEntityQuestionTest`、`DirectAnswerServiceTest`、`PosAssistantGraphServiceProductFocusTest`
+- `GenerateResponseNodeTest`（货币口径进 system prompt）
+- `OpenRouterQueryAgentPlannerTest`
+- `QueryAgentServiceTest`（新增：模糊「最近」澄清、已有明确周期时不误伤）
+- `QueryAgentPlanValidatorTest`、`CustomerDirectoryServiceTest`
+- 相关回归：`ClassifyQueryNodeTest`、`FollowUpSupportTest`、`FillReportSlotsNodeTest`、`ReportPlanGateNodeTest`
+
+---
+
+## 5. 剩余能力边界（本轮未改变）
+
+- **Demo 站线上验证被登录凭据阻塞**：本地 `.local/demo-uat.env` 凭据登录返回 40101，DB 中 vendor 1 只有
+  `admin` 一个启用账号且密码未知（未做任何写操作）。SKR 已验证；Demo 待提供可用测试账号后复验。
+- **客户洞察/客户偏好**：客户与订单关联覆盖低（当前约 0.2%），保持如实拒答。
+- **供应商/员工/商品毛利排名、复杂聚合**：Query Agent 暂不支持，返回 `query_agent_unsupported`（fail-closed）。
+- **复合问句**：多问句可拆解，但部分子问题（如「毛利多少」）可能重复整套销售报表，后续可细化 slot 拆解。
+- **延迟**：确定性路径约 0.7–2 s（补货建议约 1.6s–15s，取决于预测计算）；需要模型生成/工具往返的链路约 6–10 s。
+
+## 6. 变更清单
+
+代码提交（main）：`6025bbe1`、`27846340`、`0d75c31e`、`ac13f62f`、`687c169c`、`06745412`、`74cc8453`、`daf307c0`、`7ffc17d5`；
+线上已部署并通过验证的远程 SHA：`1511537a`（另 `2c5fbb33` 为 `daf307c0` 的远程重放提交）。
+
+关键文件：
+
+- `pos-api/src/main/java/com/orithos/modules/ai/gateway/RemoteAiGateway.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/answer/DirectAnswerService.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/agent/ProductEntityQuestion.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/agent/OpenRouterQueryAgentPlanner.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/report/NativeAiReportQueryService.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/report/AiReportTenantProvisioner.java`（视图 DDL/授权）
+- `pos-api/src/main/java/com/orithos/modules/ai/PosAssistantTools.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/PosAssistantGraphService.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/GenerateResponseNode.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/agent/QueryAgentService.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/agent/QueryAgentPlanValidator.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/CustomerDirectoryService.java`
+- `pos-api/src/main/java/com/orithos/modules/ai/ClassifyQueryNode.java`
+- 对应测试文件与迁移器 `PurchaseOrderSourcePrecisionSchemaMigrator`
