@@ -6,6 +6,7 @@ import { ChevronDown, Eye, EyeOff, LogIn } from "lucide-react";
 import { OrithosLogo } from "@/components/OrithosLogo";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
+import { isPasswordSpaceKey, stripPasswordWhitespace } from "@/lib/password-input";
 import {
   brandSignupUrl,
   controlPlaneLandingPath,
@@ -251,7 +252,10 @@ export default function LoginPage() {
                 name="password"
                 type={showPassword ? "text" : "password"}
                 value={password}
-                onChange={(event) => setPassword(event.target.value)}
+                onChange={(event) => setPassword(stripPasswordWhitespace(event.target.value))}
+                onKeyDown={(event) => {
+                  if (isPasswordSpaceKey(event.key)) event.preventDefault();
+                }}
                 autoComplete="current-password"
                 required={controlPlane || !tenantSlug || requirePassword}
                 maxLength={256}
