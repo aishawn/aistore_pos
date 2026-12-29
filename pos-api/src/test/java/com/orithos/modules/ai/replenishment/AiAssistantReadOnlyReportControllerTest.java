@@ -47,7 +47,8 @@ class AiAssistantReadOnlyReportControllerTest {
                         21, 4, 4, 3, 1, 1, 1,
                         List.of(new ReplenishmentSuggestion(1, "Shiraz", "units", 12, 5d, 1d)),
                         "incomplete", dataAsOf.toString(), LocalDate.parse("2026-09-19"),
-                        LocalDate.parse("2026-11-13"), "Australia/Adelaide"));
+                        LocalDate.parse("2026-11-13"), "Australia/Adelaide",
+                        0d, 0, 0, java.util.Map.of(), "UNKNOWN"));
         when(tenantContextFactory.fromSecurity()).thenReturn(tenant);
         when(opportunitiesBriefService.build(tenant)).thenReturn(brief);
         AiAssistantReadOnlyReportController controller = new AiAssistantReadOnlyReportController(

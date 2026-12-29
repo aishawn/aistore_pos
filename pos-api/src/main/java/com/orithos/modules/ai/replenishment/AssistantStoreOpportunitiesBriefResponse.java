@@ -4,6 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 public record AssistantStoreOpportunitiesBriefResponse(
         @Schema(description = "Data source label for the brief.", example = "orithos_ledger")
@@ -64,6 +65,16 @@ public record AssistantStoreOpportunitiesBriefResponse(
             @Schema(description = "Report period end date.", example = "2026-12-18")
             LocalDate reportPeriodTo,
             @Schema(description = "Timezone used for report periods.", example = "Australia/Melbourne")
-            String reportTimeZone
+            String reportTimeZone,
+            @Schema(description = "Total suggested units across order-ready lines, same definition as the workspace page.", example = "12342")
+            double toOrderUnits,
+            @Schema(description = "Count of product lines at high stockout risk, same definition as the workspace page.", example = "278")
+            int urgentStockoutCount,
+            @Schema(description = "Count of REVIEW_DATA lines with zero recent demand after earlier demand.")
+            int recentDemandGapCount,
+            @Schema(description = "Per-issue counts across REVIEW_DATA lines.")
+            Map<String, Integer> reviewIssueCounts,
+            @Schema(description = "Inventory history status: FRESH, REVIEW, STALE or UNAVAILABLE.")
+            String inventoryStatus
     ) {}
 }

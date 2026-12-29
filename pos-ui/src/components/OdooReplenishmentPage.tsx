@@ -6,6 +6,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { negativeStockReviewQueue } from "@/lib/replenishment-safety";
+import { deriveReplenishmentHeadline } from "@/lib/replenishment-headline";
 import { inventoryHistoryFieldLabel, inventoryHistoryHasDailySamples, inventoryHistoryHasQualityGaps } from "@/lib/inventory-history-quality";
 import {
   AlertCircle,
@@ -515,19 +516,23 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     () => (data?.products ?? []).filter((product) => product.suggestedQuantity > 0 && product.recommendationStatus === "READY"),
     [data],
   );
-  const totalOrderReadyUnits = orderReadyItems.reduce((sum, product) => sum + product.suggestedQuantity, 0);
+  const productHeadline = useMemo(
+    () => deriveReplenishmentHeadline(data?.products ?? []),
+    [data?.products],
+  );
   // The backend snapshot is the single definition shared with the AI assistant,
-  // chat brief and command preview; fall back to local derivation for old payloads.
+  // chat brief, stores brief, command preview and decision preview. The local
+  // derivation is only a fallback for older payloads that predate `snapshot`.
   const snapshot = data?.snapshot;
-  const toOrderSkuCount = snapshot ? snapshot.itemsNeedingOrder : orderReadyItems.length;
-  const toOrderUnits = snapshot ? snapshot.toOrderUnits : totalOrderReadyUnits;
-  const negativeStockCount = snapshot?.reviewIssueCounts?.NEGATIVE_STOCK ?? data?.reviewIssueCounts?.NEGATIVE_STOCK ?? 0;
+  const toOrderSkuCount = snapshot ? snapshot.itemsNeedingOrder : productHeadline.toOrderSkuCount;
+  const toOrderUnits = snapshot ? snapshot.toOrderUnits : productHeadline.toOrderUnits;
+  const negativeStockCount = snapshot?.reviewIssueCounts?.NEGATIVE_STOCK
+    ?? data?.reviewIssueCounts?.NEGATIVE_STOCK
+    ?? productHeadline.negativeStockCount;
   const hasDailyInventorySamples = inventoryHistoryHasDailySamples(data?.inventoryHistory);
   const inventoryQualityGaps = inventoryHistoryHasQualityGaps(data?.inventoryHistory);
-  const urgentRiskCount = snapshot
-    ? snapshot.urgentStockoutCount
-    : (data?.products ?? []).filter((product) => product.risk === "HIGH" || (product.onHand <= 0 && product.soldUnits > 0)).length;
-  const reviewRequiredCount = snapshot ? snapshot.dataGapCount : data?.reviewRequiredCount ?? 0;
+  const urgentRiskCount = snapshot ? snapshot.urgentStockoutCount : productHeadline.urgentStockoutCount;
+  const reviewRequiredCount = snapshot ? snapshot.dataGapCount : data?.reviewRequiredCount ?? productHeadline.reviewRequiredCount;
   const forecastReadinessSummary = useMemo(() => forecastReadiness(data?.products ?? []), [data?.products]);
   const missingDataCount = (data?.products ?? []).filter((product) =>
     !(typeof product.unitCost === "number" && Number.isFinite(product.unitCost) && product.unitCost > 0)

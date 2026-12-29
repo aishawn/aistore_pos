@@ -1,0 +1,133 @@
+{
+  "plan": {
+    "coverageDays": 21,
+    "itemsNeedingOrder": 2,
+    "top": [
+      {
+        "productId": 501,
+        "name": "VB Cans",
+        "unit": "Units",
+        "suggestedQuantity": 8.0,
+        "daysOfStock": 3.0,
+        "unitsPerDay": 1.0,
+        "onHand": 2.0,
+        "forecastAvailable": 3.0,
+        "leadTimeDays": 30,
+        "caseQuantity": 6.0
+      },
+      {
+        "productId": 502,
+        "name": "Shiraz",
+        "unit": "Units",
+        "suggestedQuantity": 12.0,
+        "daysOfStock": 5.0,
+        "unitsPerDay": 1.0,
+        "onHand": 5.0,
+        "forecastAvailable": 5.0,
+        "leadTimeDays": null,
+        "caseQuantity": 12.0
+      }
+    ],
+    "dataQualityStatus": "DATA_INCOMPLETE",
+    "dataGaps": [
+      "Milk: negative stock; stock reconciliation needed",
+      "Wine: supplier unavailable",
+      "Chips: positive recorded purchase cost unavailable",
+      "Water: recent demand unavailable; confirm stockout or discontinued"
+    ],
+    "dataAsOf": "2026-12-01T01:00:00Z",
+    "dataGapCount": 4,
+    "inventoryGapCount": 1,
+    "supplierGapCount": 1,
+    "costGapCount": 1,
+    "periodFrom": "2026-10-07",
+    "periodTo": "2026-12-01",
+    "timeZone": "Australia/Melbourne",
+    "salesDataAsOf": "2026-12-01T00:30:00Z",
+    "inventoryDataAsOf": "2026-12-01T01:00:00Z",
+    "toOrderUnits": 20.0,
+    "urgentStockoutCount": 7,
+    "recentDemandGapCount": 1,
+    "reviewIssueCounts": {
+      "NEGATIVE_STOCK": 1,
+      "INVENTORY_RECORD_REPAIR": 1,
+      "SUPPLIER_MISSING": 1,
+      "REVIEW_COST_PRICE": 1,
+      "RECENT_DEMAND_GAP": 1
+    },
+    "inventoryStatus": "REVIEW"
+  },
+  "preview": {
+    "dataSource": "orithos_ledger",
+    "storeScope": "current_authenticated_store",
+    "reportPeriodFrom": "2026-10-07",
+    "reportPeriodTo": "2026-12-01",
+    "reportTimeZone": "Australia/Melbourne",
+    "reportDataStatus": "incomplete",
+    "dataAsOf": "2026-12-01T01:00:00Z",
+    "coverageDays": 21,
+    "itemsNeedingOrder": 2,
+    "top": [
+      {
+        "productId": 501,
+        "name": "VB Cans",
+        "unit": "Units",
+        "suggestedQuantity": 8.0,
+        "daysOfStock": 3.0,
+        "unitsPerDay": 1.0,
+        "onHand": 2.0,
+        "forecastAvailable": 3.0,
+        "leadTimeDays": 30,
+        "caseQuantity": 6.0
+      },
+      {
+        "productId": 502,
+        "name": "Shiraz",
+        "unit": "Units",
+        "suggestedQuantity": 12.0,
+        "daysOfStock": 5.0,
+        "unitsPerDay": 1.0,
+        "onHand": 5.0,
+        "forecastAvailable": 5.0,
+        "leadTimeDays": null,
+        "caseQuantity": 12.0
+      }
+    ],
+    "dataGapCount": 4,
+    "dataGaps": [
+      "Milk: negative stock; stock reconciliation needed",
+      "Wine: supplier unavailable",
+      "Chips: positive recorded purchase cost unavailable",
+      "Water: recent demand unavailable; confirm stockout or discontinued"
+    ],
+    "inventoryGapCount": 1,
+    "supplierGapCount": 1,
+    "costGapCount": 1,
+    "actionableItemCount": 2,
+    "toOrderUnits": 20.0,
+    "urgentStockoutCount": 7,
+    "recentDemandGapCount": 1,
+    "reviewIssueCounts": {
+      "NEGATIVE_STOCK": 1,
+      "INVENTORY_RECORD_REPAIR": 1,
+      "SUPPLIER_MISSING": 1,
+      "REVIEW_COST_PRICE": 1,
+      "RECENT_DEMAND_GAP": 1
+    },
+    "inventoryStatus": "REVIEW"
+  },
+  "pageProducts": [
+    {"id": 501, "name": "VB Cans", "suggestedQuantity": 8, "recommendationStatus": "READY", "risk": "LOW", "onHand": 2, "soldUnits": 3, "dataIssues": []},
+    {"id": 502, "name": "Shiraz", "suggestedQuantity": 12, "recommendationStatus": "READY", "risk": "HIGH", "onHand": 0, "soldUnits": 5, "dataIssues": []},
+    {"id": 503, "name": "Beer", "suggestedQuantity": 0, "recommendationStatus": "READY", "risk": "MEDIUM", "onHand": 0, "soldUnits": 1, "dataIssues": []},
+    {"id": 504, "name": "Cider", "suggestedQuantity": 0, "recommendationStatus": "READY", "risk": "HIGH", "onHand": 0, "soldUnits": 2, "dataIssues": []},
+    {"id": 505, "name": "Gin", "suggestedQuantity": 0, "recommendationStatus": "READY", "risk": "HIGH", "onHand": 0, "soldUnits": 1, "dataIssues": []},
+    {"id": 506, "name": "Rum", "suggestedQuantity": 0, "recommendationStatus": "READY", "risk": "HIGH", "onHand": 0, "soldUnits": 3, "dataIssues": []},
+    {"id": 507, "name": "Vodka", "suggestedQuantity": 0, "recommendationStatus": "READY", "risk": "HIGH", "onHand": 0, "soldUnits": 2, "dataIssues": []},
+    {"id": 508, "name": "Whisky", "suggestedQuantity": 0, "recommendationStatus": "READY", "risk": "HIGH", "onHand": 0, "soldUnits": 1, "dataIssues": []},
+    {"id": 509, "name": "Milk", "suggestedQuantity": 0, "recommendationStatus": "REVIEW_DATA", "risk": "UNKNOWN", "onHand": -2, "soldUnits": 0, "dataIssues": ["NEGATIVE_STOCK", "INVENTORY_RECORD_REPAIR"]},
+    {"id": 510, "name": "Wine", "suggestedQuantity": 0, "recommendationStatus": "REVIEW_DATA", "risk": "UNKNOWN", "onHand": 3, "soldUnits": 0, "dataIssues": ["SUPPLIER_MISSING"]},
+    {"id": 511, "name": "Chips", "suggestedQuantity": 0, "recommendationStatus": "REVIEW_DATA", "risk": "UNKNOWN", "onHand": 5, "soldUnits": 0, "dataIssues": ["REVIEW_COST_PRICE"]},
+    {"id": 512, "name": "Water", "suggestedQuantity": 0, "recommendationStatus": "REVIEW_DATA", "risk": "UNKNOWN", "onHand": 5, "soldUnits": 0, "dataIssues": ["RECENT_DEMAND_GAP"]}
+  ]
+}

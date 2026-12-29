@@ -146,12 +146,13 @@ function replenishmentItemLabel(
   }
   return parts.join(" · ");
 }
-type Plan = {
+export type Plan = {
   top: Product[]; itemsNeedingOrder: number; dataGapCount: number; dataGaps: string[];
   coverageDays: number; dataAsOf?: string | null; dataSource: string; storeScope: string;
   reportPeriodFrom: string; reportPeriodTo: string; reportTimeZone: string; reportDataStatus: string;
   inventoryGapCount?: number; supplierGapCount?: number; costGapCount?: number; actionableItemCount?: number;
   toOrderUnits?: number; urgentStockoutCount?: number; recentDemandGapCount?: number; inventoryStatus?: string;
+  reviewIssueCounts?: Record<string, number>;
 };
 type OpportunitiesBrief = {
   dataSource: string; storeScope: string; reportPeriodFrom: string; reportPeriodTo: string;
@@ -162,6 +163,8 @@ type OpportunitiesBrief = {
     dataGapCount: number; inventoryGapCount: number; supplierGapCount: number; costGapCount?: number;
     top: Product[]; reportDataStatus: string; dataAsOf?: string | null;
     reportPeriodFrom?: string; reportPeriodTo?: string; reportTimeZone?: string;
+    toOrderUnits?: number; urgentStockoutCount?: number; recentDemandGapCount?: number;
+    inventoryStatus?: string; reviewIssueCounts?: Record<string, number>;
   };
 };
 type Sales = {
@@ -203,6 +206,43 @@ function purchaseCostGapDetails(count: number | undefined, chinese: boolean): st
     : ` ${count} products lack a recorded purchase cost.`;
 }
 
+function sanitizeIssueCounts(value: unknown): Record<string, number> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const counts: Record<string, number> = {};
+  for (const [issue, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (finite(raw)) counts[issue] = asNumber(raw);
+  }
+  return counts;
+}
+
+/**
+ * Validates and normalises the replenishment preview payload. The additive
+ * counters mirror the backend ReplenishmentPlan snapshot shared by the page,
+ * chat brief, stores brief, command preview and decision preview. Missing
+ * additive fields fall back to the legacy semantics instead of throwing so
+ * older API versions stay readable.
+ */
+export function normalizeReplenishmentPreviewPlan(plan: Plan | null | undefined): Plan {
+  if (!plan || !Array.isArray(plan.top) || !finite(plan.itemsNeedingOrder) || !finite(plan.dataGapCount)
+    || !finite(plan.coverageDays) || !plan.dataSource || !plan.reportPeriodFrom
+    || !plan.reportPeriodTo || !plan.reportTimeZone || !plan.reportDataStatus || !Array.isArray(plan.dataGaps)) {
+    throw new Error("Incomplete replenishment response");
+  }
+  return {
+    ...plan,
+    itemsNeedingOrder: asNumber(plan.itemsNeedingOrder),
+    dataGapCount: asNumber(plan.dataGapCount),
+    coverageDays: asNumber(plan.coverageDays),
+    storeScope: plan.storeScope ?? "current_authenticated_store",
+    actionableItemCount: finite(plan.actionableItemCount) ? asNumber(plan.actionableItemCount) : asNumber(plan.itemsNeedingOrder),
+    toOrderUnits: finite(plan.toOrderUnits) ? asNumber(plan.toOrderUnits) : undefined,
+    urgentStockoutCount: finite(plan.urgentStockoutCount) ? asNumber(plan.urgentStockoutCount) : undefined,
+    recentDemandGapCount: finite(plan.recentDemandGapCount) ? asNumber(plan.recentDemandGapCount) : undefined,
+    inventoryStatus: typeof plan.inventoryStatus === "string" ? plan.inventoryStatus : undefined,
+    reviewIssueCounts: sanitizeIssueCounts(plan.reviewIssueCounts),
+  };
+}
+
 async function readReplenishmentPlan(fetcher: typeof fetch, signal?: AbortSignal): Promise<Plan> {
   const response = await fetcher("/api/ai/assistant/replenishment-report", {
     method: "GET", credentials: "same-origin", cache: "no-store", signal,
@@ -232,6 +272,7 @@ async function readReplenishmentPlan(fetcher: typeof fetch, signal?: AbortSignal
       urgentStockoutCount?: number;
       recentDemandGapCount?: number;
       inventoryStatus?: string;
+      reviewIssueCounts?: Record<string, number>;
     };
   };
   if (body.code != null && body.code !== 0) {
@@ -241,24 +282,7 @@ async function readReplenishmentPlan(fetcher: typeof fetch, signal?: AbortSignal
         : body.code >= 50000 ? 503 : response.status;
     throw new PreviewReadError(body.message ?? "Business data unavailable", status);
   }
-  const plan = body.data;
-  if (!plan || !Array.isArray(plan.top) || !finite(plan.itemsNeedingOrder) || !finite(plan.dataGapCount)
-    || !finite(plan.coverageDays) || !plan.dataSource || !plan.reportPeriodFrom
-    || !plan.reportPeriodTo || !plan.reportTimeZone || !plan.reportDataStatus || !Array.isArray(plan.dataGaps)) {
-    throw new Error("Incomplete replenishment response");
-  }
-  return {
-    ...plan,
-    itemsNeedingOrder: asNumber(plan.itemsNeedingOrder),
-    dataGapCount: asNumber(plan.dataGapCount),
-    coverageDays: asNumber(plan.coverageDays),
-    storeScope: plan.storeScope ?? "current_authenticated_store",
-    actionableItemCount: finite(plan.actionableItemCount) ? asNumber(plan.actionableItemCount) : asNumber(plan.itemsNeedingOrder),
-    toOrderUnits: finite(plan.toOrderUnits) ? asNumber(plan.toOrderUnits) : undefined,
-    urgentStockoutCount: finite(plan.urgentStockoutCount) ? asNumber(plan.urgentStockoutCount) : undefined,
-    recentDemandGapCount: finite(plan.recentDemandGapCount) ? asNumber(plan.recentDemandGapCount) : undefined,
-    inventoryStatus: typeof plan.inventoryStatus === "string" ? plan.inventoryStatus : undefined,
-  } as Plan;
+  return normalizeReplenishmentPreviewPlan(body.data as Plan | undefined);
 }
 
 async function readStoreOpportunitiesBrief(fetcher: typeof fetch, signal?: AbortSignal): Promise<OpportunitiesBrief> {

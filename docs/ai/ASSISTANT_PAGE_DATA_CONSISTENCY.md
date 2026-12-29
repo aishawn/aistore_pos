@@ -112,6 +112,16 @@ Orithos 账本 (PostgreSQL: sale / sale_item / product / product_inventory / ...
 - 单测：本轮新增/调整后，`Replenishment*`、`StoreOpportunitiesBriefServiceTest`、
   `AiAssistantReadOnlyReportControllerTest`、`AiCommand*`、`AiDecision*` 75 项通过；
   报表/节点/卡片相关 127 项通过（命令：`mvn -q -o test -Dtest=...`）。
+- 契约测试（2026-12-30）：
+  - 共享 fixture `pos-api/src/test/resources/assistant/replenishment-alignment-fixture.json`
+    同时被 `AssistantReplenishmentAlignmentContractTest`（Java，4 项）与
+    `pos-ui/src/lib/replenishment-assistant-alignment.test.ts`（Node，3 项）读取。
+  - 断言页面快照字段、页面商品行本地推导（`replenishment-headline.ts`，同时是页面旧
+    payload 的 fallback）与插件 preview 卡片（经 `readOperationsPreview` +
+    `parseReplenishmentBrief`）的 KPI 完全一致；`StoreOpportunitiesBriefService` 的
+    replenishment section 与 preview 逐字段相等；chat brief 文案引用同一 snapshot。
+  - `assistant-operations-preview.ts` 新增导出 `normalizeReplenishmentPreviewPlan`
+    做字段校验、数值归一化与 `reviewIssueCounts` 清洗，旧 API 缺新增字段时回退旧语义。
 - 线上验证（上一轮已部署）：SKR 424 SKU / 12,342 件 / 278 紧急缺货 / 3,424 需核对，
   页面与 `/api/ai/assistant/replenishment-report`、chat brief 一致。
 
@@ -138,9 +148,10 @@ P0（下一轮优先）：
 
 P1：
 
-6. **结构化契约测试**：对同一数据库 fixture 同时调用页面 service 方法与插件
-   `AssistantReplenishmentPreviewResponse.from(...)` / `NativeAiReportQueryService`，
-   断言每个字段相等；新增页面 KPI 时同 PR 必须更新契约测试。
+6. **结构化契约测试**：补货领域已完成（Java + Node 共用 fixture，见第 5 节）；待扩展到
+   报表/库存/定价（对同一数据库 fixture 同时调用页面 service 方法与插件
+   `NativeAiReportQueryService` / `PriceSuggestionService` 路径，断言每个字段相等）；
+   新增页面 KPI 时同 PR 必须更新契约测试。
 7. **口径元数据随回应返回**：插件每个回答附带 `metrics`（name, value, unit, filter, period,
    timezone, dataAsOf, freshness），前端统一渲染"口径条"，减少自然语言歧义。
 8. **Deep link 双向一致**：插件"打开补货/库存"链接必须带与回答相同的筛选（coverage/供应商/状态），

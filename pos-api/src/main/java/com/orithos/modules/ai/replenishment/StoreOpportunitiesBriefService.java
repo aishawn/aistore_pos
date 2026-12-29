@@ -61,7 +61,9 @@ public class StoreOpportunitiesBriefService {
                         plan.top() == null ? List.of() : plan.top(),
                         replenishmentStatus,
                         replenishmentDataAsOf,
-                plan.periodFrom(), plan.periodTo(), plan.timeZone());
+                        plan.periodFrom(), plan.periodTo(), plan.timeZone(),
+                        plan.toOrderUnits(), plan.urgentStockoutCount(), plan.recentDemandGapCount(),
+                        plan.reviewIssueCounts(), plan.inventoryStatus());
 
         return new AssistantStoreOpportunitiesBriefResponse(
                 "orithos_ledger",
