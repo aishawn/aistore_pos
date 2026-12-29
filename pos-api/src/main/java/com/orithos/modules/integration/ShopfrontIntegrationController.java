@@ -4895,6 +4895,10 @@ public class ShopfrontIntegrationController {
 
     private void collectProductTags(long productId, JsonNode item, long outletId, ProductImportBatch batch) {
         JsonNode tags = item.get("tags");
+        JsonNode raw = item.get("raw_payload");
+        if (raw != null && raw.isObject() && raw.has("tags") && raw.get("tags").isArray()) {
+            tags = raw.get("tags");
+        }
         if (tags == null || !tags.isArray()) return;
         batch.productsWithTags.add(productId);
         Map<Long, Object[]> values = new LinkedHashMap<>();
@@ -4947,22 +4951,30 @@ public class ShopfrontIntegrationController {
 
     private Long ensureLookup(String table, String name, long outletId) {
         if (name == null || name.isBlank()) return null;
-        name = name.trim();
+        String storedName = "tag".equals(table) ? name : name.trim();
         if (!Set.of("brand", "category", "family", "tag").contains(table)) {
             throw new IllegalArgumentException("Unsupported classification table: " + table);
         }
         List<Long> matches = jdbc.queryForList(
                 "SELECT id FROM " + table + " c WHERE lower(trim(name))=lower(trim(?)) AND deleted_at IS NULL AND outlet_id = ? ORDER BY id LIMIT 1",
-                Long.class, name, outletId);
-        if (!matches.isEmpty()) return matches.get(0);
+                Long.class, storedName, outletId);
+        if (!matches.isEmpty()) {
+            Long id = matches.get(0);
+            if ("tag".equals(table)) {
+                jdbc.update("UPDATE tag SET name = ? WHERE id = ? AND outlet_id = ? AND name <> ?",
+                        storedName, id, outletId, storedName);
+            }
+            return id;
+        }
         return jdbc.queryForObject(
                 "INSERT INTO " + table + " (name, outlet_id) VALUES (?,?) RETURNING id",
-                Long.class, name, outletId);
+                Long.class, storedName, outletId);
     }
 
     private Long ensureLookup(String table, String name, long outletId, Map<String, Long> cache) {
         if (name == null || name.isBlank()) return null;
-        String key = table + ":" + name.trim().toLowerCase(Locale.ROOT);
+        String value = "tag".equals(table) ? name : name.trim();
+        String key = table + ":" + value.toLowerCase(Locale.ROOT);
         if (cache.containsKey(key)) return cache.get(key);
         Long id = ensureLookup(table, name, outletId);
         cache.put(key, id);

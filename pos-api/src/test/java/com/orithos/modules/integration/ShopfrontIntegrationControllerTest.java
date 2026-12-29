@@ -1930,6 +1930,28 @@ class ShopfrontIntegrationControllerTest {
     }
 
     @Test
+    void productTagsPreserveSourceWhitespaceFromRawPayload() throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForList(contains("SELECT id FROM tag"), eq(Long.class), any(Object[].class)))
+                .thenReturn(List.of(901L));
+        var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true, true);
+        Class<?> batchType = Class.forName(ShopfrontIntegrationController.class.getName() + "$ProductImportBatch");
+        Constructor<?> constructor = batchType.getDeclaredConstructor();
+        constructor.setAccessible(true);
+        Object batch = constructor.newInstance();
+        Method collect = ShopfrontIntegrationController.class.getDeclaredMethod(
+                "collectProductTags", long.class, JsonNode.class, long.class, batchType);
+        collect.setAccessible(true);
+        JsonNode item = new ObjectMapper().readTree(
+                "{\"tags\":[\"YOUNG HENRYS NEWTOWNER\"],\"raw_payload\":{\"tags\":[{\"name\":\"YOUNG HENRYS NEWTOWNER \"}]}}");
+
+        collect.invoke(controller, 17L, item, 87L, batch);
+
+        verify(jdbc).update(contains("UPDATE tag SET name = ?"),
+                eq("YOUNG HENRYS NEWTOWNER "), eq(901L), eq(87L), eq("YOUNG HENRYS NEWTOWNER "));
+    }
+
+    @Test
     void productImportEnsuresBarcodeAuditTableBeforeProcessing() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         var controller = new ShopfrontIntegrationController(jdbc, new ObjectMapper(), "token", true, true);
