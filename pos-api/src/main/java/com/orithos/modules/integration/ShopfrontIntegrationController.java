@@ -4840,15 +4840,6 @@ public class ShopfrontIntegrationController {
         if (coreSource == null || coreSource.isBlank()) coreSource = lastSource;
         Long coreSupplierId = resolveMappedSupplier(store, coreSource, outletId, batch);
         batch.coreSupplierByProduct.put(productId, coreSupplierId);
-        if (coreSupplierId != null && coreSupplierId > 0) {
-            batch.supplierLinks.putIfAbsent(productId + ":" + coreSupplierId,
-                    new Object[]{productId, coreSupplierId, null, null, outletId});
-        }
-        Long lastSupplierId = resolveMappedSupplier(store, lastSource, outletId, batch);
-        if (lastSupplierId != null && lastSupplierId > 0) {
-            batch.supplierLinks.putIfAbsent(productId + ":" + lastSupplierId,
-                    new Object[]{productId, lastSupplierId, null, null, outletId});
-        }
     }
 
     private void collectProductPrices(long productId, JsonNode item, long outletId, ProductImportBatch batch) {
