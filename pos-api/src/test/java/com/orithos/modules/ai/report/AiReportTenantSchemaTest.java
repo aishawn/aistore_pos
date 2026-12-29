@@ -42,6 +42,17 @@ class AiReportTenantSchemaTest {
     }
 
     @Test
+    void provisionsOutletScopedPurchaseViewsForTheReadOnlyAiRole() {
+        assertTrue(AiReportTenantProvisioner.PURCHASE_VIEW_SQL.containsKey("ai_rpt_purchase_order"));
+        assertTrue(AiReportTenantProvisioner.PURCHASE_VIEW_SQL.containsKey("ai_rpt_purchase_order_item"));
+        String orderSql = AiReportTenantProvisioner.PURCHASE_VIEW_SQL.get("ai_rpt_purchase_order").formatted(87);
+        assertTrue(orderSql.contains("WHERE po.outlet_id = 87"));
+        assertTrue(orderSql.contains("supplier_name"));
+        String itemSql = AiReportTenantProvisioner.PURCHASE_VIEW_SQL.get("ai_rpt_purchase_order_item").formatted(87);
+        assertTrue(itemSql.contains("WHERE op.outlet_id = 87"));
+    }
+
+    @Test
     void inventoryCostMigrationKeepsTheExistingViewColumnType() throws IOException {
         try (var stream = AiReportTenantSchemaTest.class.getResourceAsStream(
                 "/db/migration_ai_report_views.sql")) {

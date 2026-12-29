@@ -38,6 +38,26 @@ public class AiReportTenantProvisioner {
             "ai_rpt_customer_sale", "sale_id, outlet_id, sold_at, customer_id, amount, business_date"
     );
 
+    /**
+     * Purchase views are built directly from the ledger's purchase tables for one outlet.
+     * The AI report read-only role is granted SELECT only on the ai_rpt_* views in its
+     * tenant schema, never on the base purchase tables, so the purchase answers must read
+     * these outlet-hardcoded views instead of joining purchase_order directly.
+     */
+    static final Map<String, String> PURCHASE_VIEW_SQL = Map.of(
+            "ai_rpt_purchase_order", """
+                    SELECT po.id, po.outlet_id, po.order_date, po.status, po.type, po.from_id,
+                           COALESCE(s.name, '') AS supplier_name, po.line_count, po.total_cost
+                    FROM "public"."purchase_order" po
+                    LEFT JOIN "public"."supplier" s ON s.id = po.from_id AND s.outlet_id = po.outlet_id
+                    WHERE po.outlet_id = %d""",
+            "ai_rpt_purchase_order_item", """
+                    SELECT op.order_id, op.outlet_id, op.product_id, op.supplier_code,
+                           op.ordered_quantity, op.received_quantity
+                    FROM "public"."order_product" op
+                    WHERE op.outlet_id = %d"""
+    );
+
     private final DataSource adminDataSource;
     private final AiReportProperties props;
 
@@ -89,9 +109,16 @@ public class AiReportTenantProvisioner {
                 st.execute("CREATE OR REPLACE VIEW \"" + schema + "\".\"" + view + "\" AS SELECT " + cols
                         + " FROM \"" + primary + "\".\"" + view + "\" WHERE outlet_id = " + outletId);
             }
+            for (Map.Entry<String, String> entry : PURCHASE_VIEW_SQL.entrySet()) {
+                st.execute("CREATE OR REPLACE VIEW \"" + schema + "\".\"" + entry.getKey() + "\" AS "
+                        + entry.getValue().formatted(outletId));
+            }
             ensureRole(st, user, pass);
             st.execute("GRANT USAGE ON SCHEMA \"" + schema + "\" TO \"" + user + "\"");
             for (String view : VIEWS) {
+                st.execute("GRANT SELECT ON \"" + schema + "\".\"" + view + "\" TO \"" + user + "\"");
+            }
+            for (String view : PURCHASE_VIEW_SQL.keySet()) {
                 st.execute("GRANT SELECT ON \"" + schema + "\".\"" + view + "\" TO \"" + user + "\"");
             }
             log.info("Ensured AI report tenant schema {} user={}", schema, user);

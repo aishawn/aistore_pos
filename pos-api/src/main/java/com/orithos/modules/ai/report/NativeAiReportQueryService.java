@@ -665,20 +665,18 @@ public class NativeAiReportQueryService {
             LocalDate start = from != null ? from : end.minusDays(29);
             var jdbc = dataSources.jdbc(outletId);
             Map<String, Object> totals = jdbc.queryForMap("""
-                    SELECT COUNT(*) AS orders, COUNT(DISTINCT op.product_id) AS products
-                    FROM purchase_order po
-                    LEFT JOIN order_product op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
+                    SELECT COUNT(DISTINCT po.id) AS orders, COUNT(DISTINCT op.product_id) AS products
+                    FROM ai_rpt_purchase_order po
+                    LEFT JOIN ai_rpt_purchase_order_item op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
                     WHERE po.outlet_id = ? AND po.type = 'ORDER'
                       AND po.status <> 'CANCELLED'
                       AND po.order_date IS NOT NULL
                       AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)
                     """, outletId, start, end);
             List<Map<String, Object>> rows = jdbc.queryForList("""
-                    SELECT po.id, po.order_date, po.status,
-                           COALESCE(s.name, '') AS supplier_name,
+                    SELECT po.id, po.order_date, po.status, po.supplier_name,
                            po.line_count, po.total_cost
-                    FROM purchase_order po
-                    LEFT JOIN supplier s ON s.id = po.from_id AND s.outlet_id = po.outlet_id
+                    FROM ai_rpt_purchase_order po
                     WHERE po.outlet_id = ? AND po.type = 'ORDER'
                       AND po.status <> 'CANCELLED'
                       AND po.order_date IS NOT NULL
@@ -709,8 +707,8 @@ public class NativeAiReportQueryService {
             var jdbc = dataSources.jdbc(outletId);
             Map<String, Object> totals = jdbc.queryForMap("""
                     SELECT COUNT(DISTINCT po.id) AS orders, COUNT(DISTINCT op.product_id) AS products
-                    FROM purchase_order po
-                    JOIN order_product op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
+                    FROM ai_rpt_purchase_order po
+                    JOIN ai_rpt_purchase_order_item op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
                     WHERE po.outlet_id = ? AND po.type = 'ORDER'
                       AND po.status <> 'CANCELLED'
                       AND po.order_date IS NOT NULL
@@ -726,11 +724,11 @@ public class NativeAiReportQueryService {
                            COUNT(DISTINCT po.id) AS order_count,
                            string_agg(DISTINCT po.status, ',' ORDER BY po.status) AS order_statuses,
                            COALESCE(MAX(i.quantity), 0) AS quantity_on_hand
-                    FROM purchase_order po
-                    JOIN order_product op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
+                    FROM ai_rpt_purchase_order_item op
+                    JOIN ai_rpt_purchase_order po ON po.id = op.order_id AND po.outlet_id = op.outlet_id
                     LEFT JOIN ai_rpt_product p ON p.id = op.product_id AND p.outlet_id = op.outlet_id
                     LEFT JOIN ai_rpt_inventory i ON i.product_id = op.product_id AND i.outlet_id = op.outlet_id
-                    WHERE po.outlet_id = ? AND po.type = 'ORDER'
+                    WHERE op.outlet_id = ? AND po.type = 'ORDER'
                       AND po.status <> 'CANCELLED'
                       AND po.order_date IS NOT NULL
                       AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)

@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import com.orithos.modules.report.ReportQueryService;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -331,6 +332,53 @@ class NativeAiReportQueryServiceTest {
 
         NativeAiReportQueryService.CustomerLinkageResult invalid = service.customerLinkageStats(tenant);
         assertEquals("CUSTOMER_LINKAGE_INCOMPLETE", invalid.error());
+    }
+
+    @Test
+    void recentPurchaseOrdersReadTheTenantScopedPurchaseViews() {
+        TenantContext tenant = tenant(Set.of(TenantContext.PERM_QUERY));
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        LocalDate from = LocalDate.of(2026, 12, 1);
+        LocalDate to = LocalDate.of(2026, 12, 30);
+        when(dataSources.jdbc(87L)).thenReturn(jdbc);
+        when(jdbc.queryForMap(anyString(), eq(87L), eq(from), eq(to)))
+                .thenReturn(Map.of("orders", 62L, "products", 730L));
+        when(jdbc.queryForList(anyString(), eq(87L), eq(from), eq(to), eq(5)))
+                .thenReturn(List.of(Map.of("id", 6676L, "order_date", "2026-12-28", "status", "RECEIVED"),
+                        Map.of("id", 6674L, "order_date", "2026-12-27", "status", "RECEIVED")));
+
+        NativeAiReportQueryService.RecentPurchaseOrders result = service.recentPurchaseOrders(tenant, from, to);
+
+        assertEquals(null, result.error());
+        assertEquals(62L, result.orderCount());
+        assertEquals(730L, result.productCount());
+        verify(jdbc).queryForMap(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_purchase_order po"),
+                eq(87L), eq(from), eq(to));
+        verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_purchase_order po"),
+                eq(87L), eq(from), eq(to), eq(5));
+    }
+
+    @Test
+    void recentPurchasedProductsReadTheTenantScopedPurchaseViews() {
+        TenantContext tenant = tenant(Set.of(TenantContext.PERM_QUERY));
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        LocalDate from = LocalDate.of(2026, 12, 1);
+        LocalDate to = LocalDate.of(2026, 12, 30);
+        when(dataSources.jdbc(87L)).thenReturn(jdbc);
+        when(jdbc.queryForMap(anyString(), eq(87L), eq(from), eq(to)))
+                .thenReturn(Map.of("orders", 62L, "products", 730L));
+        when(jdbc.queryForList(anyString(), eq(87L), eq(from), eq(to), eq(8)))
+                .thenReturn(List.of(Map.of("product_id", 2375L, "name", "Free Range Egg 700G", "status", "ACTIVE",
+                        "quantity", 45, "last_order_date", "2026-12-28", "order_statuses", "RECEIVED",
+                        "quantity_on_hand", 13)));
+
+        NativeAiReportQueryService.RecentPurchasedProducts result = service.recentPurchasedProducts(tenant, from, to);
+
+        assertEquals(null, result.error());
+        assertEquals(62L, result.orderCount());
+        assertEquals(730L, result.productCount());
+        verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_purchase_order_item op"),
+                eq(87L), eq(from), eq(to), eq(8));
     }
 
     private static TenantContext tenant(Set<String> permissions) {
