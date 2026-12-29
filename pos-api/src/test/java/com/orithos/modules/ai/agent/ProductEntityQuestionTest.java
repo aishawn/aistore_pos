@@ -3,6 +3,8 @@ package com.orithos.modules.ai.agent;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProductEntityQuestionTest {
@@ -38,5 +40,17 @@ class ProductEntityQuestionTest {
         assertFalse(ProductEntityQuestion.matches("你好"));
         assertFalse(ProductEntityQuestion.matches(""));
         assertFalse(ProductEntityQuestion.matches(null));
+    }
+
+    @Test
+    void extractsTheSingleProductTermOfIdentityQuestions() {
+        assertEquals("1330", ProductEntityQuestion.singleIdentityTerm("1330是什么商品?"));
+        assertEquals("5084", ProductEntityQuestion.singleIdentityTerm("帮我查一下5084的价格"));
+        assertEquals("5084", ProductEntityQuestion.singleIdentityTerm("what is product 5084"));
+        assertEquals("1330", ProductEntityQuestion.singleIdentityTerm("what does 1330 mean?"));
+        assertNull(ProductEntityQuestion.singleIdentityTerm("5084和1330的区别"));
+        assertNull(ProductEntityQuestion.singleIdentityTerm("compare 5084 and 1330"));
+        assertNull(ProductEntityQuestion.singleIdentityTerm("最近采购了什么商品，目前商品的状态"));
+        assertNull(ProductEntityQuestion.singleIdentityTerm(null));
     }
 }

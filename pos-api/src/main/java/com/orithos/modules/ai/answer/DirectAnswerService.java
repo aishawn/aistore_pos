@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.answer;
 
 import com.orithos.common.BusinessException;
+import com.orithos.modules.ai.agent.ProductEntityQuestion;
 import com.orithos.modules.ai.context.UnsupportedQuestionScope;
 import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
 import com.orithos.modules.ai.forecast.StoreSalesForecastService;
@@ -35,6 +36,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Read-only answers that do not execute a report-template SQL.
@@ -173,7 +175,107 @@ public class DirectAnswerService {
         if (looksLikeRecentPurchasedProducts(question)) {
             return Optional.of(recentPurchasedProductsAnswer(question, tenant, chinese));
         }
+        String identityTerm = ProductEntityQuestion.singleIdentityTerm(question);
+        if (identityTerm != null) {
+            return Optional.of(productIdentityAnswer(identityTerm, tenant, chinese));
+        }
         return Optional.empty();
+    }
+
+    /**
+     * Answers "what is product X" from the store's verified catalogue row
+     * (id, name, category, status, shelf price, on-hand, barcode) instead of
+     * letting the free-form model describe a product it cannot see. Read-only.
+     */
+    private Answer productIdentityAnswer(String term, TenantContext tenant, boolean chinese) {
+        NativeAiReportQueryService.ProductSearchResult result;
+        try {
+            result = reports.lookupProduct(tenant, term);
+        } catch (RuntimeException failure) {
+            result = null;
+        }
+        if (result == null || result.error() != null) {
+            return new Answer("qa",
+                    chinese ? "暂时无法读取商品目录，请稍后重试或打开商品目录。"
+                            : "The product catalogue is unavailable right now. Please try again or open the product catalogue.",
+                    "product_identity", null, "orithos_native_catalogue", null, null, null, "unavailable");
+        }
+        List<Map<String, Object>> rows = result.rows() == null ? List.of() : result.rows();
+        if (rows.isEmpty()) {
+            return new Answer("qa",
+                    chinese ? "商品目录中没有找到与“" + term + "”匹配的商品，请核对商品编号或名称。"
+                            : "No product in the catalogue matches \"" + term + "\". Please check the product code or name.",
+                    "product_identity", null, "orithos_native_catalogue", null, null, null, "not_found");
+        }
+        Map<String, Object> row = pickIdentityRow(rows, term);
+        if (row == null) {
+            String names = rows.stream().limit(5)
+                    .map(r -> "• #" + text(r.get("id")) + " " + text(r.get("name")))
+                    .collect(Collectors.joining("\n"));
+            return new Answer("qa",
+                    chinese ? "“" + term + "”匹配到多个商品：\n" + names + "\n请提供更完整的商品名称或商品编号。"
+                            : "\"" + term + "\" matches several products:\n" + names + "\nPlease give the full product name or code.",
+                    "product_identity", null, "orithos_native_catalogue", null, null, null, "needs_clarification");
+        }
+        String id = text(row.get("id"));
+        String name = text(row.get("name"));
+        String category = text(row.get("category_name"));
+        String status = productStatusLabel(text(row.get("status")), chinese);
+        String price = priceText(row.get("list_price"));
+        String stock = quantityText(row.get("quantity"));
+        String barcode = text(row.get("barcode"));
+        StringBuilder answer = new StringBuilder();
+        if (chinese) {
+            answer.append("商品 #").append(id).append(" 是「").append(name).append("」");
+            if (!category.isBlank()) answer.append("，属于「").append(category).append("」类");
+            answer.append("。\n- 状态：").append(status);
+            if (price != null) answer.append("\n- 售价：A$").append(price);
+            answer.append("\n- 当前库存：").append(stock).append(" 件");
+            if (!barcode.isBlank()) answer.append("\n- 条码：").append(barcode);
+        } else {
+            answer.append("Product #").append(id).append(" is \"").append(name).append("\"");
+            if (!category.isBlank()) answer.append(", category ").append(category);
+            answer.append(".\n- Status: ").append(status);
+            if (price != null) answer.append("\n- Shelf price: A$").append(price);
+            answer.append("\n- On hand: ").append(stock);
+            if (!barcode.isBlank()) answer.append("\n- Barcode: ").append(barcode);
+        }
+        return new Answer("qa", answer.toString(), "product_identity", null,
+                "orithos_native_catalogue", null, null, null, "available");
+    }
+
+    /** Prefers an exact id / barcode / name match; returns null when the term is ambiguous. */
+    private static Map<String, Object> pickIdentityRow(List<Map<String, Object>> rows, String term) {
+        if (rows.size() == 1) return rows.getFirst();
+        String normalized = term.trim().replaceAll("\\s+", " ");
+        if (normalized.matches("\\d{1,18}")) {
+            for (Map<String, Object> row : rows) {
+                if (normalized.equals(text(row.get("id")))) return row;
+            }
+        }
+        for (Map<String, Object> row : rows) {
+            if (!text(row.get("barcode")).isBlank() && normalized.equals(text(row.get("barcode")))) return row;
+        }
+        for (Map<String, Object> row : rows) {
+            if (normalized.equalsIgnoreCase(text(row.get("name")).replaceAll("\\s+", " "))) return row;
+        }
+        return null;
+    }
+
+    private static String text(Object value) {
+        return value == null ? "" : value.toString().trim();
+    }
+
+    private static String priceText(Object value) {
+        if (value == null) return null;
+        try {
+            if (value instanceof BigDecimal decimal) return money(decimal);
+            if (value instanceof Number number) return money(number.doubleValue());
+            String raw = value.toString().trim();
+            return raw.isEmpty() ? null : money(new BigDecimal(raw));
+        } catch (RuntimeException failure) {
+            return null;
+        }
     }
 
     public static boolean looksLikePurchaseOrderCount(String question) {

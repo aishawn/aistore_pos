@@ -507,10 +507,11 @@ public class PosAssistantGraphService {
     }
 
     /**
-     * Preserve the concrete item a one-row ranking actually returned.  A
-     * following “这个商品/它” must use this item instead of the loose word in the
-     * question or a model guess, and must never turn a product follow-up into a
-     * store-wide quantity answer.
+     * Preserve the concrete item a ranking actually returned so a following
+     * “这个商品/它” resolves to the item the answer ranks first instead of the
+     * loose word in the question or a model guess, and never turns a product
+     * follow-up into a store-wide quantity answer. A ranking table can hold
+     * several rows ("top 10"); the best-ranked row is the focus.
      */
     private static Map<String, String> withAnswerContext(
             String intent, Map<String, String> slots, ReportTable table) {
@@ -523,10 +524,10 @@ public class PosAssistantGraphService {
         return Collections.unmodifiableMap(merged);
     }
 
-    private static Map<String, String> withProductFocus(
+    static Map<String, String> withProductFocus(
             String intent, Map<String, String> slots, ReportTable table) {
         if (!("report_top_product".equals(intent) || "report_top_product_revenue".equals(intent))
-                || table == null || table.rows() == null || table.rows().size() != 1) {
+                || table == null || table.rows() == null || table.rows().isEmpty()) {
             return slots;
         }
         Map<String, Object> row = table.rows().getFirst();

@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.agent;
 
 import java.util.regex.Pattern;
+import java.util.regex.Matcher;
 
 /**
  * Recognises read-only product-identity questions - "1330是什么商品",
@@ -13,7 +14,7 @@ import java.util.regex.Pattern;
  * the catalogue already holds the answer (id, name, category, status, price,
  * barcode, on-hand quantity).
  */
-final class ProductEntityQuestion {
+public final class ProductEntityQuestion {
 
     private static final Pattern WRITE = Pattern.compile(
             "(?is).*(?:修改|更改|改成|改为|删除|移除|添加|新增|设置|调整|下单|创建|更新|保存|确认|提交|写入|导入|导出|采购|进货|退货|盘点).*"
@@ -64,7 +65,7 @@ final class ProductEntityQuestion {
     private ProductEntityQuestion() {
     }
 
-    static boolean matches(String question) {
+    public static boolean matches(String question) {
         if (question == null || question.isBlank()) return false;
         String q = question.trim();
         if (WRITE.matcher(q).matches()) return false;
@@ -75,5 +76,35 @@ final class ProductEntityQuestion {
                 || IDENTITY_EN.matcher(q).matches()
                 || COMPARE_EN_VERB.matcher(q).matches()
                 || COMPARE_EN_BARE.matcher(q).matches();
+    }
+
+    /**
+     * Extracts the single product term of a product-identity question such as
+     * "1330是什么商品" or "what is product 5084?". Comparison questions and
+     * anything that does not name exactly one product return null so they keep
+     * the model-with-tools path.
+     */
+    public static String singleIdentityTerm(String question) {
+        if (question == null || question.isBlank()) return null;
+        String q = question.trim();
+        if (WRITE.matcher(q).matches() || ANALYTIC.matcher(q).matches()) return null;
+        Matcher m = IDENTITY_ZH.matcher(q);
+        if (m.matches()) return cleanTerm(m.group(1));
+        m = IDENTITY_ATTRIBUTE_ZH.matcher(q);
+        if (m.matches()) return cleanTerm(m.group(1));
+        m = IDENTITY_EN.matcher(q);
+        if (m.matches()) {
+            // Every English alternative carries its own CODE group; exactly one is non-null.
+            for (int i = 1; i <= m.groupCount(); i++) {
+                if (m.group(i) != null) return cleanTerm(m.group(i));
+            }
+        }
+        return null;
+    }
+
+    private static String cleanTerm(String raw) {
+        if (raw == null) return null;
+        String term = raw.trim().replaceAll("\\s+", " ");
+        return term.isEmpty() ? null : term;
     }
 }

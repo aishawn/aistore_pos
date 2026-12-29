@@ -417,4 +417,50 @@ class DirectAnswerServiceTest {
         assertFalse(DirectAnswerService.looksLikeRecentPurchasedProducts("1330是什么商品?"));
         assertFalse(DirectAnswerService.looksLikeRecentPurchasedProducts("5084和1330的区别"));
     }
+
+    @Test
+    void productIdentityQuestionAnswersFromTheVerifiedCatalogueRow() {
+        when(reports.lookupProduct(TENANT, "1330")).thenReturn(new NativeAiReportQueryService.ProductSearchResult(List.of(Map.of(
+                "id", 1330L, "name", "MARS MALTESERS PCH 140GM", "status", "ACTIVE",
+                "category_name", "食品杂货", "list_price", new BigDecimal("6.99"),
+                "barcode", "9300682047500", "quantity", new BigDecimal("12.0000"))), null));
+
+        DirectAnswerService.Answer zh = service.tryAnswer("1330是什么商品?", TENANT).orElseThrow();
+        assertEquals("product_identity", zh.fastPathId());
+        assertEquals("qa", zh.intent());
+        assertEquals("available", zh.dataStatus());
+        assertEquals("orithos_native_catalogue", zh.dataSource());
+        assertTrue(zh.answer().contains("商品 #1330"), zh.answer());
+        assertTrue(zh.answer().contains("MARS MALTESERS PCH 140GM"), zh.answer());
+        assertTrue(zh.answer().contains("状态：在售"), zh.answer());
+        assertTrue(zh.answer().contains("售价：A$6.99"), zh.answer());
+        assertTrue(zh.answer().contains("当前库存：12 件"), zh.answer());
+        assertTrue(zh.answer().contains("条码：9300682047500"), zh.answer());
+        verify(reports).lookupProduct(TENANT, "1330");
+
+        // Comparison questions are not single-product lookups and stay on the model-with-tools path.
+        assertTrue(service.tryAnswer("5084和1330的区别", TENANT).isEmpty());
+    }
+
+    @Test
+    void productIdentityQuestionReportsNotFoundUnavailableAndAmbiguousResults() {
+        when(reports.lookupProduct(TENANT, "999999"))
+                .thenReturn(new NativeAiReportQueryService.ProductSearchResult(List.of(), null));
+        when(reports.lookupProduct(TENANT, "boom")).thenThrow(new IllegalStateException("catalogue down"));
+        when(reports.lookupProduct(TENANT, "Peroni")).thenReturn(new NativeAiReportQueryService.ProductSearchResult(List.of(
+                Map.of("id", 1L, "name", "PERONI NASTRO AZZURRO 330ML", "status", "ACTIVE"),
+                Map.of("id", 2L, "name", "PERONI LEGGERA 330ML", "status", "ACTIVE")), null));
+
+        DirectAnswerService.Answer missing = service.tryAnswer("999999是什么商品", TENANT).orElseThrow();
+        assertEquals("not_found", missing.dataStatus());
+        assertTrue(missing.answer().contains("999999"), missing.answer());
+
+        DirectAnswerService.Answer down = service.tryAnswer("boom是什么商品", TENANT).orElseThrow();
+        assertEquals("unavailable", down.dataStatus());
+
+        DirectAnswerService.Answer ambiguous = service.tryAnswer("Peroni是什么商品", TENANT).orElseThrow();
+        assertEquals("needs_clarification", ambiguous.dataStatus());
+        assertTrue(ambiguous.answer().contains("PERONI NASTRO AZZURRO 330ML"), ambiguous.answer());
+        assertTrue(ambiguous.answer().contains("PERONI LEGGERA 330ML"), ambiguous.answer());
+    }
 }
