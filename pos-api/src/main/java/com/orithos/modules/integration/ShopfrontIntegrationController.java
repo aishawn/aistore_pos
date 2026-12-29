@@ -3054,6 +3054,22 @@ public class ShopfrontIntegrationController {
             ensureMappingTable();
             var mappingRows = jdbc.queryForList("SELECT company_id, outlet_id, enabled FROM shopfront_store_mapping WHERE store_key = ?", store);
             boolean mappingReady = mappingRows.stream().anyMatch(row -> isEnabled(row.get("enabled")));
+            // AI-only outlets have one ingestion owner: the connector pipeline.
+            // The legacy crawler push must never race it or replace canonical
+            // products, sales or inventory in the same outlet.
+            for (Map<String, Object> mappingRow : mappingRows) {
+                if (!isEnabled(mappingRow.get("enabled"))) continue;
+                long mappedOutletId = longValue(mappingRow.get("outlet_id"));
+                if (mappedOutletId <= 0) continue;
+                Integer aiOnly = jdbc.queryForObject("""
+                        SELECT COUNT(*) FROM outlet
+                         WHERE id = ? AND workspace_mode = 'AI_ONLY' AND deleted_at IS NULL
+                        """, Integer.class, mappedOutletId);
+                if (aiOnly != null && aiOnly > 0) {
+                    throw new ResponseStatusException(HttpStatus.CONFLICT,
+                            "This store is AI-only and its data is owned by the connector import pipeline. Legacy Shopfront writes are disabled.");
+                }
+            }
             boolean businessWriteForType = businessWriteEnabled && Set.of("products", "inventory", "suppliers", "purchase_orders").contains(type);
             // The crawler database owns source records and sync audit history.
             // POS stores only native business rows and external ID mappings.

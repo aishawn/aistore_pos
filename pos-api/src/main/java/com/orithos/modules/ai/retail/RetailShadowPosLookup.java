@@ -35,7 +35,7 @@ public class RetailShadowPosLookup {
             )
             SELECT m.source_product_id,
                    p.id AS pos_product_id,
-                   pi.quantity AS on_hand,
+                   CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS on_hand,
                    COALESCE(open_orders.on_order, 0) AS on_order,
                    chosen.lead_time_days,
                    chosen.name AS supplier_name

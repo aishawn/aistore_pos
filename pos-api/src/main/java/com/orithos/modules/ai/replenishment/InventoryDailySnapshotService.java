@@ -87,7 +87,7 @@ public class InventoryDailySnapshotService {
                 )
                 INSERT INTO inventory_daily_snapshot
                     (outlet_id, product_id, business_date, quantity, on_order, captured_at)
-                SELECT p.outlet_id, p.id, ?, COALESCE(pi.quantity, 0), COALESCE(open_orders.on_order, 0), CURRENT_TIMESTAMP
+                SELECT p.outlet_id, p.id, ?, GREATEST(COALESCE(pi.quantity, 0), 0), COALESCE(open_orders.on_order, 0), CURRENT_TIMESTAMP
                 FROM product p
                 LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = p.outlet_id
                 LEFT JOIN open_orders ON open_orders.product_id = p.id AND open_orders.outlet_id = p.outlet_id

@@ -95,8 +95,8 @@ public class ForecastRiskService {
     private Map<Long, Inventory> inventory(TenantContext tenant) {
         Map<Long, Inventory> result = new LinkedHashMap<>();
         jdbc.query("""
-                SELECT p.id AS product_id, COALESCE(i.quantity, 0) AS on_hand,
-                       COALESCE(i.quantity, 0) + COALESCE(i.on_order, 0) AS available_stock,
+                SELECT p.id AS product_id, GREATEST(COALESCE(i.quantity, 0), 0) AS on_hand,
+                       GREATEST(COALESCE(i.quantity, 0), 0) + COALESCE(i.on_order, 0) AS available_stock,
                        CASE WHEN p.cost_percentage <> 0 THEN NULL ELSE
                            COALESCE(pc.landed_cost, pc.average_cost, pc.cost,
                                CASE WHEN p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL

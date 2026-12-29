@@ -20,9 +20,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Drives the reused Shopfront crawler for AI-only connections.
@@ -287,6 +289,19 @@ public class ShopfrontAiSyncService {
                 if ("INITIAL_SNAPSHOT".equals(row.pendingKind()) || "FULL_SNAPSHOT".equals(row.pendingKind())) {
                     JsonNode inventory = crawler.exportInventory(row.crawlerStoreKey());
                     List<Map<String, Object>> records = convertRecords(inventory.get("data"));
+                    Set<String> outletIds = new HashSet<>();
+                    for (Map<String, Object> record : records) {
+                        Object outletId = record.get("outletExternalId");
+                        if (outletId != null && !String.valueOf(outletId).isBlank()) {
+                            outletIds.add(String.valueOf(outletId));
+                        }
+                    }
+                    if (outletIds.size() > 1) {
+                        fail(row, "MULTI_OUTLET_UNSUPPORTED",
+                                "This Shopfront sign-in has " + outletIds.size()
+                                        + " outlets. Connect one outlet per Orithos store.");
+                        return;
+                    }
                     inventoryCount = records.size();
                     inventoryComplete = inventory.path("complete").asBoolean(false);
                     ingestInBatches(row, runId, "inventory", records);
@@ -309,6 +324,23 @@ public class ShopfrontAiSyncService {
         if ("INITIAL_SNAPSHOT".equals(row.pendingKind()) || "FULL_SNAPSHOT".equals(row.pendingKind())) {
             summary.put("inventory", Map.of("complete", inventoryComplete, "records", inventoryCount));
         }
+        if (("INITIAL_SNAPSHOT".equals(row.pendingKind()) || "FULL_SNAPSHOT".equals(row.pendingKind()))
+                && !inventoryComplete) {
+            // Never advance past the snapshot stage without a verified complete
+            // stock manifest: otherwise the store can look connected while AI
+            // inventory answers run on an empty or stale snapshot.
+            try {
+                connectors.finishManagedRun(runId, row.vendorId(),
+                        new ConnectorService.FinishRequest("FAILED", "INVENTORY_INCOMPLETE",
+                                "The stock snapshot was incomplete. It will be retried.", false, summary));
+            } catch (RuntimeException error) {
+                log.warn("Shopfront AI could not record incomplete inventory runId={} exceptionType={}",
+                        runId, error.getClass().getSimpleName());
+            }
+            recordFailure(row, "INVENTORY_INCOMPLETE",
+                    "The stock snapshot was incomplete. It will be retried.", now);
+            return;
+        }
         try {
             connectors.finishManagedRun(runId, row.vendorId(),
                     new ConnectorService.FinishRequest("SUCCEEDED", null, null, false, summary));
@@ -325,7 +357,11 @@ public class ShopfrontAiSyncService {
                 return;
             }
         } else {
-            promote(row, inventoryComplete);
+            if (!promote(row, inventoryComplete)) {
+                recordFailure(row, "IMPORT_FAILED",
+                        "The Shopfront data was downloaded but could not be fully applied. It will be retried.", now);
+                return;
+            }
         }
         Instant completedAt = Instant.now();
         String nextKind = row.pendingKind();
@@ -398,12 +434,14 @@ public class ShopfrontAiSyncService {
         return localToday.minusDays(1);
     }
 
-    private void promote(ConnectionRow row, boolean inventoryComplete) {
+    private boolean promote(ConnectionRow row, boolean inventoryComplete) {
+        boolean ok = true;
         try {
             connectors.matchProductsByBarcode(row.sourceId(), row.vendorId(), row.outletId(), null);
         } catch (RuntimeException error) {
             log.warn("Shopfront AI barcode match failed sourceId={} exceptionType={}",
                     row.sourceId(), error.getClass().getSimpleName());
+            ok = false;
         }
         try {
             Map<String, Object> bootstrap = connectors.bootstrapProductsFromStaged(
@@ -414,12 +452,14 @@ public class ShopfrontAiSyncService {
         } catch (RuntimeException error) {
             log.warn("Shopfront AI product bootstrap failed sourceId={} exceptionType={}",
                     row.sourceId(), error.getClass().getSimpleName());
+            ok = false;
         }
         try {
             catalogImport.importProducts(row.sourceId(), row.vendorId(), row.outletId(), null);
         } catch (RuntimeException error) {
             log.warn("Shopfront AI product import failed sourceId={} exceptionType={}",
                     row.sourceId(), error.getClass().getSimpleName());
+            ok = false;
         }
         if (inventoryComplete) {
             try {
@@ -427,6 +467,7 @@ public class ShopfrontAiSyncService {
             } catch (RuntimeException error) {
                 log.warn("Shopfront AI inventory import failed sourceId={} exceptionType={}",
                         row.sourceId(), error.getClass().getSimpleName());
+                ok = false;
             }
         }
         try {
@@ -434,13 +475,16 @@ public class ShopfrontAiSyncService {
         } catch (RuntimeException error) {
             log.warn("Shopfront AI sales import failed sourceId={} exceptionType={}",
                     row.sourceId(), error.getClass().getSimpleName());
+            ok = false;
         }
+        if (!ok) return false;
         try {
             aiTrial.maybeStartTrial(row.outletId(), row.vendorId());
         } catch (RuntimeException error) {
             log.warn("Shopfront AI trial check failed sourceId={} exceptionType={}",
                     row.sourceId(), error.getClass().getSimpleName());
         }
+        return true;
     }
 
     private int ingestProducts(ConnectionRow row, long runId) {

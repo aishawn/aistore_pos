@@ -85,7 +85,9 @@ CREATE OR REPLACE VIEW ai_rpt_inventory AS
 SELECT
   pi.product_id,
   pi.outlet_id,
-  pi.quantity,
+  -- Negative on-hand quantities are data faults, never a stock signal. Keep
+  -- every AI/report surface at zero-or-above while the stored row is repaired.
+  CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS quantity,
   pi.reorder_level,
   pi.on_order,
   pi.updated_at

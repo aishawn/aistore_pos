@@ -88,7 +88,7 @@ public class PriceSuggestionService {
             LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
             LEFT JOIN tax_rate tr ON tr.id = p.tax_rate_id AND tr.outlet_id = p.outlet_id AND tr.deleted_at IS NULL
             LEFT JOIN (
-                SELECT product_id, outlet_id, SUM(quantity) AS total_qty
+                SELECT product_id, outlet_id, SUM(GREATEST(quantity, 0)) AS total_qty
                 FROM product_inventory GROUP BY product_id, outlet_id
             ) inv ON inv.product_id = p.id AND inv.outlet_id = p.outlet_id
             LEFT JOIN sold ON sold.product_id = p.id

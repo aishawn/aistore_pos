@@ -20,13 +20,34 @@ class ConnectorSalesImportServiceTest {
     private final ConnectorSalesImportService service = new ConnectorSalesImportService(null, null);
 
     @Test
-    void mapsOnlyCompletedVoidedStatusesAndRejectsUnknownValues() {
+    void mapsTheSameSaleStatusesAsTheNativeShopfrontImporter() {
         assertEquals("COMPLETED", ConnectorSalesImportService.mapStatus("paid"));
         assertEquals("COMPLETED", ConnectorSalesImportService.mapStatus("FINALISED"));
         assertEquals("VOIDED", ConnectorSalesImportService.mapStatus("cancelled"));
-        assertNull(ConnectorSalesImportService.mapStatus("open"));
-        assertNull(ConnectorSalesImportService.mapStatus("refunded"));
+        assertEquals("PARKED", ConnectorSalesImportService.mapStatus("open"));
+        assertEquals("PARKED", ConnectorSalesImportService.mapStatus("saved"));
+        assertEquals("INCOMPLETE", ConnectorSalesImportService.mapStatus("incomplete"));
+        assertEquals("REFUNDED", ConnectorSalesImportService.mapStatus("refunded"));
+        assertNull(ConnectorSalesImportService.mapStatus("unknown"));
         assertNull(ConnectorSalesImportService.mapStatus(null));
+    }
+
+    @Test
+    void importsRefundSalesWithNegativeLinesAndPositiveUnitCount() {
+        StagedSale sale = new StagedSale("s-refund", "2026-10-01T10:30:00+10:00", "REFUNDED",
+                new BigDecimal("-15.00"), new BigDecimal("-1.36"), "AUD");
+        List<StagedLine> lines = List.of(
+                new StagedLine("1", "ext-a", "Beer A", new BigDecimal("-1"), BigDecimal.ZERO,
+                        new BigDecimal("-15.00"), new BigDecimal("-1.36")));
+
+        var decision = service.decide(sale, lines, Map.of("ext-a", 11L), MELBOURNE);
+
+        assertEquals(ConnectorSalesImportService.DecisionStatus.OK, decision.status());
+        var valid = decision.sale();
+        assertEquals("REFUNDED", valid.status());
+        assertEquals(new BigDecimal("-15.00"), valid.totalPrice());
+        assertEquals(1, valid.totalQuantity());
+        assertEquals(new BigDecimal("-1.0000"), valid.lines().getFirst().quantity());
     }
 
     @Test
@@ -102,8 +123,8 @@ class ConnectorSalesImportServiceTest {
                 BigDecimal.TEN, null, "USD"), List.of(line), map, zone);
         assertSkipped(new StagedSale("s-5", "2026-10-01T10:30:00+10:00", "COMPLETED",
                 BigDecimal.TEN, null, "AUD"),
-                List.of(new StagedLine("1", "ext-a", "Beer A", new BigDecimal("-1"), BigDecimal.TEN,
-                        new BigDecimal("-10"), null)), map, zone);
+                List.of(new StagedLine("1", "ext-a", "Beer A", BigDecimal.ZERO, BigDecimal.TEN,
+                        BigDecimal.ZERO, null)), map, zone);
         assertSkipped(new StagedSale("s-6", "2026-10-01T10:30:00+10:00", "COMPLETED",
                 new BigDecimal("-10"), null, "AUD"), List.of(line), map, zone);
     }

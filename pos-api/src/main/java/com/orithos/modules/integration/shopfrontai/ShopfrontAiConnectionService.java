@@ -141,10 +141,11 @@ public class ShopfrontAiConnectionService {
             throw new BusinessException(40900, "A Shopfront sync is running. Wait for it to finish before changing sign-in details.");
         }
         String zone = timezones.zoneForVendor(vendorId).getId();
+        JsonNode probe;
         try {
             crawler.ensureAiStore(binding.crawlerStoreKey(), zone, vendor);
             crawler.saveWebSession(binding.crawlerStoreKey(), user, pass);
-            crawler.probeWebSession(binding.crawlerStoreKey());
+            probe = crawler.probeWebSession(binding.crawlerStoreKey());
         } catch (ShopfrontCrawlerException error) {
             markFailed(binding.sourceId(), error.status() == 401 || error.status() == 403
                     ? "AUTH_FAILED" : "CONNECTION_FAILED", error.getMessage());
@@ -157,6 +158,7 @@ public class ShopfrontAiConnectionService {
                     HttpShopfrontCrawlerGateway.SERVICE_UPDATING_MESSAGE);
             throw new BusinessException(50200, HttpShopfrontCrawlerGateway.SERVICE_UPDATING_MESSAGE);
         }
+        requireSingleOutlet(binding.sourceId(), probe);
         Instant now = Instant.now();
         jdbc.update("UPDATE shopfront_ai_connection SET shopfront_vendor = ?, updated_at = ? WHERE source_id = ?",
                 vendor, Timestamp.from(now), binding.sourceId());
@@ -168,15 +170,32 @@ public class ShopfrontAiConnectionService {
         requireAiOnly(vendorId, outletId);
         SourceBinding binding = existing(vendorId, outletId);
         if (binding == null) throw new BusinessException(40400, "Connect Shopfront first.");
+        JsonNode probe;
         try {
-            crawler.probeWebSession(binding.crawlerStoreKey());
+            probe = crawler.probeWebSession(binding.crawlerStoreKey());
         } catch (ShopfrontCrawlerException error) {
             markFailed(binding.sourceId(), error.unauthorized() ? "AUTH_FAILED" : "CONNECTION_FAILED",
                     error.getMessage());
             throw new BusinessException(error.unauthorized() ? 40100 : 50200, error.getMessage());
         }
+        requireSingleOutlet(binding.sourceId(), probe);
         markConnected(binding.sourceId());
         return view(vendorId, outletId);
+    }
+
+    /**
+     * One crawler store is bound to one POS outlet. A Shopfront sign-in that
+     * exposes several outlets would otherwise mix their sales and stock into a
+     * single AI store, so reject it before marking the connection active.
+     */
+    private void requireSingleOutlet(long sourceId, JsonNode probe) {
+        int outlets = probe == null ? -1 : probe.path("outlet_count").asInt(-1);
+        if (outlets == 1) return;
+        String message = outlets > 1
+                ? "This Shopfront sign-in has " + outlets + " outlets. Connect one outlet per Orithos store."
+                : "Shopfront did not report an outlet for this sign-in. Check the account and try again.";
+        markFailed(sourceId, "MULTI_OUTLET_UNSUPPORTED", message);
+        throw new BusinessException(40900, message);
     }
 
     public Map<String, Object> syncNow(long vendorId, long outletId) {

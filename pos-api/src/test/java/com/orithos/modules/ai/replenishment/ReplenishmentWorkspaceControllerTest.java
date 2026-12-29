@@ -119,6 +119,8 @@ class ReplenishmentWorkspaceControllerTest {
         org.mockito.Mockito.verify(jdbc).queryForObject(sql.capture(), org.mockito.ArgumentMatchers.eq(Integer.class),
                 org.mockito.ArgumentMatchers.any(Object[].class));
         assertTrue(sql.getValue().contains("outlet_id=CAST(? AS TEXT)"));
+        assertTrue(sql.getValue().contains("connector_product_link"));
+        assertTrue(sql.getValue().contains("cs.status IN ('ACTIVE','PAUSED')"));
     }
 
     @Test

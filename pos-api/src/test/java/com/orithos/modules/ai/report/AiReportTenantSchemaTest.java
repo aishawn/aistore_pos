@@ -52,4 +52,15 @@ class AiReportTenantSchemaTest {
             assertTrue(migration.contains("p.case_quantity"));
         }
     }
+
+    @Test
+    void aiReportInventoryViewClampsNegativeOnHand() throws IOException {
+        try (var stream = AiReportTenantSchemaTest.class.getResourceAsStream(
+                "/db/migration_ai_report_views.sql")) {
+            assertNotNull(stream);
+            String migration = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            assertTrue(migration.contains(
+                    "CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS quantity"));
+        }
+    }
 }

@@ -157,7 +157,8 @@ public class ReplenishmentWorkspaceService {
                     ORDER BY product_id, id
                 )
                 SELECT p.id, p.name, COALESCE(b.code, '') AS sku, p.case_quantity,
-                       pi.quantity AS on_hand, COALESCE(pi.on_order, 0) AS on_order,
+                       CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS on_hand,
+                       COALESCE(pi.on_order, 0) AS on_order,
                        pi.updated_at AS inventory_updated_at,
                        COALESCE(s.sold_7d, 0) AS sold_7d,
                        COALESCE(s.recent_units, 0) AS recent_units,
@@ -714,6 +715,11 @@ public class ReplenishmentWorkspaceService {
                     WHERE m.store_key=(SELECT store_key FROM shopfront_store_mapping
                                        WHERE outlet_id=CAST(? AS TEXT) AND enabled=TRUE ORDER BY store_key LIMIT 1)
                       AND m.pos_product_id=pi.product_id AND m.status='MAPPED')
+                    AND NOT EXISTS (
+                      SELECT 1 FROM connector_product_link l
+                      JOIN connector_source cs ON cs.id=l.source_id
+                      WHERE l.product_id=pi.product_id AND cs.outlet_id=pi.outlet_id
+                        AND cs.status IN ('ACTIVE','PAUSED'))
                   UNION
                   SELECT p.id FROM product p
                   LEFT JOIN product_inventory pi ON pi.product_id=p.id AND pi.outlet_id=?

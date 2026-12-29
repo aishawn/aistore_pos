@@ -593,7 +593,10 @@ public class ConnectorService {
                 "SELECT name, barcode FROM connector_product WHERE source_id = ? AND external_id = ?",
                 source.id, externalId);
         String name = staged.get("name") == null ? null : String.valueOf(staged.get("name")).trim();
-        if (name == null || name.isBlank()) name = "Imported product " + externalId;
+        if (name == null || name.isBlank()) {
+            throw new BusinessException(40900,
+                    "A staged product without a source name cannot be created; resolve the source name before retrying.");
+        }
         if (name.length() > 255) name = name.substring(0, 255);
         Integer sameName = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM product
@@ -755,6 +758,7 @@ public class ConnectorService {
         int unmatched = 0;
         int skipped = 0;
         Map<Long, List<InventoryRow>> byProduct = new LinkedHashMap<>();
+        Set<Long> appliedProductIds = new HashSet<>();
         List<Object[]> inventoryRows = new ArrayList<>();
         List<Object[]> normalizationRows = new ArrayList<>();
         for (InventoryRow row : rows) {
@@ -792,6 +796,7 @@ public class ConnectorService {
                 }
                 applied++;
             }
+            appliedProductIds.add(entry.getKey());
         }
         if (!inventoryRows.isEmpty()) {
             jdbc.batchUpdate("""
@@ -815,6 +820,45 @@ public class ConnectorService {
                         last_seen_at = EXCLUDED.last_seen_at,
                         sync_count = inventory_normalization_audit.sync_count + 1
                     """, normalizationRows);
+        }
+        // A complete snapshot is the whole on-hand truth for this source.
+        // Products that disappeared from the source manifest must not keep
+        // their previous quantity forever. Only prune when this outlet has a
+        // single connector source, so one source can never zero another's rows.
+        Integer runComplete = jdbc.queryForObject("""
+                SELECT CASE WHEN r.summary -> 'inventory' ->> 'complete' = 'true' THEN 1 ELSE 0 END
+                  FROM connector_run r WHERE r.id = ?
+                """, Integer.class, runId);
+        Integer outletSources = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM connector_source WHERE outlet_id = ?", Integer.class, source.outletId);
+        int pruned = 0;
+        if (runComplete != null && runComplete == 1 && outletSources != null && outletSources == 1) {
+            StringBuilder prune = new StringBuilder("""
+                    UPDATE product_inventory pi
+                       SET quantity = 0, source_quantity = NULL, normalized_at = NULL
+                     WHERE pi.outlet_id = ?
+                       AND EXISTS (
+                           SELECT 1 FROM connector_product_link l
+                            WHERE l.source_id = ? AND l.product_id = pi.product_id)
+                       AND pi.quantity <> 0
+                    """);
+            List<Object> args = new ArrayList<>();
+            args.add(source.outletId);
+            args.add(source.id);
+            if (!appliedProductIds.isEmpty()) {
+                prune.append(" AND pi.product_id NOT IN (");
+                for (int i = 0; i < appliedProductIds.size(); i++) {
+                    if (i > 0) prune.append(", ");
+                    prune.append("?");
+                }
+                prune.append(")");
+                args.addAll(appliedProductIds);
+            }
+            pruned = jdbc.update(prune.toString(), args.toArray());
+            if (pruned > 0) {
+                log.info("Pruned {} stale connector inventory rows for sourceId={} runId={}",
+                        pruned, source.id, runId);
+            }
         }
         Long importId = jdbc.queryForObject("""
                 INSERT INTO connector_import_run (source_id, vendor_id, outlet_id, dataset,

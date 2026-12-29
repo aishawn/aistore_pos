@@ -75,12 +75,15 @@ public class ConnectorCatalogImportService {
                 skipped++;
                 continue;
             }
+            Long taxId = null;
             if (plan.taxRate() != null) {
-                Long taxId = findOrCreateTaxRate(plan.taxRate(), outletId);
-                jdbc.update("""
-                        UPDATE product SET tax_rate_id = ?, updated_at = CURRENT_TIMESTAMP
-                         WHERE id = ? AND outlet_id = ? AND deleted_at IS NULL
-                        """, taxId, row.productId(), outletId);
+                taxId = findTaxRate(plan.taxRate(), outletId);
+                if (taxId != null) {
+                    jdbc.update("""
+                            UPDATE product SET tax_rate_id = ?, updated_at = CURRENT_TIMESTAMP
+                             WHERE id = ? AND outlet_id = ? AND deleted_at IS NULL
+                            """, taxId, row.productId(), outletId);
+                }
             }
             if (plan.cost() != null) {
                 jdbc.update("""
@@ -91,8 +94,13 @@ public class ConnectorCatalogImportService {
             if (plan.price() != null) {
                 upsertDefaultPrice(row.productId(), outletId, plan.price(), plan.taxRate());
             }
-            // Mirror availability: sellable only with a tax rate and a price.
-            boolean sellable = plan.price() != null && plan.taxRate() != null;
+            // Mirror availability: sellable only with an explicit source tax
+            // rate that maps to an existing outlet tax rate and a shelf price.
+            // Never fabricate a tax rate or infer GST from rounded prices.
+            boolean sellable = plan.price() != null && plan.taxRate() != null && taxId != null;
+            if (plan.taxRate() != null && taxId == null) {
+                skipped++;
+            }
             jdbc.update("""
                     UPDATE product SET status = ?, updated_at = CURRENT_TIMESTAMP
                      WHERE id = ? AND outlet_id = ? AND deleted_at IS NULL
@@ -162,19 +170,13 @@ public class ConnectorCatalogImportService {
         }
     }
 
-    private Long findOrCreateTaxRate(BigDecimal taxRate, long outletId) {
+    private Long findTaxRate(BigDecimal taxRate, long outletId) {
         List<Long> existing = jdbc.queryForList("""
                 SELECT id FROM tax_rate
                  WHERE outlet_id = ? AND deleted_at IS NULL AND ABS(amount - ?) < 0.0001
                  ORDER BY is_default DESC, id LIMIT 1
                 """, Long.class, outletId, taxRate);
-        if (!existing.isEmpty()) return existing.getFirst();
-        String value = taxRate.stripTrailingZeros().toPlainString();
-        String name = taxRate.compareTo(BigDecimal.TEN) == 0 ? "GST" : "Imported tax " + value + "%";
-        return jdbc.queryForObject("""
-                INSERT INTO tax_rate (name, amount, is_default, outlet_id)
-                VALUES (?, ?, 0, ?) RETURNING id
-                """, Long.class, name, taxRate.setScale(4, RoundingMode.HALF_UP), outletId);
+        return existing.isEmpty() ? null : existing.getFirst();
     }
 
     private record ProductRow(String externalProductId, long productId, String productName,

@@ -115,15 +115,18 @@ public class ConnectorSalesImportService {
         int skipped = 0;
         int created = 0;
         int updated = 0;
+        int retracted = 0;
         for (StagedSale sale : sales) {
             ImportDecision decision = decide(sale, linesBySale.get(sale.externalId()), productLinks, zone);
             if (decision.status() == DecisionStatus.UNMATCHED) {
                 matched++;
                 unmatched++;
+                if (retractExisting(outletId, sourceSystem, sale.externalId())) retracted++;
                 continue;
             }
             if (decision.status() == DecisionStatus.SKIPPED) {
                 skipped++;
+                if (retractExisting(outletId, sourceSystem, sale.externalId())) retracted++;
                 continue;
             }
             matched++;
@@ -164,6 +167,7 @@ public class ConnectorSalesImportService {
         result.put("skipped", skipped);
         result.put("created", created);
         result.put("updated", updated);
+        result.put("retracted", retracted);
         result.put("sourceRunId", runId);
         result.put("createdAt", now);
         result.put("finishedAt", now);
@@ -210,25 +214,22 @@ public class ConnectorSalesImportService {
         SoldAt soldAt = parseOccurredAt(sale.occurredAtRaw(), zone);
         if (soldAt == null) return ImportDecision.skipped();
         if (sale.total() == null) return ImportDecision.skipped();
-        if (sale.total().signum() < 0) return ImportDecision.skipped();
+        if (sale.total().signum() < 0 && !"REFUNDED".equals(status)) return ImportDecision.skipped();
         String currency = sale.currency() == null ? null : sale.currency().trim().toUpperCase(Locale.ROOT);
         if (currency != null && !currency.isBlank() && !"AUD".equals(currency)) return ImportDecision.skipped();
         if (lines == null || lines.isEmpty()) return ImportDecision.skipped();
 
         boolean allMapped = true;
-        boolean invalidQuantity = false;
-        boolean hasPositiveQuantity = false;
+        boolean hasQuantity = false;
         BigDecimal totalQuantity = ZERO;
         for (StagedLine line : lines) {
-            if (line.quantity() == null || line.quantity().signum() < 0) {
-                invalidQuantity = true;
-                break;
-            }
-            if (line.quantity().signum() > 0) hasPositiveQuantity = true;
-            totalQuantity = totalQuantity.add(line.quantity());
+            if (line.quantity() == null) return ImportDecision.skipped();
+            if (line.quantity().signum() != 0) hasQuantity = true;
+            // Native Shopfront imports store units as a positive count and
+            // express refunds through negative line totals/quantities.
+            totalQuantity = totalQuantity.add(line.quantity().abs());
         }
-        if (invalidQuantity || !hasPositiveQuantity) return ImportDecision.skipped();
-        if (!"COMPLETED".equals(status) && lines.isEmpty()) return ImportDecision.skipped();
+        if (!hasQuantity) return ImportDecision.skipped();
 
         List<ValidLine> mapped = new ArrayList<>();
         for (StagedLine line : lines) {
@@ -264,6 +265,9 @@ public class ConnectorSalesImportService {
         return switch (raw.trim().toUpperCase(Locale.ROOT)) {
             case "COMPLETED", "COMPLETE", "PAID", "CLOSED", "SETTLED", "FINALISED", "FINALIZED",
                     "CAPTURED", "DONE" -> "COMPLETED";
+            case "INCOMPLETE" -> "INCOMPLETE";
+            case "PARKED", "OPEN", "SAVED" -> "PARKED";
+            case "REFUNDED" -> "REFUNDED";
             case "VOID", "VOIDED", "CANCELLED", "CANCELED" -> "VOIDED";
             default -> null;
         };
@@ -320,6 +324,28 @@ public class ConnectorSalesImportService {
                 (rs, rowNum) -> rs.getLong(1), outletId, sourceSystem, externalId);
         if (ids.size() > 1) throw new IllegalStateException("Duplicate imported sale identity: " + externalId);
         return ids.isEmpty() ? null : ids.getFirst();
+    }
+
+    /**
+     * Removes stale promoted facts when the latest staged source row is no
+     * longer importable. Leaving the old COMPLETED sale behind would silently
+     * overstate revenue and demand after a refund, void or unmapped product.
+     */
+    private boolean retractExisting(long outletId, String sourceSystem, String externalId) {
+        if (externalId == null || externalId.isBlank() || externalId.length() > 160) return false;
+        List<Long> ids = jdbc.query(
+                "SELECT id FROM sale WHERE outlet_id = ? AND source_system = ? AND external_id = ? AND status <> 'VOIDED'",
+                (rs, rowNum) -> rs.getLong(1), outletId, sourceSystem, externalId);
+        if (ids.isEmpty()) return false;
+        for (Long id : ids) {
+            jdbc.update("""
+                    UPDATE sale SET status = 'VOIDED', total_quantity = 0, total_price = 0, total_tax = 0,
+                           outstanding = 0, total_change = 0, cashout = 0, updated_at = CURRENT_TIMESTAMP
+                     WHERE id = ? AND outlet_id = ? AND source_system = ?
+                    """, id, outletId, sourceSystem);
+            jdbc.update("DELETE FROM sale_item WHERE sale_id = ? AND outlet_id = ?", id, outletId);
+        }
+        return true;
     }
 
     private long insertSale(long outletId, String sourceSystem, ValidSale sale) {

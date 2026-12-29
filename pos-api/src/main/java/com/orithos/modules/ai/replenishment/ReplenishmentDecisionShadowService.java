@@ -197,7 +197,8 @@ public class ReplenishmentDecisionShadowService {
     private static String inventorySql() {
         return """
                 SELECT i.product_id, i.baseline_p50_total, i.candidate_p50_total,
-                       pi.quantity AS on_hand, COALESCE(pi.on_order, 0) AS on_order,
+                       CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS on_hand,
+                       COALESCE(pi.on_order, 0) AS on_order,
                        COALESCE(NULLIF(p.case_quantity, 0), 1) AS case_quantity,
                        chosen.lead_time_days,
                 """ + ReplenishmentSalesQuery.SELECTED_MINIMUM_ORDER + """
