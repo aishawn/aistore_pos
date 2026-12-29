@@ -15,6 +15,16 @@ const CATEGORY_LABEL: Record<string, string> = {
   not_sure: "In stock",
 };
 
+function conciseReason(reason: string | null | undefined, outOfStock: boolean) {
+  if (!reason || outOfStock) return null;
+  const budget = reason.match(/\b(within your budget|above your minimum budget)\b/i);
+  if (budget) return budget[1][0].toUpperCase() + budget[1].slice(1).toLowerCase();
+  // The remaining sentence only restates the price, category, stock and
+  // promotion already shown by the card's structured fields.
+  if (/positive available stock at A\$|is out of stock at this store|Shopfront offer:/i.test(reason)) return null;
+  return reason;
+}
+
 /**
  * Grocery recommendation card.
  *
@@ -31,7 +41,10 @@ export function ProductRecommendCard({ card }: { card: GroceryCard }) {
   const isMultiBuy = saleQuantity > 1;
   const outOfStock = Number(card.stockQuantity ?? 0) <= 0;
   const canAdd = sell != null && !isMultiBuy && !outOfStock;
-  const badge = outOfStock ? "Out of stock" : card.badge;
+  const badge = outOfStock ? "Out of stock at this store" : card.badge;
+  const categoryLabel = (card.category ? CATEGORY_LABEL[card.category] : null) ?? card.category ?? "In stock";
+  const showCategory = !badge || categoryLabel.toLowerCase() !== badge.toLowerCase();
+  const reason = conciseReason(card.reason, outOfStock);
 
   function addToCart() {
     if (!sell || outOfStock) return;
@@ -48,14 +61,16 @@ export function ProductRecommendCard({ card }: { card: GroceryCard }) {
     <article className="flex h-full min-w-0 flex-col rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className={`text-[13px] font-semibold ${outOfStock ? "text-amber-800" : "text-[var(--oh-primary)]"}`}>
-            {badge}
-          </p>
+          {badge ? (
+            <p className={`text-[13px] font-semibold ${outOfStock ? "text-amber-800" : "text-[var(--oh-primary)]"}`}>
+              {badge}
+            </p>
+          ) : null}
           <p className="mt-1 text-[26px] font-semibold leading-none text-[var(--oh-text)]">
             {formatMoney(card.sellPrice)}
           </p>
           <p className="mt-1 text-[12px] text-[var(--oh-muted)]">
-            {isMultiBuy ? `${saleQuantity} for this price` : "Per unit"} · AUD · GST included
+            {isMultiBuy ? `${saleQuantity} for this price` : "Per unit"}
           </p>
           {card.promotionName ? (
             <p className="mt-1 text-[13px] font-medium text-emerald-700">{card.promotionName}</p>
@@ -69,11 +84,9 @@ export function ProductRecommendCard({ card }: { card: GroceryCard }) {
       </div>
 
       <h3 className="mt-3 text-[18px] font-semibold leading-6 text-[var(--oh-text)]">{card.name}</h3>
-      <p className="mt-1 text-[13px] text-[var(--oh-muted)]">
-        {(card.category ? CATEGORY_LABEL[card.category] : null) ?? card.category ?? "In stock"}
-      </p>
+      {showCategory ? <p className="mt-1 text-[13px] text-[var(--oh-muted)]">{categoryLabel}</p> : null}
 
-      <p className="mt-3 flex-1 text-[14px] leading-6 text-[var(--oh-text-secondary)]">{card.reason}</p>
+      {reason ? <p className="mt-3 flex-1 text-[14px] leading-6 text-[var(--oh-text-secondary)]">{reason}</p> : <div className="flex-1" />}
 
       <div className="mt-auto grid gap-2 pt-4 sm:grid-cols-2">
         {canAdd ? (
@@ -99,11 +112,11 @@ export function ProductRecommendCard({ card }: { card: GroceryCard }) {
           Multi-buy price point · add at the register
         </p>
       ) : null}
-      <p className="mt-2 text-[13px] text-[var(--oh-muted)]">
-        {outOfStock
-          ? "Out of stock at this store"
-          : `In stock: ${card.stockQuantity} unit${Number(card.stockQuantity) === 1 ? "" : "s"}`}
-      </p>
+      {!outOfStock ? (
+        <p className="mt-2 text-[13px] text-[var(--oh-muted)]">
+          In stock: {card.stockQuantity} unit{Number(card.stockQuantity) === 1 ? "" : "s"}
+        </p>
+      ) : null}
     </article>
   );
 }

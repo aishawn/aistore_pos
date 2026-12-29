@@ -163,25 +163,28 @@ export function OverviewPageContent({
         ]
       : []),
   ];
-  const insights = [
-    ...(hasPermission("stock.replenishment") && allowed.has("/stock/replenishment") ? [{ title: "Low stock items", description: data?.lowStockCount !== undefined ? `${data.lowStockCount} products are running low.` : "Review products that need restocking.", href: "/stock/replenishment", tone: "orange" }] : []),
+  const insights: { title: string; description?: string; href: string; tone: string }[] = [
+    ...(hasPermission("stock.replenishment") && allowed.has("/stock/replenishment") && Number(data?.lowStockCount) > 0
+      ? [{ title: "Low stock items", description: `${data?.lowStockCount} products are running low.`, href: "/stock/replenishment", tone: "orange" }]
+      : []),
     ...(parked
       ? [{
           title: `${parked} parked sale${parked === 1 ? "" : "s"}`,
-          description: "Saved on this device and ready to continue.",
+          description: "Saved on this device.",
           href: "/",
           tone: "orange",
         }]
       : []),
-    ...(canReport
+    ...(canReport && Number(data?.revenue) > 0
       ? [{
           title: "Sales trend",
-          description: data?.revenue === 0 ? "No sales today." : "Review your latest store activity.",
           href: "/reports/dashboard?period=last_7_days",
           tone: "blue",
         }]
       : []),
-    ...(allowed.has("/customers") ? [{ title: "New customers", description: data?.newCustomers ? `${data.newCustomers} new customers this period.` : "Be ready when customers arrive.", href: "/customers", tone: "green" }] : []),
+    ...(allowed.has("/customers") && Number(data?.newCustomers) > 0
+      ? [{ title: "New customers", description: `${data?.newCustomers} new customers this period.`, href: "/customers", tone: "green" }]
+      : []),
     ...(!parked && !canReport && allowed.has("/settings/integrations")
       ? [{
           title: "Connect your store",
@@ -342,9 +345,8 @@ export function OverviewPageContent({
                   <div className="ov-panel-heading">
                     <span className="ov-panel-icon ov-panel-icon-green"><Lightbulb size={18} /></span>
                     <h2>Quick insights</h2>
-                    {insights.length ? <span className="ov-panel-period">{insights.length} ready</span> : null}
                   </div>
-                  {loading && !data ? <div className="ov-insights-loading" aria-busy="true" aria-label="Loading quick insights">{[0, 1].map((item) => <div key={item}><span className="ov-skeleton" /><span><i className="ov-skeleton" /><i className="ov-skeleton" /></span></div>)}</div> : !data && error ? <p className="ov-pulse-pending" role="status">Insights will appear when store data is available.</p> : <ul><DailyBriefInsight />{insights.map((insight) => <li key={insight.href} className={`ov-insight-${insight.tone}`}><Link href={insight.href}><span className="ov-insight-bullet"><ArrowUpRight size={15} /></span><span><strong>{insight.title}</strong><small>{insight.description}</small></span><ArrowRight size={16} /></Link></li>)}</ul>}
+                  {loading && !data ? <div className="ov-insights-loading" aria-busy="true" aria-label="Loading quick insights">{[0, 1].map((item) => <div key={item}><span className="ov-skeleton" /><span><i className="ov-skeleton" /><i className="ov-skeleton" /></span></div>)}</div> : !data && error ? <p className="ov-pulse-pending" role="status">Insights will appear when store data is available.</p> : <ul><DailyBriefInsight />{insights.map((insight) => <li key={insight.href} className={`ov-insight-${insight.tone}`}><Link href={insight.href}><span className="ov-insight-bullet"><ArrowUpRight size={15} /></span><span><strong>{insight.title}</strong>{insight.description ? <small>{insight.description}</small> : null}</span><ArrowRight size={16} /></Link></li>)}</ul>}
                 </section>
               </aside>
             </div>

@@ -28,7 +28,7 @@ const customerTasks: AiTask[] = [
     icon: MessageCircle,
     title: "Ask Orithos AI",
     description:
-      "Ask about a sale, stock, customers, reports, or how to use the POS.",
+      "Ask about sales, stock, customers or using the POS.",
     permission: "ai.assistant",
   },
   {
@@ -36,7 +36,7 @@ const customerTasks: AiTask[] = [
     icon: Wine,
     title: "Recommend wine",
     description:
-      "Ask taste, budget, food, or occasion — then pick three in-stock bottles at different prices.",
+      "Match taste, budget, food or occasion to three in-stock bottles.",
     permission: ["ai.recommend", "ai.sommelier"],
   },
   {
@@ -44,7 +44,7 @@ const customerTasks: AiTask[] = [
     icon: Package,
     title: "Recommend beer, spirits & snacks",
     description:
-      "Ask category and budget — then pick three in-stock options at different prices.",
+      "Pick by category and budget. See three in-stock options.",
     permission: ["ai.recommend", "ai.grocery"],
   },
   {
@@ -52,7 +52,7 @@ const customerTasks: AiTask[] = [
     icon: ScanLine,
     title: "Identify a product",
     description:
-      "Search any wine, grocery, drink, or household product by name or barcode, or photograph a wine label.",
+      "Find a product by name or barcode, or scan a wine label.",
     permission: "ai.recommend",
   },
 ];
@@ -63,7 +63,7 @@ const storeTasks: AiTask[] = [
     icon: ClipboardCheck,
     title: "Retail AI Evaluation Lab",
     description:
-      "Review read-only decision snapshots, data quality, and human feedback history.",
+      "Review AI decisions, data quality and feedback.",
     permission: ["stock.replenishment", "ai.price_suggestions"],
   },
   {
@@ -71,7 +71,7 @@ const storeTasks: AiTask[] = [
     icon: BarChart3,
     title: "Price Suggestions",
     description:
-      "Review data-backed price candidates before applying any change.",
+      "Review price candidates before applying changes.",
     permission: "ai.price_suggestions",
   },
   {
@@ -79,7 +79,7 @@ const storeTasks: AiTask[] = [
     icon: ScanLine,
     title: "Process supplier invoices",
     description:
-      "Capture an invoice, match products, and continue to a purchase or receiving draft.",
+      "Capture an invoice and start a purchase or receiving draft.",
     permission: "stock.invoices",
   },
   {
@@ -87,7 +87,7 @@ const storeTasks: AiTask[] = [
     icon: PackageSearch,
     title: "Plan replenishment",
     description:
-      "Find low-stock products and prepare the next purchasing decision.",
+      "Find low stock and prepare your next order.",
     permission: "stock.replenishment",
   },
 ];
@@ -116,8 +116,7 @@ export function AiWorkspacePage() {
           </p>
           <h1 className="oh-type-title mt-2">Choose a task</h1>
           <p className="mt-2 text-[15px] leading-6 text-[var(--oh-muted)]">
-            Start with the customer or store task you need to finish. AI
-            suggestions always use this store&apos;s catalogue, stock, and
+            Choose a task. Suggestions use this store&apos;s data and your
             permissions.
           </p>
         </header>

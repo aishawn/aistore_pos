@@ -168,9 +168,9 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
     : "No completed sales history is available for a chart.";
 
   const describePoint = (point: PlotPoint) => {
-    const kindLabel = point.kind === "history" ? "Actual" : point.closed ? "Forecast, closed" : "Forecast, P50 median";
+    const kindLabel = point.kind === "history" ? "Actual" : point.closed ? "Forecast, closed" : "Forecast, median";
     const spread = point.kind === "forecast" && !point.closed
-      ? `, P80 ${formatMetric(point.p80, metric, data.currency)}, P90 ${formatMetric(point.p90, metric, data.currency)}`
+      ? `, 80% bound ${formatMetric(point.p80, metric, data.currency)}, 90% bound ${formatMetric(point.p90, metric, data.currency)}`
       : "";
     return `${longDate(point.date)}: ${kindLabel} ${formatMetric(point.p50, metric, data.currency)}${spread}.`;
   };
@@ -324,7 +324,7 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
             <path d="M2 6H22" fill="none" stroke="var(--forecast-accent)" strokeWidth="2.2" strokeDasharray="5 4" strokeLinecap="round" />
             <circle cx="22" cy="6" r="3" fill="var(--oh-surface-elevated)" stroke="var(--forecast-accent)" strokeWidth="1.8" />
           </svg>
-          Forecast P50
+          Median forecast
         </span>
         <span className="inline-flex items-center gap-2">
           <span
@@ -335,7 +335,7 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
               borderColor: "color-mix(in srgb, var(--forecast-accent) 24%, transparent)",
             }}
           />
-          P50–P90 planning range
+          Planning range
         </span>
         <span className="inline-flex items-center gap-1 text-[11px] font-medium md:hidden">
           Swipe sideways for the forecast <ArrowRight size={12} aria-hidden="true" />
@@ -568,7 +568,7 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
                   <span className="text-[11px] leading-4 text-[var(--oh-muted)]">
                     {activePoint.kind === "history"
                       ? metric === "revenue" ? "Net sales" : "Units sold"
-                      : activePoint.closed ? "Closed · P50" : "P50 median"}
+                      : activePoint.closed ? "Closed · median" : "Median estimate"}
                   </span>
                   <span className="text-base font-semibold leading-6 tabular-nums text-[var(--oh-text)]">
                     {formatMetric(activePoint.p50, metric, data.currency)}
@@ -576,8 +576,8 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
                 </div>
                 {activePoint.kind === "forecast" && !activePoint.closed && (
                   <p className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--oh-border)] pt-2 text-[11px] leading-4 tabular-nums text-[var(--oh-muted)]">
-                    <span>P80 <span className="font-semibold text-[var(--oh-text)]">{formatMetric(activePoint.p80, metric, data.currency)}</span></span>
-                    <span>P90 <span className="font-semibold text-[var(--oh-text)]">{formatMetric(activePoint.p90, metric, data.currency)}</span></span>
+                    <span>80% bound <span className="font-semibold text-[var(--oh-text)]">{formatMetric(activePoint.p80, metric, data.currency)}</span></span>
+                    <span>90% bound <span className="font-semibold text-[var(--oh-text)]">{formatMetric(activePoint.p90, metric, data.currency)}</span></span>
                   </p>
                 )}
                 {activePoint.kind === "forecast" && forecastActionEnabled && (
@@ -606,7 +606,7 @@ export function SalesForecastChart({ data, onExplainRevenueDay }: {
                 to move between days.
               </p>
               <p>
-                The dashed connector joins the last actual to the first forecast at P50. The shaded band is a P50–P90 planning range, not a guarantee.
+                Dashed line links the last actual day to the median forecast. The shaded band is a planning range, not a guarantee.
               </p>
               {closedDays.length > 0 && (
                 <p>Closed in this outlook: {closedDays.map((point) => shortDate(point.date)).join(", ")}.</p>

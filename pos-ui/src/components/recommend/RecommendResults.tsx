@@ -73,6 +73,9 @@ export function RecommendResults({
           {summary && status === "ready" ? (
             <p className="mt-1 text-[13px] leading-5 text-[var(--oh-muted)]">For {summary}</p>
           ) : null}
+          {kind !== "wine" && showCards && status === "ready" ? (
+            <p className="mt-1 text-[12px] leading-5 text-[var(--oh-muted)]">Prices in AUD, GST included.</p>
+          ) : null}
         </div>
         {status === "loading" ? (
           <p className="text-[13px] text-[var(--oh-muted)]">Matching this store&apos;s stock…</p>

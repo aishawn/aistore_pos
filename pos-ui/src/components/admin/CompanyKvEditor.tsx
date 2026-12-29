@@ -95,13 +95,64 @@ export function CompanyKvEditor({ section }: { section: CompanySection }) {
 
   const inputClass =
     "h-11 w-full max-w-md rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 text-base outline-none transition focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/20 disabled:cursor-not-allowed disabled:opacity-60";
+  const supportedFields = section.fields.filter((field) => isCompanySettingRuntimeSupported(field.key));
+  const storedOnlyFields = section.fields.filter((field) => !isCompanySettingRuntimeSupported(field.key));
+
+  function renderField(field: CompanyField) {
+    return (
+      <div key={field.key} className="border-b border-[var(--oh-border)] py-4 last:border-b-0">
+        <label className="grid gap-1.5 text-sm font-semibold text-[var(--oh-text)]">
+          {field.label}
+          {field.description && <span className="font-normal text-[var(--oh-muted)]">{field.description}</span>}
+          {field.type === "boolean" ? (
+            <button
+              type="button"
+              disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
+              onClick={() => update(field, asBool(values[field.key]) ? "false" : "true")}
+              className={`mt-2 flex h-7 w-12 items-center rounded-full p-1 disabled:cursor-not-allowed disabled:opacity-60 ${asBool(values[field.key]) ? "justify-end bg-[var(--oh-info)]" : "bg-[var(--oh-border-strong)]"}`}
+              aria-pressed={asBool(values[field.key])}
+            >
+              <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
+            </button>
+          ) : field.type === "select" ? (
+            <select
+              className={inputClass}
+              disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
+              value={values[field.key] ?? ""}
+              onChange={(e) => update(field, e.target.value)}
+            >
+              {(field.options ?? []).map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          ) : field.type === "string-list" ? (
+            <textarea
+              className={`${inputClass} min-h-[7rem] max-w-lg resize-y py-2`}
+              disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
+              value={values[field.key] ?? ""}
+              onChange={(e) => update(field, e.target.value)}
+              placeholder="One reason per line"
+            />
+          ) : (
+            <input
+              className={inputClass}
+              type={field.type === "number" ? "number" : "text"}
+              disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
+              value={values[field.key] ?? ""}
+              onChange={(e) => update(field, e.target.value)}
+            />
+          )}
+        </label>
+      </div>
+    );
+  }
 
   return (
     <CompanySettingsScaffold subSectionTitle={section.title} activeHref={section.href} showSearch={false} showSave={false}>
       <div className="w-full">
         <div className="mb-5 flex items-start justify-between gap-4">
           <p className="text-sm leading-6 text-[var(--oh-muted)]">
-            Orithos is the source of truth for these settings. Import from integrations only fills empty values.
+            Changes apply in Orithos. Integrations only fill empty values.
           </p>
           {dirty && <span className="shrink-0 rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800">Unsaved changes</span>}
         </div>
@@ -125,58 +176,20 @@ export function CompanyKvEditor({ section }: { section: CompanySection }) {
             Loading…
           </div>
         ) : (
-          <form onSubmit={save} className="grid gap-1 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)] sm:p-6">
-            {section.fields.map((field) => (
-              <div key={field.key} className="border-b border-[var(--oh-border)] py-4 last:border-b-0">
-                {!isCompanySettingRuntimeSupported(field.key) && (
-                  <p className="mb-2 text-xs font-medium text-[var(--oh-muted)]">
-                    Stored only; this setting does not affect Orithos behavior yet.
-                  </p>
-                )}
-                <label className="grid gap-1.5 text-sm font-semibold text-[var(--oh-text)]">
-                  {field.label}
-                  {field.description && <span className="font-normal text-[var(--oh-muted)]">{field.description}</span>}
-                  {field.type === "boolean" ? (
-                    <button
-                      type="button"
-                      disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
-                      onClick={() => update(field, asBool(values[field.key]) ? "false" : "true")}
-                      className={`mt-2 flex h-7 w-12 items-center rounded-full p-1 disabled:cursor-not-allowed disabled:opacity-60 ${asBool(values[field.key]) ? "justify-end bg-[var(--oh-info)]" : "bg-[var(--oh-border-strong)]"}`}
-                      aria-pressed={asBool(values[field.key])}
-                    >
-                      <span className="h-5 w-5 rounded-full bg-white shadow-sm" />
-                    </button>
-                  ) : field.type === "select" ? (
-                    <select
-                      className={inputClass}
-                      disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
-                      value={values[field.key] ?? ""}
-                      onChange={(e) => update(field, e.target.value)}
-                    >
-                      {(field.options ?? []).map((option) => (
-                        <option key={option.value} value={option.value}>{option.label}</option>
-                      ))}
-                    </select>
-                  ) : field.type === "string-list" ? (
-                    <textarea
-                      className={`${inputClass} min-h-[7rem] max-w-lg resize-y py-2`}
-                      disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
-                      value={values[field.key] ?? ""}
-                      onChange={(e) => update(field, e.target.value)}
-                      placeholder="One reason per line"
-                    />
-                  ) : (
-                    <input
-                      className={inputClass}
-                      type={field.type === "number" ? "number" : "text"}
-                      disabled={!canEdit || busy || !isCompanySettingRuntimeSupported(field.key)}
-                      value={values[field.key] ?? ""}
-                      onChange={(e) => update(field, e.target.value)}
-                    />
-                  )}
-                </label>
-              </div>
-            ))}
+          <form onSubmit={save} className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)] sm:p-6">
+            {supportedFields.map(renderField)}
+            {storedOnlyFields.length > 0 && (
+              <details className="border-t border-[var(--oh-border)] pt-2">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-2 text-sm font-semibold text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">
+                  <span>Imported settings ({storedOnlyFields.length})</span>
+                  <span className="text-xs font-normal text-[var(--oh-muted)]">Stored only</span>
+                </summary>
+                <p className="mb-2 text-xs leading-5 text-[var(--oh-muted)]">
+                  Stored for import compatibility. Changes do not affect Orithos behaviour yet.
+                </p>
+                <div>{storedOnlyFields.map(renderField)}</div>
+              </details>
+            )}
             <div className="flex justify-end pt-4">
               <button
                 type="submit"

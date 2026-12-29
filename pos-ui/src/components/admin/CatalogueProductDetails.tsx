@@ -1,6 +1,7 @@
 "use client";
 
 import { Pencil, X } from "lucide-react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { RetailProductRecord } from "@/lib/retail-api";
 import { friendlyProductName } from "@/lib/product-display-name";
@@ -24,9 +25,11 @@ export function CatalogueIssues({ product }: { product: RetailProductRecord }) {
   return <span className="mt-1.5 flex flex-wrap gap-1">{issues.map((issue) => <span key={issue} className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[11px] font-medium text-amber-900">{issue}</span>)}</span>;
 }
 
-export function CatalogueProductDetails({ product, categories, onClose, onEdit, canEdit = true }: {
+export function CatalogueProductDetails({ product, categories, costDetails, inventoryDetails, onClose, onEdit, canEdit = true }: {
   product: RetailProductRecord;
   categories: Map<number, string>;
+  costDetails?: ReactNode;
+  inventoryDetails?: ReactNode;
   onClose: () => void;
   onEdit: () => void;
   canEdit?: boolean;
@@ -52,7 +55,11 @@ export function CatalogueProductDetails({ product, categories, onClose, onEdit, 
 <ProductImage productId={product.id} name={name} className="h-20 w-20 shrink-0 border border-[var(--oh-border)] bg-[var(--oh-surface-muted)]" />
         <div className="min-w-0"><p className="mb-1 text-xs text-[var(--oh-muted)]">Standard sale price · AUD</p><CataloguePrice product={product} /><CatalogueIssues product={product} /></div>
       </div>
-      <dl className="divide-y divide-[var(--oh-border)]">{rows.map(([label, value]) => <div key={label} className="grid grid-cols-1 gap-1 py-3 text-sm sm:grid-cols-[140px_1fr]"><dt className="text-[var(--oh-muted)]">{label}</dt><dd className="break-words font-medium text-[var(--oh-text)]">{value}</dd></div>)}</dl>
+      <dl className="divide-y divide-[var(--oh-border)]">
+        {rows.map(([label, value]) => <div key={label} className="grid grid-cols-1 gap-1 py-3 text-sm sm:grid-cols-[140px_1fr]"><dt className="text-[var(--oh-muted)]">{label}</dt><dd className="break-words font-medium text-[var(--oh-text)]">{value}</dd></div>)}
+        {costDetails && <div className="grid grid-cols-1 gap-1 py-3 text-sm sm:grid-cols-[140px_1fr]"><dt className="text-[var(--oh-muted)]">Cost</dt><dd className="break-words text-[var(--oh-text)]">{costDetails}</dd></div>}
+        {inventoryDetails && <div className="grid grid-cols-1 gap-1 py-3 text-sm sm:grid-cols-[140px_1fr]"><dt className="text-[var(--oh-muted)]">Stock detail</dt><dd className="break-words tabular-nums text-[var(--oh-text)]">{inventoryDetails}</dd></div>}
+      </dl>
       <p className="mt-4 rounded-lg bg-[var(--oh-surface)] p-3 text-xs leading-5 text-[var(--oh-muted)]">Stock uses the active inventory context. Count stock to review physical quantities. Customer price lists and promotions may change the final checkout price.</p>
       <footer className="mt-5 flex justify-end gap-2 border-t border-[var(--oh-border)] pt-4">
         <button type="button" onClick={onClose} className="min-h-11 rounded-lg border border-[var(--oh-border)] px-4 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">Close</button>

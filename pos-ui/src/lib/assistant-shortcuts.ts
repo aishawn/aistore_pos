@@ -18,7 +18,7 @@ export const WORKSPACE_HERO_SHORTCUTS: AssistantShortcut[] = [
   {
     id: "hero_stock",
     title: "Check stock levels",
-    description: "Find low stock items and reorder suggestions",
+    description: "Low stock and reorder suggestions",
     quickActionKey: "Check stock",
     canonicalQuestion: OPERATIONS_PREVIEW_CANONICAL.replenishment,
     mode: "operations_preview",
@@ -28,7 +28,7 @@ export const WORKSPACE_HERO_SHORTCUTS: AssistantShortcut[] = [
   {
     id: "hero_sales",
     title: "Analyse sales",
-    description: "Show me this week's performance",
+    description: "This week's performance",
     quickActionKey: "Today's sales",
     canonicalQuestion: OPERATIONS_PREVIEW_CANONICAL.sales_week,
     mode: "operations_preview",
@@ -38,7 +38,7 @@ export const WORKSPACE_HERO_SHORTCUTS: AssistantShortcut[] = [
   {
     id: "hero_restock",
     title: "Review purchase needs",
-    description: "Preview suggestions before ordering",
+    description: "Suggestions before ordering",
     quickActionKey: "What should I restock?",
     canonicalQuestion: "What should I restock?",
     mode: "operations_preview",
@@ -48,7 +48,7 @@ export const WORKSPACE_HERO_SHORTCUTS: AssistantShortcut[] = [
   {
     id: "hero_opportunities",
     title: "Find opportunities",
-    description: "Suggest ways to grow my store",
+    description: "Ways to grow your store",
     quickActionKey: "Find opportunities",
     canonicalQuestion: "Suggest ways to grow my store",
     mode: "operations_preview",

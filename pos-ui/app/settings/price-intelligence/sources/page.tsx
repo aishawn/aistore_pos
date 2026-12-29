@@ -16,7 +16,7 @@ export default function CompetitorSourcesSettingsPage() {
   return (
     <SettingsPage
       title="Competitor price sources"
-      subtitle="Choose which competitors this store compares against, where each price is captured, and accept the platform's terms review for a source."
+      subtitle="Choose where competitor prices come from and which sources to include."
       activeHref="/settings/price-intelligence/sources"
     >
       {!ready ? (

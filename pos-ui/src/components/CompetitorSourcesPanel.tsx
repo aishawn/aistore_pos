@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { AlertCircle, Check, LoaderCircle, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, LoaderCircle, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import {
   acceptCompetitorSourceReview,
   addCustomCompetitorSource,
@@ -124,7 +124,7 @@ export function CompetitorSourcesPanel() {
         <div>
           <h2 className="text-sm font-semibold text-[var(--oh-text)]">Competitor price sources</h2>
           <p className="mt-1 text-xs text-[var(--oh-muted)]">
-            Orithos reviews each public source&apos;s terms once; this store accepts that review, then chooses where its prices are captured.
+            Review each source&apos;s terms, then choose which prices to include.
           </p>
         </div>
         <button type="button" onClick={() => void load()} disabled={loading} aria-label="Refresh competitor sources" title="Refresh competitor sources" className="grid size-10 shrink-0 place-items-center rounded-md border border-[var(--oh-border)] text-[var(--oh-text)] disabled:opacity-50">
@@ -158,30 +158,35 @@ export function CompetitorSourcesPanel() {
                   </p>
 
                   {source.platformReviewId != null ? (
-                    <div className="mt-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-2.5 text-xs text-[var(--oh-text-secondary)]">
-                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <details className="group mt-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] text-xs text-[var(--oh-text-secondary)]">
+                      <summary className="flex min-h-9 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-2 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden">
                         <ShieldCheck size={14} aria-hidden="true" className="text-[var(--oh-primary)]" />
                         <span className="font-semibold text-[var(--oh-text)]">
                           Platform terms review v{source.platformReviewVersion ?? 1}
                         </span>
-                        <span>· {REVIEW_MODE_COPY[source.platformAccessMode ?? ""] ?? source.platformAccessMode}</span>
-                        {source.platformReviewedAt && (
-                          <span>· reviewed {new Date(source.platformReviewedAt).toLocaleDateString("en-AU")}</span>
+                        <span className="text-[var(--oh-muted)]">
+                          · {REVIEW_MODE_COPY[source.platformAccessMode ?? ""] ?? source.platformAccessMode}
+                          {source.platformReviewedAt
+                            ? ` · reviewed ${new Date(source.platformReviewedAt).toLocaleDateString("en-AU")}`
+                            : ""}
+                        </span>
+                        <ChevronDown size={14} aria-hidden="true" className="ml-auto shrink-0 transition-transform group-open:rotate-180" />
+                      </summary>
+                      <div className="border-t border-[var(--oh-border)] p-2.5">
+                        {source.platformReviewSummary && <p>{source.platformReviewSummary}</p>}
+                        <dl className="mt-1.5 grid gap-x-4 gap-y-1 sm:grid-cols-2">
+                          {source.platformPermittedFields && (<div><dt className="font-semibold text-[var(--oh-text)]">Fields</dt><dd>{source.platformPermittedFields}</dd></div>)}
+                          {source.platformRetentionTerms && (<div><dt className="font-semibold text-[var(--oh-text)]">Retention</dt><dd>{source.platformRetentionTerms}</dd></div>)}
+                          {source.platformRateLimitTerms && (<div><dt className="font-semibold text-[var(--oh-text)]">Rate limits</dt><dd>{source.platformRateLimitTerms}</dd></div>)}
+                        </dl>
+                        {source.platformTermsUrl && (
+                          <a href={source.platformTermsUrl} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[var(--oh-primary)] underline">Reviewed terms</a>
                         )}
-                      </p>
-                      {source.platformReviewSummary && <p className="mt-1.5">{source.platformReviewSummary}</p>}
-                      <dl className="mt-1.5 grid gap-x-4 gap-y-1 sm:grid-cols-2">
-                        {source.platformPermittedFields && (<div><dt className="font-semibold text-[var(--oh-text)]">Fields</dt><dd>{source.platformPermittedFields}</dd></div>)}
-                        {source.platformRetentionTerms && (<div><dt className="font-semibold text-[var(--oh-text)]">Retention</dt><dd>{source.platformRetentionTerms}</dd></div>)}
-                        {source.platformRateLimitTerms && (<div><dt className="font-semibold text-[var(--oh-text)]">Rate limits</dt><dd>{source.platformRateLimitTerms}</dd></div>)}
-                      </dl>
-                      {source.platformTermsUrl && (
-                        <a href={source.platformTermsUrl} target="_blank" rel="noreferrer" className="mt-1.5 inline-block text-[var(--oh-primary)] underline">Reviewed terms</a>
-                      )}
-                    </div>
+                      </div>
+                    </details>
                   ) : (
                     <p className="mt-2 text-xs text-[var(--oh-muted)]">
-                      Orithos has not reviewed this source&apos;s terms yet. Collection stays off until it does.
+                      Terms not reviewed yet. Collection stays off.
                     </p>
                   )}
 
@@ -196,7 +201,7 @@ export function CompetitorSourcesPanel() {
                         {savingId === source.id ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />}
                         Accept review v{source.platformReviewVersion ?? 1}
                       </button>
-                      <span className="text-[11px] text-[var(--oh-muted)]">Accepting records this store&apos;s consent; it does not change any shelf price.</span>
+                      <span className="text-[11px] text-[var(--oh-muted)]">Records your consent for this store. Shelf prices are unchanged.</span>
                     </div>
                   )}
                   {accepted && (

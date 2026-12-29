@@ -12,8 +12,8 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  TrendingUp,
 } from "lucide-react";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import {
   ForecastExplanationDialog,
   type ForecastExplanationTarget,
@@ -198,29 +198,29 @@ function ForecastContent({ data, onExplain }: {
             className="absolute inset-0 z-10 cursor-pointer rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-[var(--oh-primary)]"
           />
           <div className="flex items-center justify-between gap-3">
-            <h2 id="sales-forecast-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--oh-muted)]">Retail net sales forecast</h2>
-            <span className="rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--oh-muted)]">P50 median</span>
+            <h2 id="sales-forecast-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--oh-muted)]">Expected sales</h2>
+            <span className="rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--oh-muted)]" title="Median estimate (P50)">Median</span>
           </div>
           <p className="mt-4 text-3xl font-semibold tracking-[-0.04em] text-[var(--oh-text)] tabular-nums md:text-4xl">{money(totals.netRevenue.p50, data.currency)}</p>
-          <p className="mt-1.5 text-sm text-[var(--oh-muted)]">Retail trading ex GST · {range}</p>
+          <p className="mt-1.5 text-sm text-[var(--oh-muted)]">Ex GST · {range}</p>
           <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--oh-primary)]">
-            <Sparkles size={14} aria-hidden="true" /> Explain with AI <span className="font-normal text-[var(--oh-muted)]">· click for evidence</span>
+            <Sparkles size={14} aria-hidden="true" /> Explain with AI
           </p>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--oh-border)] pt-3 text-xs">
-            <span className="text-[var(--oh-muted)]">P90 upper planning bound</span>
+            <span className="text-[var(--oh-muted)]">Upper range</span>
             <span className="font-semibold text-[var(--oh-text)] tabular-nums">Up to {money(totals.netRevenue.p90, data.currency)}</span>
           </div>
         </section>
 
         <section aria-labelledby="units-forecast-title" className="rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[0_10px_36px_rgba(28,43,69,0.04)] md:p-6">
           <div className="flex items-center justify-between gap-3">
-            <h2 id="units-forecast-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--oh-muted)]">Units forecast</h2>
-            <span className="rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--oh-muted)]">P50 median</span>
+            <h2 id="units-forecast-title" className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--oh-muted)]">Expected units</h2>
+            <span className="rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--oh-muted)]" title="Median estimate (P50)">Median</span>
           </div>
           <p className="mt-4 text-3xl font-semibold tracking-[-0.04em] text-[var(--oh-text)] tabular-nums md:text-4xl">{whole(totals.units.p50)}</p>
-          <p className="mt-1.5 text-sm text-[var(--oh-muted)]">Units · {range}</p>
+          <p className="mt-1.5 text-sm text-[var(--oh-muted)]">{range}</p>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--oh-border)] pt-3 text-xs">
-            <span className="text-[var(--oh-muted)]">P90 upper planning bound</span>
+            <span className="text-[var(--oh-muted)]">Upper range</span>
             <span className="font-semibold text-[var(--oh-text)] tabular-nums">Up to {whole(totals.units.p90)} units</span>
           </div>
         </section>
@@ -232,23 +232,21 @@ function ForecastContent({ data, onExplain }: {
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-2">
             <ConfidencePill confidence={data.confidence} />
-            <span className="text-sm text-[var(--oh-muted)]">{whole(data.historyDaysUsed)} completed days</span>
+            <span className="text-sm text-[var(--oh-muted)]">Based on {whole(data.historyDaysUsed)} completed days</span>
           </div>
           <p className="mt-3 text-sm font-medium text-[var(--oh-text)]">
-            {hasBacktest ? `Backtest WAPE ${errorRate(revenueBacktest.wape)}` : "Walk-forward backtest not available yet"}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-[var(--oh-muted)]">
-            {hasBacktest
-              ? `Bias ${percent(revenueBacktest.bias == null ? null : revenueBacktest.bias * 100)} across ${data.backtest.folds} weekly origins.`
-              : "At least 56 completed days and two weekly origins are needed for an accuracy check."}
+            {hasBacktest ? `Backtest average error ${errorRate(revenueBacktest.wape)}` : "Accuracy check not available yet"}
           </p>
           {data.dataQuality === "INCOMPLETE" && (
             <p className="mt-2 flex items-start gap-1.5 text-xs leading-5 text-amber-800">
-              <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> Some completed sales have incomplete tax fields, so confidence is capped.
+              <Info size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> Tax data incomplete · confidence capped
             </p>
           )}
         </section>
       </div>
+      <p className="mt-3 text-xs leading-5 text-[var(--oh-muted)]">
+        Median is the central estimate. Upper range is a high-end planning bound, not a guarantee.
+      </p>
 
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         <ReferenceComparison label={`Previous ${data.horizonDays === 7 ? "7 days" : "28 days"}`} comparison={data.comparisons.previousPeriod} kind="previous" />
@@ -256,7 +254,7 @@ function ForecastContent({ data, onExplain }: {
         <div className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Today so far · in progress</p>
           <p className="mt-2 text-sm font-semibold text-[var(--oh-text)]">{money(data.today.netRevenueSoFar, data.currency)} <span className="font-normal text-[var(--oh-muted)]">net · {whole(data.today.unitsSoFar)} units</span></p>
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">Partial day. Excluded from training and backtest; today&apos;s forecast estimates the full day.</p>
+          <p className="mt-1 text-xs text-[var(--oh-muted)]" title="Today is incomplete. It is not used to train or backtest the model; the forecast still estimates the full day.">In progress · not used in accuracy checks</p>
         </div>
       </div>
 
@@ -279,8 +277,8 @@ function ForecastContent({ data, onExplain }: {
               <thead className="border-b border-[var(--oh-border)] text-xs text-[var(--oh-muted)]">
                 <tr>
                   <th scope="col" className="py-2.5 font-medium">Period</th>
-                  <th scope="col" className="py-2.5 text-right font-medium">Net sales P50</th>
-                  <th scope="col" className="py-2.5 text-right font-medium">Units P50</th>
+                  <th scope="col" className="py-2.5 text-right font-medium">Expected sales</th>
+                  <th scope="col" className="py-2.5 text-right font-medium">Expected units</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--oh-border)]">
@@ -297,7 +295,7 @@ function ForecastContent({ data, onExplain }: {
               </tbody>
               <tfoot className="border-t border-[var(--oh-border)]">
                 <tr>
-                  <th scope="row" className="pt-3 text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Horizon P50</th>
+                  <th scope="row" className="pt-3 text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">Total</th>
                   <td className="pt-3 text-right font-semibold tabular-nums text-[var(--oh-text)]">{money(totals.netRevenue.p50, data.currency)}</td>
                   <td className="pt-3 text-right font-semibold tabular-nums text-[var(--oh-text)]">{whole(totals.units.p50)}</td>
                 </tr>
@@ -308,7 +306,7 @@ function ForecastContent({ data, onExplain }: {
 
         <section aria-labelledby="category-mix-title" className="min-w-0 rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[0_10px_36px_rgba(28,43,69,0.04)] md:p-6">
           <h2 id="category-mix-title" className="text-base font-semibold text-[var(--oh-text)]">Category contribution</h2>
-          <p className="mt-1 text-sm text-[var(--oh-muted)]">Indicative share of the median outlook, using the last 28 completed days of category mix</p>
+          <p className="mt-1 text-sm text-[var(--oh-muted)]">Indicative share of the median forecast, based on the last 28 days</p>
           {data.categories.length === 0 ? (
             <p className="mt-5 text-sm text-[var(--oh-muted)]">Category mix is unavailable for this period.</p>
           ) : (
@@ -334,27 +332,18 @@ function ForecastContent({ data, onExplain }: {
               ))}
             </ul>
           )}
-          <p className="mt-5 border-t border-[var(--oh-border)] pt-3 text-xs leading-5 text-[var(--oh-muted)]">
-            Category figures allocate the store P50 by recent sales mix. They are not separately forecast, and category totals are not an independent range.
-          </p>
         </section>
       </div>
 
-      <section aria-labelledby="forecast-method-title" className="mt-4 rounded-2xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[0_10px_36px_rgba(28,43,69,0.04)] md:p-6">
-        <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--oh-surface)] text-[var(--oh-primary)]"><TrendingUp size={20} aria-hidden="true" /></span>
-          <div>
-            <h2 id="forecast-method-title" className="text-base font-semibold text-[var(--oh-text)]">How this forecast is made</h2>
-            <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
-              Net sales uses a recency-weighted seasonal ridge model with weekday, multi-harmonic annual seasonality, store-specific VIC public-holiday effects and a dedicated fixed-date retail event for Christmas Eve. Selected store and horizon profiles apply a small causal correction from previously completed forecast errors only. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
-            </p>
-            <p className="mt-2 max-w-3xl text-xs leading-5 text-[var(--oh-muted)]">
-              {data.publication.finalized
-                ? `Official daily version for ${formatDate(data.publication.publicationDate ?? data.completeThrough, true)}. Reopening the page reuses this frozen revision; corrected inputs are published as a new numbered revision.`
-                : "Provisional on-demand preview. Today's daily version has not been published yet; refreshing later may use a newer snapshot."}
-            </p>
-          </div>
-        </div>
+      <InfoDisclosure summary="How this forecast is made" className="mt-4 bg-[var(--oh-surface-elevated)]">
+        <p className="max-w-3xl text-xs leading-5 text-[var(--oh-muted)]">
+          Net sales uses a recency-weighted seasonal ridge model with weekday, multi-harmonic annual seasonality, store-specific VIC public-holiday effects and a dedicated fixed-date retail event for Christmas Eve. Selected store and horizon profiles apply a small causal correction from previously completed forecast errors only. Units keep the recent four-week same-weekday average. Configured non-merchandise ledger lines are excluded; explicit closed days remain zero. It does not reuse per-product replenishment P50/P90 values.
+        </p>
+        <p className="mt-2 max-w-3xl text-xs leading-5 text-[var(--oh-muted)]">
+          {data.publication.finalized
+            ? `Official daily version for ${formatDate(data.publication.publicationDate ?? data.completeThrough, true)}. Reopening the page reuses this frozen revision; corrected inputs are published as a new numbered revision.`
+            : "Provisional on-demand preview. Today's daily version has not been published yet; refreshing later may use a newer snapshot."}
+        </p>
         <div className="mt-5 grid gap-5 xl:grid-cols-[1fr_1.05fr]">
           <div>
             <dl className="grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-3">
@@ -413,7 +402,7 @@ function ForecastContent({ data, onExplain }: {
             </ul>
           </div>
         </div>
-      </section>
+      </InfoDisclosure>
     </>
   );
 }
@@ -485,7 +474,7 @@ export function SalesForecastPage({ initialHorizon = 7 }: { initialHorizon?: 7 |
                 </span>
               )}
             </div>
-            <p className="mt-1 text-sm text-[var(--oh-muted)]">Whole-store net sales and units, forecast separately from replenishment</p>
+            <p className="mt-1 text-sm text-[var(--oh-muted)]">Expected store sales and units for the selected period.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div role="group" aria-label="Forecast horizon" className="flex rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface)] p-1">

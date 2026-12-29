@@ -1816,10 +1816,10 @@ export function SellAiPanel({
     { label: "Find a wine", icon: Wine, tone: "rose" },
   ] as const;
   const aiOnlyStarterCopy = {
-    hero_stock: { title: "What needs a closer look?", description: "Check low stock and reorder signals" },
-    hero_sales: { title: "Why did takings change?", description: "Compare this week with the week before" },
-    hero_restock: { title: "What should I reorder?", description: "Review suggestions from your imported data" },
-    hero_opportunities: { title: "Where is the opportunity?", description: "Find signals worth investigating" },
+    hero_stock: { title: "What needs a closer look?", description: "Low stock and reorder signals" },
+    hero_sales: { title: "Why did takings change?", description: "This week vs last week" },
+    hero_restock: { title: "What should I reorder?", description: "Suggestions from your imported data" },
+    hero_opportunities: { title: "Where is the opportunity?", description: "Signals worth investigating" },
   } as const;
   const workspaceShortcuts = WORKSPACE_HERO_SHORTCUTS.map((item) =>
     aiOnly && item.id in aiOnlyStarterCopy
@@ -1929,31 +1929,28 @@ export function SellAiPanel({
               {messages.length <= 1 && (
                 <>
                   <div className="ai-hero">
-                    <p className="ai-hero-eyebrow">Orithos Intelligence</p>
                     <h1 className="ai-hero-title" aria-label="Hello, I’m Orithos AI.">
                       <span className="ai-hero-greeting">Hello, I’m</span>{" "}
                       <span className="ai-hero-name">Orithos <em>AI</em><span className="ai-hero-dot">.</span></span>
                     </h1>
                     <p className="ai-hero-lead">
                       {aiOnly
-                        ? "Ask about your sales and stock. Your existing POS stays the register."
-                        : "Your store’s numbers, in plain English. Ask about stock, sales, or what deserves your attention next."}
+                        ? "Ask about sales and stock. Your POS stays the register."
+                        : "Ask about sales, stock, or what needs attention."}
                     </p>
                   </div>
                   <div className="ai-starters">
                     <div className="ai-starters-head">
-                      <p className="ai-starters-label">Start with a question</p>
-                      <span className="ai-starters-hint">Or ask in your own words below</span>
+                      <p className="ai-starters-label">Try a question</p>
                     </div>
                     <div className="ai-starters-grid">
-                      {workspaceShortcuts.map((item, index) => {
+                      {workspaceShortcuts.map((item) => {
                         const ui = workspaceHeroUi[item.id as keyof typeof workspaceHeroUi];
                         const Icon = ui.icon;
                         return (
                           <button key={item.id} type="button" onClick={() => runQuickAction(item.quickActionKey)} disabled={busy || (aiOnly && chatOff)} className="ai-starter">
                             <span className={cn("ai-starter-icon", `ai-tone-${ui.tone}`)} aria-hidden="true"><Icon size={22} strokeWidth={1.7} /></span>
                             <span className="ai-starter-copy">
-                              <span className="ai-starter-meta" aria-hidden="true">{String(index + 1).padStart(2, "0")} · {ui.kicker}</span>
                               <span className="ai-starter-title">{item.title}</span>
                               <span className="ai-starter-desc">{item.description}</span>
                             </span>

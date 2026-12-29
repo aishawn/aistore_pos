@@ -105,9 +105,9 @@ export function ForecastExplanationDialog({
     ? selectedDay?.closed
       ? "Closed day — net sales and units are fixed at zero."
       : selectedDay
-        ? `Daily median · P90 upper planning bound ${money(selectedDay.netRevenueP90, data.currency)}`
+        ? `Daily median · upper planning range ${money(selectedDay.netRevenueP90, data.currency)}`
         : "This date is not part of the current outlook."
-    : `Next ${data.horizonDays} days · P90 upper planning bound ${money(data.totals?.netRevenue.p90 ?? 0, data.currency)}`;
+    : `Next ${data.horizonDays} days · upper planning range ${money(data.totals?.netRevenue.p90 ?? 0, data.currency)}`;
   const scopeLabel = selectedDate
     ? `${longDate(selectedDate)}${selectedDay?.closed ? " · Closed" : " · Daily median"}`
     : `Next ${data.horizonDays === 7 ? "7 days" : "4 weeks"} · ${shortDate(data.forecastStartDate)} – ${shortDate(data.forecastEndDate)}`;

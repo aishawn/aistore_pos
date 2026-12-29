@@ -116,6 +116,7 @@ function ShopfrontCostDetails({ product, showOdooCost = true, compact = false }:
     {!compact && product.shopfront_data_status === "available" && <span className="mt-0.5 block text-[11px] text-[var(--oh-text-secondary)]">Purchase tax (effective) {product.shopfront_purchase_tax_rate || "Unavailable"} · Retail tax {product.shopfront_retail_tax_rate || "Unavailable"}</span>}
     {!compact && presentation.unitEstimate !== null && <span className="block text-[11px] text-[var(--oh-muted)]">Derived estimate {money(presentation.unitEstimate)} / item</span>}
     {!compact && showOdooCost && status === "unavailable" && hasOrithosCost && <span className="mt-1 block text-[11px] text-[var(--oh-muted)]">Orithos cost is not verified against Shopfront</span>}
+    {compact && status === "unavailable" && hasOrithosCost && <span className="mt-0.5 block text-[11px] text-[var(--oh-muted)]">Not verified to Shopfront</span>}
   </>;
 }
 
@@ -134,7 +135,7 @@ function shopfrontInventoryHeadline(
   return null;
 }
 
-function ShopfrontInventoryDetails({ product }: { product: RetailProductRecord }) {
+function ShopfrontInventoryDetails({ product, showTotal = true }: { product: RetailProductRecord; showTotal?: boolean }) {
   const sourceQty = typeof product.shopfront_quantity === "number" && Number.isFinite(product.shopfront_quantity) ? product.shopfront_quantity : null;
   const status = product.shopfront_inventory_status ?? (product.shopfront_data_status !== "available" ? "unavailable" : sourceQty === null ? "missing" : "available");
   const trackInventory = product.shopfront_track_inventory;
@@ -149,7 +150,7 @@ function ShopfrontInventoryDetails({ product }: { product: RetailProductRecord }
   const headline = shopfrontInventoryHeadline(product.shopfront_case_level, product.shopfront_single_level, sourceQty);
   return <>
     <span className="block">{headline ?? `${quantity(sourceQty)} Units`}</span>
-    <span className="mt-0.5 block text-[11px] text-[var(--oh-muted)]">Total · {quantity(sourceQty)} units</span>
+    {showTotal && <span className="mt-0.5 block text-[11px] text-[var(--oh-muted)]">Total · {quantity(sourceQty)} units</span>}
   </>;
 }
 
@@ -1166,8 +1167,8 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                       {inventoryColumns.includes("category") && <td className="px-4 py-3 text-[var(--oh-text-secondary)]">{displayCategory}</td>}
                       {inventoryReport && inventoryColumns.includes("barcode") && <td className="px-4 py-3 text-[var(--oh-text-secondary)]">{product.barcode || "—"}</td>}
                       {inventoryReport && inventoryColumns.includes("sku") && <td className="px-4 py-3 text-[var(--oh-text-secondary)]">{skuShort || "—"}</td>}
-                      {(!inventoryReport || inventoryColumns.includes("cost")) && <td className="px-4 py-3 tabular-nums"><ShopfrontCostDetails product={product} showOdooCost={!inventoryReport} />{product.shopfront_source_duplicate_count && product.shopfront_source_duplicate_count > 1 && <span className="mt-1 block text-[11px] text-amber-800">Source link needs review · {product.shopfront_source_duplicate_count} matches</span>}</td>}
-                      {inventoryColumns.includes("quantity") && <td className={`px-4 py-3 text-right tabular-nums ${sourceQty === null ? "font-medium text-amber-700" : sourceQty > 0 ? "text-[var(--oh-text)]" : "font-medium text-amber-700"}`}><ShopfrontInventoryDetails product={product} />{sourceStockMismatch && <span className="mt-0.5 block text-[11px] font-medium text-amber-800">Orithos {quantity(product.qty_available)} · mismatch</span>}</td>}
+                      {(!inventoryReport || inventoryColumns.includes("cost")) && <td className="px-4 py-3 tabular-nums"><ShopfrontCostDetails product={product} showOdooCost={!inventoryReport} compact />{product.shopfront_source_duplicate_count && product.shopfront_source_duplicate_count > 1 && <span className="mt-1 block text-[11px] text-amber-800">Source link needs review · {product.shopfront_source_duplicate_count} matches</span>}</td>}
+                      {inventoryColumns.includes("quantity") && <td className={`px-4 py-3 text-right tabular-nums ${sourceQty === null ? "font-medium text-amber-700" : sourceQty > 0 ? "text-[var(--oh-text)]" : "font-medium text-amber-700"}`}><ShopfrontInventoryDetails product={product} showTotal={false} />{sourceStockMismatch && <span className="mt-0.5 block text-[11px] font-medium text-amber-800">Orithos {quantity(product.qty_available)} · mismatch</span>}</td>}
                       {inventoryReport && inventoryColumns.includes("odoo_quantity") && <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{quantity(product.qty_available)} {product.uom_id ? product.uom_id[1] : ""}</td>}
                       {inventoryReport && inventoryColumns.includes("unit") && <td className="px-4 py-3 text-[var(--oh-text-secondary)]">{product.uom_id ? product.uom_id[1] : "—"}</td>}
                       {inventoryColumns.includes("price") && <td className="px-4 py-3 text-right font-semibold tabular-nums text-[var(--oh-text)]">{!inventoryReport ? sourceUnavailable ? <span className="font-normal text-[var(--oh-muted)]">Price unavailable</span> : typeof product.shopfront_price === "number" ? <>{money(product.shopfront_price)}</> : <span className="font-normal text-[var(--oh-muted)]">No shelf price</span> : <CataloguePrice product={product} />}{!inventoryReport && product.shopfront_price_tiers?.length ? <span className="mt-1 block text-[11px] font-normal text-[var(--oh-muted)]" title="Volume price tiers">{product.shopfront_price_tiers.slice(0, 2).map((tier) => { const priceEx = Number(tier.priceEx ?? tier.price_ex); return `${quantity(Number(tier.quantity) || 1)}+ ${money(Number(tier.price) || 0)}${Number.isFinite(priceEx) ? ` · ex tax ${money(priceEx)}` : ""}`; }).join(" · ")}</span> : null}</td>}
@@ -1215,9 +1216,9 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                     </header>
                     <dl className="mt-2 grid grid-cols-1 gap-x-3 gap-y-1.5 text-xs min-[360px]:grid-cols-2">
                       {(!inventoryReport || inventoryColumns.includes("category")) && <div className="flex min-w-0 items-baseline gap-1.5"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Category</dt><dd className="min-w-0 truncate text-[var(--oh-text-secondary)]">{displayCategory}</dd></div>}
-                      {(!inventoryReport || inventoryColumns.includes("cost")) && <div className="flex min-w-0 items-baseline gap-1.5"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Cost</dt><dd className="min-w-0 text-[var(--oh-text-secondary)]"><ShopfrontCostDetails product={product} showOdooCost={!inventoryReport} /></dd></div>}
+                      {(!inventoryReport || inventoryColumns.includes("cost")) && <div className="flex min-w-0 items-baseline gap-1.5"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Cost</dt><dd className="min-w-0 text-[var(--oh-text-secondary)]"><ShopfrontCostDetails product={product} showOdooCost={!inventoryReport} compact /></dd></div>}
                       {(!inventoryReport || inventoryColumns.includes("barcode")) && <div className="flex min-w-0 items-baseline gap-1.5"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Barcode</dt><dd className="min-w-0 truncate text-[var(--oh-text-secondary)]" title={product.barcode || undefined}>{product.barcode || "—"}</dd></div>}
-                      {(!inventoryReport || inventoryColumns.includes("quantity")) && <div className="flex min-w-0 items-baseline gap-1.5"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Inventory</dt><dd className={`min-w-0 tabular-nums ${sourceQty === null ? "font-medium text-amber-700" : sourceQty > 0 ? "text-[var(--oh-text-secondary)]" : "font-medium text-amber-700"}`}><ShopfrontInventoryDetails product={product} />{sourceStockMismatch && <span className="block text-[11px] font-medium text-amber-800">Orithos {quantity(product.qty_available)} · mismatch</span>}</dd></div>}
+                      {(!inventoryReport || inventoryColumns.includes("quantity")) && <div className="flex min-w-0 items-baseline gap-1.5"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Inventory</dt><dd className={`min-w-0 tabular-nums ${sourceQty === null ? "font-medium text-amber-700" : sourceQty > 0 ? "text-[var(--oh-text-secondary)]" : "font-medium text-amber-700"}`}><ShopfrontInventoryDetails product={product} showTotal={false} />{sourceStockMismatch && <span className="block text-[11px] font-medium text-amber-800">Orithos {quantity(product.qty_available)} · mismatch</span>}</dd></div>}
                       {inventoryReport && inventoryColumns.includes("unit") && <div className="flex items-baseline gap-1.5"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Unit</dt><dd className="text-[var(--oh-text-secondary)]">{product.uom_id ? product.uom_id[1] : "—"}</dd></div>}
                       {!inventoryReport && <div className="flex min-w-0 items-center gap-2"><dt className="shrink-0 text-xs text-[var(--oh-muted)]">Performance</dt><dd className="flex min-w-0 items-center gap-2"><Sparkline points={product.performance_30d ?? []} width={82} height={26} /><span className="text-[11px] tabular-nums text-[var(--oh-muted)]">{product.performance_30d ? `${quantity(product.performance_30d.reduce((sum, point) => sum + point, 0))} · 30d ${performanceSourceLabel(product.performance_source)}` : "Unavailable"}</span></dd></div>}
                     </dl>
@@ -1244,16 +1245,20 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
             <span role="status" aria-live="polite" className="text-[var(--oh-muted)]">{resultsPending ? "Loading products…" : totals ? `Loaded ${renderedProductCount} / ${totals.totalItems} Orithos products` : "Totals unavailable"}</span>
             {hasNext && !resultsPending && !error && <button type="button" onClick={() => void loadProducts(true)} disabled={loadingMore} className="print:hidden min-h-11 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
             {totals && !resultsPending && <>
-              <span>Orithos products <strong className="ml-2 tabular-nums">{quantity(totals.totalItems)}</strong></span>
               <span>Positive on-hand units <strong className="ml-2 tabular-nums">{totals.totalQty === null ? "Mixed units" : quantity(totals.totalQty)}</strong></span>
-              <span className="basis-full text-xs text-[var(--oh-muted)]">Unit total is the sum of positive Orithos on-hand balances for these products.</span>
-              {totals.negativeStockItems > 0 && <span className="basis-full text-xs text-amber-800">{quantity(totals.negativeStockItems)} products have negative stock. The positive on-hand total excludes negative balances.</span>}
-              {totals.mixedUnits && <span className="basis-full text-xs text-[var(--oh-muted)]">Different stock units cannot be added together.</span>}
+              <details className="relative">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center text-xs font-medium text-[var(--oh-muted)] underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">How stock totals work</summary>
+                <div className="absolute bottom-full right-0 z-20 mb-2 w-72 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 text-xs leading-5 text-[var(--oh-text-secondary)] shadow-lg">
+                  <p>Positive on-hand units sum Orithos stock balances for these products.</p>
+                  {totals.negativeStockItems > 0 && <p className="mt-1 text-amber-800">{quantity(totals.negativeStockItems)} products have negative stock. Negative balances are excluded from the total.</p>}
+                  {totals.mixedUnits && <p className="mt-1">Different stock units cannot be added together.</p>}
+                </div>
+              </details>
             </>}
           </footer>
       )}
 
-      {viewingProduct && <CatalogueProductDetails product={viewingProduct} categories={categoryNames} canEdit={!inventoryReport} onClose={() => setViewingProduct(null)} onEdit={() => { setEditingProduct(viewingProduct); setViewingProduct(null); setCategoriesTouched(false); setEditError(null); }} />}
+      {viewingProduct && <CatalogueProductDetails product={viewingProduct} categories={categoryNames} canEdit={!inventoryReport} costDetails={<ShopfrontCostDetails product={viewingProduct} showOdooCost={!inventoryReport} />} inventoryDetails={<ShopfrontInventoryDetails product={viewingProduct} />} onClose={() => setViewingProduct(null)} onEdit={() => { setEditingProduct(viewingProduct); setViewingProduct(null); setCategoriesTouched(false); setEditError(null); }} />}
 
       {editingProduct && createPortal(<div className="fixed inset-0 z-[90] grid place-items-center overflow-y-auto bg-slate-950/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !savingProduct && !deletingProduct) setEditingProduct(null); }}>
         <section role="dialog" aria-modal="true" aria-labelledby="product-edit-title" className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-xl overflow-y-auto rounded-xl border border-[var(--oh-border)] bg-white p-4 shadow-2xl sm:p-5 md:p-6">

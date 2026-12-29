@@ -250,7 +250,7 @@ export function RecommendWorkspacePage() {
       <div className="mx-auto w-full max-w-[1440px] p-4 pb-24 md:p-6 md:pb-24">
         <RecommendPageHeader
           title="Recommend"
-          subtitle="Find what the customer wants from this store's stock on hand. Out-of-stock options are marked, not sold."
+          subtitle="Pick from this store's stock. Out-of-stock options stay visible but can't be added."
         >
           {state.kind === "wine" && kindAllowed ? (
             <nav aria-label="Wine tools" className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px] font-semibold">
