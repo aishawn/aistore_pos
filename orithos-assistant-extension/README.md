@@ -111,8 +111,8 @@ does not read the POS page.
 ## Install the pilot build (unpacked)
 
 1. Download
-   [`dist/orithos-assistant-extension-0.5.7.zip`](dist/orithos-assistant-extension-0.5.7.zip)
-   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.7.zip` after
+   [`dist/orithos-assistant-extension-0.5.8.zip`](dist/orithos-assistant-extension-0.5.8.zip)
+   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.8.zip` after
    the new artifact is uploaded),
    then unzip it. The archive contains an `extension/` folder.
 2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and
@@ -192,7 +192,7 @@ npm run test:readiness  # mocked AI-only no-source → partial → snapshot repo
 npm run test:handoff    # real orithos.com.au → external message handoff (skips offline)
 npm run test:brand-page # optional: brand /assistant on http://127.0.0.1:3211
 npm run test:brand-start # optional: brand /assistant/start on http://127.0.0.1:3211
-npm run package       # dist/orithos-assistant-extension-0.5.7.zip
+npm run package       # dist/orithos-assistant-extension-0.5.8.zip
 ```
 
 `npm run test:e2e` reads `ORITHOS_SKR_USER` / `ORITHOS_SKR_PASS` from the environment,
@@ -230,6 +230,15 @@ PRIVACY.md                 Privacy / permission statement
 ```
 
 ## Version
+
+`0.5.8` — sign in once across web and extension. When the tenant website is already signed in,
+opening the side panel adopts that sign-in through the web session's HttpOnly access cookie
+(rotating it in an open store tab when needed) and issues the extension its own independent
+access/refresh session, leaving the website session untouched. Expired extension sessions also
+re-adopt the website sign-in before falling back to the manual form. Answer-first navigation
+shows the answer before an "Open …" button and never moves the POS tab. Added tests for the
+independent token exchange, website cookie adoption, expired-cookie rotation, candidate store
+fallback and answer-first rendering. Artifact: `dist/orithos-assistant-extension-0.5.8.zip`.
 
 `0.5.7` — first-snapshot timing and readability. The AI-only readiness card now shows the
 same measured 7–11 minute window as Orithos web, minutes remaining, elapsed time and the

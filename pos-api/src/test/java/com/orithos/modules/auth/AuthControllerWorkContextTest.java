@@ -27,6 +27,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -110,5 +112,25 @@ class AuthControllerWorkContextTest {
         assertEquals(87L, JwtService.claimAsLong(jwt.parse(response.accessToken()), "outletId"));
         verify(outletAccess).requireOutletAccess(87L, user, 55L);
         verify(outletAccess).requireRegisterForOutlet(249L, 87L, 55L);
+    }
+
+    @Test
+    void adoptExtensionTokenIssuesAnIndependentSessionForTheCurrentOutlet() {
+        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
+                new AuthUser(7L, "admin", true, 87L, 55L, "web-session"), null));
+
+        TokenResponse response = controller.adoptExtensionToken().data();
+
+        assertEquals(87L, response.user().outletId());
+        assertEquals(87L, JwtService.claimAsLong(jwt.parse(response.accessToken()), "outletId"));
+        assertEquals(87L, JwtService.claimAsLong(jwt.parse(response.refreshToken()), "outletId"));
+        assertNotEquals("web-session", jwt.parse(response.accessToken()).get("sid", String.class));
+        verify(outletAccess).requireOutletAccess(87L, user, 55L);
+        verify(tokens).saveRefresh(eq(7L), anyString(), anyString(), any());
+    }
+
+    @Test
+    void adoptExtensionTokenRequiresAnAuthenticatedCaller() {
+        assertThrows(com.orithos.common.BusinessException.class, () -> controller.adoptExtensionToken());
     }
 }

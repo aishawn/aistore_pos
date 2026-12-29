@@ -6,12 +6,58 @@ import { badgeForReadiness, milestoneStateKey, ninetyDayHistoryReady } from "./l
 import { advanceReminder, reminderKey } from "./lib/reminders.js";
 import { resolveLanguage, translate } from "./lib/i18n.js";
 import { createSessionRefresher } from "./lib/session-sync.js";
+import { resolveStoreAction } from "./lib/actions.js";
+import { adoptFromWebsite, storeFromWebUrl } from "./lib/web-session.js";
 
 const CONTENT_SCRIPT_FILE = "content/content.js";
 const READINESS_ALARM = "orithos-readiness-watch";
 const VOICE_PERMISSION_PAGE = "voice-permission.html";
 const MICROPHONE_SETTINGS_URL = "chrome://settings/content/microphone";
 const sessionRefresher = createSessionRefresher();
+
+async function ensureStoreOriginPermission(origin) {
+  const pattern = `${origin}/*`;
+  try {
+    if (await chrome.permissions.contains({ origins: [pattern] })) return true;
+    return await chrome.permissions.request({ origins: [pattern] });
+  } catch {
+    return false;
+  }
+}
+
+async function openStorePageInBackground(session, route, label, windowId) {
+  const action = resolveStoreAction(session, route, label);
+  if (!action) return { ok: false, error: "invalid_route" };
+  const origin = new URL(action.url).origin;
+  if (!(await ensureStoreOriginPermission(origin))) {
+    return { ok: false, error: "permission_denied" };
+  }
+  let tabs = await chrome.tabs.query({ url: `${origin}/*` });
+  if (typeof windowId === "number") {
+    const sameWindow = tabs.filter((tab) => tab.windowId === windowId);
+    if (sameWindow.length) tabs = sameWindow;
+  }
+  const target = tabs.find((tab) => tab.url === action.url) || tabs[0];
+  let tabId;
+  if (target && typeof target.id === "number") {
+    const updated = await chrome.tabs.update(target.id, { url: action.url, active: true });
+    tabId = updated.id;
+  } else {
+    const created = await chrome.tabs.create({ url: action.url, active: true });
+    tabId = created.id;
+  }
+  if (typeof tabId === "number") {
+    try {
+      const tab = await chrome.tabs.get(tabId);
+      if (typeof tab.windowId === "number") {
+        await chrome.windows.update(tab.windowId, { focused: true });
+      }
+    } catch {
+      // Best-effort focus.
+    }
+  }
+  return { ok: true, url: action.url };
+}
 
 async function setActionBadge(text) {
   try {
@@ -39,6 +85,34 @@ async function ensureReadinessWatcher() {
     // Notifications are an enhancement and must never block the assistant UI.
   }
 }
+
+/**
+ * When there is no extension session, adopt the signed-in tenant website into
+ * one so a panel opened on (or after) registration immediately shows chat
+ * instead of the sign-in view. A valid existing session is never replaced.
+ */
+async function pullWebSessionInBackground() {
+  try {
+    const existing = await getSession();
+    if (existing) return null;
+    const prefs = await loadPrefs().catch(() => ({}));
+    const adopted = await adoptFromWebsite({ lastStore: prefs?.lastStore }).catch(() => null);
+    if (!adopted) return null;
+    const stored = await getSession().catch(() => null);
+    if (stored) return stored;
+    await saveSession(adopted);
+    await ensureReadinessWatcher();
+    return adopted;
+  } catch {
+    return null;
+  }
+}
+
+chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+  if (changeInfo.status !== "complete") return;
+  if (!storeFromWebUrl(tab?.url || tab?.pendingUrl)) return;
+  void pullWebSessionInBackground();
+});
 
 async function checkReadinessMilestones() {
   try {
@@ -262,6 +336,7 @@ chrome.runtime.onInstalled.addListener(() => {
     } catch {
       // A broken optional script registration must never prevent the side panel opening.
     }
+    void pullWebSessionInBackground();
   })();
 });
 
@@ -269,6 +344,7 @@ chrome.runtime.onStartup.addListener(() => {
   void enableAutoOpenOnAction();
   void syncSiteScripts().catch(() => {});
   void ensureReadinessWatcher();
+  void pullWebSessionInBackground();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {
@@ -289,6 +365,30 @@ chrome.permissions.onRemoved.addListener(() => {
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || !message || typeof message !== "object") return false;
+
+  if (message.type === "ORITHOS_OPEN_STORE") {
+    void (async () => {
+      const session = message.session && typeof message.session === "object"
+        ? message.session
+        : await getSession();
+      if (!session?.store) {
+        sendResponse({ ok: false, error: "no_session" });
+        return;
+      }
+      try {
+        const result = await openStorePageInBackground(
+          session,
+          typeof message.route === "string" ? message.route : "",
+          typeof message.label === "string" ? message.label : "",
+          typeof message.windowId === "number" ? message.windowId : undefined,
+        );
+        sendResponse(result);
+      } catch {
+        sendResponse({ ok: false, error: "open_failed" });
+      }
+    })();
+    return true;
+  }
 
   if (message.type === "ORITHOS_OPEN_PANEL") {
     const tabId = sender.tab?.id;

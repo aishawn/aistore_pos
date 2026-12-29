@@ -267,6 +267,34 @@ export function sessionFromHandoff(payload) {
   return session;
 }
 
+/**
+ * Exchanges the website's current bearer session for an independent
+ * extension session. Used when the web app is signed in (for example after
+ * registration) but the side panel has no stored session or its own expired.
+ * The extension never stores the website's cookie tokens: the response
+ * carries a new token pair issued by the backend.
+ */
+export async function adoptWebSession({ store, accessToken }, {
+  fetchImpl = fetch,
+  signal,
+  timeoutMs = LOGIN_TIMEOUT_MS,
+} = {}) {
+  const slug = normalizeStoreAddress(store);
+  const token = String(accessToken || "");
+  if (!token) {
+    throw apiError("No Orithos web sign-in was found", { kind: "auth", authReason: "expired" });
+  }
+  const payload = await requestEnvelope(`${storeOrigin(slug)}/api/auth/token/adopt`, {
+    method: "POST",
+    accessToken: token,
+    signal,
+    timeoutMs,
+    fetchImpl,
+    authContext: "session",
+  });
+  return buildSession(slug, payload);
+}
+
 export async function login({ store, username, password }, {
   fetchImpl = fetch,
   signal,

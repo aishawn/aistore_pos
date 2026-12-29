@@ -31,6 +31,7 @@ public class ConnectorSchemaMigrator implements CommandLineRunner {
             populator.addScript(new ClassPathResource("db/migration_connector_sources.sql"));
             populator.addScript(new ClassPathResource("db/migration_connector_import.sql"));
             populator.addScript(new ClassPathResource("db/migration_shopfront_ai_connection.sql"));
+            populator.addScript(new ClassPathResource("db/backfill_connector_inventory_normalization.sql"));
             DatabasePopulatorUtils.execute(populator, target);
         }
     }

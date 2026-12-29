@@ -10,6 +10,7 @@ import {
   transcribeAudio,
 } from "./lib/api.js";
 import { createSessionRefresher, reconcileSessionChange } from "./lib/session-sync.js";
+import { adoptFromWebsite } from "./lib/web-session.js";
 import {
   StoreAddressError,
   normalizeStoreAddress,
@@ -56,6 +57,7 @@ import {
 } from "./lib/format.js";
 import { renderMarkdown } from "./lib/markdown.js";
 import { buildAnswerBrief } from "./lib/answer-brief.js";
+import { normalizeAssistantAnswerText } from "./lib/answer-display.js";
 import {
   VOICE_VAD_SILENCE_MS,
   canUseMediaRecorder,
@@ -1092,6 +1094,23 @@ async function endSessionNow({ reason = "expired" } = {}) {
   state.siteBusy = false;
   state.requestStartedAt = 0;
   const previousStore = state.session?.store || state.prefs.lastStore || "";
+  const previousUserId = state.session?.user?.id ?? null;
+  // The website may still be signed in (for example right after registration
+  // or while the extension's own refresh token has expired). Reuse that
+  // sign-in before falling back to the manual sign-in form.
+  if (reason === "expired") {
+    const adopted = await adoptFromWebsite({
+      preferredStore: previousStore || undefined,
+      lastStore: state.prefs.lastStore,
+    }).catch(() => null);
+    if (adopted) {
+      if (previousUserId != null && adopted.user?.id != null && adopted.user.id !== previousUserId) {
+        await clearChat(adopted.store).catch(() => {});
+      }
+      await enterChatWithSession(adopted, { alreadySaved: false });
+      return;
+    }
+  }
   if (state.session?.store) await clearChat(state.session.store).catch(() => {});
   await clearSession().catch(() => {});
   await clearOnboarding().catch(() => {});
@@ -1193,6 +1212,7 @@ async function refreshForRequest(signal) {
   } catch (error) {
     if (error instanceof OrithosApiError && error.kind === "auth") {
       await endSession({ reason: "expired" });
+      if (state.session) return state.session;
       throw new SessionEndedError();
     }
     throw error;
@@ -2154,7 +2174,7 @@ function renderAssistantMessage(message) {
       body.append(partEl);
     });
   } else {
-    const answerText = message.text || response?.answer || "";
+    const answerText = normalizeAssistantAnswerText(response, message.text || response?.answer || "", state.lang);
     let displayedText = answerText;
     if (response?.ui?.route && response.ui.view && /^(opened\b|已打开)/i.test(answerText.trim())) {
       displayedText = t("readyToOpenView", { view: columnLabel(response.ui.view) });
@@ -3058,10 +3078,13 @@ async function returnToPos() {
  * without finding it in the tab strip.
  */
 async function openStorePage(route, label = "") {
-  if (!state.session) return false;
+  if (!state.session) {
+    showToast(t("errorSessionExpired"));
+    return false;
+  }
   const action = resolveStoreAction(state.session, route, label);
   if (!action) {
-    showToast(t("errorGeneric"));
+    showToast(t("openStoreInvalidRoute"));
     return false;
   }
   const origin = new URL(action.url).origin;
@@ -3075,22 +3098,42 @@ async function openStorePage(route, label = "") {
     renderReturnBanner();
   }
 
+  const pattern = `${origin}/*`;
   try {
-    let tabs = await chrome.tabs.query({ url: `${origin}/*` });
-    if (current && typeof current.windowId === "number") {
-      const sameWindow = tabs.filter((tab) => tab.windowId === current.windowId);
-      if (sameWindow.length) tabs = sameWindow;
+    if (!(await chrome.permissions.contains({ origins: [pattern] }))) {
+      const granted = await chrome.permissions.request({ origins: [pattern] });
+      if (!granted) {
+        showToast(t("permissionDeniedToast"));
+        return false;
+      }
     }
-    const target = tabs.find((tab) => tab.url === action.url) || tabs[0];
-    if (target && typeof target.id === "number") {
-      await chrome.tabs.update(target.id, { url: action.url, active: true });
-    } else {
-      await chrome.tabs.create({ url: action.url });
+  } catch {
+    showToast(t("permissionDeniedToast"));
+    return false;
+  }
+
+  try {
+    const result = await chrome.runtime.sendMessage({
+      type: "ORITHOS_OPEN_STORE",
+      route,
+      label,
+      session: state.session,
+      windowId: typeof current?.windowId === "number" ? current.windowId : undefined,
+    });
+    if (!result?.ok) {
+      if (result?.error === "permission_denied") {
+        showToast(t("permissionDeniedToast"));
+      } else if (result?.error === "no_session") {
+        showToast(t("errorSessionExpired"));
+      } else {
+        showToast(t("openStoreFailed"));
+      }
+      return false;
     }
     closeDialog();
     return true;
   } catch {
-    showToast(t("errorGeneric"));
+    showToast(t("openStoreFailed"));
     return false;
   }
 }
@@ -3389,6 +3432,13 @@ async function init() {
   }
 
   state.session = null;
+  {
+    const adopted = await adoptFromWebsite({ lastStore: state.prefs.lastStore }).catch(() => null);
+    if (adopted) {
+      await enterChatWithSession(adopted, { alreadySaved: false });
+      return;
+    }
+  }
   resetSigninStartUi();
   els.storeInput.value = state.prefs.lastStore || "";
   showView("signin");

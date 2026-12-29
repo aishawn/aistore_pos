@@ -18,6 +18,7 @@ import {
   salesHistoryReadyToken,
   subscribeSalesHistoryReadyAck,
 } from "@/lib/shopfront-ready-signal";
+import { consumeSnapshotReadyNotice } from "@/lib/shopfront-snapshot-handoff";
 import { useShopfrontSyncStatus } from "@/lib/use-shopfront-sync-status";
 
 const ADVICE_LINKS = [
@@ -65,6 +66,7 @@ export function AiOnlyHome() {
   const [trial, setTrial] = useState<TrialState | null>(null);
   const [guidance, setGuidance] = useState<MigrationGuidance | null>(null);
   const [nativePreview, setNativePreview] = useState(false);
+  const [snapshotNoticeOpen, setSnapshotNoticeOpen] = useState(false);
   const canManageStore = Boolean(user?.isAdmin || hasPermission("settings.store"));
   const trialActive = trial?.status === "TRIAL";
   const previewActive = trial?.previewActive === true;
@@ -77,6 +79,20 @@ export function AiOnlyHome() {
     () => true,
   );
   const showSalesReadyDot = Boolean(salesReadyToken) && !salesReadyAcknowledged;
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      if (consumeSnapshotReadyNotice()) setSnapshotNoticeOpen(true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!snapshotNoticeOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSnapshotNoticeOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [snapshotNoticeOpen]);
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
@@ -111,6 +127,44 @@ export function AiOnlyHome() {
   }, [canManageStore, nativePreview, trial?.status]);
   return (
     <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--brand-canvas)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
+      {snapshotNoticeOpen ? (
+        <div
+          className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="snapshot-ready-title"
+          aria-describedby="snapshot-ready-body"
+        >
+          <div className="w-full max-w-md rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 text-[var(--oh-text)] shadow-xl">
+            <p className="text-[11px] font-semibold uppercase tracking-[.14em] text-[var(--oh-primary)]">
+              Snapshot ready
+            </p>
+            <h2 id="snapshot-ready-title" className="mt-1.5 text-lg font-semibold">
+              Your store snapshot is in.
+            </h2>
+            <div id="snapshot-ready-body" className="mt-2 space-y-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
+              <p>
+                Your first snapshot report is ready. Open the Orithos Assistant extension in the right-hand
+                browser sidebar to view it.
+              </p>
+              <p>
+                The 90-day sales history and earlier sales keep syncing in the background. Full questions and
+                detailed reports unlock automatically when the 90-day history is ready.
+              </p>
+            </div>
+            <div className="mt-4 flex justify-end">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setSnapshotNoticeOpen(false)}
+                className="inline-flex min-h-11 items-center justify-center rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              >
+                Got it
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
       <div className="mx-auto w-full max-w-6xl">
         <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-3xl">

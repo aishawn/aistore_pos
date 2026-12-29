@@ -1,11 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertTriangle, CheckCircle2, Clock3, KeyRound, LoaderCircle, RefreshCw, Store } from "lucide-react";
 import { api, apiFailureMessage } from "@/lib/api";
 import { InfoDisclosure } from "@/components/InfoDisclosure";
 import { ShopfrontStageList } from "@/components/ShopfrontStageList";
 import type { ShopfrontSyncStatus } from "@/lib/shopfront-sync-status";
+import {
+  markSnapshotReadyNotice,
+  shouldHandoffSnapshotReady,
+  snapshotReady,
+} from "@/lib/shopfront-snapshot-handoff";
 
 type ConnectionView = {
   connected: boolean;
@@ -48,6 +55,7 @@ const SECONDARY = "inline-flex min-h-10 items-center justify-center gap-2 rounde
  * crawler and never stored by the POS connector credential store.
  */
 export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => void }) {
+  const router = useRouter();
   const [view, setView] = useState<ConnectionView | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -57,9 +65,22 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [vendor, setVendor] = useState("");
+  const previousSnapshotReady = useRef<boolean | null>(null);
+  const handoffStarted = useRef(false);
   const load = useCallback(async (silent = false) => {
     try {
       const next = await api.get<ConnectionView>("/api/integrations/shopfront-ai");
+      const nextSnapshotReady = snapshotReady(next.sync);
+      if (!handoffStarted.current) {
+        if (shouldHandoffSnapshotReady(previousSnapshotReady.current, nextSnapshotReady)) {
+          handoffStarted.current = true;
+          markSnapshotReadyNotice();
+          setView(next);
+          router.replace("/ai");
+          return;
+        }
+        previousSnapshotReady.current = nextSnapshotReady;
+      }
       setView(next);
       if (next.shopfrontVendor) setVendor(next.shopfrontVendor);
       if (!silent) setLoadError(null);
@@ -69,7 +90,7 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
           "Your session expired. Sign in again."));
       }
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
@@ -197,6 +218,18 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
               <dd className="mt-1 text-sm font-semibold">Every {view.intervalMinutes ?? 60} minutes</dd>
             </div>
           </dl>
+          {snapshotReady(view.sync) ? (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-emerald-900">Snapshot ready</p>
+                <p className="mt-0.5 text-sm leading-5 text-emerald-800">
+                  Your first snapshot report is ready on AI Today. The 90-day sales history and earlier
+                  sales keep syncing in the background.
+                </p>
+              </div>
+              <Link href="/ai" className={PRIMARY}>Open AI Today</Link>
+            </div>
+          ) : null}
           {view.sync?.stages?.length ? (
             <div className="mt-4 rounded-xl border border-[var(--oh-primary)]/25 bg-[var(--oh-primary)]/5 p-4 sm:p-5" aria-label="Store data sync">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -287,8 +320,8 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
       <InfoDisclosure summary="What gets imported, and when?" className="mt-4 bg-[var(--oh-surface)]">
         <ul className="list-disc space-y-1.5 pl-4 text-[13px] leading-5">
           <li>First snapshot: the full product catalogue, current stock and the last completed business day of sales.</li>
-          <li>The snapshot report is ready first. AI answers and detailed reports unlock when 90-day sales history is ready.</li>
-          <li>Earlier sales are added in the background.</li>
+          <li>When the snapshot is ready, Orithos opens AI Today and you can view the first report in the Orithos Assistant sidebar.</li>
+          <li>The 90-day sales history and earlier sales keep syncing in the background. AI answers and detailed reports unlock when 90-day sales history is ready.</li>
         </ul>
       </InfoDisclosure>
     </section>

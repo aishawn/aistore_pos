@@ -755,6 +755,8 @@ public class ConnectorService {
         int unmatched = 0;
         int skipped = 0;
         Map<Long, List<InventoryRow>> byProduct = new LinkedHashMap<>();
+        List<Object[]> inventoryRows = new ArrayList<>();
+        List<Object[]> normalizationRows = new ArrayList<>();
         for (InventoryRow row : rows) {
             if (row.productId() == null || row.productOutletId() == null
                     || row.productOutletId() != source.outletId || row.productDeleted()) {
@@ -774,13 +776,45 @@ public class ConnectorService {
             }
             for (InventoryRow row : entry.getValue()) {
                 matched++;
-                jdbc.update("""
-                        INSERT INTO product_inventory (product_id, outlet_id, quantity)
-                        VALUES (?, ?, ?)
-                        ON CONFLICT (product_id, outlet_id) DO UPDATE SET quantity = EXCLUDED.quantity
-                        """, entry.getKey(), source.outletId, row.quantity());
+                // Match the Shopfront SCA/SKR import contract: a negative source balance is a
+                // data-entry error meaning zero. Keep the raw value for audit, and only ever
+                // store a non-negative quantity that the storefront and AI can use.
+                BigDecimal sourceQuantity = row.quantity() == null ? BigDecimal.ZERO : row.quantity();
+                boolean negative = sourceQuantity.signum() < 0;
+                inventoryRows.add(new Object[]{
+                        entry.getKey(), source.outletId,
+                        negative ? BigDecimal.ZERO : sourceQuantity,
+                        negative ? sourceQuantity : null,
+                        negative ? ts(now) : null});
+                if (negative) {
+                    normalizationRows.add(new Object[]{
+                            source.vendorId, source.outletId, entry.getKey(), sourceQuantity});
+                }
                 applied++;
             }
+        }
+        if (!inventoryRows.isEmpty()) {
+            jdbc.batchUpdate("""
+                    INSERT INTO product_inventory
+                        (product_id, outlet_id, quantity, source_quantity, normalized_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT (product_id, outlet_id) DO UPDATE SET
+                        quantity = EXCLUDED.quantity,
+                        source_quantity = EXCLUDED.source_quantity,
+                        normalized_at = EXCLUDED.normalized_at
+                    """, inventoryRows);
+        }
+        if (!normalizationRows.isEmpty()) {
+            jdbc.batchUpdate("""
+                    INSERT INTO inventory_normalization_audit
+                        (vendor_id, outlet_id, product_id, source_quantity, normalized_quantity,
+                         first_seen_at, last_seen_at)
+                    VALUES (?, ?, ?, ?, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    ON CONFLICT (outlet_id, product_id) DO UPDATE SET
+                        source_quantity = EXCLUDED.source_quantity,
+                        last_seen_at = EXCLUDED.last_seen_at,
+                        sync_count = inventory_normalization_audit.sync_count + 1
+                    """, normalizationRows);
         }
         Long importId = jdbc.queryForObject("""
                 INSERT INTO connector_import_run (source_id, vendor_id, outlet_id, dataset,

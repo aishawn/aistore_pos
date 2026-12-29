@@ -170,6 +170,32 @@ public class AuthController {
         return refresh(body);
     }
 
+    /**
+     * Issues an independent API session for the browser extension from a store-user
+     * access token. The browser keeps its own refresh session: rotating or ending the
+     * extension session must not sign the website out.
+     */
+    @Operation(
+            summary = "Adopt an existing Orithos sign-in for the browser extension",
+            description = "Uses the current store-user Bearer access token and returns a fresh, "
+                    + "independent accessToken and refreshToken pair for the same store and outlet. "
+                    + "The browser's own refresh session is left untouched.")
+    @PostMapping("/token/adopt")
+    public ApiResult<TokenResponse> adoptExtensionToken() {
+        Long userId = CurrentUser.id();
+        if (userId == null) {
+            throw new BusinessException(40100, "Unauthorized");
+        }
+        User u = userService.require(userId);
+        Long vendorId = outletAccess.requireVendor();
+        Long outletId = CurrentUser.outletId() != null ? CurrentUser.outletId() : u.getOutletId();
+        if (outletId == null) {
+            throw new BusinessException(40104, "User is not bound to an outlet");
+        }
+        outletAccess.requireOutletAccess(outletId, u, vendorId);
+        return ApiResult.ok(issueTokens(u, outletId, null));
+    }
+
     @GetMapping("/staff")
     public ApiResult<LoginStaffResponse> loginStaff() {
         TenantHolder.ResolvedTenant tenant = TenantHolder.get();
