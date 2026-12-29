@@ -180,6 +180,7 @@ final class ApiDocumentation {
                 "SommelierController", "WineCatalogueController", "WineKnowledgeController");
         assign(map, "Integrations & sync",
                 "ShopfrontIntegrationController", "ShopfrontAiConnectionController",
+                "ShopfrontCatalogFilterOptionsController",
                 "SettingsImportController", "ConnectorController",
                 "ConnectorRunnerController", "SyncHealthController", "IntegrationController",
                 "HostConnectionController", "HostSyncController", "VendorConnectionController",
