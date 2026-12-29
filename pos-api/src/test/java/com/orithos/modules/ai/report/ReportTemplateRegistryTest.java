@@ -180,6 +180,8 @@ class ReportTemplateRegistryTest {
 
         assertNull(bound.error());
         assertTrue(bound.sql().contains("regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE ?"));
+        // Stock lookup must use the same active-catalogue scope as the inventory page.
+        assertTrue(bound.sql().contains("AND p.status = 'ACTIVE'"));
         assertTrue(bound.sql().contains("i.updated_at"));
         assertTrue(bound.sql().contains("COUNT(*) OVER () = COUNT(i.updated_at) OVER ()"));
         assertTrue(bound.sql().contains("MIN(i.updated_at) OVER ()"));
