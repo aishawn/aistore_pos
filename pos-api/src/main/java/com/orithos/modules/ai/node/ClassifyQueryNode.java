@@ -1608,10 +1608,20 @@ public class ClassifyQueryNode implements NodeAction {
             String lastIntent, Map<String, String> lastSlots) {
         boolean chinese = isChinese(question);
         TenantContext tenant = AssistantTenantContext.get();
-        NativeAiReportQueryService.CustomerLinkageResult stats = reportQueryService == null
-                ? null : reportQueryService.customerLinkageStats(tenant);
+        // Quote the same coverage as the customer directory (native sale ledger,
+        // status COMPLETED only). The wider AI report view also contains
+        // INCOMPLETE/REFUNDED rows, so using it here mislabelled them as
+        // "completed sales" and produced different counts for the same store.
+        com.orithos.modules.ai.customer.CustomerDirectoryReader.SalesLinkage stats = null;
+        if (customerDirectoryService != null && tenant != null) {
+            try {
+                stats = customerDirectoryService.coverage(tenant.vendorId(), tenant.requireOutletId());
+            } catch (RuntimeException e) {
+                log.debug("Customer linkage coverage unavailable: {}", e.toString());
+            }
+        }
         String coverage;
-        if (stats == null || stats.error() != null) {
+        if (stats == null) {
             coverage = chinese
                     ? "当前无法确认销售记录与客户账户的关联覆盖情况。"
                     : "I cannot verify how many completed sales are linked to customer accounts right now.";

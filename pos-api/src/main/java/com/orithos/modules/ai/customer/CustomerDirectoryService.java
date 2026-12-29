@@ -65,6 +65,16 @@ public class CustomerDirectoryService {
         this.activityService = activityService;
     }
 
+    /**
+     * Storewide completed-sale linkage counts from the same native sale ledger
+     * as the customer directory coverage line. Other answer paths that quote
+     * "linked customers" coverage must use this instead of a wider report view
+     * that also contains incomplete or refunded sales.
+     */
+    public SalesLinkage coverage(long vendorId, long outletId) {
+        return reader.linkage(vendorId, outletId);
+    }
+
     public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
         if (question == null || question.isBlank()) return Optional.empty();
         if (WorkflowRouteRouter.hasWriteIntent(question)) return Optional.empty();
