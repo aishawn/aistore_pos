@@ -378,6 +378,11 @@ public class AiManagerDailyBriefService {
                 JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
                 JOIN sold ON sold.product_id = p.id
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   AND COALESCE(p.cost, 0) > 0 AND pc.landed_cost > p.cost * 1.02
                 ORDER BY (pc.landed_cost / p.cost) DESC, sold.units DESC
                 LIMIT 3
@@ -420,6 +425,11 @@ public class AiManagerDailyBriefService {
                 JOIN purchase_receipt_line prl ON prl.id = prb.receipt_line_id
                 JOIN product p ON p.id = prl.product_id AND p.outlet_id = ?
                 WHERE prb.inventory_quantity > 0 AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   AND prb.expiry_date BETWEEN (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - 1
                                          AND (CURRENT_TIMESTAMP AT TIME ZONE ?)::date + 7
                 ORDER BY prb.expiry_date, p.name

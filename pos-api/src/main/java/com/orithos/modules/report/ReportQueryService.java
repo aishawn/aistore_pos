@@ -455,6 +455,11 @@ public class ReportQueryService {
                 WHERE p.outlet_id = ?
                   AND p.deleted_at IS NULL
                   AND p.status = 'ACTIVE'
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, outletId, outletId);
         Map<String, Object> payload = nativeOverviewPayload(from, to, daily, products, inventory);
         payload.put("timezone", timezone);
@@ -814,6 +819,11 @@ public class ReportQueryService {
                 LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = p.outlet_id
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
                   AND COALESCE(p.track_inventory, 0) = 1
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, outletId);
         if (row == null) return new InventoryHealthResult(0, 0, 0, 0, 0, BigDecimal.ZERO, BigDecimal.ZERO, null);
         Instant latest = instantValue(row.get("data_as_of"));
@@ -880,6 +890,11 @@ public class ReportQueryService {
                     LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
                     WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
                       AND COALESCE(p.track_inventory, 0) = 1
+                      AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                          SELECT 1 FROM product catalogue_scope
+                          WHERE catalogue_scope.outlet_id = p.outlet_id
+                            AND catalogue_scope.deleted_at IS NULL
+                            AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 )
                 SELECT COUNT(*) AS active_tracked,
                        COUNT(*) FILTER (WHERE unit_cost > 0) AS with_cost,
@@ -894,6 +909,11 @@ public class ReportQueryService {
                     LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
                     WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
                       AND COALESCE(p.track_inventory, 0) = 1
+                      AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                          SELECT 1 FROM product catalogue_scope
+                          WHERE catalogue_scope.outlet_id = p.outlet_id
+                            AND catalogue_scope.deleted_at IS NULL
+                            AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 )
                 SELECT name FROM active WHERE unit_cost IS NULL OR unit_cost <= 0
                 ORDER BY name, id LIMIT 10

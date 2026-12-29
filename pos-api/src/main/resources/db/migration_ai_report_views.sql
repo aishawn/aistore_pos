@@ -43,19 +43,34 @@ LEFT JOIN LATERAL (
   FROM product_barcode pb
   WHERE pb.product_id = p.id AND pb.outlet_id = p.outlet_id
 ) barcode ON TRUE
-WHERE p.deleted_at IS NULL;
+WHERE p.deleted_at IS NULL
+  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+      SELECT 1 FROM product catalogue_scope
+      WHERE catalogue_scope.outlet_id = p.outlet_id
+        AND catalogue_scope.deleted_at IS NULL
+        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE));
 
 -- Minimal product fields for count-only questions; avoid evaluating price/barcode joins.
 CREATE OR REPLACE VIEW ai_rpt_product_count AS
 SELECT p.id, p.outlet_id, p.status, p.name
 FROM product p
-WHERE p.deleted_at IS NULL;
+WHERE p.deleted_at IS NULL
+  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+      SELECT 1 FROM product catalogue_scope
+      WHERE catalogue_scope.outlet_id = p.outlet_id
+        AND catalogue_scope.deleted_at IS NULL
+        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE));
 
 -- Product identity fields without price/barcode lateral joins.
 CREATE OR REPLACE VIEW ai_rpt_product_core AS
 SELECT p.id, p.outlet_id, p.name, p.status
 FROM product p
-WHERE p.deleted_at IS NULL;
+WHERE p.deleted_at IS NULL
+  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+      SELECT 1 FROM product catalogue_scope
+      WHERE catalogue_scope.outlet_id = p.outlet_id
+        AND catalogue_scope.deleted_at IS NULL
+        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE));
 
 -- Lightweight exact/contains barcode lookup for bounded product search.
 CREATE OR REPLACE VIEW ai_rpt_product_barcode AS
@@ -87,7 +102,12 @@ SELECT
     CASE WHEN p.cost_percentage <> 0 THEN NULL ELSE p.case_cost END AS case_cost,
     p.case_quantity
 FROM product p
-LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id;
+LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
+WHERE p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+    SELECT 1 FROM product catalogue_scope
+    WHERE catalogue_scope.outlet_id = p.outlet_id
+      AND catalogue_scope.deleted_at IS NULL
+      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE);
 
 -- One row per completed sale (average ticket / customer-sale).
 CREATE OR REPLACE VIEW ai_rpt_customer_sale AS

@@ -48,6 +48,11 @@ public class ShopfrontProductOfferService {
                     JOIN shopfront_store_mapping sm ON sm.store_key = m.store_key AND sm.enabled
                         AND sm.outlet_id = p.outlet_id::text
                     WHERE p.outlet_id = :outlet AND p.id IN (:products) AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
+                      AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                          SELECT 1 FROM product catalogue_scope
+                          WHERE catalogue_scope.outlet_id = p.outlet_id
+                            AND catalogue_scope.deleted_at IS NULL
+                            AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 )
                 SELECT s.snapshot_at, s.promotions::text AS promotions,
                        (SELECT jsonb_agg(to_jsonb(m)) FROM mappings m)::text AS mappings

@@ -93,6 +93,11 @@ public class PriceSuggestionService {
             ) inv ON inv.product_id = p.id AND inv.outlet_id = p.outlet_id
             LEFT JOIN sold ON sold.product_id = p.id
             WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             """;
 
     private static final String SUGGESTION_TAIL = """
@@ -103,6 +108,11 @@ public class PriceSuggestionService {
     private static final String COUNT_SQL = """
             SELECT COUNT(*) FROM product p
             WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             """;
 
     private final JdbcTemplate jdbc;

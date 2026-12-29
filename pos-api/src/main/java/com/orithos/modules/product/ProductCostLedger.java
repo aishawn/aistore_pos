@@ -164,6 +164,11 @@ public class ProductCostLedger {
                 JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = ?
                 LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
                 WHERE p.id = ? AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, (rs, rowNum) -> new Object[]{
                         rs.getLong("outlet_id"), rs.getBigDecimal("catalogue_cost"), rs.getBigDecimal("case_cost"),
                         rs.getBigDecimal("landed_cost"), rs.getString("cost_source"), rs.getString("cost_basis"),

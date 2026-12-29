@@ -120,6 +120,11 @@ public class ForecastRiskService {
                 LEFT JOIN supplier chosen ON chosen.id = COALESCE(core.id, links.only_id)
                     AND chosen.outlet_id = p.outlet_id AND chosen.deleted_at IS NULL
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, (org.springframework.jdbc.core.RowCallbackHandler) rs -> result.put(rs.getLong("product_id"), new Inventory(
                         asDouble(rs.getObject("on_hand")), asDouble(rs.getObject("available_stock")),
                         asDouble(rs.getObject("cost")),

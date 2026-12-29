@@ -40,22 +40,45 @@ public class SyncHealthService {
         long outletId = tenant.requireOutletId();
         ZoneId zone = timezones.zoneForVendor(tenant.vendorId());
 
-        long products = count("SELECT COUNT(*) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
+        long products = count("""
+                SELECT COUNT(*) FROM product p
+                WHERE p.outlet_id=? AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
+                """, outletId);
         Instant productsSyncedAt = instant("SELECT MAX(updated_at) FROM product WHERE outlet_id=? AND deleted_at IS NULL", outletId);
         long mapped = count("""
                 SELECT COUNT(DISTINCT m.pos_product_id) FROM shopfront_product_mapping m
                 JOIN product p ON p.id = m.pos_product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
                 WHERE m.status='MAPPED'
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, outletId);
         long inventoryRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=?", outletId);
         long inventoryEligible = count("""
-                SELECT COUNT(*) FROM product
-                WHERE outlet_id=? AND deleted_at IS NULL AND status='ACTIVE' AND COALESCE(track_inventory,0)=1
+                SELECT COUNT(*) FROM product p
+                WHERE p.outlet_id=? AND p.deleted_at IS NULL AND p.status='ACTIVE' AND COALESCE(p.track_inventory,0)=1
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, outletId);
         long inventoryCovered = count("""
                 SELECT COUNT(*) FROM product p
                 JOIN product_inventory pi ON pi.product_id=p.id AND pi.outlet_id=p.outlet_id
                 WHERE p.outlet_id=? AND p.deleted_at IS NULL AND p.status='ACTIVE' AND COALESCE(p.track_inventory,0)=1
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, outletId);
         long negativeRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND quantity<0", outletId);
         long normalisedRows = count("SELECT COUNT(*) FROM product_inventory WHERE outlet_id=? AND source_quantity<0", outletId);
@@ -68,6 +91,11 @@ public class SyncHealthService {
                 LEFT JOIN product_cost pc ON pc.product_id=p.id AND pc.outlet_id=p.outlet_id
                 WHERE p.outlet_id=? AND p.deleted_at IS NULL AND p.cost>0
                   AND COALESCE(pc.landed_cost,0)<=0
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, outletId);
         long sales = count("SELECT COUNT(*) FROM sale WHERE outlet_id=? AND source_system='shopfront'", outletId);
         Instant salesSyncedAt = instant("SELECT MAX(created_at) FROM sale WHERE outlet_id=? AND source_system='shopfront'", outletId);

@@ -106,13 +106,17 @@ public interface SaleMapper {
     @Update("UPDATE sale SET status='REFUNDED' WHERE id=#{id} AND status='COMPLETED' AND outlet_id=#{outletId}")
     int markRefunded(@Param("id") Long id, @Param("outletId") Long outletId);
 
-    @Select("SELECT COUNT(*) FROM product p JOIN outlet o ON o.id=p.outlet_id WHERE p.id=#{id} AND o.vendor_id=#{vendorId} AND o.deleted_at IS NULL AND p.deleted_at IS NULL")
+    @Select("SELECT COUNT(*) FROM product p JOIN outlet o ON o.id=p.outlet_id WHERE p.id=#{id} AND o.vendor_id=#{vendorId} AND o.deleted_at IS NULL AND p.deleted_at IS NULL"
+            + " AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (SELECT 1 FROM product sc WHERE sc.outlet_id=p.outlet_id AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))")
     long productExists(@Param("id") Long id, @Param("vendorId") Long vendorId);
 
     @Select("""
         SELECT id FROM product
         WHERE deleted_at IS NULL AND name = #{name}
           AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id = #{vendorId} AND deleted_at IS NULL)
+          AND (shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+              SELECT 1 FROM product sc WHERE sc.outlet_id = product.outlet_id
+                AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
         ORDER BY id
         LIMIT 1
         """)
@@ -151,11 +155,15 @@ public interface SaleMapper {
         LEFT JOIN tax_rate tr ON tr.id = p.tax_rate_id AND tr.deleted_at IS NULL
         WHERE p.id = #{id} AND p.outlet_id = #{outletId}
           AND p.outlet_id IN (SELECT id FROM outlet WHERE vendor_id = #{vendorId} AND deleted_at IS NULL)
+          AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+              SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
         """)
     java.math.BigDecimal findSellTaxPercent(@Param("id") Long id, @Param("vendorId") Long vendorId,
                                             @Param("outletId") Long outletId);
 
-    @Select("SELECT tax_rate_id FROM product WHERE id = #{id} AND outlet_id = #{outletId} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id = #{vendorId} AND deleted_at IS NULL)")
+    @Select("SELECT tax_rate_id FROM product p WHERE p.id = #{id} AND p.outlet_id = #{outletId} AND p.outlet_id IN (SELECT id FROM outlet WHERE vendor_id = #{vendorId} AND deleted_at IS NULL)"
+            + " AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (SELECT 1 FROM product sc WHERE sc.outlet_id=p.outlet_id AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))")
     Long findTaxRateId(@Param("id") Long id, @Param("vendorId") Long vendorId, @Param("outletId") Long outletId);
 
     @Select("SELECT COUNT(*) FROM customer c JOIN outlet o ON o.id=c.outlet_id WHERE c.id=#{id} AND o.vendor_id=#{vendorId} AND o.id=#{outletId} AND o.deleted_at IS NULL")

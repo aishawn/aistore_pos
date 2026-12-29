@@ -445,8 +445,11 @@ public class ConnectorService {
         if (barcode != null && !barcode.isBlank()) {
             List<Map<String, Object>> rows = jdbc.query("""
                     SELECT p.id, p.name FROM product_barcode b
-                      JOIN product p ON p.id = b.product_id AND p.outlet_id = b.outlet_id
+                     JOIN product p ON p.id = b.product_id AND p.outlet_id = b.outlet_id
                      WHERE b.outlet_id = ? AND b.code = ? AND p.deleted_at IS NULL
+                       AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                           SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                             AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                      ORDER BY p.id
                     """, (rs, rowNum) -> suggestion(rs.getLong("id"), rs.getString("name")),
                     outletId, barcode);
@@ -460,6 +463,9 @@ public class ConnectorService {
                     SELECT id, name FROM product
                      WHERE outlet_id = ? AND deleted_at IS NULL
                        AND lower(trim(name)) = lower(trim(?))
+                       AND (shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                           SELECT 1 FROM product sc WHERE sc.outlet_id = product.outlet_id
+                             AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                      ORDER BY id LIMIT 5
                     """, (rs, rowNum) -> suggestion(rs.getLong("id"), rs.getString("name")),
                     outletId, name);
@@ -488,6 +494,9 @@ public class ConnectorService {
                 SELECT p.id, p.name FROM product p
                   JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = ?
                  WHERE p.id = ? AND p.outlet_id = ? AND p.deleted_at IS NULL
+                   AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                       SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                         AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                 """, (rs, rowNum) -> suggestion(rs.getLong("id"), rs.getString("name")),
                 vendorId, productId, source.outletId);
         if (targets.isEmpty()) {

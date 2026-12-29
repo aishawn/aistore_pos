@@ -195,7 +195,8 @@ public interface InvoiceScanSessionMapper {
     boolean outletBelongsToVendor(@Param("id") long id, @Param("vendorId") long vendorId);
 
     @Select("SELECT EXISTS (SELECT 1 FROM product p JOIN outlet o ON o.id=p.outlet_id "
-            + "WHERE p.id=#{id} AND o.vendor_id=#{vendorId} AND o.deleted_at IS NULL AND p.deleted_at IS NULL)")
+            + "WHERE p.id=#{id} AND o.vendor_id=#{vendorId} AND o.deleted_at IS NULL AND p.deleted_at IS NULL"
+            + " AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (SELECT 1 FROM product sc WHERE sc.outlet_id=p.outlet_id AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE)))")
     boolean productBelongsToVendor(@Param("id") long id, @Param("vendorId") long vendorId);
 
     @Select("SELECT EXISTS (SELECT 1 FROM purchase_order po JOIN outlet o ON o.id=po.outlet_id "

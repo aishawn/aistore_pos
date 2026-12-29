@@ -374,6 +374,11 @@ public class StoreSalesForecastService {
                 WHERE s.outlet_id = ?
                   AND (s.status = 'COMPLETED' OR s.status = 'INCOMPLETE')
                   AND ex.product_id IS NULL
+                  AND (p.id IS NULL OR p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = s.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   AND COALESCE(s.business_date, DATE(s.local_sold_at),
                                DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) BETWEEN ? AND ?
                 GROUP BY COALESCE(c.name, 'Uncategorised')

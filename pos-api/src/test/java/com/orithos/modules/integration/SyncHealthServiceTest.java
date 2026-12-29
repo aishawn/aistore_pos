@@ -31,7 +31,9 @@ class SyncHealthServiceTest {
             if (sql.contains("FROM product_cost WHERE outlet_id=? AND landed_cost>0")) {
                 return 1176L;
             }
-            if (sql.contains("FROM product WHERE outlet_id=? AND deleted_at IS NULL")) {
+            if (sql.contains("SELECT COUNT(*) FROM product p")
+                    && !sql.contains("product_cost") && !sql.contains("product_inventory")
+                    && !sql.contains("status='ACTIVE'")) {
                 return 5313L;
             }
             return 1L;

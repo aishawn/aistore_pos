@@ -28,6 +28,11 @@ public interface SupplierProductImportMapper {
             INNER JOIN outlet po ON po.id=p.outlet_id AND po.vendor_id=#{vendorId} AND po.deleted_at IS NULL
             INNER JOIN outlet lo ON lo.id=ps.outlet_id AND lo.vendor_id=#{vendorId} AND lo.deleted_at IS NULL
             WHERE ps.code=#{code}
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             """)
     Long findProductIdByCode(@Param("code") String code, @Param("vendorId") Long vendorId);
 
@@ -36,6 +41,11 @@ public interface SupplierProductImportMapper {
             FROM product p
             JOIN outlet o ON o.id=p.outlet_id AND o.vendor_id=#{vendorId} AND o.deleted_at IS NULL
             WHERE p.deleted_at IS NULL AND (p.metcash_msc=#{code} OR p.name=#{code})
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             """)
     Long findProductIdByMasterReference(@Param("code") String code,
                                         @Param("vendorId") Long vendorId);

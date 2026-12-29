@@ -114,6 +114,11 @@ public class ReplenishmentWorkspaceService {
                 """ + ReplenishmentSalesQuery.SUPPLIER_JOINS + """
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
                   AND p.track_inventory = 1
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   AND """ + ReplenishmentSalesQuery.ALCOHOL_SCOPE_PREDICATE + """
                 ORDER BY p.name, p.id
                 """);
@@ -574,6 +579,11 @@ public class ReplenishmentWorkspaceService {
                   LEFT JOIN product_inventory pi ON pi.product_id=p.id AND pi.outlet_id=?
                   WHERE p.outlet_id=? AND p.deleted_at IS NULL AND p.status='ACTIVE'
                     AND COALESCE(p.track_inventory,0)<>0 AND pi.product_id IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 ) anomalies
                 """, Integer.class, outletId, outletId, outletId, outletId, outletId, outletId);
         return count == null ? Integer.MAX_VALUE : Math.max(0, count);

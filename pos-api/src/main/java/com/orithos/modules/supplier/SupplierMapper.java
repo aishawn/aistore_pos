@@ -21,6 +21,11 @@ public interface SupplierMapper {
                 SELECT op.product_id FROM order_product op WHERE op.supplier_id = s.id AND op.product_id IS NOT NULL
             ) lp
             INNER JOIN product p ON p.id = lp.product_id AND p.deleted_at IS NULL
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
         ) AS product_count
         FROM supplier s
         LEFT JOIN contact ct ON ct.id = s.contact_id
@@ -35,6 +40,11 @@ public interface SupplierMapper {
                 SELECT op.product_id FROM order_product op WHERE op.supplier_id = s.id AND op.product_id IS NOT NULL
             ) lp
             INNER JOIN product p ON p.id = lp.product_id AND p.deleted_at IS NULL
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
         ))
           AND (CAST(#{name} AS TEXT) IS NULL OR s.name LIKE CONCAT('%', CAST(#{name} AS TEXT), '%')
                OR COALESCE(ct.phone, '') LIKE CONCAT('%', CAST(#{name} AS TEXT), '%')
@@ -61,6 +71,11 @@ public interface SupplierMapper {
                 SELECT op.product_id FROM order_product op WHERE op.supplier_id = s.id AND op.product_id IS NOT NULL
             ) lp
             INNER JOIN product p ON p.id = lp.product_id AND p.deleted_at IS NULL
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
         ))
           AND (CAST(#{name} AS TEXT) IS NULL OR s.name LIKE CONCAT('%', CAST(#{name} AS TEXT), '%')
                OR COALESCE(ct.phone, '') LIKE CONCAT('%', CAST(#{name} AS TEXT), '%')

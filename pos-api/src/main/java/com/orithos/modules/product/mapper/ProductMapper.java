@@ -1,5 +1,6 @@
 package com.orithos.modules.product.mapper;
 
+import com.orithos.common.CatalogueSql;
 import com.orithos.modules.product.Product;
 import com.orithos.modules.product.ProductBarcode;
 import com.orithos.modules.product.ProductBarcodeRow;
@@ -217,6 +218,7 @@ public interface ProductMapper {
             + "  WHERE pp.product_id = p.id ORDER BY pp.quantity LIMIT 1) AS price "
             + "FROM product p "
             + "WHERE p.deleted_at IS NULL AND p.status = 'ACTIVE' "
+            + "AND " + CatalogueSql.CURRENT_PRODUCT + " "
             + "AND LOWER(p.name) = LOWER(#{name}) "
             + "LIMIT 2")
     List<Product> findActiveByExactName(@Param("name") String name);
@@ -225,7 +227,8 @@ public interface ProductMapper {
             + "(SELECT pp.price FROM product_price pp "
             + "  WHERE pp.product_id = p.id ORDER BY pp.quantity LIMIT 1) AS price "
             + "FROM product p "
-            + "WHERE p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.id = #{id}")
+            + "WHERE p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.id = #{id} "
+            + "AND " + CatalogueSql.CURRENT_PRODUCT)
     Product findActiveForSell(@Param("id") Long id);
 
     @Select("SELECT id, product_id AS productId, quantity, price FROM product_price "
@@ -357,6 +360,11 @@ public interface ProductMapper {
         FROM product p
         JOIN outlet o ON o.id=p.outlet_id AND o.vendor_id=#{vendorId} AND o.deleted_at IS NULL
         WHERE p.deleted_at IS NULL AND p.status='ACTIVE'
+          AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+              SELECT 1 FROM product catalogue_scope
+              WHERE catalogue_scope.outlet_id = p.outlet_id
+                AND catalogue_scope.deleted_at IS NULL
+                AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
           AND LOWER(TRIM(p.name)) = LOWER(TRIM(#{name}))
         ORDER BY p.id
         LIMIT 2
@@ -395,7 +403,8 @@ public interface ProductMapper {
             + "AND pp.quantity <= #{quantity} ORDER BY pp.quantity DESC LIMIT 1) AS price "
             + "FROM product p JOIN outlet o ON o.id=p.outlet_id "
             + "WHERE p.id=#{id} AND p.status='ACTIVE' AND p.deleted_at IS NULL "
-            + "AND o.vendor_id=#{vendorId} AND o.id=#{outletId} AND o.deleted_at IS NULL")
+            + "AND o.vendor_id=#{vendorId} AND o.id=#{outletId} AND o.deleted_at IS NULL "
+            + "AND " + CatalogueSql.CURRENT_PRODUCT)
     Product findSellableForOutlet(@Param("id") Long id, @Param("vendorId") Long vendorId,
                                   @Param("outletId") Long outletId, @Param("quantity") BigDecimal quantity);
 
@@ -404,6 +413,7 @@ public interface ProductMapper {
             + "ORDER BY pp.quantity LIMIT 1) AS price "
             + "FROM product p JOIN outlet o ON o.id=p.outlet_id "
             + "WHERE p.status='ACTIVE' AND p.deleted_at IS NULL AND o.vendor_id=#{vendorId} AND o.id=#{outletId} "
+            + "AND " + CatalogueSql.CURRENT_PRODUCT + " "
             + "AND LOWER(p.name)=LOWER(#{name}) ORDER BY p.id LIMIT 2")
     List<Product> findActiveByExactNameForOutlet(@Param("name") String name, @Param("vendorId") Long vendorId,
                                                   @Param("outletId") Long outletId);
@@ -413,7 +423,8 @@ public interface ProductMapper {
             + "ORDER BY pp.quantity LIMIT 1) AS price "
             + "FROM product p JOIN outlet o ON o.id=p.outlet_id "
             + "WHERE p.id=#{id} AND p.status='ACTIVE' AND p.deleted_at IS NULL "
-            + "AND o.vendor_id=#{vendorId} AND o.id=#{outletId} AND o.deleted_at IS NULL")
+            + "AND o.vendor_id=#{vendorId} AND o.id=#{outletId} AND o.deleted_at IS NULL "
+            + "AND " + CatalogueSql.CURRENT_PRODUCT)
     Product findActiveForOutlet(@Param("id") Long id, @Param("vendorId") Long vendorId,
                                 @Param("outletId") Long outletId);
 

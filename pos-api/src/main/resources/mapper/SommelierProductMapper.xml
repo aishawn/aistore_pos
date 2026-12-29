@@ -55,6 +55,11 @@
         WHERE p.deleted_at IS NULL
           AND p.status = 'ACTIVE'
           AND p.outlet_id = #{outletId}
+          AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+              SELECT 1 FROM product catalogue_scope
+              WHERE catalogue_scope.outlet_id = p.outlet_id
+                AND catalogue_scope.deleted_at IS NULL
+                AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
     </sql>
 
     <!--
@@ -81,6 +86,11 @@
         p.outlet_id = #{outletId}
         AND p.status = 'ACTIVE'
         AND p.deleted_at IS NULL
+        AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+            SELECT 1 FROM product catalogue_scope
+            WHERE catalogue_scope.outlet_id = p.outlet_id
+              AND catalogue_scope.deleted_at IS NULL
+              AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
         AND <include refid="wineLikePredicate"/>
         <if test="q != null and q != ''">
             AND (
@@ -171,6 +181,11 @@
         WHERE p.outlet_id = #{outletId}
           AND p.status = 'ACTIVE'
           AND p.deleted_at IS NULL
+          AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+              SELECT 1 FROM product catalogue_scope
+              WHERE catalogue_scope.outlet_id = p.outlet_id
+                AND catalogue_scope.deleted_at IS NULL
+                AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
           AND <include refid="wineLikePredicate"/>
     </select>
 

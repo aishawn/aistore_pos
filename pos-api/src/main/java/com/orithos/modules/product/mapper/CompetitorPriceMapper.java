@@ -241,6 +241,11 @@ public interface CompetitorPriceMapper {
               SELECT 1 FROM product p JOIN outlet o ON o.id = p.outlet_id
               WHERE p.id = #{productId} AND p.outlet_id = #{outletId} AND o.vendor_id = #{vendorId}
                 AND p.deleted_at IS NULL AND o.deleted_at IS NULL
+                AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                    SELECT 1 FROM product catalogue_scope
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
+                      AND catalogue_scope.deleted_at IS NULL
+                      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             )
             """)
     boolean productBelongsToOutlet(@Param("productId") Long productId, @Param("vendorId") Long vendorId,
@@ -257,6 +262,11 @@ public interface CompetitorPriceMapper {
               SELECT 1 FROM product p JOIN outlet o ON o.id = p.outlet_id
               WHERE p.id = #{productId} AND p.outlet_id = #{outletId} AND o.vendor_id = #{vendorId}
                 AND p.deleted_at IS NULL AND o.deleted_at IS NULL
+                AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                    SELECT 1 FROM product catalogue_scope
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
+                      AND catalogue_scope.deleted_at IS NULL
+                      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             )
             """)
     int insertSuggestionInteraction(@Param("vendorId") Long vendorId, @Param("outletId") Long outletId,

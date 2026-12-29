@@ -123,6 +123,11 @@ public class StockoutLossService {
                         WHERE pp.product_id = p.id AND pp.outlet_id = p.outlet_id
                     ) pp ON TRUE
                     WHERE b.available_days >= ?
+                      AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                          SELECT 1 FROM product catalogue_scope
+                          WHERE catalogue_scope.outlet_id = p.outlet_id
+                            AND catalogue_scope.deleted_at IS NULL
+                            AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                     ORDER BY p.name, p.id
                     """);
             statement.setObject(1, Date.valueOf(baselineStart));

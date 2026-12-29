@@ -43,7 +43,13 @@ public class JdbcCustomerActivityReader implements CustomerActivityReader {
                 FROM product p
                 JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
                 LEFT JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id AND c.deleted_at IS NULL
-                WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND (
+                WHERE p.outlet_id = ? AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
+                  AND (
                 """);
         List<Object> args = new ArrayList<>();
         args.add(vendorId);

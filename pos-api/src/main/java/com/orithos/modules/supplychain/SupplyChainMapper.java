@@ -29,6 +29,11 @@ public interface SupplyChainMapper {
               AND p.status = 'ACTIVE'
               AND p.track_inventory = 1
               AND p.outlet_id = #{outletId}
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             """)
     List<SupplyChainRows.DemandRow> listDemand(@Param("outletId") long outletId);
 
@@ -252,6 +257,11 @@ public interface SupplyChainMapper {
             JOIN product p ON p.id = r.product_id
             LEFT JOIN supplier s ON s.id = r.supplier_id
             WHERE r.outlet_id = #{outletId}
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             ORDER BY p.name
             """)
     List<SupplyChainRows.RuleRow> listRuleDetails(@Param("outletId") long outletId);
@@ -267,7 +277,8 @@ public interface SupplyChainMapper {
     @Select("SELECT COUNT(*) FROM supplier WHERE id = #{id} AND deleted_at IS NULL AND outlet_id = #{outletId}")
     int countSupplier(@Param("id") long id, @Param("outletId") long outletId);
 
-    @Select("SELECT COUNT(*) FROM product WHERE id = #{id} AND deleted_at IS NULL AND outlet_id = #{outletId}")
+    @Select("SELECT COUNT(*) FROM product p WHERE p.id = #{id} AND p.deleted_at IS NULL AND p.outlet_id = #{outletId}"
+            + " AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (SELECT 1 FROM product sc WHERE sc.outlet_id=p.outlet_id AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))")
     int countProduct(@Param("id") long id, @Param("outletId") long outletId);
 
     @Insert("""

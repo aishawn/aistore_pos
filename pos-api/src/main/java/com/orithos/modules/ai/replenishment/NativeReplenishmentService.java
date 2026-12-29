@@ -170,6 +170,11 @@ public class NativeReplenishmentService {
                 """ + ReplenishmentSalesQuery.SUPPLIER_JOINS + """
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
                   AND p.track_inventory = 1
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   AND """ + ReplenishmentSalesQuery.ALCOHOL_SCOPE_PREDICATE + """
                 ORDER BY COALESCE(s.sold_7d, 0) DESC, COALESCE(s.recent_units, 0) DESC, p.name, p.id
                 """);

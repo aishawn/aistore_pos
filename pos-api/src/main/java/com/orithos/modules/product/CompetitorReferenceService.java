@@ -200,6 +200,11 @@ public class CompetitorReferenceService {
                 LEFT JOIN tax_rate tr ON tr.id = p.tax_rate_id AND tr.outlet_id = p.outlet_id
                      AND tr.deleted_at IS NULL
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.id IN (%s)
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """.formatted(placeholders);
         List<Object> args = new ArrayList<>();
         args.add(outletId);
@@ -269,6 +274,11 @@ public class CompetitorReferenceService {
                     FROM product p
                     LEFT JOIN sold ON sold.product_id = p.id
                     WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
+                      AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                          SELECT 1 FROM product catalogue_scope
+                          WHERE catalogue_scope.outlet_id = p.outlet_id
+                            AND catalogue_scope.deleted_at IS NULL
+                            AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 )
                 SELECT id, rn FROM ranked WHERE id IN (%s)
                 """.formatted(placeholders);

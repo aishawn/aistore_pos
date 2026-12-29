@@ -45,11 +45,17 @@ public class ConnectorReadinessService {
         int mappedProducts = count("""
                 SELECT COUNT(*) FROM connector_product_link l
                   JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                          AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                  WHERE l.source_id = ?
                 """, outletId, sourceId);
         int pricedProducts = count("""
                 SELECT COUNT(*) FROM connector_product_link l
                   JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                          AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                  WHERE l.source_id = ?
                    AND EXISTS (SELECT 1 FROM product_price pp
                                 WHERE pp.product_id = p.id AND pp.outlet_id = p.outlet_id)
@@ -57,17 +63,26 @@ public class ConnectorReadinessService {
         int costedProducts = count("""
                 SELECT COUNT(*) FROM connector_product_link l
                   JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                          AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                  WHERE l.source_id = ? AND p.cost IS NOT NULL AND p.cost > 0
                 """, outletId, sourceId);
         int taxedProducts = count("""
                 SELECT COUNT(*) FROM connector_product_link l
                   JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                          AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                   JOIN tax_rate tr ON tr.id = p.tax_rate_id AND tr.outlet_id = p.outlet_id AND tr.deleted_at IS NULL
                  WHERE l.source_id = ?
                 """, outletId, sourceId);
         int activeProducts = count("""
                 SELECT COUNT(*) FROM connector_product_link l
                   JOIN product p ON p.id = l.product_id AND p.outlet_id = ? AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product sc WHERE sc.outlet_id = p.outlet_id
+                          AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))
                  WHERE l.source_id = ? AND p.status = 'ACTIVE'
                 """, outletId, sourceId);
         int stockRows = count("""

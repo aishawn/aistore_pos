@@ -28,6 +28,11 @@ public interface StockListMapper {
                   WHERE p.id = pp.product_id
                     AND p.outlet_id = pp.outlet_id
                     AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                     AND o.vendor_id = #{vendorId}
                     AND o.deleted_at IS NULL
               )

@@ -43,17 +43,32 @@ public interface ClassificationMapper {
             SELECT b.id, b.name, b.mdb_id, (
               SELECT COUNT(*) FROM product p
               WHERE p.brand_id = b.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                    SELECT 1 FROM product catalogue_scope
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
+                      AND catalogue_scope.deleted_at IS NULL
+                      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             ) AS product_count
             FROM brand b
             WHERE (
                 b.outlet_id = #{outletId}
                 OR EXISTS (
                   SELECT 1 FROM product p
-                  WHERE p.brand_id = b.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL)
+                  WHERE p.brand_id = b.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE)))
               )
               AND (b.deleted_at IS NULL OR EXISTS (
                 SELECT 1 FROM product p
-                WHERE p.brand_id = b.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL))
+                WHERE p.brand_id = b.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))))
               <if test="name != null and name != ''">
                 AND b.name ILIKE CONCAT('%', #{name}, '%')
               </if>
@@ -67,17 +82,32 @@ public interface ClassificationMapper {
             SELECT c.id, c.name, c.mdb_id, (
               SELECT COUNT(*) FROM product p
               WHERE p.category_id = c.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                    SELECT 1 FROM product catalogue_scope
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
+                      AND catalogue_scope.deleted_at IS NULL
+                      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             ) AS product_count
             FROM category c
             WHERE (
                 c.outlet_id = #{outletId}
                 OR EXISTS (
                   SELECT 1 FROM product p
-                  WHERE p.category_id = c.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL)
+                  WHERE p.category_id = c.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE)))
               )
               AND (c.deleted_at IS NULL OR EXISTS (
                 SELECT 1 FROM product p
-                WHERE p.category_id = c.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL))
+                WHERE p.category_id = c.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))))
               <if test="name != null and name != ''">
                 AND c.name ILIKE CONCAT('%', #{name}, '%')
               </if>
@@ -91,17 +121,32 @@ public interface ClassificationMapper {
             SELECT f.id, f.name, f.mdb_id, (
               SELECT COUNT(*) FROM product p
               WHERE p.family_id = f.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                    SELECT 1 FROM product catalogue_scope
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
+                      AND catalogue_scope.deleted_at IS NULL
+                      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             ) AS product_count
             FROM family f
             WHERE (
                 f.outlet_id = #{outletId}
                 OR EXISTS (
                   SELECT 1 FROM product p
-                  WHERE p.family_id = f.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL)
+                  WHERE p.family_id = f.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE)))
               )
               AND (f.deleted_at IS NULL OR EXISTS (
                 SELECT 1 FROM product p
-                WHERE p.family_id = f.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL))
+                WHERE p.family_id = f.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))))
               <if test="name != null and name != ''">
                 AND f.name ILIKE CONCAT('%', #{name}, '%')
               </if>
@@ -115,6 +160,11 @@ public interface ClassificationMapper {
             SELECT t.id, t.name, t.mdb_id, (
               SELECT COUNT(DISTINCT pt.product_id) FROM product_tag pt
               INNER JOIN product p ON p.id = pt.product_id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                    SELECT 1 FROM product catalogue_scope
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
+                      AND catalogue_scope.deleted_at IS NULL
+                      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
               WHERE pt.tag_id = t.id
             ) AS product_count
             FROM tag t
@@ -123,11 +173,21 @@ public interface ClassificationMapper {
                 OR EXISTS (
                   SELECT 1 FROM product_tag pt
                   INNER JOIN product p ON p.id = pt.product_id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   WHERE pt.tag_id = t.id)
               )
               AND (t.deleted_at IS NULL OR EXISTS (
                 SELECT 1 FROM product_tag pt
                 INNER JOIN product p ON p.id = pt.product_id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 WHERE pt.tag_id = t.id))
               <if test="name != null and name != ''">
                 AND t.name ILIKE CONCAT('%', #{name}, '%')
@@ -144,7 +204,12 @@ public interface ClassificationMapper {
                 b.outlet_id = #{outletId}
                 OR EXISTS (
                   SELECT 1 FROM product p
-                  WHERE p.brand_id = b.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL))
+                  WHERE p.brand_id = b.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))))
             """)
     Classification findVisibleBrand(@Param("id") Long id, @Param("outletId") Long outletId);
 
@@ -155,7 +220,12 @@ public interface ClassificationMapper {
                 c.outlet_id = #{outletId}
                 OR EXISTS (
                   SELECT 1 FROM product p
-                  WHERE p.category_id = c.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL))
+                  WHERE p.category_id = c.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))))
             """)
     Classification findVisibleCategory(@Param("id") Long id, @Param("outletId") Long outletId);
 
@@ -166,7 +236,12 @@ public interface ClassificationMapper {
                 f.outlet_id = #{outletId}
                 OR EXISTS (
                   SELECT 1 FROM product p
-                  WHERE p.family_id = f.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL))
+                  WHERE p.family_id = f.id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))))
             """)
     Classification findVisibleFamily(@Param("id") Long id, @Param("outletId") Long outletId);
 
@@ -178,6 +253,11 @@ public interface ClassificationMapper {
                 OR EXISTS (
                   SELECT 1 FROM product_tag pt
                   INNER JOIN product p ON p.id = pt.product_id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+                    AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                        SELECT 1 FROM product catalogue_scope
+                        WHERE catalogue_scope.outlet_id = p.outlet_id
+                          AND catalogue_scope.deleted_at IS NULL
+                          AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   WHERE pt.tag_id = t.id))
             """)
     Classification findVisibleTag(@Param("id") Long id, @Param("outletId") Long outletId);
@@ -207,18 +287,26 @@ public interface ClassificationMapper {
         };
     }
 
-    @Select("SELECT COUNT(*) FROM product WHERE brand_id = #{id} AND outlet_id = #{outletId} AND deleted_at IS NULL")
+    @Select("SELECT COUNT(*) FROM product p WHERE p.brand_id = #{id} AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL"
+            + " AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (SELECT 1 FROM product sc WHERE sc.outlet_id=p.outlet_id AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))")
     int countBrandProducts(@Param("id") Long id, @Param("outletId") Long outletId);
 
-    @Select("SELECT COUNT(*) FROM product WHERE category_id = #{id} AND outlet_id = #{outletId} AND deleted_at IS NULL")
+    @Select("SELECT COUNT(*) FROM product p WHERE p.category_id = #{id} AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL"
+            + " AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (SELECT 1 FROM product sc WHERE sc.outlet_id=p.outlet_id AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))")
     int countCategoryProducts(@Param("id") Long id, @Param("outletId") Long outletId);
 
-    @Select("SELECT COUNT(*) FROM product WHERE family_id = #{id} AND outlet_id = #{outletId} AND deleted_at IS NULL")
+    @Select("SELECT COUNT(*) FROM product p WHERE p.family_id = #{id} AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL"
+            + " AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (SELECT 1 FROM product sc WHERE sc.outlet_id=p.outlet_id AND sc.deleted_at IS NULL AND sc.shopfront_catalog_confirmed IS TRUE))")
     int countFamilyProducts(@Param("id") Long id, @Param("outletId") Long outletId);
 
     @Select("""
             SELECT COUNT(DISTINCT pt.product_id) FROM product_tag pt
             INNER JOIN product p ON p.id = pt.product_id AND p.outlet_id = #{outletId} AND p.deleted_at IS NULL
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             WHERE pt.tag_id = #{id}
             """)
     int countTagProducts(@Param("id") Long id, @Param("outletId") Long outletId);

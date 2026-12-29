@@ -185,7 +185,7 @@ public class ProductController {
         if (vendorId == null || outletId == null) {
             throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
         }
-        boolean restrictToConfirmed = catalogueOnly && mapper.outletHasConfirmedCatalogue(vendorId, outletId);
+        boolean restrictToConfirmed = mapper.outletHasConfirmedCatalogue(vendorId, outletId);
         ProductFilterOptions options = new ProductFilterOptions();
         options.setBrands(mapper.listBrandFilterOptions(vendorId, outletId, restrictToConfirmed));
         options.setCategories(mapper.listCategoryFilterOptions(vendorId, outletId, restrictToConfirmed));

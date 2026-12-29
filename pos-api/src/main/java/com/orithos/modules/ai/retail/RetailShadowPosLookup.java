@@ -57,6 +57,11 @@ public class RetailShadowPosLookup {
                     core.id, CASE WHEN links.link_count = 1 THEN links.only_id END)
                 AND chosen.outlet_id = p.outlet_id AND chosen.deleted_at IS NULL
             WHERE m.store_key = ? AND m.status = 'MAPPED'
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
               AND m.source_product_id IN (%s)
             """;
 

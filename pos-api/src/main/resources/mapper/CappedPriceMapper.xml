@@ -35,6 +35,11 @@
                pp.price AS current_price
         FROM capped_price cp
         INNER JOIN product p ON p.id = cp.product_id AND p.deleted_at IS NULL
+          AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+              SELECT 1 FROM product catalogue_scope
+              WHERE catalogue_scope.outlet_id = p.outlet_id
+                AND catalogue_scope.deleted_at IS NULL
+                AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
         LEFT JOIN (
             SELECT pp1.*
             FROM product_price pp1
@@ -62,6 +67,11 @@
         SELECT COUNT(*)
         FROM capped_price cp
         INNER JOIN product p ON p.id = cp.product_id AND p.deleted_at IS NULL
+          AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+              SELECT 1 FROM product catalogue_scope
+              WHERE catalogue_scope.outlet_id = p.outlet_id
+                AND catalogue_scope.deleted_at IS NULL
+                AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
         <where>
             p.outlet_id = #{q.outletId}
             <if test="q.sourceType != null and q.sourceType != '' and q.sourceType != 'ALL'">

@@ -11,6 +11,11 @@ public interface TaxRateMapper {
               SELECT COUNT(*) FROM product p
               WHERE p.outlet_id = #{outletId} AND p.deleted_at IS NULL
                 AND (p.tax_rate_id = tr.id OR p.cost_tax_rate_id = tr.id)
+                AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                    SELECT 1 FROM product catalogue_scope
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
+                      AND catalogue_scope.deleted_at IS NULL
+                      AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
             ) AS product_count
             FROM tax_rate tr
             WHERE tr.outlet_id = #{outletId} AND (tr.deleted_at IS NULL
@@ -18,6 +23,11 @@ public interface TaxRateMapper {
                  SELECT 1 FROM product p
                  WHERE p.outlet_id = #{outletId} AND p.deleted_at IS NULL
                    AND (p.tax_rate_id = tr.id OR p.cost_tax_rate_id = tr.id)
+                   AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                       SELECT 1 FROM product catalogue_scope
+                       WHERE catalogue_scope.outlet_id = p.outlet_id
+                         AND catalogue_scope.deleted_at IS NULL
+                         AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                ))
             ORDER BY tr.id DESC
             """)

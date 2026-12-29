@@ -35,6 +35,11 @@ public class SkuDemandShadowFeatureBuilder {
               AND s.linked_sale_id IS NULL AND COALESCE(s.total_price, 0) >= 0
               AND si.product_id IS NOT NULL
               AND p.status = 'ACTIVE' AND p.track_inventory = 1 AND p.deleted_at IS NULL
+              AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                  SELECT 1 FROM product catalogue_scope
+                  WHERE catalogue_scope.outlet_id = p.outlet_id
+                    AND catalogue_scope.deleted_at IS NULL
+                    AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
               AND COALESCE(s.business_date, s.local_sold_at::date) <= ?
             GROUP BY 1, 2
             ORDER BY 2, 1

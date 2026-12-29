@@ -102,6 +102,11 @@ public class ForecastService {
                 JOIN product p ON p.id = si.product_id AND p.outlet_id = s.outlet_id AND p.deleted_at IS NULL
                 WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
                   AND s.linked_sale_id IS NULL AND COALESCE(s.total_price, 0) >= 0
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   AND COALESCE(s.business_date, s.local_sold_at::date)
                       >= (CURRENT_TIMESTAMP AT TIME ZONE ?)::date - ?
                 GROUP BY si.product_id, COALESCE(s.business_date, s.local_sold_at::date)
@@ -237,6 +242,11 @@ public class ForecastService {
                 JOIN product p ON p.id = si.product_id AND p.outlet_id = s.outlet_id AND p.deleted_at IS NULL
                 WHERE s.outlet_id = ? AND s.status = 'COMPLETED' AND s.refund_reason IS NULL
                   AND s.linked_sale_id IS NULL AND COALESCE(s.total_price, 0) >= 0
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                   AND si.product_id = ?
                   AND COALESCE(s.business_date, s.local_sold_at::date) >= ?
                   AND COALESCE(s.business_date, s.local_sold_at::date) <= ?

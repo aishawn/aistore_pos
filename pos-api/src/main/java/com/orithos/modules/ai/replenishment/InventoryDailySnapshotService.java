@@ -53,8 +53,13 @@ public class InventoryDailySnapshotService {
 
     private boolean captureOutletInTransaction(long outletId, LocalDate businessDate) {
         int expected = jdbc.queryForObject("""
-                SELECT COUNT(*) FROM product
-                WHERE outlet_id = ? AND deleted_at IS NULL AND status = 'ACTIVE' AND track_inventory = 1
+                SELECT COUNT(*) FROM product p
+                WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE' AND p.track_inventory = 1
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 """, Integer.class, outletId);
         List<Long> captureIds = jdbc.query("""
                 INSERT INTO inventory_snapshot_capture
@@ -88,6 +93,11 @@ public class InventoryDailySnapshotService {
                 LEFT JOIN open_orders ON open_orders.product_id = p.id AND open_orders.outlet_id = p.outlet_id
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL
                   AND p.status = 'ACTIVE' AND p.track_inventory = 1
+                  AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
+                      SELECT 1 FROM product catalogue_scope
+                      WHERE catalogue_scope.outlet_id = p.outlet_id
+                        AND catalogue_scope.deleted_at IS NULL
+                        AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 ON CONFLICT (outlet_id, product_id, business_date) DO NOTHING
                 """, businessDate, outletId);
         Integer quantityProducts = jdbc.queryForObject("""
