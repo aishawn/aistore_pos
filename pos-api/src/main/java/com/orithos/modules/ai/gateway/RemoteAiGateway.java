@@ -284,8 +284,8 @@ public final class RemoteAiGateway implements AiGateway {
                 throw rejected;
             } catch (RuntimeException failure) { last = failure; }
         }
-        log.warn("AI tool request failed task={} correlationId={} providerStatus={} causeType={}",
-                task, tenant.correlationId(), providerStatus(last), rootCauseType(last));
+        log.warn("AI tool request failed task={} correlationId={} providerStatus={} causeType={} causeMessage={}",
+                task, tenant.correlationId(), providerStatus(last), rootCauseType(last), rootCauseMessage(last));
         throw last == null ? new IllegalStateException("AI provider request failed") : last;
     }
 
@@ -415,6 +415,19 @@ public final class RemoteAiGateway implements AiGateway {
             root = root.getCause();
         }
         return root.getClass().getSimpleName();
+    }
+
+    /** Short, single-line root cause message for diagnostics (never includes tenant data). */
+    static String rootCauseMessage(Throwable failure) {
+        if (failure == null) return "unknown";
+        Throwable root = failure;
+        for (int depth = 0; depth < 32 && root.getCause() != null && root.getCause() != root; depth++) {
+            root = root.getCause();
+        }
+        String message = root.getMessage();
+        if (message == null) return "";
+        String cleaned = message.replaceAll("\\s+", " ").trim();
+        return cleaned.length() > 240 ? cleaned.substring(0, 240) : cleaned;
     }
 
     static String failureKind(Throwable failure) {
