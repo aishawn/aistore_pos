@@ -42,7 +42,9 @@ public record ReplenishmentWorkspaceView(
         @Schema(description = "Catalogue coverage summary.")
         CatalogueCoverage catalogueCoverage,
         @Schema(description = "Same-run forecast detail when detailProductId was requested; otherwise null.")
-        ForecastDetail forecastDetail
+        ForecastDetail forecastDetail,
+        @Schema(description = "Canonical store replenishment snapshot; identical to the assistant plugin numbers for the same store, scope and coverage.")
+        ReplenishmentPlan snapshot
 ) {
     /** Backwards-compatible constructor for callers that only need the store plan. */
     public ReplenishmentWorkspaceView(
@@ -53,7 +55,7 @@ public record ReplenishmentWorkspaceView(
             Forecast forecast, PurchaseWorkflow purchaseWorkflow, CatalogueCoverage catalogueCoverage) {
         this(company, historyDays, periodDays, coverageDays, products, exceptionMode, exceptionCount,
                 truncated, salesHistory, reviewRequiredCount, reviewIssueCounts, generatedAt,
-                inventoryHistory, forecast, purchaseWorkflow, catalogueCoverage, null);
+                inventoryHistory, forecast, purchaseWorkflow, catalogueCoverage, null, null);
     }
     public record ReplenishmentWorkspaceProduct(
             @Schema(description = "Product identifier.", example = "42")

@@ -3,7 +3,7 @@ package com.orithos.modules.ai.decision;
 import com.orithos.common.BusinessException;
 import com.orithos.modules.ai.pricing.NativePriceSuggestionService;
 import com.orithos.modules.ai.report.TenantContext;
-import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
+import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceService;
 import com.orithos.modules.ai.forecast.ForecastDtos;
 import com.orithos.modules.ai.forecast.ForecastService;
 import com.orithos.security.PermissionAccess;
@@ -19,20 +19,20 @@ import java.util.UUID;
 @Service
 public class AiDecisionService {
     private final NativePriceSuggestionService pricing;
-    private final NativeReplenishmentService replenishment;
+    private final ReplenishmentWorkspaceService replenishment;
     private final AiDecisionRepository repository;
     private final PermissionAccess permissions;
     private final ForecastService forecast;
 
     @Autowired
-    public AiDecisionService(NativePriceSuggestionService pricing, NativeReplenishmentService replenishment,
+    public AiDecisionService(NativePriceSuggestionService pricing, ReplenishmentWorkspaceService replenishment,
                              AiDecisionRepository repository, PermissionAccess permissions,
                              ForecastService forecast) {
         this.pricing = pricing; this.replenishment = replenishment;
         this.repository = repository; this.permissions = permissions; this.forecast = forecast;
     }
 
-    AiDecisionService(NativePriceSuggestionService pricing, NativeReplenishmentService replenishment,
+    AiDecisionService(NativePriceSuggestionService pricing, ReplenishmentWorkspaceService replenishment,
                       AiDecisionRepository repository, PermissionAccess permissions) {
         this(pricing, replenishment, repository, permissions, null);
     }
@@ -68,7 +68,7 @@ public class AiDecisionService {
 
     public Map<String, Object> previewReplenishment(TenantContext tenant) {
         permissions.requirePermission("stock.replenishment");
-        var result = replenishment.plan(tenant);
+        var result = replenishment.replenishmentSnapshot(tenant);
         if (result == null) throw new BusinessException(50320, "Replenishment source data is unavailable");
         Instant at = Instant.now();
         Map<String, Object> engine = Map.of("status", "NATIVE_LEDGER", "version", "weighted-velocity-v1");

@@ -26,10 +26,10 @@ public class ReplenishmentChatBrief {
 
     private static final Logger log = LoggerFactory.getLogger(ReplenishmentChatBrief.class);
 
-    private final NativeReplenishmentService client;
+    private final ReplenishmentWorkspaceService replenishmentService;
 
-    public ReplenishmentChatBrief(NativeReplenishmentService client) {
-        this.client = client;
+    public ReplenishmentChatBrief(ReplenishmentWorkspaceService replenishmentService) {
+        this.replenishmentService = replenishmentService;
     }
 
     public String brief(String question, TenantContext tenant) {
@@ -43,9 +43,8 @@ public class ReplenishmentChatBrief {
             return unavailableMessage(question);
         }
         try {
-            ReplenishmentPlan plan = alcoholOnly || coverageDays != 21
-                    ? client.plan(tenant, coverageDays, 3, alcoholOnly)
-                    : client.plan(tenant);
+            ReplenishmentPlan plan = replenishmentService.replenishmentSnapshot(
+                    tenant, coverageDays, 3, alcoholOnly);
             if (plan == null) {
                 logFailureOutcome("service_unavailable", startedAt);
                 return unavailableMessage(question);
@@ -188,49 +187,64 @@ public class ReplenishmentChatBrief {
     private static String incompleteDataGuidance(ReplenishmentPlan plan, boolean chinese) {
         int inventoryGaps = plan.inventoryGapCount();
         int supplierGaps = plan.supplierGapCount();
-        String guidance = inventoryAndSupplierGuidance(inventoryGaps, supplierGaps, chinese);
-        if (plan.costGapCount() == 0) return guidance;
-        String costGuidance = chinese
-                ? "另有 " + plan.costGapCount() + " 项缺少有效采购成本，请补齐成本记录。"
-                : plan.costGapCount() + " product(s) need a positive recorded purchase cost before ordering.";
-        return inventoryGaps == 0 && supplierGaps == 0 ? costGuidance : guidance + " " + costGuidance;
-    }
-
-    private static String inventoryAndSupplierGuidance(int inventoryGaps, int supplierGaps, boolean chinese) {
-        if (inventoryGaps == 0 && supplierGaps == 0) {
+        int costGaps = plan.costGapCount();
+        int recentDemandGaps = plan.recentDemandGapCount();
+        if (inventoryGaps == 0 && supplierGaps == 0 && costGaps == 0 && recentDemandGaps == 0) {
             return chinese
-                    ? "请人工核对库存记录和供应商资料后重试。"
-                    : "Review inventory records and supplier details, then retry.";
+                    ? "请人工核对库存记录、供应商资料和成本后重试。"
+                    : "Review inventory records, supplier details and costs, then retry.";
         }
         if (chinese) {
-            StringBuilder guidance = new StringBuilder("数据缺口：");
+            StringBuilder guidance = new StringBuilder("数据待核对：");
+            boolean first = true;
             if (inventoryGaps > 0) {
-                guidance.append("库存为负数或库存资料缺失、过期 ").append(inventoryGaps).append(" 项");
+                guidance.append("负库存待核对 ").append(inventoryGaps).append(" 项");
+                first = false;
             }
             if (supplierGaps > 0) {
-                if (inventoryGaps > 0) guidance.append("；");
+                if (!first) guidance.append("；");
                 guidance.append("供应商资料不完整 ").append(supplierGaps).append(" 项");
+                first = false;
             }
-            guidance.append("。");
-            if (inventoryGaps > 0 && supplierGaps > 0) guidance.append("请更新库存记录并补齐供应商资料后重试。");
-            else if (inventoryGaps > 0) guidance.append("请更新库存记录后重试。");
-            else guidance.append("请补齐供应商资料后重试。");
+            if (costGaps > 0) {
+                if (!first) guidance.append("；");
+                guidance.append("缺少有效采购成本 ").append(costGaps).append(" 项");
+                first = false;
+            }
+            if (recentDemandGaps > 0) {
+                if (!first) guidance.append("；");
+                guidance.append("近期无销量但此前有销量 ").append(recentDemandGaps)
+                        .append(" 项，请确认是否缺货或停售");
+            }
+            guidance.append("。完成核对后会重新纳入可下单数量。");
             return guidance.toString();
         }
-        StringBuilder guidance = new StringBuilder("Data gaps: ");
+        StringBuilder guidance = new StringBuilder("Data review required: ");
+        boolean first = true;
         if (inventoryGaps > 0) {
-            guidance.append("inventory is negative, stale or missing required data for ")
+            guidance.append("negative stock records needing reconciliation for ")
                     .append(inventoryGaps).append(" item").append(inventoryGaps == 1 ? "" : "s");
+            first = false;
         }
         if (supplierGaps > 0) {
-            if (inventoryGaps > 0) guidance.append("; ");
-            guidance.append("supplier details are incomplete for ")
+            if (!first) guidance.append("; ");
+            guidance.append("supplier details incomplete for ")
                     .append(supplierGaps).append(" item").append(supplierGaps == 1 ? "" : "s");
+            first = false;
         }
-        guidance.append(". ");
-        if (inventoryGaps > 0 && supplierGaps > 0) guidance.append("Update inventory and complete supplier records, then retry.");
-        else if (inventoryGaps > 0) guidance.append("Update inventory records, then retry.");
-        else guidance.append("Complete supplier records, then retry.");
+        if (costGaps > 0) {
+            if (!first) guidance.append("; ");
+            guidance.append("positive recorded purchase cost missing for ")
+                    .append(costGaps).append(" item").append(costGaps == 1 ? "" : "s");
+            first = false;
+        }
+        if (recentDemandGaps > 0) {
+            if (!first) guidance.append("; ");
+            guidance.append("no recent demand after earlier sales for ")
+                    .append(recentDemandGaps).append(" item").append(recentDemandGaps == 1 ? "" : "s")
+                    .append(" (confirm out of stock or discontinued)");
+        }
+        guidance.append(". These items return to order-ready quantities after review.");
         return guidance.toString();
     }
 
@@ -276,6 +290,8 @@ public class ReplenishmentChatBrief {
     static boolean asksAboutShortage(String text) {
         return text != null && text.matches("(?is).*(?:"
                 + "缺货|缺(?:什么|啥|哪些|哪种|哪类|哪款)货|不够卖|断货|快(?:要)?断货|没货"
+                + "|(?:需要|要|得|该)(?:进|补|订|备)(?:多少|几)(?:种|类|款|样)"
+                + "|(?:进|补|订|备)(?:多少|几)(?:种|类|款|样).{0,12}(?:商品|产品|货)"
                 + "|(?:什么|啥|哪些|哪种|哪款)(?:商品|产品|货)?(?:缺了|缺货|不够卖|卖完了|卖光了|售罄了?)"
                 + "|(?:卖完了|卖光了|售罄了?)"
                 + "|out\\s+of\\s+stock|stock\\s*out|stockout|running\\s+low|low\\s+(?:in\\s+)?stock"
@@ -342,7 +358,7 @@ public class ReplenishmentChatBrief {
                     + "（最近 28 天与此前 28 天对比；两段均有销量时按 70%/30% 加权，门店时区 " + zone + "）；"
                     + "销售数据更新时间：" + dataDate(plan.salesDataAsOf(), true)
                     + "；库存最新更新时间：" + dataDate(plan.inventoryDataAsOf(), true)
-                    + "。库存缺失、为负或超过 24 小时未更新的商品不生成订购数量；节假日和门店活动日历未纳入。";
+                    + "。库存缺失或为负、未关联供应商、缺少有效采购成本、或近 28 天无销量但此前有销量的商品不生成可下单数量；库存超过 24 小时未更新只影响草稿下单资格；节假日和门店活动日历未纳入。";
         }
         return "Source: Orithos POS sales and inventory ledger; " + (alcoholOnly
                 ? "alcohol scope matches recognized keywords in product, category and family names; unclassified products are excluded; "
@@ -350,7 +366,7 @@ public class ReplenishmentChatBrief {
                 + " (latest 28 days compared with the prior 28 days; weighted 70/30 when both have sales, store timezone "
                 + zone + "); sales data updated " + dataDate(plan.salesDataAsOf(), false)
                 + "; latest inventory update " + dataDate(plan.inventoryDataAsOf(), false)
-                + ". Items with missing, negative, or over-24-hour-old inventory are excluded from quantities; public holidays and store events are not included.";
+                + ". Items with missing or negative inventory, no linked supplier, no positive recorded purchase cost, or zero recent demand after earlier demand do not get order-ready quantities; inventory older than 24 hours only blocks draft ordering; public holidays and store events are not included.";
     }
 
     private static String localDate(LocalDate value, boolean chinese) {

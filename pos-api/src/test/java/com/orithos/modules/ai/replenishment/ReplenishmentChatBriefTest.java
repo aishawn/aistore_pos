@@ -29,22 +29,22 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void nextWeekAlcoholQuestionUsesSevenDayAlcoholScopedPlan() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(eq(tenant), eq(7), eq(3), eq(true))).thenReturn(new ReplenishmentPlan(7, 0, List.of()));
+        when(client.replenishmentSnapshot(eq(tenant), eq(7), eq(3), eq(true))).thenReturn(new ReplenishmentPlan(7, 0, List.of()));
 
         String answer = new ReplenishmentChatBrief(client).brief("哪些酒快卖完了，下周需要进多少？", tenant);
 
         assertTrue(answer.contains("商品范围") || answer.contains("酒类范围按商品名称"));
         assertTrue(answer.contains("覆盖未来 7 天"));
-        verify(client).plan(tenant, 7, 3, true);
+        verify(client).replenishmentSnapshot(tenant, 7, 3, true);
     }
 
     @Test
     void briefListsTopSuggestionsAndCta() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21,
                 5,
                 List.of(
@@ -64,9 +64,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void briefFormatsChineseSuggestionsWithTheSameSourceValues() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 5, List.of(new ReplenishmentSuggestion(1, "Shiraz", "Units", 12, 5.0, 1.0,
                         4d, 4d, null, 6d))));
 
@@ -82,11 +82,11 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void briefSeparatesSalesAndInventoryFreshnessAndDisclosesCalculationWindow() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
         Instant salesUpdated = Instant.parse("2026-11-26T17:10:00Z");
         Instant inventoryUpdated = Instant.parse("2026-11-26T16:45:00Z");
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 1,
                 List.of(new ReplenishmentSuggestion(1, "Shiraz", "Units", 12, 5d, 2d,
                         10d, 10d, null, 6d)),
@@ -109,9 +109,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void briefDisclosesUnknownArrivalAndOutOfStockInBothLanguages() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(21, 1,
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(21, 1,
                 List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 0d, 0d,
                         0d, 0d, null, 24d))));
         ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
@@ -129,9 +129,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void briefLabelsRecordedLeadTimeAsAnEstimateNotAConfirmedArrival() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(21, 1,
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(21, 1,
                 List.of(new ReplenishmentSuggestion(1, "Shiraz", "Units", 12, 5d, 2d,
                         10d, 10d, 3, 6d))));
         ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
@@ -146,9 +146,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void briefMarksMissingPlanUnavailableAndOffersRetry() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(null);
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(null);
 
         String text = new ReplenishmentChatBrief(client).brief("补货建议", tenant);
 
@@ -157,14 +157,14 @@ class ReplenishmentChatBriefTest {
 
         String missingTenant = new ReplenishmentChatBrief(client).brief("补货建议", null);
         assertTrue(missingTenant.contains("暂不可用"));
-        verify(client, times(1)).plan(tenant);
+        verify(client, times(1)).replenishmentSnapshot(tenant, 21, 3, false);
     }
 
     @Test
     void briefMarksClientFailureUnavailableAndLogsUnknownGapCount(CapturedOutput output) throws Exception {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenThrow(new IllegalStateException("upstream unavailable"));
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenThrow(new IllegalStateException("upstream unavailable"));
 
         String correlationId = "c87e4ba1-fef2-4312-aea7-e38c7f2ee91d";
         String text = CorrelationIdContext.with(correlationId,
@@ -181,9 +181,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void briefMarksChineseClientFailureUnavailableInChinese() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenThrow(new IllegalStateException("upstream unavailable"));
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenThrow(new IllegalStateException("upstream unavailable"));
 
         String text = new ReplenishmentChatBrief(client).brief("给我补货建议", tenant);
 
@@ -193,11 +193,11 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void databasePermissionFailureIsExplainedWithoutExposingDatabaseDetails() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
         DataAccessException failure = new DataAccessException(
                 "database password=must-not-leak", new SQLException("permission denied", "42501")) { };
-        when(client.plan(tenant)).thenThrow(failure);
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenThrow(failure);
 
         String text = new ReplenishmentChatBrief(client).brief("补货建议", tenant);
 
@@ -208,9 +208,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void applicationPermissionFailureIsExplainedWithoutQueryingOrLeakingDetails() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of());
-        when(client.plan(tenant)).thenThrow(new AccessDeniedException("internal permission detail"));
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenThrow(new AccessDeniedException("internal permission detail"));
 
         String text = new ReplenishmentChatBrief(client).brief("补货建议", tenant);
 
@@ -220,11 +220,11 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void queryConfigurationFailureIsNotMisreportedAsPermissionFailure() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
         DataAccessException failure = new DataAccessException(
                 "database password=must-not-leak", new SQLException("syntax error", "42601")) { };
-        when(client.plan(tenant)).thenThrow(failure);
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenThrow(failure);
 
         String text = new ReplenishmentChatBrief(client).brief("补货建议", tenant);
 
@@ -236,11 +236,11 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void queryTimeoutHasAnActionableMessage() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
         DataAccessException failure = new DataAccessException(
                 "database password=must-not-leak", new SQLException("statement timeout", "57014")) { };
-        when(client.plan(tenant)).thenThrow(failure);
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenThrow(failure);
 
         String text = new ReplenishmentChatBrief(client).brief("补货建议", tenant);
 
@@ -251,9 +251,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void incompleteBriefShowsDataDateAndManualReviewBoundary() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 0, List.of(), "DATA_INCOMPLETE", List.of("Shiraz: supplier unavailable"),
                 Instant.parse("2026-11-03T04:00:00Z")));
 
@@ -267,9 +267,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void incompleteBriefSeparatesInventoryAndSupplierDataGapsInBothLanguages() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 0, List.of(), "DATA_INCOMPLETE",
                 List.of("VB Cans: inventory data stale", "Shiraz: supplier unavailable"),
                 Instant.parse("2026-11-03T04:00:00Z"), 3, 2, 1));
@@ -277,17 +277,17 @@ class ReplenishmentChatBriefTest {
         String english = new ReplenishmentChatBrief(client).brief("What should I restock?", tenant);
         String chinese = new ReplenishmentChatBrief(client).brief("哪些商品需要补货？", tenant);
 
-        assertTrue(english.contains("inventory is negative, stale or missing required data for 2 items"));
-        assertTrue(english.contains("supplier details are incomplete for 1 item"));
-        assertTrue(chinese.contains("库存为负数或库存资料缺失、过期 2 项"));
+        assertTrue(english.contains("negative stock records needing reconciliation for 2 items"));
+        assertTrue(english.contains("supplier details incomplete for 1 item"));
+        assertTrue(chinese.contains("负库存待核对 2 项"));
         assertTrue(chinese.contains("供应商资料不完整 1 项"));
     }
 
     @Test
     void missingSalesHistoryDoesNotClaimThatNoRestockIsNeeded() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 0, List.of(), "NO_DATA", List.of("sales history unavailable"), null, 4));
 
         String text = new ReplenishmentChatBrief(client).brief("What should I restock?", tenant);
@@ -299,9 +299,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void partialDataGapIsShownAlongsideAvailableSuggestions() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0)),
                 "DATA_INCOMPLETE", List.of("Shiraz: supplier unavailable"), Instant.now()));
 
@@ -318,9 +318,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void shortageQuestionUsesGroundedRestockBriefAndExplainsNegativeStockExclusion() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
                         0d, 0d, null, 6d))));
         ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
@@ -343,9 +343,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void exclusionFollowUpIsAcknowledgedAndStillUsesOnlyVerifiableInventory() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
                         0d, 0d, null, 6d))));
         ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
@@ -365,9 +365,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void ordinaryReorderBriefDoesNotAddShortageOrExclusionBoilerplate() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
                         3d, 3d, null, 6d))));
         ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
@@ -383,9 +383,9 @@ class ReplenishmentChatBriefTest {
 
     @Test
     void revenueGroundedAdviceDisclosesTheActualDriversOfReplenishmentQuantities() {
-        NativeReplenishmentService client = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
-        when(client.plan(tenant)).thenReturn(new ReplenishmentPlan(
+        when(client.replenishmentSnapshot(tenant, 21, 3, false)).thenReturn(new ReplenishmentPlan(
                 21, 1, List.of(new ReplenishmentSuggestion(1, "VB Cans", "Units", 24, 3.0, 2.0,
                         3d, 3d, null, 6d))));
         ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);

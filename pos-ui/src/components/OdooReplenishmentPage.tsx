@@ -114,6 +114,20 @@ type ReplenishmentData = {
   };
   reviewRequiredCount?: number;
   reviewIssueCounts?: Record<string, number>;
+  snapshot?: {
+    coverageDays: number;
+    itemsNeedingOrder: number;
+    toOrderUnits: number;
+    urgentStockoutCount: number;
+    dataGapCount: number;
+    dataQualityStatus: string;
+    reviewIssueCounts?: Record<string, number>;
+    inventoryGapCount: number;
+    supplierGapCount: number;
+    costGapCount: number;
+    recentDemandGapCount: number;
+    inventoryStatus?: string;
+  };
   excludedProductCount?: number;
   productEligibility?: string;
   generatedAt: string;
@@ -502,10 +516,18 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     [data],
   );
   const totalOrderReadyUnits = orderReadyItems.reduce((sum, product) => sum + product.suggestedQuantity, 0);
-  const negativeStockCount = data?.reviewIssueCounts?.NEGATIVE_STOCK ?? 0;
+  // The backend snapshot is the single definition shared with the AI assistant,
+  // chat brief and command preview; fall back to local derivation for old payloads.
+  const snapshot = data?.snapshot;
+  const toOrderSkuCount = snapshot ? snapshot.itemsNeedingOrder : orderReadyItems.length;
+  const toOrderUnits = snapshot ? snapshot.toOrderUnits : totalOrderReadyUnits;
+  const negativeStockCount = snapshot?.reviewIssueCounts?.NEGATIVE_STOCK ?? data?.reviewIssueCounts?.NEGATIVE_STOCK ?? 0;
   const hasDailyInventorySamples = inventoryHistoryHasDailySamples(data?.inventoryHistory);
   const inventoryQualityGaps = inventoryHistoryHasQualityGaps(data?.inventoryHistory);
-  const urgentRiskCount = (data?.products ?? []).filter((product) => product.risk === "HIGH" || (product.onHand <= 0 && product.soldUnits > 0)).length;
+  const urgentRiskCount = snapshot
+    ? snapshot.urgentStockoutCount
+    : (data?.products ?? []).filter((product) => product.risk === "HIGH" || (product.onHand <= 0 && product.soldUnits > 0)).length;
+  const reviewRequiredCount = snapshot ? snapshot.dataGapCount : data?.reviewRequiredCount ?? 0;
   const forecastReadinessSummary = useMemo(() => forecastReadiness(data?.products ?? []), [data?.products]);
   const missingDataCount = (data?.products ?? []).filter((product) =>
     !(typeof product.unitCost === "number" && Number.isFinite(product.unitCost) && product.unitCost > 0)
@@ -872,7 +894,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"><ShoppingCart size={18} aria-hidden="true" /></span>
             <span className="min-w-0">
               <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">To order</span>
-              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(orderReadyItems.length)} <span className="text-xs font-medium text-[var(--oh-muted)]">SKUs · {number.format(totalOrderReadyUnits)} units</span></span>
+              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(toOrderSkuCount)} <span className="text-xs font-medium text-[var(--oh-muted)]">SKUs · {number.format(toOrderUnits)} units</span></span>
             </span>
           </button>
           <button
@@ -884,7 +906,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-800"><CircleHelp size={18} aria-hidden="true" /></span>
             <span className="min-w-0">
               <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Needs review</span>
-              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(data.reviewRequiredCount ?? 0)}</span>
+              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(reviewRequiredCount)}</span>
             </span>
           </button>
         </section>
@@ -949,7 +971,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 <option value="urgent">Urgent risks ({number.format(urgentRiskCount)})</option>
                 <option value="out_of_stock">Out of stock with demand</option>
                 <option value="negative_stock">Negative stock ({number.format(negativeStockCount)})</option>
-                <option value="review">Review data ({data?.reviewRequiredCount ?? 0})</option>
+                <option value="review">Review data ({number.format(reviewRequiredCount)})</option>
                 <option value="missing_data">Missing cost or lead time ({number.format(missingDataCount)})</option>
                 <option value="slow_stock">Slow or overstocked</option>
                 <option value="all">All products</option>

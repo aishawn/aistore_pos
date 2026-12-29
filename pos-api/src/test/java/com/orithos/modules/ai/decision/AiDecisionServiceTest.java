@@ -6,7 +6,7 @@ import com.orithos.modules.ai.pricing.PriceReviewBrief;
 import com.orithos.modules.ai.pricing.PriceSuggestionPage;
 import com.orithos.modules.ai.pricing.PriceSuggestionService;
 import com.orithos.modules.ai.report.TenantContext;
-import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
+import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceService;
 import com.orithos.modules.ai.replenishment.ReplenishmentPlan;
 import com.orithos.modules.ai.forecast.ForecastDtos;
 import com.orithos.modules.ai.forecast.ForecastService;
@@ -34,7 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 class AiDecisionServiceTest {
     private final NativePriceSuggestionService pricing = mock(NativePriceSuggestionService.class);
-    private final NativeReplenishmentService replenishment = mock(NativeReplenishmentService.class);
+    private final ReplenishmentWorkspaceService replenishment = mock(ReplenishmentWorkspaceService.class);
     private final AiDecisionRepository repository = mock(AiDecisionRepository.class);
     private final PermissionAccess permissions = mock(PermissionAccess.class);
     private final AiDecisionService service = new AiDecisionService(pricing, replenishment, repository, permissions);
@@ -93,7 +93,7 @@ class AiDecisionServiceTest {
                 pricing, replenishment, repository, permissions, forecast);
         when(repository.insert(any(TenantContext.class), any(), any(Instant.class), any(), any(), any(), any(), any()))
                 .thenReturn(UUID.randomUUID());
-        when(replenishment.plan(tenant)).thenReturn(new ReplenishmentPlan(14, 1, List.of(),
+        when(replenishment.replenishmentSnapshot(tenant)).thenReturn(new ReplenishmentPlan(14, 1, List.of(),
                 "VALID", List.of(), Instant.parse("2026-12-02T00:00:00Z")));
         ForecastDtos.Response forecastResponse = new ForecastDtos.Response("tsb_v1", "model-7",
                 "ledger-42", 14, List.of(new ForecastDtos.Item(99L,

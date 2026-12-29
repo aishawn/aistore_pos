@@ -20,11 +20,11 @@ public class AiAssistantReadOnlyReportController {
     private static final Logger log = LoggerFactory.getLogger(AiAssistantReadOnlyReportController.class);
 
     private final TenantContextFactory tenantContextFactory;
-    private final NativeReplenishmentService replenishmentService;
+    private final ReplenishmentWorkspaceService replenishmentService;
     private final StoreOpportunitiesBriefService opportunitiesBriefService;
 
     public AiAssistantReadOnlyReportController(TenantContextFactory tenantContextFactory,
-                                               NativeReplenishmentService replenishmentService,
+                                               ReplenishmentWorkspaceService replenishmentService,
                                                StoreOpportunitiesBriefService opportunitiesBriefService) {
         this.tenantContextFactory = tenantContextFactory;
         this.replenishmentService = replenishmentService;
@@ -70,7 +70,8 @@ public class AiAssistantReadOnlyReportController {
     public ApiResult<AssistantReplenishmentPreviewResponse> replenishmentReport() {
         long startedAt = System.nanoTime();
         try {
-            ReplenishmentPlan plan = replenishmentService.plan(tenantContextFactory.fromSecurity());
+            ReplenishmentPlan plan = replenishmentService.replenishmentSnapshot(
+                    tenantContextFactory.fromSecurity());
             log.info("AI replenishment report correlationId={} category=success dataGapCount={} inventoryGapCount={} supplierGapCount={} elapsedMs={}",
                     CorrelationIdContext.current(), plan.dataGapCount(), plan.inventoryGapCount(),
                     plan.supplierGapCount(), elapsedMs(startedAt));

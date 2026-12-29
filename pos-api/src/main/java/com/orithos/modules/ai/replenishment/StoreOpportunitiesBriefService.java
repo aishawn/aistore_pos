@@ -14,10 +14,10 @@ import java.util.Map;
 public class StoreOpportunitiesBriefService {
 
     private final ReportQueryService reportQueryService;
-    private final NativeReplenishmentService replenishmentService;
+    private final ReplenishmentWorkspaceService replenishmentService;
 
     public StoreOpportunitiesBriefService(ReportQueryService reportQueryService,
-                                          NativeReplenishmentService replenishmentService) {
+                                          ReplenishmentWorkspaceService replenishmentService) {
         this.reportQueryService = reportQueryService;
         this.replenishmentService = replenishmentService;
     }
@@ -27,7 +27,7 @@ public class StoreOpportunitiesBriefService {
         if (outletId == null) {
             throw new IllegalStateException("Store outlet is required");
         }
-        ReplenishmentPlan plan = replenishmentService.plan(tenant);
+        ReplenishmentPlan plan = replenishmentService.replenishmentSnapshot(tenant);
         LocalDate today = plan.periodTo();
         LocalDate weekStart = reportQueryService.weekStart(today, tenant.vendorId());
         Map<String, Object> overview = reportQueryService.nativeOverview(tenant.vendorId(), outletId, weekStart, today);

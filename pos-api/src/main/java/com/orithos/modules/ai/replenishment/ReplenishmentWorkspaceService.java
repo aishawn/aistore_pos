@@ -72,8 +72,76 @@ public class ReplenishmentWorkspaceService {
 
     public ReplenishmentWorkspaceView plan(TenantContext tenant, int coverageDays, boolean exceptionOnly,
                                            boolean draftEnabled, boolean alcoholOnly, Long detailProductId) {
-        long outletId = tenant.requireOutletId();
         int cover = coverageDays > 0 ? Math.min(coverageDays, 180) : 21;
+        Evaluation evaluation = evaluate(tenant, cover, alcoholOnly, detailProductId);
+        List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> products = new ArrayList<>();
+        for (ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line : evaluation.lines()) {
+            if (exceptionOnly && !isException(line)) continue;
+            if (!exceptionOnly && line.suggestedQuantity() <= 0
+                    && !"REVIEW_DATA".equals(line.recommendationStatus())) {
+                continue;
+            }
+            products.add(line);
+        }
+
+        String generatedAt = Instant.now().toString();
+        ReplenishmentWorkspaceView.ForecastDetail detail =
+                evaluation.detailLine() == null || forecastService == null
+                        ? null
+                        : forecastDetail(tenant, evaluation.detailLine(), evaluation.forecastPlan(),
+                                cover, generatedAt);
+        return new ReplenishmentWorkspaceView(
+                evaluation.company(),
+                HISTORY_DAYS,
+                cover,
+                cover,
+                products,
+                exceptionOnly,
+                exceptionOnly ? products.size() : 0,
+                false,
+                new ReplenishmentWorkspaceView.SalesHistory(
+                        evaluation.salesZone().getId(), true, "ORITHOS_COMPLETED_POS_SALES",
+                        evaluation.salesToday().minusDays(HISTORY_DAYS - 1L),
+                        evaluation.salesToday().plusDays(1), false,
+                        "SIGNED_NET_UNITS"),
+                evaluation.reviewRequired(),
+                evaluation.reviewIssueCounts(),
+                generatedAt,
+                evaluation.inventoryMeta().history(),
+                new ReplenishmentWorkspaceView.Forecast(
+                        evaluation.forecastPlan().available(),
+                        evaluation.forecastPlan().modelSelection(),
+                        evaluation.forecastPlan().status(),
+                        evaluation.forecastPlan().modelVersion()),
+                new ReplenishmentWorkspaceView.PurchaseWorkflow(
+                        draftEnabled && evaluation.inventoryMeta().draftEligible(),
+                        draftEnabled && evaluation.inventoryMeta().draftEligible()
+                                ? "DRAFT_RFQ" : "READ_ONLY_PREVIEW",
+                        draftBlockReason(draftEnabled, evaluation.inventoryMeta())),
+                new ReplenishmentWorkspaceView.CatalogueCoverage(
+                        "COMPLETE", evaluation.rows().size(), evaluation.rows().size(),
+                        forecastedProducts(evaluation.rows(), evaluation.forecastPlan())),
+                detail,
+                snapshot(evaluation, 3));
+    }
+
+    /**
+     * Canonical store-wide replenishment snapshot: the exact numbers the purchase
+     * workspace page displays for the same store, coverage window and scope.
+     */
+    public ReplenishmentPlan replenishmentSnapshot(TenantContext tenant) {
+        return replenishmentSnapshot(tenant, 21, 3, false);
+    }
+
+    public ReplenishmentPlan replenishmentSnapshot(TenantContext tenant, int coverageDays,
+                                                   int limit, boolean alcoholOnly) {
+        int cover = coverageDays > 0 ? Math.min(coverageDays, 180) : 21;
+        Evaluation evaluation = evaluate(tenant, cover, alcoholOnly, null);
+        return snapshot(evaluation, limit);
+    }
+
+    private Evaluation evaluate(TenantContext tenant, int cover, boolean alcoholOnly, Long detailProductId) {
+        long outletId = tenant.requireOutletId();
         String company = jdbc.queryForObject(
                 "SELECT COALESCE(NULLIF(TRIM(o.name), ''), 'Orithos') FROM outlet o WHERE o.id = ?",
                 String.class, outletId);
@@ -94,6 +162,7 @@ public class ReplenishmentWorkspaceService {
                        COALESCE(s.sold_7d, 0) AS sold_7d,
                        COALESCE(s.recent_units, 0) AS recent_units,
                        COALESCE(s.previous_units, 0) AS previous_units,
+                       s.sales_data_as_of AS sales_data_as_of,
                        CASE WHEN p.cost_percentage <> 0 THEN NULL ELSE
                            COALESCE(pc.landed_cost, pc.average_cost, pc.cost,
                                CASE WHEN p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL
@@ -136,7 +205,7 @@ public class ReplenishmentWorkspaceService {
         ForecastPlan forecastPlan = forecastPlan(tenant, cover, rows);
         InventoryMeta inventoryMeta = inventoryMeta(outletId, rows,
                 businessTimezone.zoneForVendor(tenant.vendorId()).getId());
-        List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> products = new ArrayList<>();
+        List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> lines = new ArrayList<>();
         Map<String, Integer> reviewIssueCounts = new HashMap<>();
         int reviewRequired = 0;
         ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct detailLine = null;
@@ -151,15 +220,10 @@ public class ReplenishmentWorkspaceService {
                     reviewIssueCounts.merge(issue, 1, Integer::sum);
                 }
             }
-            if (exceptionOnly && !isException(line)) continue;
-            if (!exceptionOnly && line.suggestedQuantity() <= 0
-                    && !"REVIEW_DATA".equals(line.recommendationStatus())) {
-                continue;
-            }
-            products.add(line);
+            lines.add(line);
         }
 
-        products.sort(Comparator
+        lines.sort(Comparator
                 .comparing(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct::daysOfStock,
                         Comparator.nullsLast(Comparator.naturalOrder()))
                 .thenComparing(Comparator.comparingDouble(
@@ -167,38 +231,114 @@ public class ReplenishmentWorkspaceService {
                 .thenComparing(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct::name)
                 .thenComparingLong(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct::id));
 
-        String generatedAt = Instant.now().toString();
-        ReplenishmentWorkspaceView.ForecastDetail detail = detailLine == null || forecastService == null
-                ? null : forecastDetail(tenant, detailLine, forecastPlan, cover, generatedAt);
-        return new ReplenishmentWorkspaceView(
-                company,
-                HISTORY_DAYS,
-                cover,
-                cover,
-                products,
-                exceptionOnly,
-                exceptionOnly ? products.size() : 0,
-                false,
-                new ReplenishmentWorkspaceView.SalesHistory(
-                        salesZone.getId(), true, "ORITHOS_COMPLETED_POS_SALES",
-                        salesToday.minusDays(HISTORY_DAYS - 1L), salesToday.plusDays(1), false,
-                        "SIGNED_NET_UNITS"),
-                reviewRequired,
-                reviewIssueCounts,
-                generatedAt,
-                inventoryMeta.history(),
-                new ReplenishmentWorkspaceView.Forecast(
-                        forecastPlan.available(),
-                        forecastPlan.modelSelection(),
-                        forecastPlan.status(),
-                        forecastPlan.modelVersion()),
-                new ReplenishmentWorkspaceView.PurchaseWorkflow(
-                        draftEnabled && inventoryMeta.draftEligible(),
-                        draftEnabled && inventoryMeta.draftEligible() ? "DRAFT_RFQ" : "READ_ONLY_PREVIEW",
-                        draftBlockReason(draftEnabled, inventoryMeta)),
-                new ReplenishmentWorkspaceView.CatalogueCoverage(
-                        "COMPLETE", rows.size(), rows.size(), forecastedProducts(rows, forecastPlan)),
-                detail);
+        Instant salesDataAsOf = rows.stream()
+                .map(Row::salesDataAsOf)
+                .filter(Objects::nonNull)
+                .max(Instant::compareTo)
+                .orElse(null);
+        Instant inventoryDataAsOf = rows.stream()
+                .map(Row::inventoryUpdatedAt)
+                .filter(Objects::nonNull)
+                .max(Instant::compareTo)
+                .orElse(null);
+        Instant dataAsOf = salesDataAsOf == null ? inventoryDataAsOf
+                : inventoryDataAsOf == null ? salesDataAsOf
+                : salesDataAsOf.isAfter(inventoryDataAsOf) ? salesDataAsOf : inventoryDataAsOf;
+        return new Evaluation(company, outletId, cover, salesZone, salesToday, rows, forecastPlan,
+                inventoryMeta, lines, reviewRequired, Map.copyOf(reviewIssueCounts), detailLine,
+                salesDataAsOf, inventoryDataAsOf, dataAsOf);
+    }
+
+    private static ReplenishmentPlan snapshot(Evaluation evaluation, int limit) {
+        List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> orderReady = new ArrayList<>();
+        double toOrderUnits = 0d;
+        int urgentStockout = 0;
+        for (ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line : evaluation.lines()) {
+            if ("READY".equals(line.recommendationStatus()) && line.suggestedQuantity() > 0) {
+                orderReady.add(line);
+                toOrderUnits += line.suggestedQuantity();
+            }
+            if ("HIGH".equals(line.risk())
+                    || (line.onHand() <= 0 && line.soldUnits() > 0)) {
+                urgentStockout++;
+            }
+        }
+        Map<String, Integer> issueCounts = evaluation.reviewIssueCounts();
+        int inventoryGap = issueCounts.getOrDefault("NEGATIVE_STOCK", 0);
+        int supplierGap = issueCounts.getOrDefault("SUPPLIER_MISSING", 0)
+                + issueCounts.getOrDefault("SUPPLIER_SELECTION_REQUIRED", 0);
+        int costGap = issueCounts.getOrDefault("REVIEW_COST_PRICE", 0);
+        int recentDemandGap = issueCounts.getOrDefault("RECENT_DEMAND_GAP", 0);
+
+        Instant salesDataAsOf = evaluation.salesDataAsOf();
+        String dataQuality;
+        if (salesDataAsOf == null) {
+            dataQuality = "NO_DATA";
+        } else if (evaluation.reviewRequired() > 0) {
+            dataQuality = "DATA_INCOMPLETE";
+        } else {
+            dataQuality = "VALID";
+        }
+        List<String> dataGaps;
+        if (salesDataAsOf == null) {
+            dataGaps = List.of("sales history unavailable");
+        } else {
+            LinkedHashSet<String> gaps = new LinkedHashSet<>();
+            for (ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line : evaluation.lines()) {
+                if (!"REVIEW_DATA".equals(line.recommendationStatus())) continue;
+                String gap = gapFor(line);
+                if (gaps.add(gap) && gaps.size() >= 20) break;
+            }
+            dataGaps = List.copyOf(gaps);
+        }
+
+        int topLimit = Math.max(0, limit);
+        List<ReplenishmentSuggestion> top = new ArrayList<>();
+        for (int index = 0; index < orderReady.size() && index < topLimit; index++) {
+            ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line = orderReady.get(index);
+            top.add(new ReplenishmentSuggestion(
+                    line.id(), line.name(), "Units", line.suggestedQuantity(),
+                    line.daysOfStock(), line.unitsPerDay(), line.onHand(), line.forecastStock(),
+                    line.leadTimeDays(), line.caseQuantity()));
+        }
+        return new ReplenishmentPlan(
+                evaluation.cover(),
+                orderReady.size(),
+                top,
+                dataQuality,
+                dataGaps,
+                evaluation.dataAsOf(),
+                evaluation.reviewRequired(),
+                inventoryGap,
+                supplierGap,
+                costGap,
+                evaluation.salesToday().minusDays(HISTORY_DAYS - 1L),
+                evaluation.salesToday(),
+                evaluation.salesZone().getId(),
+                evaluation.salesDataAsOf(),
+                evaluation.inventoryDataAsOf(),
+                toOrderUnits,
+                urgentStockout,
+                recentDemandGap,
+                Map.copyOf(issueCounts),
+                evaluation.inventoryMeta().history().status());
+    }
+
+    private static String gapFor(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line) {
+        List<String> issues = line.dataIssues();
+        if (issues.contains("NEGATIVE_STOCK")) {
+            return line.name() + ": negative stock; stock reconciliation needed";
+        }
+        if (issues.contains("SUPPLIER_MISSING") || issues.contains("SUPPLIER_SELECTION_REQUIRED")) {
+            return line.name() + ": supplier unavailable";
+        }
+        if (issues.contains("REVIEW_COST_PRICE")) {
+            return line.name() + ": positive recorded purchase cost unavailable";
+        }
+        if (issues.contains("RECENT_DEMAND_GAP")) {
+            return line.name() + ": recent demand unavailable after earlier sales; confirm stockout or discontinued";
+        }
+        return line.name() + ": data review required";
     }
 
     /**
@@ -669,6 +809,7 @@ public class ReplenishmentWorkspaceService {
                 rs.getDouble("sold_7d"),
                 rs.getDouble("recent_units"),
                 rs.getDouble("previous_units"),
+                timestampInstant(rs.getTimestamp("sales_data_as_of")),
                 asDouble(rs.getObject("unit_cost")),
                 asDouble(rs.getObject("unit_price")),
                 rs.getObject("supplier_id", Long.class), rs.getString("supplier_name"),
@@ -688,7 +829,17 @@ public class ReplenishmentWorkspaceService {
 
     private record Row(long id, String name, String sku, double caseQuantity, Double onHand, double onOrder,
                        Instant inventoryUpdatedAt, double sold7d, double recentUnits, double previousUnits,
-                       Double unitCost, Double unitPrice, Long supplierId, String supplierName, long supplierLinkCount, double minimumOrder, Integer leadTimeDays) { }
+                       Instant salesDataAsOf,
+                       Double unitCost, Double unitPrice, Long supplierId, String supplierName,
+                       long supplierLinkCount, double minimumOrder, Integer leadTimeDays) { }
+
+    private record Evaluation(
+            String company, long outletId, int cover, ZoneId salesZone, LocalDate salesToday, List<Row> rows,
+            ForecastPlan forecastPlan, InventoryMeta inventoryMeta,
+            List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> lines,
+            int reviewRequired, Map<String, Integer> reviewIssueCounts,
+            ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct detailLine,
+            Instant salesDataAsOf, Instant inventoryDataAsOf, Instant dataAsOf) { }
 
     private record InventoryMeta(ReplenishmentWorkspaceView.InventoryHistory history, boolean draftEligible) { }
     private record SnapshotHistory(int observedDays, int gapDays, int invalidSnapshots,

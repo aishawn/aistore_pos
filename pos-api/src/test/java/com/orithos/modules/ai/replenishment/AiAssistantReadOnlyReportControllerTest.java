@@ -29,7 +29,7 @@ class AiAssistantReadOnlyReportControllerTest {
     @Test
     void returnsStoreOpportunitiesBrief() {
         TenantContextFactory tenantContextFactory = mock(TenantContextFactory.class);
-        NativeReplenishmentService replenishmentService = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishmentService = mock(ReplenishmentWorkspaceService.class);
         StoreOpportunitiesBriefService opportunitiesBriefService = mock(StoreOpportunitiesBriefService.class);
         TenantContext tenant = new TenantContext(55L, 7L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
         Instant dataAsOf = Instant.parse("2026-11-12T07:30:00Z");
@@ -64,7 +64,7 @@ class AiAssistantReadOnlyReportControllerTest {
     @Test
     void returnsTenantScopedReadOnlyPlanWithAuthoritativeProvenance() {
         TenantContextFactory tenantContextFactory = mock(TenantContextFactory.class);
-        NativeReplenishmentService replenishmentService = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishmentService = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(55L, 7L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
         Instant dataAsOf = Instant.parse("2026-11-12T07:30:00Z");
         ReplenishmentPlan plan = new ReplenishmentPlan(21, 2,
@@ -72,7 +72,7 @@ class AiAssistantReadOnlyReportControllerTest {
                 "DATA_INCOMPLETE", List.of("Shiraz: supplier unavailable"), dataAsOf, 26, 4, 21, 1,
                 LocalDate.parse("2026-09-19"), LocalDate.parse("2026-11-13"), "Australia/Adelaide");
         when(tenantContextFactory.fromSecurity()).thenReturn(tenant);
-        when(replenishmentService.plan(tenant)).thenReturn(plan);
+        when(replenishmentService.replenishmentSnapshot(tenant)).thenReturn(plan);
 
         StoreOpportunitiesBriefService opportunitiesBriefService = mock(StoreOpportunitiesBriefService.class);
         AiAssistantReadOnlyReportController controller = new AiAssistantReadOnlyReportController(
@@ -91,16 +91,16 @@ class AiAssistantReadOnlyReportControllerTest {
         assertEquals(1, response.data().costGapCount());
         assertEquals(4, response.data().inventoryGapCount());
         assertEquals(21, response.data().supplierGapCount());
-        verify(replenishmentService).plan(tenant);
+        verify(replenishmentService).replenishmentSnapshot(tenant);
     }
 
     @Test
     void permissionFailureReturnsActionableMessageAndLogsSafeDiagnostics(CapturedOutput output) throws Exception {
         TenantContextFactory tenantContextFactory = mock(TenantContextFactory.class);
-        NativeReplenishmentService replenishmentService = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishmentService = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(55L, 7L, 87L, List.of(87L), Set.of());
         when(tenantContextFactory.fromSecurity()).thenReturn(tenant);
-        when(replenishmentService.plan(tenant)).thenThrow(new AccessDeniedException("internal permission detail"));
+        when(replenishmentService.replenishmentSnapshot(tenant)).thenThrow(new AccessDeniedException("internal permission detail"));
         StoreOpportunitiesBriefService opportunitiesBriefService = mock(StoreOpportunitiesBriefService.class);
         AiAssistantReadOnlyReportController controller = new AiAssistantReadOnlyReportController(
                 tenantContextFactory, replenishmentService, opportunitiesBriefService);
@@ -122,10 +122,10 @@ class AiAssistantReadOnlyReportControllerTest {
     @Test
     void queryTimeoutIsLoggedAsTimeoutAndSanitized(CapturedOutput output) {
         TenantContextFactory tenantContextFactory = mock(TenantContextFactory.class);
-        NativeReplenishmentService replenishmentService = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishmentService = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(55L, 7L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
         when(tenantContextFactory.fromSecurity()).thenReturn(tenant);
-        when(replenishmentService.plan(tenant)).thenThrow(
+        when(replenishmentService.replenishmentSnapshot(tenant)).thenThrow(
                 new DataAccessResourceFailureException("private timeout detail", new SQLException("private SQL detail", "57014")));
         StoreOpportunitiesBriefService opportunitiesBriefService = mock(StoreOpportunitiesBriefService.class);
         AiAssistantReadOnlyReportController controller = new AiAssistantReadOnlyReportController(
@@ -144,10 +144,10 @@ class AiAssistantReadOnlyReportControllerTest {
     @Test
     void unexpectedRuntimeFailureIsLoggedAsServiceAndSanitized(CapturedOutput output) {
         TenantContextFactory tenantContextFactory = mock(TenantContextFactory.class);
-        NativeReplenishmentService replenishmentService = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishmentService = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(55L, 7L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
         when(tenantContextFactory.fromSecurity()).thenReturn(tenant);
-        when(replenishmentService.plan(tenant)).thenThrow(new IllegalStateException("private service detail"));
+        when(replenishmentService.replenishmentSnapshot(tenant)).thenThrow(new IllegalStateException("private service detail"));
         StoreOpportunitiesBriefService opportunitiesBriefService = mock(StoreOpportunitiesBriefService.class);
         AiAssistantReadOnlyReportController controller = new AiAssistantReadOnlyReportController(
                 tenantContextFactory, replenishmentService, opportunitiesBriefService);
@@ -166,10 +166,10 @@ class AiAssistantReadOnlyReportControllerTest {
     @Test
     void dataAccessFailureIsSanitizedAndLoggedWithUnknownGapCount(CapturedOutput output) throws Exception {
         TenantContextFactory tenantContextFactory = mock(TenantContextFactory.class);
-        NativeReplenishmentService replenishmentService = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishmentService = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(55L, 7L, 87L, List.of(87L), Set.of(TenantContext.PERM_QUERY));
         when(tenantContextFactory.fromSecurity()).thenReturn(tenant);
-        when(replenishmentService.plan(tenant)).thenThrow(
+        when(replenishmentService.replenishmentSnapshot(tenant)).thenThrow(
                 new DataAccessResourceFailureException("jdbc://private-host/secret", new IllegalStateException("schema private")));
         StoreOpportunitiesBriefService opportunitiesBriefService = mock(StoreOpportunitiesBriefService.class);
         AiAssistantReadOnlyReportController controller = new AiAssistantReadOnlyReportController(
@@ -194,7 +194,7 @@ class AiAssistantReadOnlyReportControllerTest {
     @Test
     void businessFailureIsAuditedWithoutExposingItsMessage(CapturedOutput output) throws Exception {
         TenantContextFactory tenantContextFactory = mock(TenantContextFactory.class);
-        NativeReplenishmentService replenishmentService = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishmentService = mock(ReplenishmentWorkspaceService.class);
         when(tenantContextFactory.fromSecurity()).thenThrow(new BusinessException(40310, "internal access detail"));
         StoreOpportunitiesBriefService opportunitiesBriefService = mock(StoreOpportunitiesBriefService.class);
         AiAssistantReadOnlyReportController controller = new AiAssistantReadOnlyReportController(

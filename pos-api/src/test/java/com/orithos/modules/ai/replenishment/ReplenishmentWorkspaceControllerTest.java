@@ -216,8 +216,47 @@ class ReplenishmentWorkspaceControllerTest {
         assertTrue(product.reason().contains("Confirm whether the item was out of stock or discontinued"));
     }
 
-    private static ReplenishmentWorkspaceView singleProductWorkspace(
-            double recentUnits, double previousUnits, boolean exceptionOnly) throws Exception {
+    @Test
+    void embeddedSnapshotMatchesCanonicalSnapshotAndOrderReadyRows() throws Exception {
+        var tenant = new TenantContext(1L, 2L, 3L, List.of(3L), Set.of());
+        var service = singleProductService(28d, 0d);
+        var workspace = service.plan(tenant, 21, false, false);
+        var snapshot = service.replenishmentSnapshot(tenant, 21, 3, false);
+        var product = workspace.products().getFirst();
+
+        org.junit.jupiter.api.Assertions.assertEquals(snapshot, workspace.snapshot());
+        org.junit.jupiter.api.Assertions.assertEquals("VALID", snapshot.dataQualityStatus());
+        org.junit.jupiter.api.Assertions.assertEquals(1, snapshot.itemsNeedingOrder());
+        org.junit.jupiter.api.Assertions.assertEquals(product.suggestedQuantity(), snapshot.toOrderUnits(), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(1, snapshot.urgentStockoutCount());
+        org.junit.jupiter.api.Assertions.assertEquals(0, snapshot.dataGapCount());
+        org.junit.jupiter.api.Assertions.assertEquals(1, snapshot.top().size());
+        org.junit.jupiter.api.Assertions.assertEquals(product.id(), snapshot.top().getFirst().productId());
+        org.junit.jupiter.api.Assertions.assertEquals(product.suggestedQuantity(),
+                snapshot.top().getFirst().suggestedQuantity(), 1e-9);
+        org.junit.jupiter.api.Assertions.assertEquals(workspace.reviewRequiredCount(), snapshot.dataGapCount());
+        org.junit.jupiter.api.Assertions.assertEquals(workspace.reviewIssueCounts(), snapshot.reviewIssueCounts());
+    }
+
+    @Test
+    void recentDemandGapIsExcludedFromOrderableCountsInBothSurfaces() throws Exception {
+        var tenant = new TenantContext(1L, 2L, 3L, List.of(3L), Set.of());
+        var service = singleProductService(0d, 24d);
+        var workspace = service.plan(tenant, 21, false, false);
+        var snapshot = service.replenishmentSnapshot(tenant, 21, 3, false);
+
+        org.junit.jupiter.api.Assertions.assertEquals(0, snapshot.itemsNeedingOrder());
+        org.junit.jupiter.api.Assertions.assertEquals(0d, snapshot.toOrderUnits(), 0d);
+        org.junit.jupiter.api.Assertions.assertEquals(1, snapshot.dataGapCount());
+        org.junit.jupiter.api.Assertions.assertEquals(1, snapshot.recentDemandGapCount());
+        org.junit.jupiter.api.Assertions.assertEquals(1, workspace.reviewRequiredCount());
+        org.junit.jupiter.api.Assertions.assertEquals(snapshot, workspace.snapshot());
+        org.junit.jupiter.api.Assertions.assertEquals("DATA_INCOMPLETE", snapshot.dataQualityStatus());
+        org.junit.jupiter.api.Assertions.assertTrue(snapshot.top().isEmpty());
+    }
+
+    private static ReplenishmentWorkspaceService singleProductService(
+            double recentUnits, double previousUnits) throws Exception {
         var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         var zones = mock(com.orithos.common.BusinessTimezoneService.class);
         var row = mock(java.sql.ResultSet.class);
@@ -229,6 +268,8 @@ class ReplenishmentWorkspaceControllerTest {
         when(row.getObject("on_hand")).thenReturn(0d);
         when(row.getDouble("on_order")).thenReturn(0d);
         when(row.getTimestamp("inventory_updated_at"))
+                .thenReturn(java.sql.Timestamp.from(java.time.Instant.now()));
+        when(row.getTimestamp("sales_data_as_of"))
                 .thenReturn(java.sql.Timestamp.from(java.time.Instant.now()));
         when(row.getDouble("sold_7d")).thenReturn(recentUnits / 4d);
         when(row.getDouble("recent_units")).thenReturn(recentUnits);
@@ -246,7 +287,12 @@ class ReplenishmentWorkspaceControllerTest {
                     return List.of(mapper.mapRow(row, 0));
                 });
 
-        return new ReplenishmentWorkspaceService(jdbc, "false", zones)
+        return new ReplenishmentWorkspaceService(jdbc, "false", zones);
+    }
+
+    private static ReplenishmentWorkspaceView singleProductWorkspace(
+            double recentUnits, double previousUnits, boolean exceptionOnly) throws Exception {
+        return singleProductService(recentUnits, previousUnits)
                 .plan(new TenantContext(1L, 2L, 3L, List.of(3L), Set.of()), 21, exceptionOnly, false);
     }
 

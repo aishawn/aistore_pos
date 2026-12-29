@@ -10,9 +10,9 @@ import com.orithos.modules.product.Product;
 import com.orithos.modules.product.ProductService;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
-import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.replenishment.ReplenishmentPlan;
 import com.orithos.modules.ai.replenishment.ReplenishmentSuggestion;
+import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceService;
 import com.orithos.security.AdminAccess;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,7 +40,7 @@ public class AiCommandService {
     private final ProductService productService;
     private final CustomerService customerService;
     private final NativeAiReportQueryService nativeReports;
-    private final NativeReplenishmentService replenishmentClient;
+    private final ReplenishmentWorkspaceService replenishmentService;
     private final JdbcTemplate jdbc;
     private final AiCommandParser commandParser;
     private final boolean enabled;
@@ -50,7 +50,7 @@ public class AiCommandService {
                             TenantContextFactory tenantContextFactory, ProductMapper productMapper,
                             ProductService productService, CustomerService customerService, JdbcTemplate jdbc,
                             NativeAiReportQueryService nativeReports,
-                            NativeReplenishmentService replenishmentClient,
+                            ReplenishmentWorkspaceService replenishmentService,
                             AiCommandParser commandParser,
                             @Value("${app.ai.commands.enabled:false}") boolean enabled,
                             @Value("${app.ai.commands.execution-enabled:false}") boolean executionEnabled) {
@@ -62,7 +62,7 @@ public class AiCommandService {
         this.customerService = customerService;
         this.jdbc = jdbc;
         this.nativeReports = nativeReports;
-        this.replenishmentClient = replenishmentClient;
+        this.replenishmentService = replenishmentService;
         this.commandParser = commandParser;
         this.enabled = enabled;
         this.executionEnabled = executionEnabled;
@@ -289,8 +289,8 @@ public class AiCommandService {
     private Parsed parseText(TenantContext tenant, String text) {
         String lower = text.toLowerCase(Locale.ROOT);
         if (lower.contains("补货") || lower.contains("replenish") || lower.contains("restock")) {
-            return replenishmentPreview(text, replenishmentClient == null
-                    ? null : replenishmentClient.plan(tenant, 21, 50));
+            return replenishmentPreview(text, replenishmentService == null
+                    ? null : replenishmentService.replenishmentSnapshot(tenant, 21, 50, false));
         }
         Parsed broadPrice = broadPricePreviewRequest(tenant, text);
         if (broadPrice != null) return broadPrice;
@@ -379,7 +379,7 @@ public class AiCommandService {
             excluded.add(new CommandItem(null, omitted + " additional suggestions", "replenishment",
                     null, null, "Open the replenishment page to review the remaining items", "EXCLUDED"));
         }
-        String asOf = plan.dataAsOf().toString();
+        String asOf = plan.dataAsOf() == null ? "unknown" : plan.dataAsOf().toString();
         boolean incomplete = "DATA_INCOMPLETE".equalsIgnoreCase(plan.dataQualityStatus());
         String summary;
         if (incomplete && plan.itemsNeedingOrder() == 0) {
@@ -394,15 +394,15 @@ public class AiCommandService {
                             + "-day coverage, data as of " + asOf + ").";
         } else {
             summary = chinese
-                    ? "只读补货建议：" + plan.itemsNeedingOrder() + " 个商品需要审核，覆盖 "
+                    ? "只读补货建议：" + plan.itemsNeedingOrder() + " 个商品可下单补货，覆盖 "
                             + plan.coverageDays() + " 天；当前显示 " + items.size() + " 项。数据时间 " + asOf + "。"
                     : "Read-only replenishment preview: " + plan.itemsNeedingOrder()
-                            + " products need review for " + plan.coverageDays()
+                            + " products are order-ready for " + plan.coverageDays()
                             + "-day coverage; showing " + items.size() + ". Data as of " + asOf + ".";
         }
         if (incomplete && plan.itemsNeedingOrder() > 0) {
-            summary += chinese ? " 部分商品因库存或供应商数据不全而被排除。"
-                    : " Some items were excluded because required data is incomplete.";
+            summary += chinese ? " 另有 " + plan.dataGapCount() + " 个商品因数据待核对未计入可下单数量。"
+                    : " " + plan.dataGapCount() + " products are excluded from order-ready quantities pending data review.";
         }
         return new Parsed(AiCommandType.PREVIEW_REPLENISHMENT,
                 "VALID".equalsIgnoreCase(plan.dataQualityStatus())

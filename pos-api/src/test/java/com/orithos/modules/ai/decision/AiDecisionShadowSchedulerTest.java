@@ -5,8 +5,8 @@ import com.orithos.modules.ai.pricing.NativePriceSuggestionService;
 import com.orithos.modules.ai.pricing.PriceReviewBrief;
 import com.orithos.modules.ai.pricing.PriceSuggestionPage;
 import com.orithos.modules.ai.report.TenantContext;
-import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.replenishment.ReplenishmentPlan;
+import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,7 +36,7 @@ class AiDecisionShadowSchedulerTest {
     void dailyRunWritesBlockedAuditSnapshotsWhenDataGatesFail() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         BusinessTimezoneService timezones = mock(BusinessTimezoneService.class);
-        NativeReplenishmentService replenishment = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishment = mock(ReplenishmentWorkspaceService.class);
         NativePriceSuggestionService pricing = mock(NativePriceSuggestionService.class);
         AiDecisionRepository repository = mock(AiDecisionRepository.class);
         ResultSet rs = mock(ResultSet.class);
@@ -53,7 +53,7 @@ class AiDecisionShadowSchedulerTest {
         when(jdbc.queryForMap(contains("cost_tax_issue_count"), eq(87L)))
                 .thenReturn(Map.of("active_count", 100L, "cost_tax_issue_count", 20L));
         when(timezones.zoneForVendor(55L)).thenReturn(ZoneId.of("Australia/Melbourne"));
-        when(replenishment.plan(any(TenantContext.class))).thenReturn(new ReplenishmentPlan(
+        when(replenishment.replenishmentSnapshot(any(TenantContext.class))).thenReturn(new ReplenishmentPlan(
                 21, 4, List.of(), "DATA_INCOMPLETE", List.of("stock incomplete"), Instant.now()));
         PriceSuggestionPage page = new PriceSuggestionPage(0.3, List.of(), 120, 1, 80,
                 "2026-12-22T15:00:00Z", "margin-review-v3");

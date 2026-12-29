@@ -22,7 +22,7 @@ class StoreOpportunitiesBriefServiceTest {
     @Test
     void combinesSalesAndReplenishmentWithWorstDataStatus() {
         ReportQueryService reports = mock(ReportQueryService.class);
-        NativeReplenishmentService replenishment = mock(NativeReplenishmentService.class);
+        ReplenishmentWorkspaceService replenishment = mock(ReplenishmentWorkspaceService.class);
         TenantContext tenant = new TenantContext(9L, 3L, 21L, List.of(21L), Set.of(TenantContext.PERM_QUERY));
         LocalDate today = LocalDate.parse("2026-11-17");
         LocalDate weekStart = LocalDate.parse("2026-11-15");
@@ -38,7 +38,7 @@ class StoreOpportunitiesBriefServiceTest {
                 "DATA_INCOMPLETE", List.of("Wine: supplier unavailable"),
                 Instant.parse("2026-11-17T07:00:00Z"), 2, 0, 1, 1,
                 LocalDate.parse("2026-09-23"), today, "Australia/Adelaide");
-        when(replenishment.plan(tenant)).thenReturn(plan);
+        when(replenishment.replenishmentSnapshot(tenant)).thenReturn(plan);
 
         StoreOpportunitiesBriefService service = new StoreOpportunitiesBriefService(reports, replenishment);
         AssistantStoreOpportunitiesBriefResponse brief = service.build(tenant);
@@ -53,6 +53,6 @@ class StoreOpportunitiesBriefServiceTest {
         assertEquals(LocalDate.parse("2026-09-23"), brief.replenishment().reportPeriodFrom());
         assertEquals("Australia/Adelaide", brief.replenishment().reportTimeZone());
         verify(reports).nativeOverview(9L, 21L, weekStart, today);
-        verify(replenishment).plan(tenant);
+        verify(replenishment).replenishmentSnapshot(tenant);
     }
 }

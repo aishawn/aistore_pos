@@ -2,7 +2,7 @@ package com.orithos.modules.ai.command;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orithos.common.BusinessException;
-import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
+import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceService;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
@@ -69,7 +69,7 @@ class AiCommandProductScopeTest {
                 customerService,
                 mock(JdbcTemplate.class),
                 nativeReports,
-                mock(NativeReplenishmentService.class),
+                mock(ReplenishmentWorkspaceService.class),
                 mock(AiCommandParser.class),
                 true,
                 true);

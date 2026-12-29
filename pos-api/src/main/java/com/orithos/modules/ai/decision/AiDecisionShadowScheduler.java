@@ -4,8 +4,8 @@ import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.pricing.NativePriceSuggestionService;
 import com.orithos.modules.ai.pricing.PriceReviewBrief;
 import com.orithos.modules.ai.report.TenantContext;
-import com.orithos.modules.ai.replenishment.NativeReplenishmentService;
 import com.orithos.modules.ai.replenishment.ReplenishmentPlan;
+import com.orithos.modules.ai.replenishment.ReplenishmentWorkspaceService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -30,7 +30,7 @@ public class AiDecisionShadowScheduler {
 
     private final JdbcTemplate jdbc;
     private final BusinessTimezoneService timezones;
-    private final NativeReplenishmentService replenishment;
+    private final ReplenishmentWorkspaceService replenishment;
     private final NativePriceSuggestionService pricing;
     private final AiDecisionRepository repository;
     private final boolean enabled;
@@ -40,7 +40,7 @@ public class AiDecisionShadowScheduler {
     private final boolean costGstVerified;
 
     public AiDecisionShadowScheduler(JdbcTemplate jdbc, BusinessTimezoneService timezones,
-                                     NativeReplenishmentService replenishment,
+                                     ReplenishmentWorkspaceService replenishment,
                                      NativePriceSuggestionService pricing, AiDecisionRepository repository,
                                      @Value("${AI_DECISION_SHADOW_ENABLED:true}") boolean enabled,
                                      @Value("${AI_SHADOW_MIN_INVENTORY_HISTORY_DAYS:180}") int minimumInventoryHistoryDays,
@@ -138,7 +138,7 @@ public class AiDecisionShadowScheduler {
     private void generateReplenishment(TenantContext tenant, LocalDate businessDate, String zone,
                                        Readiness readiness) {
         List<String> blockers = blockers(readiness, true);
-        ReplenishmentPlan plan = replenishment.plan(tenant);
+        ReplenishmentPlan plan = replenishment.replenishmentSnapshot(tenant);
         if (!"VALID".equals(plan.dataQualityStatus())) blockers.add("NATIVE_PLAN_DATA_INCOMPLETE");
         Map<String, Object> quality = quality(readiness, blockers, zone);
         String status = blockers.isEmpty() ? "SHADOW" : "BLOCKED";

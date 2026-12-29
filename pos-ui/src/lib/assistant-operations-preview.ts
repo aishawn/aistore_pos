@@ -151,6 +151,7 @@ type Plan = {
   coverageDays: number; dataAsOf?: string | null; dataSource: string; storeScope: string;
   reportPeriodFrom: string; reportPeriodTo: string; reportTimeZone: string; reportDataStatus: string;
   inventoryGapCount?: number; supplierGapCount?: number; costGapCount?: number; actionableItemCount?: number;
+  toOrderUnits?: number; urgentStockoutCount?: number; recentDemandGapCount?: number; inventoryStatus?: string;
 };
 type OpportunitiesBrief = {
   dataSource: string; storeScope: string; reportPeriodFrom: string; reportPeriodTo: string;
@@ -227,6 +228,10 @@ async function readReplenishmentPlan(fetcher: typeof fetch, signal?: AbortSignal
       reportTimeZone?: string;
       reportDataStatus?: string;
       actionableItemCount?: number;
+      toOrderUnits?: number;
+      urgentStockoutCount?: number;
+      recentDemandGapCount?: number;
+      inventoryStatus?: string;
     };
   };
   if (body.code != null && body.code !== 0) {
@@ -249,6 +254,10 @@ async function readReplenishmentPlan(fetcher: typeof fetch, signal?: AbortSignal
     coverageDays: asNumber(plan.coverageDays),
     storeScope: plan.storeScope ?? "current_authenticated_store",
     actionableItemCount: finite(plan.actionableItemCount) ? asNumber(plan.actionableItemCount) : asNumber(plan.itemsNeedingOrder),
+    toOrderUnits: finite(plan.toOrderUnits) ? asNumber(plan.toOrderUnits) : undefined,
+    urgentStockoutCount: finite(plan.urgentStockoutCount) ? asNumber(plan.urgentStockoutCount) : undefined,
+    recentDemandGapCount: finite(plan.recentDemandGapCount) ? asNumber(plan.recentDemandGapCount) : undefined,
+    inventoryStatus: typeof plan.inventoryStatus === "string" ? plan.inventoryStatus : undefined,
   } as Plan;
 }
 
@@ -588,7 +597,15 @@ async function buildLiveOperationsPreview(
           : `${plan.inventoryGapCount ?? 0} products need inventory review; ${plan.supplierGapCount ?? 0} lack supplier details.`
         : chinese
           ? `${plan.dataGapCount} 个商品因资料不完整被排除。`
-          : `${plan.dataGapCount} products were excluded for incomplete data.`) + purchaseCostGapDetails(plan.costGapCount, chinese);
+          : `${plan.dataGapCount} products were excluded for incomplete data.`)
+        + purchaseCostGapDetails(plan.costGapCount, chinese)
+        + (plan.recentDemandGapCount && plan.recentDemandGapCount > 0
+          ? chinese
+            ? `其中 ${plan.recentDemandGapCount} 个商品近期无销量但此前有销量，请确认是否缺货或停售。`
+            : plan.recentDemandGapCount === 1
+              ? " 1 item has no recent demand after earlier sales; confirm out of stock or discontinued."
+              : ` ${plan.recentDemandGapCount} items have no recent demand after earlier sales; confirm out of stock or discontinued.`
+          : "");
       const topSummary = eligible.slice(0, 3).map((item) => `• ${replenishmentItemLabel(
         item, chinese, plan.dataAsOf, plan.reportTimeZone,
       )}`).join("\n");
