@@ -1,7 +1,10 @@
 -- AI report views for template SQL / SqlGuard. Safe to re-run (CREATE OR REPLACE).
 -- Cost columns are intentionally omitted; do not GRANT base tables to orithos_ai_ro.
 
--- Completed sale lines. Tenant is sale.outlet_id (not register / machine id).
+-- Reportable sale lines. Tenant is sale.outlet_id (not register / machine id).
+-- Keep the status scope identical to ReportQueryService.REPORTABLE_SALE_STATUS_SQL
+-- so assistant templates and report pages aggregate the same sale population:
+-- COMPLETED, INCOMPLETE and REFUNDED (refund lines are negative and net out).
 CREATE OR REPLACE VIEW ai_rpt_sale_item AS
 SELECT
   si.id,
@@ -15,7 +18,7 @@ SELECT
   COALESCE(s.business_date, DATE(COALESCE(s.local_sold_at, s.created_at))) AS business_date
 FROM sale_item si
 INNER JOIN sale s ON s.id = si.sale_id
-WHERE s.status = 'COMPLETED';
+WHERE s.status IN ('COMPLETED', 'INCOMPLETE', 'REFUNDED');
 
 -- Product names and category; no purchase cost.
 CREATE OR REPLACE VIEW ai_rpt_product AS
@@ -109,7 +112,7 @@ WHERE p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
       AND catalogue_scope.deleted_at IS NULL
       AND catalogue_scope.shopfront_catalog_confirmed IS TRUE);
 
--- One row per completed sale (average ticket / customer-sale).
+-- One row per reportable sale (average ticket / customer-sale).
 CREATE OR REPLACE VIEW ai_rpt_customer_sale AS
 SELECT
   s.id AS sale_id,
@@ -119,7 +122,7 @@ SELECT
   s.total_price AS amount,
   COALESCE(s.business_date, DATE(COALESCE(s.local_sold_at, s.created_at))) AS business_date
 FROM sale s
-WHERE s.status = 'COMPLETED';
+WHERE s.status IN ('COMPLETED', 'INCOMPLETE', 'REFUNDED');
 
 -- NL2SQL / template audit (question, generated SQL, allow/deny).
 CREATE TABLE IF NOT EXISTS ai_report_audit (

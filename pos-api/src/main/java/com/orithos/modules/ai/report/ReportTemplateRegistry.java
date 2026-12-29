@@ -129,6 +129,7 @@ public class ReportTemplateRegistry {
                         JOIN ai_rpt_product p ON p.id = i.product_id
                         WHERE i.outlet_id = ?
                           AND p.outlet_id = ?
+                          AND p.status = 'ACTIVE'
                           AND regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE ?
                         ORDER BY p.name
                         LIMIT 50

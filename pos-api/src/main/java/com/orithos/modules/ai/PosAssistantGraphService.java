@@ -905,9 +905,13 @@ public class PosAssistantGraphService {
     }
 
     private static boolean productCountIsZero(String answer) {
-        return answer != null && (answer.matches(
+        if (answer == null) return false;
+        // The product-count answer can carry a parenthetical sellable breakdown
+        // ("... 0 products (0 sellable)."); ignore it when detecting an empty count.
+        String primary = answer.replaceAll("（[^）]*）", "").replaceAll("\\([^)]*\\)", "");
+        return primary.matches(
                 "(?is).*\\b(?:has|have|contains|there are|total is)\\s+0\\s+(?:sellable\\s+)?(?:products?|items?|skus?)\\b.*")
-                || answer.matches("(?s).*(?:(?:产品|商品|SKU)(?:总数|数量)?|(?:商品)?目录(?:里)?)\\s*(?:是|为|共有|有)?\\s*0(?:个|件|种)?(?:可售)?(?:产品|商品|SKU)?[^0-9]*$"));
+                || primary.matches("(?s).*(?:(?:产品|商品|SKU)(?:总数|数量)?|(?:商品)?目录(?:里)?)\\s*(?:是|为|共有|有)?\\s*0(?:个|件|种)?(?:可售)?(?:产品|商品|SKU)?[^0-9]*$");
     }
 
     private static String productCountSummary(String answer) {

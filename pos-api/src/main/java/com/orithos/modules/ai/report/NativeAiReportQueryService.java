@@ -300,10 +300,17 @@ public class NativeAiReportQueryService {
         String error = validateCatalogTenant(tenant);
         if (error != null) return ProductCountResult.fail(error);
         try {
-            Integer count = dataSources.jdbc(tenant.requireOutletId()).queryForObject(
-                    "SELECT COUNT(*) FROM ai_rpt_product_count WHERE outlet_id = ? AND status = 'ACTIVE'",
-                    Integer.class, tenant.requireOutletId());
-            return ProductCountResult.ok(count == null ? 0 : count);
+            // Same outlet-scoped catalogue population as GET /api/products (all
+            // non-deleted catalogue-confirmed products). The Products page header
+            // reports the full total; "sellable" is the ACTIVE subset of that same
+            // total, so the assistant can state both without a second definition.
+            Map<String, Object> counts = dataSources.jdbc(tenant.requireOutletId()).queryForMap(
+                    "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'ACTIVE') AS active "
+                            + "FROM ai_rpt_product_count WHERE outlet_id = ?",
+                    tenant.requireOutletId());
+            int total = counts.get("total") instanceof Number n ? n.intValue() : 0;
+            int active = counts.get("active") instanceof Number n ? n.intValue() : 0;
+            return ProductCountResult.ok(active, total);
         } catch (DataAccessException | IllegalStateException e) {
             return ProductCountResult.fail("NATIVE_REPORT_UNAVAILABLE");
         }
@@ -568,9 +575,15 @@ public class NativeAiReportQueryService {
     private record CatalogCacheKey(long vendorId, long outletId) {}
     private record CachedCatalog(ProductCatalogResult result, long expiresAtMillis) {}
 
-    public record ProductCountResult(Integer count, String error) {
-        static ProductCountResult ok(int count) { return new ProductCountResult(count, null); }
-        static ProductCountResult fail(String error) { return new ProductCountResult(null, error); }
+    public record ProductCountResult(Integer count, Integer catalogueTotal, String error) {
+        /** Backwards-compatible view for callers that only carry one count. */
+        public ProductCountResult(Integer count, String error) {
+            this(count, count, error);
+        }
+        static ProductCountResult ok(int count, int catalogueTotal) {
+            return new ProductCountResult(count, catalogueTotal, null);
+        }
+        static ProductCountResult fail(String error) { return new ProductCountResult(null, null, error); }
     }
 
     public record ProductSearchResult(List<Map<String, Object>> rows, String error) {

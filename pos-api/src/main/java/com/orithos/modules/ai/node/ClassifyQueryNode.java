@@ -1429,7 +1429,7 @@ public class ClassifyQueryNode implements NodeAction {
         boolean chinese = isChinese(question);
         String error = result == null ? "NATIVE_REPORT_UNAVAILABLE" : result.error();
         String summary = result != null && result.count() != null && error == null
-                ? productCountSummary(result.count(), chinese)
+                ? productCountSummary(result.count(), result.catalogueTotal(), chinese)
                 : productCountFailureMessage(error, chinese);
         return shortcutResult("product_count", summary, Map.of(), fast.panel(), fast.view(), fast.route(), fast.action());
     }
@@ -1512,10 +1512,14 @@ public class ClassifyQueryNode implements NodeAction {
         };
     }
 
-    private static String productCountSummary(int count, boolean chinese) {
+    private static String productCountSummary(int sellableCount, int catalogueTotal, boolean chinese) {
+        // Same population as the Products page header ({total} products): every
+        // non-deleted, catalogue-confirmed product. "Sellable" is the ACTIVE
+        // subset, never a different total.
+        int total = catalogueTotal > 0 ? catalogueTotal : sellableCount;
         return chinese
-                ? "本店商品目录共有 " + count + " 个可售商品。"
-                : "This store has " + count + " sellable products in the catalogue.";
+                ? "本店商品目录共有 " + total + " 个商品（其中可售 " + sellableCount + " 个）。"
+                : "This store's catalogue has " + total + " products (" + sellableCount + " sellable).";
     }
 
     private static String productCountFailureMessage(String error, boolean chinese) {

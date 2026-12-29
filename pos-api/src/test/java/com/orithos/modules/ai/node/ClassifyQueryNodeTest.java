@@ -121,8 +121,8 @@ class ClassifyQueryNodeTest {
 
             assertEquals("product_count", result.get("intent"), question);
             String expected = question.matches("(?s).*[\\u3400-\\u9fff].*")
-                    ? "本店商品目录共有 286 个可售商品。"
-                    : "This store has 286 sellable products in the catalogue.";
+                    ? "本店商品目录共有 286 个商品（其中可售 286 个）。"
+                    : "This store's catalogue has 286 products (286 sellable).";
             assertEquals(expected, result.get("intent_summary"), question);
             assertEquals("/products", result.get("ui_route"), question);
             assertFalse(Boolean.parseBoolean(String.valueOf(result.get("llm_fallback"))), question);
@@ -422,7 +422,7 @@ class ClassifyQueryNodeTest {
         OverAllState zeroState = mock(OverAllState.class);
         when(zeroState.value("question", String.class)).thenReturn(Optional.of("商品总数"));
         Map<String, Object> zero = node.apply(zeroState);
-        assertTrue(String.valueOf(zero.get("intent_summary")).contains("商品目录共有 0 个可售商品"));
+        assertTrue(String.valueOf(zero.get("intent_summary")).contains("商品目录共有 0 个商品（其中可售 0 个）"));
 
         OverAllState deniedState = mock(OverAllState.class);
         when(deniedState.value("question", String.class)).thenReturn(Optional.of("商品总数"));

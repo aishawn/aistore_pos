@@ -139,15 +139,17 @@ class NativeAiReportQueryServiceTest {
     void countsSellableProductsThroughTheLightweightOutletScopedView() {
         TenantContext tenant = tenant(Set.of(TenantContext.PERM_QUERY));
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
-        String sql = "SELECT COUNT(*) FROM ai_rpt_product_count WHERE outlet_id = ? AND status = 'ACTIVE'";
+        String sql = "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'ACTIVE') AS active "
+                + "FROM ai_rpt_product_count WHERE outlet_id = ?";
         when(dataSources.jdbc(87L)).thenReturn(jdbc);
-        when(jdbc.queryForObject(eq(sql), eq(Integer.class), eq(87L))).thenReturn(10_852);
+        when(jdbc.queryForMap(eq(sql), eq(87L))).thenReturn(Map.of("total", 10_860, "active", 10_852));
 
         NativeAiReportQueryService.ProductCountResult result = service.countSellableProducts(tenant);
 
         assertEquals(null, result.error());
         assertEquals(10_852, result.count());
-        verify(jdbc).queryForObject(eq(sql), eq(Integer.class), eq(87L));
+        assertEquals(10_860, result.catalogueTotal());
+        verify(jdbc).queryForMap(eq(sql), eq(87L));
     }
 
     @Test
