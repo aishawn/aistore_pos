@@ -244,6 +244,37 @@ class GenerateResponseNodeTest {
     }
 
     @Test
+    void responseSystemPromptCarriesTheStoreCurrencyPolicy() {
+        ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
+        IntentConfigService config = mock(IntentConfigService.class);
+        AiProperties properties = mock(AiProperties.class);
+        PosAssistantTools tools = mock(PosAssistantTools.class);
+        AiGateway gateway = mock(AiGateway.class);
+        when(gateway.completeWithTools(any(), any(), any(), anyString(), anyString(), any(Object[].class)))
+                .thenReturn(new com.orithos.modules.ai.gateway.AiCompletion<>(
+                        "A$6.99", "test", "test-model", 1, 1, java.time.Duration.ZERO, false));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("5084和1330有什么区别？"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("unknown"));
+        when(state.value("intent_summary", String.class)).thenReturn(Optional.empty());
+        when(state.value("fast_path_id", String.class)).thenReturn(Optional.of("fast_intent_router"));
+        when(state.value("route_source", String.class)).thenReturn(Optional.of("llm"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("auto"));
+        when(state.value("vendor_id", Number.class)).thenReturn(Optional.of(55L));
+        when(state.value("user_id", Number.class)).thenReturn(Optional.of(1L));
+        when(state.value("outlet_id", Number.class)).thenReturn(Optional.of(87L));
+
+        GenerateResponseNode node = new GenerateResponseNode(
+                chatClient, config, properties, tools, "test-model", gateway);
+
+        assertEquals("A$6.99", String.valueOf(node.apply(state).get("answer")));
+        verify(gateway).completeWithTools(any(), any(), any(), anyString(),
+                org.mockito.ArgumentMatchers.contains("A$6.99 or AUD 6.99"), any(Object[].class));
+        verify(gateway).completeWithTools(any(), any(), any(), anyString(),
+                org.mockito.ArgumentMatchers.contains("Never use ¥"), any(Object[].class));
+    }
+
+    @Test
     void deterministicQaSummaryReturnsWithoutCallingTheModel() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

@@ -29,6 +29,19 @@ public class GenerateResponseNode implements NodeAction {
 
     private static final Set<String> LLM_INTENTS = Set.of("qa", "unknown");
 
+    /**
+     * The stores trade in Australian dollars. Tool results and deterministic
+     * answers already use A$/AUD, but the model must not restyle those amounts
+     * with another currency symbol (for example ¥ or a bare $) when it phrases
+     * the final answer.
+     */
+    static final String RESPONSE_CURRENCY_POLICY = """
+            Currency rule: this store trades in Australian dollars (AUD).
+            Always write monetary amounts with the store currency: A$6.99 or AUD 6.99.
+            Never use ¥, CNY, US$, or a bare $ for money unless the user explicitly asks for a different currency.
+            Repeat amounts and currency from tool results exactly; never convert currencies.
+            """;
+
     private static final String FALLBACK_RESPOND = """
             You are an assistant for the Orithos POS system used by retail staff.
             Answer concisely in the same language as the user.
@@ -119,7 +132,8 @@ public class GenerateResponseNode implements NodeAction {
         // sync with AssistantResponseLanguage used by deterministic answers.
         if (AssistantResponseLanguage.containsChinese(question)) responseLanguage = "zh";
         String responseLength = state.value("response_length", String.class).orElse("standard");
-        String system = configuredSystem + "\n" + responsePreferencePolicy(responseLanguage, responseLength);
+        String system = configuredSystem + "\n" + responsePreferencePolicy(responseLanguage, responseLength)
+                + "\n" + RESPONSE_CURRENCY_POLICY;
         String history = state.value("conversation_history", String.class).orElse("");
         String storeContext = state.value("store_context", String.class).orElse("");
 
