@@ -1,5 +1,10 @@
 import { clearNativeReadCache } from "./native-read-cache";
 import type { AssistantPreferences } from "./assistant-preferences";
+import {
+  SERVICE_UPDATING_MESSAGE,
+  isTechnicalGatewayMessage,
+  resolveServiceFailureMessage,
+} from "./service-messages";
 /**
  * Typed client for the Orithos Spring Boot backend.
  * Unwraps the `{ code, message, data }` envelope. The same-origin Next BFF
@@ -36,13 +41,18 @@ export class ApiError extends Error {
   }
 }
 
-/** Prefer the backend message; keep a short fallback for network / non-JSON failures. */
+/** Prefer the backend message; never surface raw gateway/network text to the user. */
 export function apiFailureMessage(e: unknown, fallback: string, unauthorized: string): string {
   if (e instanceof ApiError) {
     if (e.status === 401) return unauthorized;
-    if (e.message) return e.message;
+    if (e.message) {
+      return resolveServiceFailureMessage(e.status, e.message, fallback);
+    }
   }
-  if (e instanceof Error && e.message) return e.message;
+  if (e instanceof Error && e.message) {
+    if (isTechnicalGatewayMessage(e.message)) return SERVICE_UPDATING_MESSAGE;
+    return e.message;
+  }
   return fallback;
 }
 
@@ -53,9 +63,7 @@ function aiGatewayFailureMessage(subject: string, status: number, fallback: stri
 }
 
 function gatewayFailureMessage(status: number, fallback: string): string {
-  return status === 502 || status === 503 || status === 504
-    ? "The service is temporarily unavailable. Try again shortly."
-    : fallback;
+  return resolveServiceFailureMessage(status, null, fallback);
 }
 
 // ---- token helpers (cookie-based so it survives reloads) ----
@@ -280,6 +288,12 @@ async function request<T>(
       await waitForTransientRetry(TRANSIENT_RETRY_DELAYS_MS[transientRetry], opts.signal);
       return request<T>(method, path, opts, retriedAfterRefresh, transientRetry + 1);
     }
+    if (opts.signal?.aborted) throw error;
+    // Browser fetch failures read "Failed to fetch" / "Load failed". Show a
+    // friendly "service updating" message instead while containers restart.
+    if (error instanceof TypeError) {
+      throw new ApiError(SERVICE_UPDATING_MESSAGE, 50200, 503);
+    }
     throw error;
   }
 
@@ -322,7 +336,11 @@ async function request<T>(
   if (!res.ok || !json) {
     if (!sessionRecovered && !refreshDeferred) handleAuthFailure(path, res.status, json?.code ?? -1);
     throw new ApiError(
-      json?.message ?? gatewayFailureMessage(res.status, `Request failed (${res.status})`),
+      resolveServiceFailureMessage(
+        res.status,
+        json?.message,
+        gatewayFailureMessage(res.status, `Request failed (${res.status})`),
+      ),
       json?.code ?? -1,
       res.status,
       res.headers.get("x-correlation-id"),
@@ -330,7 +348,8 @@ async function request<T>(
   }
   if (json.code !== 0) {
     if (!sessionRecovered && !refreshDeferred) handleAuthFailure(path, res.status, json.code);
-    throw new ApiError(json.message, json.code, res.status, res.headers.get("x-correlation-id"));
+    const message = isTechnicalGatewayMessage(json.message) ? SERVICE_UPDATING_MESSAGE : json.message;
+    throw new ApiError(message, json.code, res.status, res.headers.get("x-correlation-id"));
   }
   if (!["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase()) && !path.startsWith("/api/auth/refresh")) clearNativeReadCache();
   return json.data;
@@ -370,7 +389,11 @@ async function downloadFile(path: string, filename: string, query?: Record<strin
       // Keep the HTTP fallback for non-JSON proxy errors.
     }
     if (!refreshDeferred) handleAuthFailure(path, res.status, code);
-    throw new ApiError(message, code, res.status);
+    throw new ApiError(
+      resolveServiceFailureMessage(res.status, message, `Download failed (${res.status})`),
+      code,
+      res.status,
+    );
   }
 
   const url = URL.createObjectURL(await res.blob());

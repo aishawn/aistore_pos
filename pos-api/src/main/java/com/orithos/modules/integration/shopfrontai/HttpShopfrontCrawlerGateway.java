@@ -2,6 +2,8 @@ package com.orithos.modules.integration.shopfrontai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -18,6 +20,10 @@ import java.util.Map;
 /** Uses the crawler's existing bearer-protected API; credentials never reach the browser. */
 @Component
 public class HttpShopfrontCrawlerGateway implements ShopfrontCrawlerGateway {
+    /** Shown instead of raw gateway text while a deploy/restart makes the crawler unreachable. */
+    public static final String SERVICE_UPDATING_MESSAGE =
+            "Orithos is updating or temporarily unavailable. Please wait a moment and try again.";
+    private static final Logger log = LoggerFactory.getLogger(HttpShopfrontCrawlerGateway.class);
     private final ObjectMapper objectMapper;
     private final HttpClient http;
     private final String baseUrl;
@@ -60,22 +66,33 @@ public class HttpShopfrontCrawlerGateway implements ShopfrontCrawlerGateway {
     }
 
     @Override
+    public long triggerSalesOnlySync(String storeKey, LocalDate fromDate, LocalDate toDate) {
+        return trigger(storeKey, fromDate, toDate, false, false, true);
+    }
+
+    @Override
     public long triggerFastInitialSnapshot(String storeKey, LocalDate fromDate, LocalDate toDate) {
         return trigger(storeKey, fromDate, toDate, true, true);
     }
 
     private long trigger(String storeKey, LocalDate fromDate, LocalDate toDate,
                          boolean fullInventorySnapshot, boolean fastInitialSnapshot) {
+        return trigger(storeKey, fromDate, toDate, fullInventorySnapshot, fastInitialSnapshot, false);
+    }
+
+    private long trigger(String storeKey, LocalDate fromDate, LocalDate toDate,
+                         boolean fullInventorySnapshot, boolean fastInitialSnapshot, boolean salesOnly) {
         String path = "/api/stores/" + encode(storeKey) + "/sync"
                 + "?from_date=" + fromDate
                 + "&to_date=" + toDate
                 + "&source_only=true"
                 + (fullInventorySnapshot ? "&full_inventory_snapshot=true" : "")
-                + (fastInitialSnapshot ? "&fast_initial_snapshot=true" : "");
+                + (fastInitialSnapshot ? "&fast_initial_snapshot=true" : "")
+                + (salesOnly ? "&sales_only=true" : "");
         JsonNode result = request("POST", path, null);
         JsonNode jobId = result == null ? null : result.get("job_id");
         if (jobId == null || !jobId.canConvertToLong()) {
-            throw new ShopfrontCrawlerException(502, "Shopfront sync did not return a job id.");
+            throw new ShopfrontCrawlerException(502, "Shopfront sync didn't start. Please try again in a moment.");
         }
         return jobId.asLong();
     }
@@ -131,15 +148,27 @@ public class HttpShopfrontCrawlerGateway implements ShopfrontCrawlerGateway {
             throw error;
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            throw new ShopfrontCrawlerException(502, "Shopfront crawler request was interrupted.");
+            throw new ShopfrontCrawlerException(502, SERVICE_UPDATING_MESSAGE);
         } catch (Exception error) {
-            throw new ShopfrontCrawlerException(502, "Shopfront crawler could not be reached.");
+            log.warn("Shopfront crawler request {} {} could not be completed: {}", method, path, error.toString());
+            throw new ShopfrontCrawlerException(502, SERVICE_UPDATING_MESSAGE);
         }
     }
 
+    /**
+     * 502/503/504 mean the crawler is restarting (e.g. a Dokploy deploy) or its
+     * proxy is unavailable. Never surface the raw gateway text to store staff;
+     * keep the detail in the server log instead.
+     */
     private static String safeError(JsonNode json, int status) {
+        if (status == 502 || status == 503 || status == 504) {
+            String raw = json == null ? null : json.path("detail").asText(null);
+            log.warn("Shopfront crawler returned HTTP {}: {}", status,
+                    raw == null || raw.isBlank() ? "(no detail)" : raw.length() > 500 ? raw.substring(0, 500) : raw);
+            return SERVICE_UPDATING_MESSAGE;
+        }
         String detail = json == null ? null : json.path("detail").asText(null);
-        if (detail == null || detail.isBlank()) detail = "Shopfront crawler returned HTTP " + status + ".";
+        if (detail == null || detail.isBlank()) detail = "Shopfront sync didn't complete. Please try again in a moment.";
         return detail.length() > 500 ? detail.substring(0, 500) : detail;
     }
 

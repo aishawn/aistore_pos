@@ -62,7 +62,7 @@ public class ShopfrontAiConnectionService {
             view.put("lastStatus", rs.getString("last_status"));
             view.put("lastErrorCode", rs.getString("bridge_error_code") != null
                     ? rs.getString("bridge_error_code") : rs.getString("last_error_code"));
-            view.put("lastError", rs.getString("bridge_error_message"));
+            view.put("lastError", SyncErrorMessage.friendly(rs.getString("bridge_error_message")));
             view.put("pending", rs.getObject("pending_job_id") != null);
             Object jobId = rs.getObject("pending_job_id");
             view.put("pendingJobId", jobId == null ? null : rs.getLong("pending_job_id"));
@@ -147,8 +147,8 @@ public class ShopfrontAiConnectionService {
                             : error.getMessage());
         } catch (RuntimeException error) {
             markFailed(binding.sourceId(), "CONNECTION_FAILED",
-                    "The Shopfront crawler could not be reached.");
-            throw new BusinessException(50200, "The Shopfront crawler could not be reached.");
+                    HttpShopfrontCrawlerGateway.SERVICE_UPDATING_MESSAGE);
+            throw new BusinessException(50200, HttpShopfrontCrawlerGateway.SERVICE_UPDATING_MESSAGE);
         }
         Instant now = Instant.now();
         jdbc.update("UPDATE shopfront_ai_connection SET shopfront_vendor = ?, updated_at = ? WHERE source_id = ?",
@@ -270,6 +270,7 @@ public class ShopfrontAiConnectionService {
         Instant now = Instant.now();
         Timestamp ts = Timestamp.from(now);
         String safe = message == null ? "Shopfront connection failed." : message;
+        safe = SyncErrorMessage.friendly(safe);
         if (safe.length() > 500) safe = safe.substring(0, 500);
         jdbc.update("""
                 UPDATE connector_source

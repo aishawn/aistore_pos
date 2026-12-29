@@ -1,3 +1,5 @@
+import { SERVICE_UPDATING_MESSAGE } from "./service-messages.ts";
+
 const ACCESS_COOKIE = "orithos_access_token";
 const TENANT_HOST = /^([a-z0-9-]+)\.orithos\.com\.au(?::\d+)?$/i;
 
@@ -68,8 +70,17 @@ async function authorize(request: Request): Promise<AuthorizedRequest | Response
       cache: "no-store",
       signal: AbortSignal.timeout(8_000),
     });
-    const payload = await userResponse.json() as { code?: number; data?: UserInfo };
-    if (!userResponse.ok || payload.code !== 0 || !payload.data) {
+    const payload = await userResponse.json().catch(() => null) as { code?: number; data?: UserInfo } | null;
+    if (!userResponse.ok) {
+      if (userResponse.status === 502 || userResponse.status === 503 || userResponse.status === 504) {
+        return failure(SERVICE_UPDATING_MESSAGE, 503);
+      }
+      return failure("Unable to verify the current Orithos session", 401);
+    }
+    if (payload?.code !== 0 || !payload.data) {
+      if (typeof payload?.code === "number" && payload.code >= 50000 && payload.code < 60000) {
+        return failure(SERVICE_UPDATING_MESSAGE, 503);
+      }
       return failure("Unable to verify the current Orithos session", 401);
     }
     const user = payload.data;
@@ -79,7 +90,7 @@ async function authorize(request: Request): Promise<AuthorizedRequest | Response
     if (!tenantSlug) return failure("A store host is required", 400);
     return { accessToken, tenantSlug };
   } catch {
-    return failure("Unable to verify the current Orithos session", 502);
+    return failure(SERVICE_UPDATING_MESSAGE, 503);
   }
 }
 

@@ -7,6 +7,7 @@ import {
   refreshAccessFromRequest,
   type RefreshedAccess,
 } from "@/lib/server-auth";
+import { SERVICE_UPDATING_MESSAGE } from "@/lib/service-messages";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -138,6 +139,19 @@ async function proxy(request: NextRequest, context: RouteContext) {
       const value = upstream.headers.get(name);
       if (value) responseHeaders.set(name, value);
     }
+    // A restarting backend is usually fronted by a proxy that answers with
+    // HTML ("Bad Gateway"). Return our friendly JSON instead of raw proxy text.
+    if (
+      (upstream.status === 502 || upstream.status === 503 || upstream.status === 504)
+      && !(responseHeaders.get("content-type") ?? "").toLowerCase().includes("application/json")
+    ) {
+      const updating = NextResponse.json(
+        { code: 50200, message: SERVICE_UPDATING_MESSAGE, data: null },
+        { status: upstream.status, headers: { "Cache-Control": "no-store" } },
+      );
+      if (refreshed) applyRefreshedAccess(updating, refreshed);
+      return updating;
+    }
     const response = new NextResponse(method === "HEAD" ? null : upstream.body, {
       status: upstream.status,
       headers: responseHeaders,
@@ -146,8 +160,8 @@ async function proxy(request: NextRequest, context: RouteContext) {
     return response;
   } catch {
     const unavailable = NextResponse.json(
-      { code: 50200, message: "Backend service is unavailable", data: null },
-      { status: 502 },
+      { code: 50200, message: SERVICE_UPDATING_MESSAGE, data: null },
+      { status: 502, headers: { "Cache-Control": "no-store" } },
     );
     if (refreshed) applyRefreshedAccess(unavailable, refreshed);
     return unavailable;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { api, ApiError } from "./api.ts";
+import { api, apiFailureMessage, ApiError } from "./api.ts";
+import { SERVICE_UPDATING_MESSAGE } from "./service-messages.ts";
 
 function withFetch<T>(fetchImpl: typeof fetch, run: () => Promise<T>): Promise<T> {
   const original = globalThis.fetch;
@@ -66,10 +67,75 @@ test("POST writes are never replayed after a gateway failure", async () => {
   }, async () => {
     await assert.rejects(
       api.post("/api/customers", { name: "Test" }),
-      (error: unknown) => error instanceof ApiError && error.status === 502,
+      (error: unknown) => error instanceof ApiError
+        && error.status === 502
+        && error.message === SERVICE_UPDATING_MESSAGE,
     );
     assert.equal(calls, 1);
   });
+});
+
+test("a redeploy gateway failure never shows raw crawler or proxy text", async () => {
+  await withFetch(async () =>
+    Response.json(
+      { code: 50200, message: "Shopfront crawler returned HTTP 502.", data: null },
+      { status: 502 },
+    ), async () => {
+    await assert.rejects(
+      api.post("/api/integrations/shopfront/sync", {}),
+      (error: unknown) => error instanceof ApiError
+        && error.message === SERVICE_UPDATING_MESSAGE
+        && !/502|crawler/i.test(error.message),
+    );
+  });
+});
+
+test("a backend envelope carrying raw crawler text shows the updating message", async () => {
+  await withFetch(async () =>
+    Response.json(
+      {
+        code: 50200,
+        message: "500 shopfront crawler return 502",
+        data: null,
+      },
+      { status: 200 },
+    ), async () => {
+    await assert.rejects(
+      api.post("/api/integrations/shopfront/connect", {}),
+      (error: unknown) => error instanceof ApiError
+        && error.message === SERVICE_UPDATING_MESSAGE,
+    );
+  });
+});
+
+test("a connection dropped mid-deploy on a write shows the updating message", async () => {
+  await withFetch(async () => {
+    throw new TypeError("Failed to fetch");
+  }, async () => {
+    await assert.rejects(
+      api.post("/api/customers", { name: "Test" }),
+      (error: unknown) => error instanceof ApiError && error.message === SERVICE_UPDATING_MESSAGE,
+    );
+  });
+});
+
+test("apiFailureMessage replaces raw network errors but keeps real validation messages", () => {
+  assert.equal(
+    apiFailureMessage(new TypeError("Failed to fetch"), "Fallback", "Sign in again"),
+    SERVICE_UPDATING_MESSAGE,
+  );
+  assert.equal(
+    apiFailureMessage(new ApiError("Customer name is required.", 40000, 200), "Fallback", "Sign in again"),
+    "Customer name is required.",
+  );
+  assert.equal(
+    apiFailureMessage(
+      new ApiError("Shopfront sign-in storage isn't configured. Ask an administrator.", 50300, 503),
+      "Fallback",
+      "Sign in again",
+    ),
+    "Shopfront sign-in storage isn't configured. Ask an administrator.",
+  );
 });
 
 test("the auth/me route keeps replaying a transient 404", async () => {

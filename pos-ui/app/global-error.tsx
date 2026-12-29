@@ -80,8 +80,8 @@ export default function GlobalError({
               </p>
             ) : digest ? (
               <p>
-                A server error interrupted the page. Reload to try again. If it keeps happening, share the
-                reference below with support.
+                Orithos may be updating or temporarily unavailable. Reload in a moment to try again. If it
+                keeps happening, share the reference below with support.
               </p>
             ) : (
               <p>

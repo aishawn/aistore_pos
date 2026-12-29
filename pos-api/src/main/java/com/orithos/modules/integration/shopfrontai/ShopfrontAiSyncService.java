@@ -430,6 +430,7 @@ public class ShopfrontAiSyncService {
     private static String safeMessage(String value) {
         if (value == null || value.isBlank()) return "Shopfront sync failed.";
         String clean = value.replaceAll("[\\r\\n]+", " ").trim();
+        clean = SyncErrorMessage.friendly(clean);
         return clean.length() > 500 ? clean.substring(0, 500) : clean;
     }
 
