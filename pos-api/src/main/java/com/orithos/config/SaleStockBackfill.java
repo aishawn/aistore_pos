@@ -50,6 +50,7 @@ public class SaleStockBackfill implements CommandLineRunner {
                         FROM product p, sale s
                         WHERE s.id = si.sale_id
                           AND s.source_system IS DISTINCT FROM 'shopfront'
+                          AND (s.source_system IS NULL OR s.source_system NOT LIKE 'connector:%')
                           AND p.outlet_id = COALESCE(s.outlet_id, si.outlet_id, 1)
                           AND p.deleted_at IS NULL
                           AND p.name = si.note
@@ -72,6 +73,7 @@ public class SaleStockBackfill implements CommandLineRunner {
                 JOIN sale_item si ON si.sale_id = s.id
                 WHERE s.status = 'COMPLETED'
                   AND s.source_system IS DISTINCT FROM 'shopfront'
+                  AND (s.source_system IS NULL OR s.source_system NOT LIKE 'connector:%')
                   AND s.stock_applied = 0
                   AND si.product_id IS NOT NULL
                   AND si.quantity IS NOT NULL

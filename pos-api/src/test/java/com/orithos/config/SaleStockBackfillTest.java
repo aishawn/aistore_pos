@@ -16,7 +16,7 @@ import static org.mockito.Mockito.when;
 
 class SaleStockBackfillTest {
     @Test
-    void excludesShopfrontSalesFromLineRepairAndStockReplay() throws Exception {
+    void excludesShopfrontAndConnectorSalesFromLineRepairAndStockReplay() throws Exception {
         DataSource dataSource = mock(DataSource.class);
         Connection connection = mock(Connection.class);
         PreparedStatement prepared = mock(PreparedStatement.class);
@@ -28,6 +28,7 @@ class SaleStockBackfillTest {
             String sql = invocation.getArgument(0);
             if (sql.contains("stock_applied = 0")) {
                 assertTrue(sql.contains("s.source_system IS DISTINCT FROM 'shopfront'"));
+                assertTrue(sql.contains("s.source_system NOT LIKE 'connector:%'"));
             }
             return prepared;
         });
@@ -35,6 +36,7 @@ class SaleStockBackfillTest {
             String sql = invocation.getArgument(0);
             if (sql.contains("UPDATE sale_item")) {
                 assertTrue(sql.contains("s.source_system IS DISTINCT FROM 'shopfront'"));
+                assertTrue(sql.contains("s.source_system NOT LIKE 'connector:%'"));
             }
             return false;
         });
