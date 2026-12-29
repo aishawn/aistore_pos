@@ -898,6 +898,9 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </h2>
             <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
               {number.format(filteredItems.length)} lines
+              {listFilter === "suggestions" && data?.businessMetrics?.suggestedOrderValue != null
+                ? ` · Est. order value ${data.businessMetrics.suggestedOrderValue.toLocaleString("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
+                : ""}
               {selectedSuggested.length > 0 ? ` · ${number.format(selectedSuggested.length)} selected` : ""}
               {rfqSelectionTrimmed ? ` · draft uses top ${MAX_RFQ_LINES} by priority` : draftRfqEnabled ? ` · up to ${MAX_RFQ_LINES} per draft` : ""}
             </p>
