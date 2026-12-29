@@ -133,6 +133,14 @@ public class OwnerFirstLookService {
         long coverage = number(sync == null ? null : sync.get("salesCoverageDays"));
         long target = number(sync == null ? null : sync.get("targetCoverageDays"));
         if (target <= 0) target = 90;
+        // The sales-history capability is authority, not the trial state or
+        // the older aggregate stage label. Once the 90-day import is ready,
+        // the open-ended earlier-history backfill must not gate questions.
+        if (sync != null && (Boolean.TRUE.equals(sync.get("initialSalesDone"))
+                || "ready".equals(stage) || "limited".equals(stage))
+                || salesHistoryStageReady(sync)) {
+            return WaitInfo.inactive();
+        }
         if ("backfilling".equals(stage)) {
             Instant started = instant(sync.get("backfillStartedAt"));
             if (started == null) started = now;
@@ -149,14 +157,22 @@ public class OwnerFirstLookService {
                     EXPECTED_SNAPSHOT_TO_FULL_SECONDS, UPPER_SNAPSHOT_TO_FULL_SECONDS);
         }
         if ("retrying".equals(stage)) {
-            Instant next = instant(sync.get("nextRunAt"));
-            Instant start = next != null && next.isAfter(now) ? next : now;
-            WaitInfo window = estimateWindow(now, stage, start, coverage, target,
-                    EXPECTED_BACKFILL_SECONDS, UPPER_BACKFILL_SECONDS);
-            return new WaitInfo(true, stage, window.minutesMin(), window.minutesMax(),
-                    window.earliestReadyAt(), window.latestReadyAt(), coverage, target);
+            // A paused import has a real retry time, not a countdown. Publish
+            // that time separately so the owner does not see a minute estimate
+            // that disappears and then restarts after every failed attempt.
+            return new WaitInfo(true, stage, null, null, null, null, coverage, target,
+                    instant(sync.get("nextRunAt")));
         }
         return new WaitInfo(true, stage, null, null, null, null, coverage, target);
+    }
+
+    private static boolean salesHistoryStageReady(Map<String, Object> sync) {
+        if (sync == null || !(sync.get("stages") instanceof List<?> stages)) return false;
+        for (Object raw : stages) {
+            if (!(raw instanceof Map<?, ?> item)) continue;
+            if ("sales90d".equals(item.get("key")) && "ready".equals(item.get("state"))) return true;
+        }
+        return false;
     }
 
     private static WaitInfo estimateWindow(Instant now, String stage, Instant startedAt,
@@ -189,6 +205,15 @@ public class OwnerFirstLookService {
      */
     public static String waitingMessage(WaitInfo wait, String requestedLanguage, String question) {
         boolean chinese = chinese(requestedLanguage, question);
+        if ("retrying".equals(wait.stage())) {
+            if (chinese) {
+                return "第一份门店快照报告已经可以看了。销售历史导入暂时中断，系统会自动重试；"
+                        + "已有快照和报告不受影响。在销售历史就绪前，我不会只凭一天的数据猜测答案。";
+            }
+            return "Your first snapshot report is ready to read now. The sales-history import is paused "
+                    + "and the system will retry automatically; your snapshot and reports stay available. "
+                    + "I will not guess an answer from a single day before the sales history is ready.";
+        }
         if (wait.minutesMin() != null && wait.minutesMax() != null) {
             String range = wait.minutesMin().equals(wait.minutesMax())
                     ? String.valueOf(wait.minutesMin())
@@ -322,9 +347,16 @@ public class OwnerFirstLookService {
      */
     public record WaitInfo(boolean active, String stage, Integer minutesMin, Integer minutesMax,
                            Instant earliestReadyAt, Instant latestReadyAt,
-                           long coverageDays, long targetCoverageDays) {
+                           long coverageDays, long targetCoverageDays, Instant nextRetryAt) {
+        public WaitInfo(boolean active, String stage, Integer minutesMin, Integer minutesMax,
+                        Instant earliestReadyAt, Instant latestReadyAt,
+                        long coverageDays, long targetCoverageDays) {
+            this(active, stage, minutesMin, minutesMax, earliestReadyAt, latestReadyAt,
+                    coverageDays, targetCoverageDays, null);
+        }
+
         public static WaitInfo inactive() {
-            return new WaitInfo(false, "ready", null, null, null, null, 0L, 90L);
+            return new WaitInfo(false, "ready", null, null, null, null, 0L, 90L, null);
         }
     }
 }

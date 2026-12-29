@@ -2,19 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BarChart3, Clock3, PackageSearch, ReceiptText, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, BarChart3, PackageSearch, ReceiptText, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
-
-type WaitInfo = {
-  active: boolean;
-  stage?: string | null;
-  minutesMin?: number | null;
-  minutesMax?: number | null;
-  earliestReadyAt?: string | null;
-  latestReadyAt?: string | null;
-  coverageDays?: number | null;
-  targetCoverageDays?: number | null;
-};
+import { shopfrontStage } from "@/lib/shopfront-sync-status";
+import { acknowledgeSalesHistoryReady, salesHistoryReadyToken } from "@/lib/shopfront-ready-signal";
+import { useShopfrontSyncStatus } from "@/lib/use-shopfront-sync-status";
 
 type SnapshotProduct = {
   name?: string | null;
@@ -26,7 +18,6 @@ type FirstLook = {
   available: boolean;
   accessLevel?: string | null;
   generatedAt?: string | null;
-  wait?: WaitInfo | null;
   report?: {
     businessDate?: string | null;
     timeZone?: string | null;
@@ -78,14 +69,6 @@ function snapshotDate(value: string | null | undefined): string {
     : parsed.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-function waitLabel(wait: WaitInfo | null | undefined): string {
-  const min = numeric(wait?.minutesMin);
-  const max = numeric(wait?.minutesMax);
-  if (min === null || max === null) return "Still finishing — no reliable minute estimate";
-  if (min === max) return `About ${min} more minute${min === 1 ? "" : "s"}`;
-  return `About ${min}–${max} more minutes`;
-}
-
 /**
  * A deliberately small, owner-facing first read. It only uses the quick
  * snapshot already in the ledger: no model call, no extrapolated margin, and
@@ -94,6 +77,10 @@ function waitLabel(wait: WaitInfo | null | undefined): string {
 export function OwnerFirstLookReport() {
   const [data, setData] = useState<FirstLook | null>(null);
   const [failed, setFailed] = useState(false);
+  const [showPreparing, setShowPreparing] = useState(false);
+  const ready = Boolean(data?.available && data.report);
+  const { sync: readinessSync } = useShopfrontSyncStatus();
+  const salesReadyToken = salesHistoryReadyToken(shopfrontStage(readinessSync, "sales90d"));
 
   useEffect(() => {
     let alive = true;
@@ -115,48 +102,44 @@ export function OwnerFirstLookReport() {
     };
   }, []);
 
-  if (!data) {
+  // A quick first snapshot should simply appear in place. Only show the
+  // setup card when the check is still unresolved after about a second, so a
+  // fast first sync never flashes a "preparing" screen.
+  useEffect(() => {
+    if (ready || failed) return;
+    const timer = window.setTimeout(() => setShowPreparing(true), 1_000);
+    return () => window.clearTimeout(timer);
+  }, [ready, failed]);
+
+  // One calm setup card while we wait for the first snapshot. It intentionally
+  // omits the full stage list and all later-stage ETAs; those belong in the
+  // quiet, on-demand data status. The report replaces this card by itself.
+  if (!data?.available || !data.report) {
+    if (!showPreparing && !failed) return null;
     return (
       <section
         id="first-report"
         aria-busy={!failed}
+        aria-labelledby="first-report-preparing-title"
         className="mt-6 scroll-mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]"
       >
-        {failed ? (
-          <>
-            <h2 className="text-base font-semibold">Your first store snapshot</h2>
-            <p role="status" className="mt-1 text-sm text-[var(--oh-text-secondary)]">
-              The snapshot report could not load just now. Your POS connection can keep syncing in the background.
-            </p>
-            <button
-              type="button"
-              className="mt-3 inline-flex min-h-11 items-center gap-2 rounded-md border border-[var(--oh-border-strong)] px-4 text-sm font-semibold"
-              onClick={() => window.location.reload()}
-            >
-              <RefreshCw size={16} aria-hidden="true" />
-              Refresh
-            </button>
-          </>
-        ) : (
-          <p role="status" className="text-sm text-[var(--oh-muted)]">Preparing your first store snapshot…</p>
-        )}
-      </section>
-    );
-  }
-
-  if (!data.available || !data.report) {
-    return (
-      <section id="first-report" className="mt-6 scroll-mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
-        <h2 className="text-base font-semibold">Your first store snapshot is still being prepared</h2>
-        <p role="status" className="mt-1 text-sm text-[var(--oh-text-secondary)]">
-          Once the first products, stock and sales arrive, your short owner report will appear here automatically. Keep your current POS connected while Orithos finishes the first sync.
+        <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Your first store snapshot</p>
+        <h2 id="first-report-preparing-title" className="oh-type-title mt-1.5">
+          {failed ? "We couldn't check your snapshot just now." : "Preparing your store snapshot"}
+        </h2>
+        <p role="status" className="mt-1.5 max-w-2xl text-sm leading-6 text-[var(--oh-text-secondary)]">
+          {failed
+            ? "Your POS connection can keep syncing in the background. We'll check again automatically — no need to refresh."
+            : "First we show products, current stock and the latest completed business day's sales. Your first report will appear here as soon as it's ready."}
+        </p>
+        <p className="mt-3 text-sm leading-6 text-[var(--oh-text-secondary)]">
+          Syncing runs in the background. You can leave this page — there&apos;s no need to wait here.
         </p>
       </section>
     );
   }
 
   const report = data.report;
-  const wait = data.wait;
   const top = (report.topProducts || []).filter((item) => item && item.name).slice(0, 3);
   const inventory = report.inventory;
   const negative = numeric(inventory?.negativeStockSkus) ?? 0;
@@ -168,7 +151,6 @@ export function OwnerFirstLookReport() {
   const costsMissing = mappedSkus > 0 && costedSkus < mappedSkus;
   const refundTransactions = numeric(report.refundTransactions) ?? 0;
   const refunds = numeric(report.refunds) ?? 0;
-  const waiting = Boolean(wait?.active);
 
   return (
     <section
@@ -241,7 +223,7 @@ export function OwnerFirstLookReport() {
             <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">No product-level sales were recorded in this snapshot.</p>
           )}
           <p className="mt-3 text-xs leading-5 text-[var(--oh-muted)]">
-            A one-day ranking is a starting point. The 30-day report will show what is consistently selling and what that means for stock.
+            A one-day ranking is a starting point. The detailed report uses more history to show what is consistently selling and what that means for stock.
           </p>
         </div>
 
@@ -273,64 +255,22 @@ export function OwnerFirstLookReport() {
         </p>
       ) : null}
 
-      <div className="mt-5 rounded-lg border border-[var(--oh-primary)]/35 bg-[var(--oh-orange-light)] p-4" aria-live="polite">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-3xl">
-            <p className="flex items-center gap-2 text-sm font-semibold text-[var(--oh-text)]">
-              <Clock3 size={17} aria-hidden="true" />
-              {waiting ? "Your detailed report and follow-up answers are next" : "Your full data is ready"}
-            </p>
-            {waiting ? (
-              <>
-                <p className="mt-1 text-xl font-semibold tabular-nums" role="status">{waitLabel(wait)}</p>
-                <p className="mt-1 text-sm leading-6 text-[var(--oh-text-secondary)]">
-                  Orithos is importing the rest of your 90-day sales history in the background
-                  {numeric(wait?.coverageDays) !== null && numeric(wait?.targetCoverageDays) !== null
-                    ? ` (${integer(wait?.coverageDays)} of ${integer(wait?.targetCoverageDays)} days available so far)`
-                    : ""}.
-                  This estimate starts when the background job starts and can move if the POS source is slow.
-                </p>
-                <p className="mt-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
-                  Questions asked now get the wait time above, not a guess from one day. When the full report is ready you will have 30-day analysis and follow-up answers.
-                </p>
-                <p className="mt-2 text-xs text-[var(--oh-muted)]">
-                  You can leave this page; the import keeps running in the background.
-                </p>
-              </>
-            ) : (
-              <p className="mt-1 text-sm leading-6 text-[var(--oh-text-secondary)]">
-                Refresh once to load your 30-day report and full assistant.
-              </p>
-            )}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {waiting ? (
-              <Link
-                href="/assistant"
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-              >
-                Ask a question now
-                <ArrowRight size={16} aria-hidden="true" />
-              </Link>
-            ) : (
-              <button
-                type="button"
-                onClick={() => window.location.reload()}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white"
-              >
-                <RefreshCw size={16} aria-hidden="true" />
-                Refresh status
-              </button>
-            )}
-            <Link
-              href="/connections"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--oh-border-strong)] px-4 text-sm font-semibold text-[var(--oh-text)] no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
-            >
-              <ReceiptText size={16} aria-hidden="true" />
-              View connection data
-            </Link>
-          </div>
-        </div>
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2">
+        <Link
+          href="/assistant"
+          onClick={() => acknowledgeSalesHistoryReady(salesReadyToken)}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline"
+        >
+          Ask a question
+          <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+        <Link
+          href="/connections"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-[var(--oh-border-strong)] px-4 text-sm font-semibold text-[var(--oh-text)] no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+        >
+          <ReceiptText size={16} aria-hidden="true" />
+          View connection data
+        </Link>
       </div>
     </section>
   );

@@ -66,18 +66,29 @@ public class HttpShopfrontCrawlerGateway implements ShopfrontCrawlerGateway {
     }
 
     @Override
+    public long triggerSalesOnlySync(String storeKey, LocalDate fromDate, LocalDate toDate) {
+        return trigger(storeKey, fromDate, toDate, false, false, true);
+    }
+
+    @Override
     public long triggerFastInitialSnapshot(String storeKey, LocalDate fromDate, LocalDate toDate) {
         return trigger(storeKey, fromDate, toDate, true, true);
     }
 
     private long trigger(String storeKey, LocalDate fromDate, LocalDate toDate,
                          boolean fullInventorySnapshot, boolean fastInitialSnapshot) {
+        return trigger(storeKey, fromDate, toDate, fullInventorySnapshot, fastInitialSnapshot, false);
+    }
+
+    private long trigger(String storeKey, LocalDate fromDate, LocalDate toDate,
+                         boolean fullInventorySnapshot, boolean fastInitialSnapshot, boolean salesOnly) {
         String path = "/api/stores/" + encode(storeKey) + "/sync"
                 + "?from_date=" + fromDate
                 + "&to_date=" + toDate
                 + "&source_only=true"
                 + (fullInventorySnapshot ? "&full_inventory_snapshot=true" : "")
-                + (fastInitialSnapshot ? "&fast_initial_snapshot=true" : "");
+                + (fastInitialSnapshot ? "&fast_initial_snapshot=true" : "")
+                + (salesOnly ? "&sales_only=true" : "");
         JsonNode result = request("POST", path, null);
         JsonNode jobId = result == null ? null : result.get("job_id");
         if (jobId == null || !jobId.canConvertToLong()) {

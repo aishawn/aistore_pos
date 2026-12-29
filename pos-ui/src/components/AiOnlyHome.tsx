@@ -1,15 +1,24 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
 import { FirstInsightReport } from "@/components/FirstInsightReport";
 import { OwnerFirstLookReport } from "@/components/OwnerFirstLookReport";
+import { ShopfrontDataStatus } from "@/components/ShopfrontDataStatus";
 import { AiOnlyAttention } from "@/components/ai-only/AiOnlyAttention";
 import { AiOnlyWeekPulse } from "@/components/ai-only/AiOnlyWeekPulse";
 import { api } from "@/lib/api";
+import { shopfrontStage } from "@/lib/shopfront-sync-status";
+import {
+  acknowledgeSalesHistoryReady,
+  salesHistoryReadyAcknowledged,
+  salesHistoryReadyToken,
+  subscribeSalesHistoryReadyAck,
+} from "@/lib/shopfront-ready-signal";
+import { useShopfrontSyncStatus } from "@/lib/use-shopfront-sync-status";
 
 const ADVICE_LINKS = [
   {
@@ -60,6 +69,14 @@ export function AiOnlyHome() {
   const trialActive = trial?.status === "TRIAL";
   const previewActive = trial?.previewActive === true;
   const firstName = user?.name?.trim().split(/\s+/)[0] || "";
+  const { sync: readinessSync } = useShopfrontSyncStatus();
+  const salesReadyToken = salesHistoryReadyToken(shopfrontStage(readinessSync, "sales90d"));
+  const salesReadyAcknowledged = useSyncExternalStore(
+    subscribeSalesHistoryReadyAck,
+    () => salesHistoryReadyAcknowledged(salesReadyToken),
+    () => true,
+  );
+  const showSalesReadyDot = Boolean(salesReadyToken) && !salesReadyAcknowledged;
   useEffect(() => {
     let active = true;
     let timer: number | undefined;
@@ -114,12 +131,20 @@ export function AiOnlyHome() {
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <ShopfrontDataStatus />
             <Link
               href="/assistant"
-              className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              onClick={() => acknowledgeSalesHistoryReady(salesReadyToken)}
+              className="relative inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white no-underline hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
             >
               <MessageCircle size={16} aria-hidden="true" />
               Ask Orithos
+              {showSalesReadyDot ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-emerald-300 ring-2 ring-[var(--oh-primary)]" aria-hidden="true" />
+                  <span className="sr-only">90-day answers ready</span>
+                </>
+              ) : null}
             </Link>
             <Link
               href="/connections"
@@ -149,7 +174,7 @@ export function AiOnlyHome() {
             ) : trial.status === "NOT_STARTED" && trial.canUseAi ? (
               <>
                 <span className="font-semibold text-[var(--oh-text)]">Your first store snapshot is ready</span>
-                <span>Full questions and the 90-day report start after the background history finishes. Your 14-day trial has not started yet.</span>
+                <span>AI answers unlock when the 90-day sales history is ready. Your 14-day trial has not started yet.</span>
               </>
             ) : trial.status === "EXPIRED" ? (
               <>
@@ -159,7 +184,7 @@ export function AiOnlyHome() {
             ) : (
               <>
                 <span className="font-semibold text-[var(--oh-text)]">AI trial not started</span>
-                <span>Your first questions unlock after the quick stock and sales snapshot. The 14-day trial starts when 90-day advice is ready.</span>
+                <span>Your snapshot report unlocks after the quick stock and sales snapshot. AI answers and the 14-day trial start when the 90-day history is ready.</span>
               </>
             )}
           </p>
@@ -170,12 +195,13 @@ export function AiOnlyHome() {
             <AiOnlyWeekPulse />
             <AiOnlyAttention />
             <FirstInsightReport />
+            <OwnerFirstLookReport />
           </div>
         ) : previewActive ? (
           <OwnerFirstLookReport />
         ) : null}
 
-        {!trialActive ? <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
+        {!trialActive && !previewActive ? <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <h2 id="getting-started" className="text-base font-semibold">Get useful advice from your existing POS</h2>
@@ -228,16 +254,23 @@ export function AiOnlyHome() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  onClick={item.href === "/assistant" ? () => acknowledgeSalesHistoryReady(salesReadyToken) : undefined}
                   className="group rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 text-[var(--oh-text)] no-underline transition-colors hover:border-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                 >
                   <div className="flex items-center justify-between gap-3">
                     <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--oh-orange-light)] text-[var(--oh-primary)]">
                       <Icon size={19} aria-hidden="true" />
                     </span>
-                    <ArrowRight size={17} className="text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    <span className="inline-flex items-center gap-1.5">
+                      {showSalesReadyDot && item.href === "/assistant" ? (
+                        <span className="h-2 w-2 rounded-full bg-emerald-500" aria-hidden="true" />
+                      ) : null}
+                      <ArrowRight size={17} className="text-[var(--oh-muted)] transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    </span>
                   </div>
                   <h3 className="mt-3 text-sm font-semibold">{item.title}</h3>
                   <p className="mt-1 text-sm leading-5 text-[var(--oh-text-secondary)]">{item.description}</p>
+                  {showSalesReadyDot && item.href === "/assistant" ? <span className="sr-only">90-day answers ready</span> : null}
                 </Link>
               );
             })}

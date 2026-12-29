@@ -1,6 +1,17 @@
 package com.orithos.modules.integration.connector;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
+
+import java.sql.ResultSet;
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -58,5 +69,88 @@ class ConnectorReadinessServiceTest {
         assertFalse(noEconomics.ready());
         assertEquals("BLOCKED", noEconomics.level());
         assertTrue(noEconomics.reasons().stream().anyMatch(reason -> reason.contains("shelf price")));
+    }
+
+    @Test
+    void shopfrontStagesKeepNinetyDaysPendingUntilInitialSalesActuallyFinish() throws Exception {
+        Instant snapshotAt = Instant.parse("2026-12-28T09:00:00Z");
+        Map<String, Object> sync = shopfrontStatus(false, null, null, null, null, snapshotAt);
+
+        assertStageStates(sync, "snapshot", "ready", "sales90d", "queued", "fullHistory", "waiting");
+        assertEquals("PENDING", capabilities(sync).get("sales90d"));
+        assertEquals("PENDING", capabilities(sync).get("fullHistory"));
+        assertEquals(2, sync.get("step"));
+        assertEquals(3, sync.get("totalSteps"));
+    }
+
+    @Test
+    void shopfrontStagesShowHistoryRunningAfterSalesAreReady() throws Exception {
+        Instant snapshotAt = Instant.parse("2026-12-28T09:00:00Z");
+        Instant salesDoneAt = Instant.parse("2026-12-28T09:03:00Z");
+        Instant historyStartedAt = Instant.parse("2026-12-28T09:03:01Z");
+        Map<String, Object> sync = shopfrontStatus(true, salesDoneAt, historyStartedAt, null, null, snapshotAt);
+
+        assertStageStates(sync, "snapshot", "ready", "sales90d", "ready", "fullHistory", "running");
+        assertEquals("READY", capabilities(sync).get("sales90d"));
+        assertEquals("RUNNING", capabilities(sync).get("fullHistory"));
+    }
+
+    @Test
+    void shopfrontStagesDoNotClaimHistoryCompleteWhileItIsStillRunning() throws Exception {
+        Instant snapshotAt = Instant.parse("2026-12-28T09:00:00Z");
+        Instant salesDoneAt = Instant.parse("2026-12-28T09:03:00Z");
+        Instant historyStartedAt = Instant.parse("2026-12-28T09:03:01Z");
+        Map<String, Object> sync = shopfrontStatus(true, salesDoneAt, historyStartedAt, null, "HISTORY_SALES", snapshotAt);
+
+        assertStageStates(sync, "snapshot", "ready", "sales90d", "ready", "fullHistory", "retrying");
+        assertEquals("RUNNING", capabilities(sync).get("fullHistory"));
+        assertEquals("retrying", sync.get("stage"));
+    }
+
+    private Map<String, Object> shopfrontStatus(
+            boolean initialSalesDone, Instant initialSalesCompletedAt, Instant historyStartedAt,
+            Instant historyCompletedAt, String errorCode, Instant snapshotAt) throws Exception {
+        ResultSet rs = mock(ResultSet.class);
+        JdbcTemplate jdbc = new JdbcTemplate() {
+            @Override
+            public <T> T query(String sql, ResultSetExtractor<T> extractor, Object... args) {
+                try {
+                    return extractor.extractData(rs);
+                } catch (java.sql.SQLException error) {
+                    throw new RuntimeException(error);
+                }
+            }
+        };
+        for (String ignored : new String[]{"pending_kind", "last_error_code", "backfill_started_at"}) {
+            when(rs.getString(ignored)).thenReturn(null);
+        }
+        when(rs.getObject("pending_job_id")).thenReturn(null);
+        when(rs.next()).thenReturn(true);
+        when(rs.getBoolean("initial_sales_done")).thenReturn(initialSalesDone);
+        when(rs.getTimestamp("last_full_snapshot_at")).thenReturn(Timestamp.from(snapshotAt));
+        when(rs.getTimestamp("initial_sales_completed_at"))
+                .thenReturn(initialSalesCompletedAt == null ? null : Timestamp.from(initialSalesCompletedAt));
+        when(rs.getTimestamp("history_started_at"))
+                .thenReturn(historyStartedAt == null ? null : Timestamp.from(historyStartedAt));
+        when(rs.getTimestamp("history_completed_at"))
+                .thenReturn(historyCompletedAt == null ? null : Timestamp.from(historyCompletedAt));
+        when(rs.getString("pending_kind")).thenReturn(initialSalesDone ? "HISTORY_SALES" : "INITIAL_SALES");
+        when(rs.getString("last_error_code")).thenReturn(errorCode);
+        return new ConnectorReadinessService(jdbc).shopfrontSyncStatus(1L);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> capabilities(Map<String, Object> sync) {
+        return (Map<String, Object>) sync.get("capabilities");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void assertStageStates(Map<String, Object> sync, String... expected) {
+        List<Map<String, Object>> stages = (List<Map<String, Object>>) sync.get("stages");
+        assertEquals(expected.length / 2, stages.size());
+        for (int i = 0; i < expected.length; i += 2) {
+            assertEquals(expected[i], stages.get(i / 2).get("key"));
+            assertEquals(expected[i + 1], stages.get(i / 2).get("state"), expected[i] + " state");
+        }
     }
 }

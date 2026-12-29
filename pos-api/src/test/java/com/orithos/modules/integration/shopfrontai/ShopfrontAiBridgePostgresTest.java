@@ -86,7 +86,7 @@ class ShopfrontAiBridgePostgresTest {
                 new ConnectorSecretCipher("", "", "", ""), null);
         ConnectorCatalogImportService catalogImport = new ConnectorCatalogImportService(jdbc);
         ConnectorSalesImportService salesImport = new ConnectorSalesImportService(jdbc, timezone);
-        ShopfrontAiConnectionService connection = new ShopfrontAiConnectionService(jdbc, gateway, timezone);
+        ShopfrontAiConnectionService connection = new ShopfrontAiConnectionService(jdbc, gateway, timezone, readiness);
         ShopfrontAiSyncService sync = new ShopfrontAiSyncService(jdbc, mapper, connectors,
                 catalogImport, salesImport, trials, timezone, gateway);
 

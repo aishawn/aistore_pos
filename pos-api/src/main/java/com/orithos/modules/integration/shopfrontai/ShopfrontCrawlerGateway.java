@@ -15,6 +15,11 @@ public interface ShopfrontCrawlerGateway {
     long triggerSourceOnlySync(String storeKey, LocalDate fromDate, LocalDate toDate,
                                boolean fullInventorySnapshot);
 
+    /** Fetch sales facts only for an already-stocked AI store's historical window. */
+    default long triggerSalesOnlySync(String storeKey, LocalDate fromDate, LocalDate toDate) {
+        return triggerSourceOnlySync(storeKey, fromDate, toDate, false);
+    }
+
     /**
      * Initial AI-only snapshot: fetch the facts the owner report needs first
      * and defer the optional supplier catalog enrichment.

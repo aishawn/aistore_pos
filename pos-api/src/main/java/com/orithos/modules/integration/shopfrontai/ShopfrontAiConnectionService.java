@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.orithos.common.BusinessException;
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.integration.connector.ConnectorService;
+import com.orithos.modules.integration.connector.ConnectorReadinessService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -27,12 +28,14 @@ public class ShopfrontAiConnectionService {
     private final JdbcTemplate jdbc;
     private final ShopfrontCrawlerGateway crawler;
     private final BusinessTimezoneService timezones;
+    private final ConnectorReadinessService readiness;
 
     public ShopfrontAiConnectionService(JdbcTemplate jdbc, ShopfrontCrawlerGateway crawler,
-                                        BusinessTimezoneService timezones) {
+                                        BusinessTimezoneService timezones, ConnectorReadinessService readiness) {
         this.jdbc = jdbc;
         this.crawler = crawler;
         this.timezones = timezones;
+        this.readiness = readiness;
     }
 
     public Map<String, Object> view(long vendorId, long outletId) {
@@ -78,6 +81,10 @@ public class ShopfrontAiConnectionService {
         }, vendorId, outletId, ADAPTER);
         if (!rows.isEmpty()) {
             Map<String, Object> view = rows.getFirst();
+            Object sourceId = view.get("sourceId");
+            if (sourceId instanceof Number id) {
+                view.put("sync", readiness.shopfrontSyncStatus(id.longValue()));
+            }
             if (Boolean.TRUE.equals(view.get("pending"))) {
                 attachSyncProgress(view);
             }

@@ -30,7 +30,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { NEGATIVE_STOCK_REVIEW_HREF } from "@/lib/replenishment-safety";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowUpRight, BarChart3, Boxes, ChevronDown, ClipboardList, Eraser, ExternalLink, History, Lightbulb, MessageCircle, PackageSearch, Plus, RefreshCw, Settings2, ShoppingCart, Sparkles, Tag, TrendingUp, Users, Wine, X } from "lucide-react";
+import { ArrowUpRight, BarChart3, Boxes, ChevronDown, ClipboardList, Clock3, Eraser, ExternalLink, History, Lightbulb, MessageCircle, PackageSearch, Plus, RefreshCw, Settings2, ShoppingCart, Sparkles, Tag, TrendingUp, Users, Wine, X } from "lucide-react";
 import { cn, formatReportColumnHeader } from "@/lib/utils";
 import {
   acknowledgeAiAssistantPartsRendered,
@@ -65,12 +65,15 @@ import { AiFabIcon } from "@/components/AiFabIcon";
 import { useOptionalAiAssistant } from "@/lib/ai-assistant";
 import { useOptionalSellScreen, type LeftView } from "@/lib/sell-screen";
 import { loadAssistantPreferences, persistAssistantPreferences, type AssistantPreferences } from "@/lib/assistant-preferences";
+import { firstLookWaitEstimateLabel, shopfrontStage } from "@/lib/shopfront-sync-status";
+import { useShopfrontSyncStatus } from "@/lib/use-shopfront-sync-status";
 
 
 const FLOAT_SHADOW =
   "0 4px 24px rgba(37, 99, 235, 0.10), 0 1px 4px rgba(15, 23, 42, 0.06)";
 const FLOAT_POS_KEY = "orithos-ai-float-anchor";
 const DRAG_THRESHOLD_PX = 6;
+const FIRST_LOOK_REMINDER_KEY = "orithos.firstLookReminder.v1";
 /**
  * Provenance metadata is already shown once underneath the answer. Keep these
  * machine-oriented columns out of every assistant result table, not only sales:
@@ -250,6 +253,13 @@ interface ChatMessage {
     status: "ok" | "error";
   };
   command?: AiCommandResponse | null;
+  /** A first-look wait is a capability gate, not a failed answer or a retryable error. */
+  capabilityWait?: {
+    stage: string | null;
+    minutesMin: number | null;
+    minutesMax: number | null;
+    nextRetryAt: string | null;
+  } | null;
 }
 
 function messageLinks(msg: ChatMessage): ChatCta[] {
@@ -618,6 +628,11 @@ export function SellAiPanel({
   const [historyThreads, setHistoryThreads] = useState<AiChatThreadSummary[]>([]);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [quickActionsOpen, setQuickActionsOpen] = useState(true);
+  // An explicit "remind me" choice only. There is no default completion
+  // notification, and a retained question is never sent automatically.
+  const [firstLookReminder, setFirstLookReminder] = useState<string | null>(null);
+  const [firstLookReminderReady, setFirstLookReminderReady] = useState<string | null>(null);
+  const reminderSync = useShopfrontSyncStatus(Boolean(firstLookReminder));
   const [aiEnabled, setAiEnabled] = useState<boolean | null>(null);
   const [clientConfigReady, setClientConfigReady] = useState(false);
   const [transcriptionAvailable, setTranscriptionAvailable] = useState<boolean | null>(null);
@@ -656,6 +671,46 @@ export function SellAiPanel({
   const [dragging, setDragging] = useState(false);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
   const restoreFabRef = useRef(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(FIRST_LOOK_REMINDER_KEY);
+      const parsed = raw ? (JSON.parse(raw) as { question?: unknown }) : null;
+      if (typeof parsed?.question === "string" && parsed.question.trim()) {
+        setFirstLookReminder(parsed.question);
+      }
+    } catch { /* A private browser may block storage; the chat still works. */ }
+  }, []);
+  useEffect(() => {
+    if (!firstLookReminder) return;
+    const stage = reminderSync.sync ? shopfrontStage(reminderSync.sync, "sales90d") : null;
+    if (stage?.state !== "ready") return;
+    try { window.localStorage.removeItem(FIRST_LOOK_REMINDER_KEY); } catch { /* best effort */ }
+    setFirstLookReminder(null);
+    setFirstLookReminderReady(firstLookReminder);
+    // Only an explicit opt-in reaches this point. One reminder per saved
+    // question; the question is still sent only when the owner chooses.
+    try {
+      if (typeof window.Notification !== "undefined" && window.Notification.permission === "granted") {
+        new window.Notification("Your 90-day sales history is ready", {
+          body: "Your question is still saved. Open Orithos to continue when you're ready.",
+          tag: "orithos-first-look-reminder",
+        });
+      }
+    } catch { /* In-app notice remains available when system notifications are blocked. */ }
+  }, [firstLookReminder, reminderSync.sync]);
+
+  function optInFirstLookReminder(question: string) {
+    const trimmed = question.trim();
+    if (!trimmed) return;
+    try {
+      window.localStorage.setItem(FIRST_LOOK_REMINDER_KEY, JSON.stringify({ question: trimmed }));
+      setFirstLookReminder(trimmed);
+      if (typeof window.Notification !== "undefined" && window.Notification.permission === "default") {
+        void window.Notification.requestPermission();
+      }
+    } catch { /* best effort; never lose the editable question in the input box */ }
+  }
+
   useEffect(() => {
     if (busy) {
       previousBusyRef.current = true;
@@ -1367,6 +1422,33 @@ export function SellAiPanel({
       }
       const outcome = await dispatchIntent(result);
       if (controller?.signal.aborted && requestAbortReasonRef.current === "user") return;
+      if (result.intent === "first_look_wait") {
+        const positive = (value: string | undefined) => {
+          const parsed = Number(value);
+          return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+        };
+        // Hand the editable question back, but never auto-send it when the
+        // 90-day history becomes ready. A draft the owner has already typed wins.
+        setInput((current) => current.trim() ? current : text);
+        appendReply({
+          role: "assistant",
+          question: text,
+          text: result.answer,
+          capabilityWait: {
+            stage: result.slots?.waitStage ?? null,
+            minutesMin: positive(result.slots?.waitMinutesMin),
+            minutesMax: positive(result.slots?.waitMinutesMax),
+            nextRetryAt: result.slots?.waitNextRetryAt ?? null,
+          },
+          diagnostics: {
+            intent: "first_look_wait",
+            // eslint-disable-next-line react-hooks/purity
+            latencyMs: Math.max(0, Math.round(performance.now() - startedAt)),
+            status: "ok",
+          },
+        });
+        return;
+      }
       if (outcome.kind !== "messaged") {
         const deferredHref = outcome.kind === "deferred" ? outcome.href : null;
         const polished = polishAssistantAnswer(
@@ -1883,7 +1965,7 @@ export function SellAiPanel({
                   </div>
                 </>
               )}
-              {messages.length > 1 && <div className="ai-dialogue-wrap"><DialogueView variant="workspace" messages={messages} onOpenLink={followChatLink} onRetry={(question) => void runIntent(question, true)} onClear={clearChat} onCommandChange={updateCommandMessage} busy={busy} thinkingHint={thinkingHint} compact={false} storeHost={storeHost} /></div>}
+              {messages.length > 1 && <div className="ai-dialogue-wrap"><DialogueView variant="workspace" messages={messages} onOpenLink={followChatLink} onRetry={(question) => void runIntent(question, true)} onClear={clearChat} onCommandChange={updateCommandMessage} busy={busy} thinkingHint={thinkingHint} compact={false} storeHost={storeHost} firstLookReminder={firstLookReminder} firstLookReminderReady={firstLookReminderReady} onOptInReminder={optInFirstLookReminder} onContinueReminder={(question) => { setFirstLookReminderReady(null); void runIntent(question); }} onDismissReminder={() => setFirstLookReminderReady(null)} /></div>}
             </div>
           )}
         </div>
@@ -2058,6 +2140,11 @@ export function SellAiPanel({
                   thinkingHint={thinkingHint}
                   compact={fullscreenPanel}
                   storeHost={storeHost}
+                  firstLookReminder={firstLookReminder}
+                  firstLookReminderReady={firstLookReminderReady}
+                  onOptInReminder={optInFirstLookReminder}
+                  onContinueReminder={(question) => { setFirstLookReminderReady(null); void runIntent(question); }}
+                  onDismissReminder={() => setFirstLookReminderReady(null)}
                 />
               )}
             </div>
@@ -2336,6 +2423,11 @@ function DialogueView({
   compact = false,
   storeHost,
   variant = "default",
+  firstLookReminder = null,
+  firstLookReminderReady = null,
+  onOptInReminder,
+  onContinueReminder,
+  onDismissReminder,
 }: {
   messages: ChatMessage[];
   onOpenLink: (href: string) => void;
@@ -2347,6 +2439,11 @@ function DialogueView({
   compact?: boolean;
   storeHost?: string | null;
   variant?: "default" | "workspace";
+  firstLookReminder?: string | null;
+  firstLookReminderReady?: string | null;
+  onOptInReminder?: (question: string) => void;
+  onContinueReminder?: (question: string) => void;
+  onDismissReminder?: () => void;
 }) {
   const isWorkspace = variant === "workspace";
   const canClear = !busy && messages.length > 1;
@@ -2403,6 +2500,24 @@ function DialogueView({
         </p>
       ) : null}
       <div className={cn("space-y-2.5 pb-1", isWorkspace && "ai-dialogue-messages")}>
+        {firstLookReminderReady ? (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+            <span><span className="font-semibold">Your 90-day sales history is ready.</span> Your question is still saved — nothing was sent automatically.</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onContinueReminder?.(firstLookReminderReady)}
+                className="rounded-md bg-emerald-800 px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Continue with my question
+              </button>
+              <button type="button" aria-label="Dismiss reminder" onClick={() => onDismissReminder?.()} className="rounded p-1 text-emerald-900" title="Dismiss">
+                <X size={14} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        ) : null}
         {displayMessages.map((msg, i) => {
           const links = messageLinks(msg);
           const cards = msg.cards ?? [];
@@ -2413,7 +2528,7 @@ function DialogueView({
           const hasStructuredCards = msg.role === "assistant" && cards.length > 0;
           const chineseMessage = /[\u3400-\u9fff]/.test(msg.question ?? msg.text);
           const requestedRangeParts = msg.requestedDateRange?.split(/\s+to\s+/i) ?? [];
-          const salesReportBrief = msg.role === "assistant" && cards.length === 0 && !msg.command
+          const salesReportBrief = msg.role === "assistant" && cards.length === 0 && !msg.command && !msg.capabilityWait
             ? parseSalesReportBrief({
                 chinese: chineseMessage,
                 intent: msg.diagnostics?.intent ?? null,
@@ -2428,7 +2543,7 @@ function DialogueView({
               })
             : null;
           const salesReportStatus = assistantCardDisplayStatus(msg.reportDataStatus, "ready", chineseMessage);
-          const rankingBrief = msg.role === "assistant" && cards.length === 0 && !msg.command && !salesReportBrief
+          const rankingBrief = msg.role === "assistant" && cards.length === 0 && !msg.command && !salesReportBrief && !msg.capabilityWait
             ? parseRankingBrief({
                 chinese: chineseMessage,
                 intent: msg.diagnostics?.intent ?? null,
@@ -2441,7 +2556,7 @@ function DialogueView({
                 storeLabel: assistantStoreScopeLabel(msg.storeScope, chineseMessage, storeHost) ?? msg.storeScope ?? null,
               })
             : null;
-          const messageProvenance = msg.role === "assistant" && cards.length === 0 && !salesReportBrief && !rankingBrief
+          const messageProvenance = msg.role === "assistant" && cards.length === 0 && !salesReportBrief && !rankingBrief && !msg.capabilityWait
             ? messageProvenanceParts(msg, chineseMessage, storeHost)
             : [];
           const hasStructuredAnswer = hasStructuredCards || Boolean(salesReportBrief) || Boolean(rankingBrief);
@@ -2776,9 +2891,44 @@ function DialogueView({
               </>
             ) : (
               <>
-                {msg.role === "assistant"
-                  ? <RichAssistantText text={msg.text} chinese={chineseMessage} timeZone={msg.reportTimeZone} />
-                  : msg.text}
+                {msg.role === "assistant" && msg.capabilityWait ? (
+                  <div className="space-y-2" data-capability-wait={msg.capabilityWait.stage ?? "sales90d"}>
+                    <p className="text-[14px] font-semibold leading-5 text-[var(--oh-text)]">
+                      I need a little more sales history for that.
+                    </p>
+                    <p className="leading-6 text-[var(--oh-text-secondary)]">
+                      Your snapshot report is ready. I need the 90-day sales history before I can answer accurately.
+                    </p>
+                    <p role="status" aria-live="polite" className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--oh-text)]">
+                      <Clock3 size={15} className="shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
+                      {firstLookWaitEstimateLabel(msg.capabilityWait)}
+                    </p>
+                    <p className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-2 text-xs leading-5 text-[var(--oh-text-secondary)]">
+                      Your question is back in the box so you can edit it. I won&apos;t send it automatically.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link href="/#first-report" className="rounded-md border border-[var(--oh-border-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--oh-text)] no-underline">
+                        Read my snapshot report
+                      </Link>
+                      {firstLookReminder && msg.question?.trim() === firstLookReminder ? (
+                        <span role="status" className="text-xs font-medium text-[var(--oh-text-secondary)]">
+                          Saved. We&apos;ll remind you once when 90-day history is ready.
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={!msg.question?.trim() || busy}
+                          onClick={() => onOptInReminder?.(msg.question ?? "")}
+                          className="rounded-md border border-[var(--oh-border-strong)] px-3 py-1.5 text-xs font-semibold text-[var(--oh-text)] disabled:opacity-50"
+                        >
+                          Keep my question — remind me once it&apos;s ready
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : msg.role === "assistant" ? (
+                  <RichAssistantText text={msg.text} chinese={chineseMessage} timeZone={msg.reportTimeZone} />
+                ) : msg.text}
                 {msg.role === "assistant" && msg.retryQuestion ? (
                   <button
                     type="button"

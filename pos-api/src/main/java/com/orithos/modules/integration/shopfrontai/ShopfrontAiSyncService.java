@@ -38,6 +38,8 @@ public class ShopfrontAiSyncService {
     private static final int PRODUCT_PAGE = 500;
     private static final int SALES_PAGE = 100;
     private static final int INITIAL_SALES_DAYS = 90;
+    private static final int HISTORY_CHUNK_DAYS = 90;
+    static final LocalDate HISTORY_TARGET_START = LocalDate.of(2010, 1, 1);
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;
@@ -71,7 +73,10 @@ public class ShopfrontAiSyncService {
                 SELECT c.source_id, c.vendor_id, c.outlet_id, c.crawler_store_key,
                        c.pending_job_id, c.pending_kind, c.pending_run_id,
                        c.pending_from_date, c.pending_to_date, c.initial_sales_done,
-                       c.last_full_snapshot_at, s.interval_minutes, s.timezone, s.next_run_at
+                       c.last_full_snapshot_at, c.last_completed_at,
+                       c.history_started_at, c.history_completed_at,
+                       c.history_cursor_date, c.history_earliest_date,
+                       s.interval_minutes, s.timezone, s.next_run_at
                   FROM shopfront_ai_connection c
                   JOIN connector_source s ON s.id = c.source_id
                   JOIN outlet o ON o.id = c.outlet_id AND o.vendor_id = c.vendor_id
@@ -93,6 +98,11 @@ public class ShopfrontAiSyncService {
                         rs.getObject("pending_from_date") == null ? null : rs.getDate("pending_from_date").toLocalDate(),
                         rs.getObject("pending_to_date") == null ? null : rs.getDate("pending_to_date").toLocalDate(),
                         rs.getBoolean("initial_sales_done"), instant(rs.getTimestamp("last_full_snapshot_at")),
+                        instant(rs.getTimestamp("last_completed_at")),
+                        instant(rs.getTimestamp("history_started_at")),
+                        instant(rs.getTimestamp("history_completed_at")),
+                        rs.getObject("history_cursor_date") == null ? null : rs.getDate("history_cursor_date").toLocalDate(),
+                        rs.getObject("history_earliest_date") == null ? null : rs.getDate("history_earliest_date").toLocalDate(),
                         rs.getInt("interval_minutes"), rs.getString("timezone"),
                         instant(rs.getTimestamp("next_run_at"))),
                 vendorId != null
@@ -130,6 +140,7 @@ public class ShopfrontAiSyncService {
         LocalDate to;
         boolean fullSnapshot;
         String kind;
+        boolean historyJob = false;
         if (!row.initialSalesDone()) {
             if (row.lastFullSnapshotAt() == null) {
                 // The crawler's full inventory snapshot must target one
@@ -149,24 +160,51 @@ public class ShopfrontAiSyncService {
                 fullSnapshot = false;
                 kind = "INITIAL_SALES";
             }
-        } else if (row.lastFullSnapshotAt() == null
-                || row.lastFullSnapshotAt().plus(Duration.ofHours(24)).isBefore(now)) {
-            from = today;
-            to = today;
-            fullSnapshot = true;
-            kind = "FULL_SNAPSHOT";
         } else {
-            from = today.minusDays(2);
-            to = today;
-            fullSnapshot = false;
-            kind = "INCREMENTAL";
+            boolean snapshotDue = row.lastFullSnapshotAt() == null
+                    || !row.lastFullSnapshotAt().plus(Duration.ofHours(24)).isAfter(now);
+            boolean incrementalDue = row.lastCompletedAt() == null
+                    || !row.lastCompletedAt().plus(Duration.ofMinutes(Math.max(1, row.intervalMinutes()))).isAfter(now);
+            if (snapshotDue || incrementalDue) {
+                if (snapshotDue) {
+                    from = today;
+                    to = today;
+                    fullSnapshot = true;
+                    kind = "FULL_SNAPSHOT";
+                } else {
+                    from = today.minusDays(2);
+                    to = today;
+                    fullSnapshot = false;
+                    kind = "INCREMENTAL";
+                }
+            } else if (row.historyCompletedAt() == null) {
+                // Older stores already finished their 90-day initial stage
+                // before this column existed. Start at the day before that
+                // window rather than re-importing the same 90 days.
+                LocalDate cursor = row.historyCursorDate() != null
+                        ? row.historyCursorDate() : today.minusDays(INITIAL_SALES_DAYS);
+                if (cursor.isBefore(HISTORY_TARGET_START)) {
+                    finishEmptyHistory(row, now);
+                    return;
+                }
+                from = cursor.minusDays(HISTORY_CHUNK_DAYS - 1L);
+                if (from.isBefore(HISTORY_TARGET_START)) from = HISTORY_TARGET_START;
+                to = cursor;
+                fullSnapshot = false;
+                kind = "HISTORY_SALES";
+                historyJob = true;
+            } else {
+                return;
+            }
         }
 
         Map<String, Object> run = connectors.beginManagedRun(row.sourceId(), row.vendorId(), row.outletId(), "SCHEDULED");
         long runId = ((Number) run.get("id")).longValue();
         long jobId;
         try {
-            jobId = "INITIAL_SNAPSHOT".equals(kind)
+            jobId = "HISTORY_SALES".equals(kind)
+                    ? crawler.triggerSalesOnlySync(row.crawlerStoreKey(), from, to)
+                    : "INITIAL_SNAPSHOT".equals(kind)
                     ? crawler.triggerFastInitialSnapshot(row.crawlerStoreKey(), from, to)
                     : crawler.triggerSourceOnlySync(row.crawlerStoreKey(), from, to, fullSnapshot);
         } catch (RuntimeException error) {
@@ -182,13 +220,35 @@ public class ShopfrontAiSyncService {
             return;
         }
         Instant ts = Instant.now();
+        if (historyJob) {
+            jdbc.update("""
+                    UPDATE shopfront_ai_connection
+                       SET pending_job_id = ?, pending_kind = ?, pending_run_id = ?,
+                           pending_from_date = ?, pending_to_date = ?,
+                           history_started_at = COALESCE(history_started_at, ?), updated_at = ?
+                     WHERE source_id = ?
+                    """, jobId, kind, runId, Date.valueOf(from), Date.valueOf(to),
+                    Timestamp.from(ts), Timestamp.from(ts), row.sourceId());
+        } else {
+            jdbc.update("""
+                    UPDATE shopfront_ai_connection
+                       SET pending_job_id = ?, pending_kind = ?, pending_run_id = ?,
+                           pending_from_date = ?, pending_to_date = ?, updated_at = ?
+                     WHERE source_id = ?
+                    """, jobId, kind, runId, Date.valueOf(from), Date.valueOf(to),
+                    Timestamp.from(ts), row.sourceId());
+        }
+    }
+
+    private void finishEmptyHistory(ConnectionRow row, Instant now) {
+        Timestamp ts = Timestamp.from(now);
         jdbc.update("""
                 UPDATE shopfront_ai_connection
-                   SET pending_job_id = ?, pending_kind = ?, pending_run_id = ?,
-                       pending_from_date = ?, pending_to_date = ?, updated_at = ?
+                   SET history_completed_at = COALESCE(history_completed_at, ?), updated_at = ?
                  WHERE source_id = ?
-                """, jobId, kind, runId, Date.valueOf(from), Date.valueOf(to),
-                Timestamp.from(ts), row.sourceId());
+                """, ts, ts, row.sourceId());
+        jdbc.update("UPDATE connector_source SET next_run_at = ?, updated_at = ? WHERE id = ?",
+                Timestamp.from(now.plus(Duration.ofMinutes(Math.max(1, row.intervalMinutes())))), ts, row.sourceId());
     }
 
     private void followPending(ConnectionRow row) {
@@ -216,18 +276,21 @@ public class ShopfrontAiSyncService {
         }
         long runId = row.pendingRunId();
         Instant now = Instant.now();
-        int productCount;
+        boolean historyJob = "HISTORY_SALES".equals(row.pendingKind());
+        int productCount = 0;
         int salesCount;
         int inventoryCount = 0;
         boolean inventoryComplete = false;
         try {
-            productCount = ingestProducts(row, runId);
-            if ("INITIAL_SNAPSHOT".equals(row.pendingKind()) || "FULL_SNAPSHOT".equals(row.pendingKind())) {
-                JsonNode inventory = crawler.exportInventory(row.crawlerStoreKey());
-                List<Map<String, Object>> records = convertRecords(inventory.get("data"));
-                inventoryCount = records.size();
-                inventoryComplete = inventory.path("complete").asBoolean(false);
-                ingestInBatches(row, runId, "inventory", records);
+            if (!historyJob) {
+                productCount = ingestProducts(row, runId);
+                if ("INITIAL_SNAPSHOT".equals(row.pendingKind()) || "FULL_SNAPSHOT".equals(row.pendingKind())) {
+                    JsonNode inventory = crawler.exportInventory(row.crawlerStoreKey());
+                    List<Map<String, Object>> records = convertRecords(inventory.get("data"));
+                    inventoryCount = records.size();
+                    inventoryComplete = inventory.path("complete").asBoolean(false);
+                    ingestInBatches(row, runId, "inventory", records);
+                }
             }
             salesCount = ingestSales(row, runId, row.pendingFromDate(), row.pendingToDate());
         } catch (RuntimeException error) {
@@ -235,8 +298,14 @@ public class ShopfrontAiSyncService {
             return;
         }
         Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("products", Map.of("complete", true, "records", productCount));
+        if (!historyJob) {
+            summary.put("products", Map.of("complete", true, "records", productCount));
+        }
         summary.put("sales", Map.of("complete", true, "records", salesCount));
+        if (historyJob) {
+            summary.put("history", Map.of("complete", true,
+                    "from", row.pendingFromDate().toString(), "to", row.pendingToDate().toString()));
+        }
         if ("INITIAL_SNAPSHOT".equals(row.pendingKind()) || "FULL_SNAPSHOT".equals(row.pendingKind())) {
             summary.put("inventory", Map.of("complete", inventoryComplete, "records", inventoryCount));
         }
@@ -249,27 +318,79 @@ public class ShopfrontAiSyncService {
             recordFailure(row, "RUN_FINISH_FAILED", "The synced data could not be recorded. It will be retried.", now);
             return;
         }
-        promote(row, inventoryComplete);
+        if (historyJob) {
+            if (!promoteHistory(row)) {
+                recordFailure(row, "SALES_IMPORT_FAILED",
+                        "The historical sales export was recorded but could not be added to reporting. It will be retried.", now);
+                return;
+            }
+        } else {
+            promote(row, inventoryComplete);
+        }
         Instant completedAt = Instant.now();
         String nextKind = row.pendingKind();
         boolean initialSalesDone = row.initialSalesDone() || "INITIAL_SALES".equals(nextKind);
+        if (historyJob) {
+            LocalDate nextCursor = row.pendingFromDate().minusDays(1);
+            boolean historyComplete = !row.pendingFromDate().isAfter(HISTORY_TARGET_START);
+            Instant nextRun = completedAt.plus(Duration.ofMinutes(Math.max(1, row.intervalMinutes())));
+            jdbc.update("""
+                    UPDATE shopfront_ai_connection
+                       SET pending_job_id = NULL, pending_kind = NULL, pending_run_id = NULL,
+                           pending_from_date = NULL, pending_to_date = NULL,
+                           last_completed_at = ?,
+                           history_cursor_date = ?, history_earliest_date = ?,
+                           history_started_at = COALESCE(history_started_at, ?),
+                           history_completed_at = ?,
+                           last_error_code = NULL, last_error_message = NULL, updated_at = ?
+                     WHERE source_id = ?
+                    """, Timestamp.from(completedAt), Date.valueOf(nextCursor), Date.valueOf(row.pendingFromDate()),
+                    Timestamp.from(completedAt), historyComplete ? Timestamp.from(completedAt) : null,
+                    Timestamp.from(completedAt), row.sourceId());
+            jdbc.update("UPDATE connector_source SET next_run_at = ?, updated_at = ? WHERE id = ?",
+                    Timestamp.from(historyComplete ? nextRun : completedAt), Timestamp.from(completedAt), row.sourceId());
+            return;
+        }
         Instant lastFull = ("INITIAL_SNAPSHOT".equals(nextKind) || "FULL_SNAPSHOT".equals(nextKind))
                 ? completedAt : row.lastFullSnapshotAt();
-        Instant nextRun = ("INITIAL_SNAPSHOT".equals(nextKind) && !initialSalesDone)
+        boolean historyRemaining = row.historyCompletedAt() == null;
+        Instant nextRun = (!initialSalesDone || historyRemaining)
                 ? completedAt
                 : completedAt.plus(Duration.ofMinutes(Math.max(1, row.intervalMinutes())));
+        LocalDate historyCursor = "INITIAL_SALES".equals(nextKind)
+                ? row.pendingFromDate().minusDays(1) : row.historyCursorDate();
         jdbc.update("""
                 UPDATE shopfront_ai_connection
                    SET pending_job_id = NULL, pending_kind = NULL, pending_run_id = NULL,
                        pending_from_date = NULL, pending_to_date = NULL,
                        initial_sales_done = ?, last_full_snapshot_at = ?,
-                       last_completed_at = ?, last_error_code = NULL, last_error_message = NULL,
+                       last_completed_at = ?, history_cursor_date = ?,
+                       last_error_code = NULL, last_error_message = NULL,
                        updated_at = ?
                  WHERE source_id = ?
                 """, initialSalesDone, Timestamp.from(lastFull), Timestamp.from(completedAt),
+                historyCursor == null ? null : Date.valueOf(historyCursor),
                 Timestamp.from(completedAt), row.sourceId());
+        if ("INITIAL_SALES".equals(nextKind)) {
+            jdbc.update("""
+                    UPDATE shopfront_ai_connection
+                       SET initial_sales_completed_at = COALESCE(initial_sales_completed_at, ?)
+                     WHERE source_id = ?
+                    """, Timestamp.from(completedAt), row.sourceId());
+        }
         jdbc.update("UPDATE connector_source SET next_run_at = ?, updated_at = ? WHERE id = ?",
                 Timestamp.from(nextRun), Timestamp.from(completedAt), row.sourceId());
+    }
+
+    private boolean promoteHistory(ConnectionRow row) {
+        try {
+            salesImport.importSales(row.sourceId(), row.vendorId(), row.outletId(), null);
+            return true;
+        } catch (RuntimeException error) {
+            log.warn("Shopfront AI historical sales import failed sourceId={} exceptionType={}",
+                    row.sourceId(), error.getClass().getSimpleName());
+            return false;
+        }
     }
 
     /** The latest completed local business day; never the day still in progress. */
@@ -446,5 +567,8 @@ public class ShopfrontAiSyncService {
                                  String crawlerStoreKey, Long pendingJobId, String pendingKind,
                                  Long pendingRunId, LocalDate pendingFromDate, LocalDate pendingToDate,
                                  boolean initialSalesDone, Instant lastFullSnapshotAt,
+                                 Instant lastCompletedAt, Instant historyStartedAt,
+                                 Instant historyCompletedAt, LocalDate historyCursorDate,
+                                 LocalDate historyEarliestDate,
                                  int intervalMinutes, String timezone, Instant nextRunAt) {}
 }

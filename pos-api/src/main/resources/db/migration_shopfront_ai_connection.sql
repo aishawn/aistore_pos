@@ -22,6 +22,14 @@ CREATE TABLE IF NOT EXISTS shopfront_ai_connection (
     updated_at TIMESTAMP NOT NULL
 );
 ALTER TABLE shopfront_ai_connection ADD COLUMN IF NOT EXISTS shopfront_vendor VARCHAR(128);
+ALTER TABLE shopfront_ai_connection ADD COLUMN IF NOT EXISTS history_started_at TIMESTAMP NULL;
+ALTER TABLE shopfront_ai_connection ADD COLUMN IF NOT EXISTS history_completed_at TIMESTAMP NULL;
+ALTER TABLE shopfront_ai_connection ADD COLUMN IF NOT EXISTS history_cursor_date DATE NULL;
+ALTER TABLE shopfront_ai_connection ADD COLUMN IF NOT EXISTS history_earliest_date DATE NULL;
+ALTER TABLE shopfront_ai_connection ADD COLUMN IF NOT EXISTS initial_sales_completed_at TIMESTAMP NULL;
+UPDATE shopfront_ai_connection
+   SET initial_sales_completed_at = last_completed_at
+ WHERE initial_sales_done = TRUE AND initial_sales_completed_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_shopfront_ai_outlet
     ON shopfront_ai_connection (vendor_id, outlet_id);
 CREATE INDEX IF NOT EXISTS ix_shopfront_ai_pending

@@ -243,12 +243,17 @@ public class AiAssistantController {
                                                              long outletId) {
         Map<String, String> slots = new LinkedHashMap<>();
         slots.put("phase", "first_look");
+        // This wait is the 90-day sales-history capability, not a generic pause
+        // on the whole assistant. Snapshot reports remain readable.
+        slots.put("blockedCapability", "sales90d");
+        if (wait.stage() != null) slots.put("waitStage", wait.stage());
         if (wait.minutesMin() != null && wait.minutesMax() != null) {
             slots.put("waitMinutesMin", String.valueOf(wait.minutesMin()));
             slots.put("waitMinutesMax", String.valueOf(wait.minutesMax()));
         }
         if (wait.earliestReadyAt() != null) slots.put("earliestReadyAt", wait.earliestReadyAt().toString());
         if (wait.latestReadyAt() != null) slots.put("latestReadyAt", wait.latestReadyAt().toString());
+        if (wait.nextRetryAt() != null) slots.put("waitNextRetryAt", wait.nextRetryAt().toString());
         slots.put("salesCoverageDays", String.valueOf(wait.coverageDays()));
         slots.put("targetCoverageDays", String.valueOf(wait.targetCoverageDays()));
         String answer = OwnerFirstLookService.waitingMessage(
@@ -256,7 +261,7 @@ public class AiAssistantController {
         return new AssistantResponse(
                 request.threadId(),
                 "first_look_wait",
-                "Your first snapshot is ready. Full answers and the detailed report are still syncing.",
+                "Sales history is still syncing. Your snapshot report is ready to read.",
                 answer,
                 slots,
                 null,

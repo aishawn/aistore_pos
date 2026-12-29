@@ -19,6 +19,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -162,6 +163,18 @@ class AiAssistantControllerTest {
         assertEquals("5", result.data().slots().get("waitMinutesMin"));
         assertEquals("8", result.data().slots().get("waitMinutesMax"));
         assertEquals(0, result.data().cards().size());
+        verifyNoInteractions(service, audit, history);
+
+        String retryAt = "2026-12-26T10:02:00Z";
+        when(firstLook.waitFor(42L, 3L)).thenReturn(new OwnerFirstLookService.WaitInfo(
+                true, "retrying", null, null, null, null, 1, 90, java.time.Instant.parse(retryAt)));
+        ApiResult<com.orithos.modules.ai.dto.AssistantResponse> retry = controller.assistant(
+                new AssistantRequest("What should I reorder?", null));
+        assertEquals("retrying", retry.data().slots().get("waitStage"));
+        assertNull(retry.data().slots().get("waitMinutesMin"));
+        assertNull(retry.data().slots().get("waitMinutesMax"));
+        assertEquals(retryAt, retry.data().slots().get("waitNextRetryAt"));
+        assertTrue(retry.data().answer().contains("will retry automatically"));
         verifyNoInteractions(service, audit, history);
     }
 

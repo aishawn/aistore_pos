@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, apiFailureMessage } from "@/lib/api";
+import { ShopfrontStageList } from "@/components/ShopfrontStageList";
+import type { ShopfrontSyncStatus } from "@/lib/shopfront-sync-status";
 
 type Source = {
   id: number;
@@ -43,17 +45,7 @@ type Readiness = {
     taxedPercent: number;
     costedPercent: number;
   };
-  sync?: {
-    stage: "starting" | "snapshot" | "backfilling" | "ready" | "checking" | "retrying" | string;
-    step: number;
-    totalSteps: number;
-    initialSnapshotDone: boolean;
-    initialSalesDone: boolean;
-    salesCoverageDays: number;
-    targetCoverageDays: number;
-    lastCompletedAt?: string | null;
-    nextRunAt?: string | null;
-  };
+  sync?: ShopfrontSyncStatus;
   generatedAt?: string;
 };
 
@@ -168,41 +160,17 @@ export function ConnectionDataPanel({ allowActions = true }: { allowActions?: bo
 
       {readiness ? (
         <>
-          {readiness.sync && !readiness.inventoryAdvice.ready ? (
+          {readiness.sync?.stages?.length ? (
             <div role="status" className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-sm font-semibold">
-                  {readiness.sync.stage === "snapshot"
-                    ? "Step 1 of 2 · Preparing your store snapshot"
-                    : readiness.sync.stage === "backfilling"
-                      ? "Step 2 of 2 · Reading your deeper sales history"
-                      : readiness.sync.stage === "retrying"
-                        ? "Background sync will retry automatically"
-                        : "Background sync is getting started"}
-                </p>
-                <span className="rounded-full border border-[var(--oh-border)] px-2 py-0.5 text-xs font-semibold text-[var(--oh-text-secondary)]">
-                  {readiness.sync.salesCoverageDays} / {readiness.sync.targetCoverageDays} days
-                </span>
-              </div>
-              <progress
-                className="mt-3 h-2 w-full accent-[var(--oh-primary)]"
-                max={100}
-                value={readiness.sync.stage === "snapshot" || readiness.sync.stage === "starting"
-                  ? undefined
-                  : Math.min(100, Math.round(
-                    (readiness.sync.salesCoverageDays / Math.max(1, readiness.sync.targetCoverageDays)) * 100
-                  ))}
-                aria-label="Deep sales history sync progress"
-              />
-              <p className="mt-2 text-sm text-[var(--oh-text-secondary)]">
-                {readiness.sync.stage === "snapshot" || readiness.sync.stage === "starting"
-                  ? "Products, current stock and recent sales are being prepared first. You can close this page — syncing continues in the background."
-                  : readiness.sync.stage === "retrying"
-                    ? "The next retry is automatic. Data already imported stays available for basic questions."
-                    : "Products, stock and recent sales are already available for basic AI questions. The rest of the 90-day history is being added in the background — you can close this page."}
+              <p className="text-sm font-semibold text-[var(--oh-text)]">Store data</p>
+              <p className="mb-3 mt-0.5 text-sm text-[var(--oh-text-secondary)]">
+                You can keep working while the remaining data finishes. Data already ready stays available.
               </p>
+              <ShopfrontStageList sync={readiness.sync} lastBusinessDate={readiness.sales.lastBusinessDate} />
               {readiness.sync.lastCompletedAt ? (
-                <p className="mt-1 text-xs text-[var(--oh-muted)]">Last completed step: {formatDate(readiness.sync.lastCompletedAt)}</p>
+                <p className="mt-3 border-t border-[var(--oh-border)] pt-2 text-xs text-[var(--oh-muted)]">
+                  Last completed {formatDate(readiness.sync.lastCompletedAt)}
+                </p>
               ) : null}
             </div>
           ) : null}

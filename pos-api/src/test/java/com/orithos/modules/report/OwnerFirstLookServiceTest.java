@@ -48,8 +48,10 @@ class OwnerFirstLookServiceTest {
         OwnerFirstLookService.WaitInfo retry = OwnerFirstLookService.estimateWait(NOW, Map.of(
                 "stage", "retrying", "nextRunAt", NOW.plus(Duration.ofMinutes(2)),
                 "salesCoverageDays", 1, "targetCoverageDays", 90));
-        assertEquals(8, retry.minutesMin());
-        assertEquals(10, retry.minutesMax());
+        assertTrue(retry.active());
+        assertNull(retry.minutesMin());
+        assertNull(retry.minutesMax());
+        assertEquals(NOW.plus(Duration.ofMinutes(2)), retry.nextRetryAt());
 
         OwnerFirstLookService.WaitInfo stalled = OwnerFirstLookService.estimateWait(NOW, Map.of(
                 "stage", "backfilling", "pendingKind", "INITIAL_SALES",
@@ -58,6 +60,47 @@ class OwnerFirstLookServiceTest {
         assertTrue(stalled.active());
         assertNull(stalled.minutesMin());
         assertNull(stalled.minutesMax());
+    }
+
+    @Test
+    void readySalesHistoryIsNotGatedByAnUnstartedTrialOrTheEarlierHistoryBackfill() {
+        OwnerFirstLookService.WaitInfo legacyLimited = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "limited", "salesCoverageDays", 30, "targetCoverageDays", 90));
+        assertFalse(legacyLimited.active());
+
+        OwnerFirstLookService.WaitInfo historyRunning = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "backfilling", "pendingKind", "FULL_HISTORY", "initialSalesDone", true,
+                "historyStartedAt", NOW, "salesCoverageDays", 90, "targetCoverageDays", 90));
+        assertFalse(historyRunning.active());
+
+        OwnerFirstLookService.WaitInfo capabilityReady = OwnerFirstLookService.estimateWait(NOW, Map.of(
+                "stage", "limited", "salesCoverageDays", 1, "targetCoverageDays", 90,
+                "stages", List.of(Map.of("key", "sales90d", "state", "ready"),
+                        Map.of("key", "fullHistory", "state", "running"))));
+        assertFalse(capabilityReady.active());
+    }
+
+    @Test
+    void previewQuestionIsNotBlockedOnceTheNinetyDayImportIsReady() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        ConnectorReadinessService readiness = mock(ConnectorReadinessService.class);
+        ReportQueryService reports = mock(ReportQueryService.class);
+        AiTrialService trials = mock(AiTrialService.class);
+        Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+        OwnerFirstLookService service = new OwnerFirstLookService(jdbc, readiness, reports, trials, clock);
+        when(trials.describe(12L, 9L)).thenReturn(new AiTrialService.TrialView(
+                "NOT_STARTED", null, null, null, null, true, true, true, "PREVIEW"));
+        when(jdbc.queryForList(anyString(), eq(Long.class), eq(12L), eq(9L))).thenReturn(List.of(4L));
+        Map<String, Object> ready = new LinkedHashMap<>();
+        ready.put("lastBusinessDate", LocalDate.of(2026, 12, 26));
+        Map<String, Object> view = new LinkedHashMap<>();
+        view.put("sales", ready);
+        view.put("sync", Map.of("stage", "backfilling", "pendingKind", "FULL_HISTORY",
+                "initialSalesDone", true, "salesCoverageDays", 90, "targetCoverageDays", 90));
+        when(readiness.readiness(4L, 9L, 12L)).thenReturn(view);
+
+        OwnerFirstLookService.WaitInfo wait = service.waitFor(9L, 12L);
+        assertFalse(wait.active());
     }
 
     @Test
@@ -108,6 +151,17 @@ class OwnerFirstLookServiceTest {
         String noEstimate = OwnerFirstLookService.waitingMessage(unknown, "en", "Who were my top sellers?");
         assertTrue(noEstimate.contains("cannot give a reliable minute estimate"));
         assertFalse(noEstimate.matches("(?s).*about \\d+(-\\d+)? more minutes.*"));
+
+        OwnerFirstLookService.WaitInfo paused = new OwnerFirstLookService.WaitInfo(
+                true, "retrying", null, null, null, null, 1, 90, NOW.plus(Duration.ofMinutes(2)));
+        String pausedEnglish = OwnerFirstLookService.waitingMessage(paused, "en", "Who were my top sellers?");
+        assertTrue(pausedEnglish.contains("will retry automatically"));
+        assertTrue(pausedEnglish.contains("snapshot"));
+        assertFalse(pausedEnglish.contains("more minutes"));
+        String pausedChinese = OwnerFirstLookService.waitingMessage(paused, "auto", "哪些商品要补货？");
+        assertTrue(pausedChinese.contains("自动重试"));
+        assertTrue(pausedChinese.contains("快照"));
+        assertFalse(pausedChinese.contains("分钟"));
     }
 
     @Test

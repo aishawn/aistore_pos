@@ -1,6 +1,7 @@
 package com.orithos.modules.integration.connector;
 
 import com.orithos.common.BusinessException;
+import com.orithos.modules.report.OwnerFirstLookService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
@@ -207,12 +208,22 @@ public class ConnectorReadinessService {
      * actual start of the running backfill; this method itself does not invent
      * a countdown for an unknown or stalled stage.
      */
+    /**
+     * The same stage model for the connection page, so it never derives a
+     * percentage or a second ETA from a different set of numbers.
+     */
+    public Map<String, Object> shopfrontSyncStatus(long sourceId) {
+        return shopfrontSync(sourceId, 0, false);
+    }
+
     private Map<String, Object> shopfrontSync(long sourceId, long coverageDays, boolean deepReady) {
         Map<String, Object> result;
         try {
             result = jdbc.query("""
                     SELECT c.pending_kind, c.pending_job_id, c.initial_sales_done, c.last_completed_at,
                            c.last_full_snapshot_at, c.last_error_code, cs.next_run_at,
+                           c.initial_sales_completed_at, c.history_started_at, c.history_completed_at,
+                           c.history_earliest_date,
                            cr.started_at AS backfill_started_at
                       FROM shopfront_ai_connection c
                       JOIN connector_source cs ON cs.id = c.source_id
@@ -229,6 +240,10 @@ public class ConnectorReadinessService {
                 Timestamp completedAt = rs.getTimestamp("last_completed_at");
                 Timestamp nextRunAt = rs.getTimestamp("next_run_at");
                 Timestamp backfillStarted = rs.getTimestamp("backfill_started_at");
+                Timestamp initialSalesCompleted = rs.getTimestamp("initial_sales_completed_at");
+                Timestamp historyStarted = rs.getTimestamp("history_started_at");
+                Timestamp historyCompleted = rs.getTimestamp("history_completed_at");
+                Date historyEarliest = rs.getDate("history_earliest_date");
                 Map<String, Object> sync = new LinkedHashMap<>();
                 String stage;
                 int step;
@@ -249,7 +264,7 @@ public class ConnectorReadinessService {
                 }
                 sync.put("stage", stage);
                 sync.put("step", step);
-                sync.put("totalSteps", 2);
+                sync.put("totalSteps", 3);
                 sync.put("pendingKind", pendingKind);
                 sync.put("initialSnapshotDone", snapshotDone);
                 sync.put("initialSalesDone", initialSalesDone);
@@ -266,6 +281,57 @@ public class ConnectorReadinessService {
                             ? lastFullSnapshotAt.toInstant() : null;
                 sync.put("backfillStartedAt", backfillAt);
                 sync.put("lastErrorCode", errorCode);
+
+                boolean retrying = errorCode != null && !errorCode.isBlank() && !pending;
+                boolean historyRunning = historyStarted != null && historyCompleted == null;
+                boolean historyDone = historyCompleted != null;
+                String snapshotState = snapshotDone ? "ready"
+                        : retrying ? "retrying" : pending ? "running" : "queued";
+                String salesState = initialSalesDone ? "ready"
+                        : !snapshotDone ? "waiting"
+                        : retrying ? "retrying"
+                        : pending && "INITIAL_SALES".equals(pendingKind) ? "running" : "queued";
+                String historyState = historyDone ? "ready"
+                        : historyRunning ? (retrying ? "retrying" : "running")
+                        : initialSalesDone ? (retrying ? "retrying" : "queued") : "waiting";
+
+                Map<String, Object> snapshotStage = new LinkedHashMap<>();
+                snapshotStage.put("key", "snapshot");
+                snapshotStage.put("state", snapshotState);
+                snapshotStage.put("startedAt", pending && !snapshotDone && backfillStarted != null
+                        ? backfillStarted.toInstant() : null);
+                snapshotStage.put("completedAt", lastFullSnapshotAt == null ? null : lastFullSnapshotAt.toInstant());
+                snapshotStage.put("eta", null);
+
+                Map<String, Object> salesStage = new LinkedHashMap<>();
+                salesStage.put("key", "sales90d");
+                salesStage.put("state", salesState);
+                salesStage.put("startedAt", pending && snapshotDone && !initialSalesDone && backfillStarted != null
+                        ? backfillStarted.toInstant() : null);
+                salesStage.put("completedAt", initialSalesDone && initialSalesCompleted != null
+                        ? initialSalesCompleted.toInstant() : null);
+                salesStage.put("eta", snapshotDone && !initialSalesDone && !"retrying".equals(salesState)
+                        ? waitEta(sync) : null);
+
+                Map<String, Object> historyStage = new LinkedHashMap<>();
+                historyStage.put("key", "fullHistory");
+                historyStage.put("state", historyState);
+                historyStage.put("startedAt", historyStarted == null ? null : historyStarted.toInstant());
+                historyStage.put("completedAt", historyCompleted == null ? null : historyCompleted.toInstant());
+                historyStage.put("eta", null);
+                if (!historyDone) {
+                    Map<String, Object> progress = new LinkedHashMap<>();
+                    progress.put("earliestDate", historyEarliest == null ? null : historyEarliest.toLocalDate().toString());
+                    progress.put("targetStart", "2010-01-01");
+                    historyStage.put("progress", progress);
+                }
+
+                Map<String, Object> capabilities = new LinkedHashMap<>();
+                capabilities.put("basicSnapshot", snapshotDone ? "READY" : "PENDING");
+                capabilities.put("sales90d", initialSalesDone ? "READY" : "PENDING");
+                capabilities.put("fullHistory", historyDone ? "READY" : historyRunning ? "RUNNING" : "PENDING");
+                sync.put("capabilities", capabilities);
+                sync.put("stages", List.of(snapshotStage, salesStage, historyStage));
                 return sync;
             }, sourceId);
         } catch (RuntimeException ignored) {
@@ -287,6 +353,17 @@ public class ConnectorReadinessService {
         map.putIfAbsent("backfillStartedAt", null);
         map.putIfAbsent("lastErrorCode", null);
         return map;
+    }
+
+    private static Map<String, Object> waitEta(Map<String, Object> sync) {
+        OwnerFirstLookService.WaitInfo wait = OwnerFirstLookService.estimateWait(Instant.now(), sync);
+        if (!wait.active() || wait.minutesMin() == null || wait.minutesMax() == null) return null;
+        Map<String, Object> eta = new LinkedHashMap<>();
+        eta.put("minutesMin", wait.minutesMin());
+        eta.put("minutesMax", wait.minutesMax());
+        eta.put("earliestReadyAt", wait.earliestReadyAt());
+        eta.put("latestReadyAt", wait.latestReadyAt());
+        return eta;
     }
 
     private static int percent(int part, int total) {
