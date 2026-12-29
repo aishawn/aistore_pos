@@ -62,9 +62,9 @@ class ToolCallRoundTripProbeTest {
         }
     }
 
-    private static ChatClient clientFor(int port, AtomicInteger calls, List<String> bodies, String first, String second) {
+    private static ChatClient clientFor(AtomicInteger calls, List<String> bodies, String first, String second) {
         try {
-            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", exchange -> {
                 String req = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
                 bodies.add(req);
@@ -76,7 +76,7 @@ class ToolCallRoundTripProbeTest {
                 exchange.close();
             });
             server.start();
-            OpenAiApi api = OpenAiApi.builder().baseUrl("http://127.0.0.1:" + port).apiKey("test-key").build();
+            OpenAiApi api = OpenAiApi.builder().baseUrl("http://127.0.0.1:" + server.getAddress().getPort()).apiKey("test-key").build();
             OpenAiChatModel model = OpenAiChatModel.builder().openAiApi(api)
                     .defaultOptions(OpenAiChatOptions.builder().model("qwen-plus").build()).build();
             return ChatClient.builder(model).build();
@@ -89,8 +89,7 @@ class ToolCallRoundTripProbeTest {
     void plainAnswerWithToolsRegistered() throws Exception {
         AtomicInteger calls = new AtomicInteger();
         List<String> bodies = new CopyOnWriteArrayList<>();
-        int port = 18981;
-        ChatClient client = clientFor(port, calls, bodies, PLAIN_RESPONSE, PLAIN_RESPONSE);
+        ChatClient client = clientFor(calls, bodies, PLAIN_RESPONSE, PLAIN_RESPONSE);
         try {
             var response = client.prompt().system("You are an assistant for the Orithos POS system used by retail staff. Respond in Simplified Chinese")
                     .user("Intent: qa\nIntent summary: user did not understand previous answer\nQuestion: 没听懂，说大白话")
@@ -98,7 +97,6 @@ class ToolCallRoundTripProbeTest {
                     .tools(new Object[]{new DemoTools()})
                     .call();
             System.out.println("PLAIN_CONTENT=" + response.content());
-            java.nio.file.Files.writeString(java.nio.file.Path.of("../.local/ai-open-probe/req_plain.json"), bodies.get(0), StandardCharsets.UTF_8);
             System.out.println("REQUESTS=" + calls.get());
             for (String b : bodies) System.out.println("REQ=" + b.substring(0, Math.min(b.length(), 2000)));
         } catch (Throwable t) {
@@ -113,8 +111,7 @@ class ToolCallRoundTripProbeTest {
     void toolCallThenFinalAnswer() throws Exception {
         AtomicInteger calls = new AtomicInteger();
         List<String> bodies = new CopyOnWriteArrayList<>();
-        int port = 18982;
-        ChatClient client = clientFor(port, calls, bodies, TOOL_CALL_RESPONSE, FINAL_RESPONSE);
+        ChatClient client = clientFor(calls, bodies, TOOL_CALL_RESPONSE, FINAL_RESPONSE);
         try {
             var response = client.prompt().system("You are an assistant for the Orithos POS system used by retail staff. Respond in Simplified Chinese")
                     .user("Intent: qa\nIntent summary: user asks about live sales\nQuestion: 昨天销量如何？")
@@ -122,8 +119,6 @@ class ToolCallRoundTripProbeTest {
                     .tools(new Object[]{new DemoTools()})
                     .call();
             System.out.println("ROUNDTRIP_CONTENT=" + response.content());
-            java.nio.file.Files.writeString(java.nio.file.Path.of("../.local/ai-open-probe/req_toolcall.json"), bodies.get(0), StandardCharsets.UTF_8);
-            java.nio.file.Files.writeString(java.nio.file.Path.of("../.local/ai-open-probe/req_toolfollowup.json"), bodies.get(1), StandardCharsets.UTF_8);
             System.out.println("REQUESTS=" + calls.get());
             for (String b : bodies) System.out.println("REQ=" + b.substring(0, Math.min(b.length(), 2500)));
         } catch (Throwable t) {
