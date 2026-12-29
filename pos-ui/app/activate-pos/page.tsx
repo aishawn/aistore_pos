@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import { api, apiFailureMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useRequestedReturnPath } from "@/lib/use-auth-return-path";
@@ -240,29 +241,36 @@ export default function ActivatePosPage() {
     <main className="h-full min-h-0 overflow-x-hidden overflow-y-auto bg-[var(--oh-surface)] px-4 py-5 text-[var(--oh-text)] sm:px-6 sm:py-7">
       <div className="mx-auto w-full max-w-4xl">
         <header className="max-w-3xl">
-          <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Voluntary upgrade</p>
+          <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Switch to Orithos POS</p>
           <h1 className="oh-type-title mt-2">Use Orithos for checkout</h1>
           <p className="mt-2 text-[15px] leading-6 text-[var(--oh-muted)]">
-            This is a voluntary, outlet-by-outlet move. Keep your current POS until you confirm this preview. Only this outlet
-            changes: other outlets stay AI-only. Your mapped products and AI history continue, the final complete stock
-            snapshot becomes the opening stock, and the old connection stops being able to write current stock.
+            Move this outlet to Orithos checkout when you&apos;re ready. Your current POS stays active until you confirm.
           </p>
         </header>
 
-        {guidance?.eligible ? (
+        <InfoDisclosure summary="What carries over when you switch" className="mt-4 bg-[var(--oh-surface-elevated)]">
+          <ul className="list-disc space-y-1.5 pl-4 text-[13px] leading-5">
+            <li>Only this outlet changes. Other outlets stay AI-only.</li>
+            <li>Mapped products and AI history continue.</li>
+            <li>The final complete stock snapshot becomes opening stock.</li>
+            <li>The old POS connection becomes history-only and can no longer update current stock.</li>
+          </ul>
+        </InfoDisclosure>
+
+        {!activation && guidance?.eligible ? (
           <section aria-labelledby="guidance-title" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
-            <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Your pace</p>
-            <h2 id="guidance-title" className="mt-1.5 text-base font-semibold">
-              {guidance.recommended ? "The AI habit is working. You can review a switch." : "Keep using Orithos AI first."}
+            <h2 id="guidance-title" className="text-base font-semibold">
+              {guidance.recommended ? "The AI habit is working — you can review a switch." : "Keep using Orithos AI first."}
             </h2>
-            <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-              A good time to move checkout is after the full picture is ready and the assistant has proved useful for this store.
-              This is guidance only — you stay in control of when to preview.
+            <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
+              {guidance.recommended
+                ? "Your data and AI answers are ready. Guidance only — preview when you're ready."
+                : "A good time to switch is once your data is ready and the assistant has proved useful. Guidance only."}
             </p>
             <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-3">
               <li className="flex items-start gap-2 rounded-lg border border-[var(--oh-border)] p-3">
                 <CheckCircle2 size={17} className={guidance.trialStatus === "TRIAL" ? "mt-0.5 shrink-0 text-emerald-700" : "mt-0.5 shrink-0 text-[var(--oh-muted)]"} aria-hidden="true" />
-                <span><span className="font-semibold">Full data picture</span><br />{guidance.trialStatus === "TRIAL" ? "90-day history and advice are ready." : "Still finishing in the background."}</span>
+                <span><span className="font-semibold">Full data picture</span><br />{guidance.trialStatus === "TRIAL" ? "90-day history ready." : "Still loading."}</span>
               </li>
               <li className="flex items-start gap-2 rounded-lg border border-[var(--oh-border)] p-3">
                 <CheckCircle2 size={17} className={guidance.deepDataReady ? "mt-0.5 shrink-0 text-emerald-700" : "mt-0.5 shrink-0 text-[var(--oh-muted)]"} aria-hidden="true" />
@@ -280,8 +288,8 @@ export default function ActivatePosPage() {
           <section className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
             <h2 className="text-base font-semibold">Preview first — nothing changes yet</h2>
             <p className="mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
-              The preview checks the current authority, the latest complete stock snapshot, mapped products and what is ready
-              for native checkout. Only if there are no blockers can you confirm the switch.
+              We check store authority, the latest stock snapshot, mapped products and checkout readiness. You can confirm
+              only when nothing is blocking.
             </p>
             <button
               type="button"
@@ -347,8 +355,8 @@ export default function ActivatePosPage() {
                   Scheduled for {activation.scheduledFor ? new Date(activation.scheduledFor).toLocaleString() : "the selected time"}.
                 </p>
                 <p>
-                  At that time Orithos re-checks the same final snapshot and authority, then performs the switch. If the
-                  snapshot or authority has changed, the scheduled attempt is marked failed and your store stays AI-only.
+                  When due, Orithos re-checks the snapshot and authority, then switches. If either changed, the attempt
+                  fails and your store stays AI-only.
                 </p>
                 <button type="button" disabled={busy} onClick={() => void cancel()} className="min-h-10 rounded-md border border-amber-300 bg-white px-3 text-sm font-semibold disabled:opacity-50">
                   Cancel scheduled activation
@@ -361,8 +369,9 @@ export default function ActivatePosPage() {
                 <label className="flex cursor-pointer items-start gap-3 text-sm">
                   <input type="checkbox" className="mt-1" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
                   <span>
-                    I understand this outlet immediately becomes Orithos POS. Its existing POS connection becomes history-only,
-                    current stock comes from this final snapshot, and this cannot be undone automatically after the first Orithos sale.
+                    I understand this outlet switches to Orithos POS immediately. The old POS connection becomes
+                    history-only, current stock comes from this final snapshot, and automatic undo ends after the first
+                    Orithos sale.
                   </span>
                 </label>
                 <button
@@ -396,8 +405,7 @@ export default function ActivatePosPage() {
                     </button>
                   </div>
                   <p className="mt-2 text-xs text-[var(--oh-text-muted,var(--oh-muted))]">
-                    The scheduler re-validates the preview when due. If stock or authority changed, it records the failure
-                    instead of switching on stale data.
+                    If stock or authority changed by then, the activation fails instead of switching on stale data.
                   </p>
                 </div>
               </div>

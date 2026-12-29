@@ -384,7 +384,7 @@ export function OdooPriceSuggestionsPage() {
           <div className="min-w-0">
             <h1 className="oh-type-title text-[var(--oh-text)]">Price suggestions</h1>
             <p className="mt-1 max-w-2xl text-sm leading-5 text-[var(--oh-muted)]">
-              Target-margin review using the current shelf price, recorded cost, product tax and 28-day sales. Read-only — prices are applied in Bulk price edit.
+              Read-only price review from shelf price, cost, tax and 28-day sales. Apply changes in Bulk price edit.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -591,7 +591,7 @@ export function OdooPriceSuggestionsPage() {
                   </>
                 ) : filter === "review" ? (
                   <>
-                    The top {whole.format(data?.products.length ?? 0)} of {whole.format(data?.total ?? 0)} products by 28-day sales are loaded. Load more to keep looking, or choose another filter.
+                    Showing the top {whole.format(data?.products.length ?? 0)} of {whole.format(data?.total ?? 0)} products by 28-day sales. Load more or change the filter.
                   </>
                 ) : (
                   "Adjust the filter or search to see more products."
@@ -864,7 +864,7 @@ export function OdooPriceSuggestionsPage() {
 
             <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-5 text-[var(--oh-muted)]">
-                Loaded in 28-day sales order; rows are ranked by illustrative gross-profit gap. Prices are applied in Bulk price edit; missing costs are never estimated.
+                Ranked by illustrative gross-profit gap. Missing costs are never estimated.
               </p>
               <div className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
                 {loadingMore ? (
@@ -942,7 +942,7 @@ export function OdooPriceSuggestionsPage() {
             <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--oh-primary)] [&::-webkit-details-marker]:hidden">
               <span className="min-w-0">
                 <span className="block text-sm font-semibold text-[var(--oh-text)]">Competitor price sources</span>
-                <span className="mt-0.5 block text-xs text-[var(--oh-muted)]">Manage which retailers can be referenced when recording competitor prices.</span>
+                <span className="mt-0.5 block text-xs text-[var(--oh-muted)]">Manage retailers available for competitor price checks.</span>
               </span>
               <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-[var(--oh-text-secondary)]">
                 Manage

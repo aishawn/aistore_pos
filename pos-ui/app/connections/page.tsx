@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ConnectorSourcesPanel } from "@/components/ConnectorSourcesPanel";
 import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import { ShopfrontAiConnectionCard } from "@/components/ShopfrontAiConnectionCard";
 import { useAuth } from "@/lib/auth";
 
@@ -12,12 +13,12 @@ const PROVIDERS: { id: PosProvider; title: string; body: string }[] = [
   {
     id: "shopfront",
     title: "Shopfront SCA",
-    body: "Guided read-only connection using your Shopfront store subdomain, username and password.",
+    body: "Read-only sync using your store subdomain and sign-in.",
   },
   {
     id: "portal",
     title: "Other POS portal",
-    body: "Read-only web sign-in for another store portal. Square, Tyro, Hike, Kounta and Vend do not have a dedicated connector yet.",
+    body: "Read-only web sign-in to another portal. No dedicated connector for Square, Tyro, Hike, Kounta or Vend yet.",
   },
 ];
 
@@ -38,22 +39,21 @@ export default function ConnectionsPage() {
       <div className="mx-auto w-full max-w-5xl">
         <header className="max-w-3xl">
           <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Data connections</p>
-          <h1 className="oh-type-title mt-2">Bring in your existing POS data</h1>
+          <h1 className="oh-type-title mt-2">Connect your POS</h1>
           <p className="mt-2 text-[15px] leading-6 text-[var(--oh-muted)]">
-            Orithos reads the POS you already use. It does not replace its register in AI-only mode. Products, stock, sales
-            and costs stay attributed to this connection so you can see where every number came from.
+            Bring products, stock and sales in from the POS you already use. Orithos is read-only in AI-only mode.
           </p>
         </header>
 
         <fieldset className="mt-5">
           <legend className="text-sm font-semibold text-[var(--oh-text)]">Choose your POS</legend>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
             {PROVIDERS.map((item) => {
               const selected = provider === item.id;
               return (
                 <label
                   key={item.id}
-                  className={`cursor-pointer rounded-xl border p-4 ${selected
+                  className={`cursor-pointer rounded-xl border p-3.5 ${selected
                     ? "border-[var(--oh-primary)] bg-[var(--oh-primary)]/5"
                     : "border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]"}`}
                 >
@@ -67,7 +67,7 @@ export default function ConnectionsPage() {
                     />
                     <span>
                       <span className="block text-sm font-semibold">{item.title}</span>
-                      <span className="mt-1 block text-sm leading-6 text-[var(--oh-text-secondary)]">{item.body}</span>
+                      <span className="mt-0.5 block text-[13px] leading-5 text-[var(--oh-text-secondary)]">{item.body}</span>
                     </span>
                   </span>
                 </label>
@@ -81,35 +81,26 @@ export default function ConnectionsPage() {
             <ShopfrontAiConnectionCard onChanged={() => setRefreshToken((value) => value + 1)} />
           ) : (
             <section className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
-              <h2 className="text-base font-semibold">Connect another POS portal</h2>
-              <p className="mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
-                Use a read-only username and password for the portal you already use. Credentials are stored encrypted by
-                the connector and are never shown again or sent to the AI model.
-              </p>
-              <div className="mt-4">
-                <ConnectorSourcesPanel canManage={canManage} />
-              </div>
+              <ConnectorSourcesPanel canManage={canManage} embedded />
             </section>
           )}
         </div>
 
         <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
-          <h2 className="text-base font-semibold">What Orithos can use right now</h2>
-          <p className="mb-4 mt-1.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
-            This is based on real data that has reached the canonical AI facts, not merely on a source being marked
-            connected. Unmapped products and incomplete sales are excluded and shown as limits.
+          <h2 className="text-base font-semibold">Data ready for AI</h2>
+          <p className="mb-4 mt-1 max-w-2xl text-sm leading-6 text-[var(--oh-text-secondary)]">
+            What has actually been imported for this outlet. Unmapped products and incomplete sales are excluded.
           </p>
-          <ConnectionDataPanel key={refreshToken} allowActions />
+          <ConnectionDataPanel key={refreshToken} allowActions showSync={provider === "portal"} />
         </section>
 
-        <section className="mt-5 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5">
-          <h2 className="text-base font-semibold">How the connection works</h2>
-          <ul className="mt-3 space-y-1.5 text-sm text-[var(--oh-text-secondary)]">
-            <li>• Use read-only access and the smallest scope that provides products, stock and sales.</li>
-            <li>• Credentials are used by the sync worker and never shown again or sent to the AI model.</li>
-            <li>• Imported data is marked with its source and is read-only while your existing POS remains the system of record.</li>
+        <InfoDisclosure summary="How the connection works" className="mt-5 bg-[var(--oh-surface-elevated)]">
+          <ul className="list-disc space-y-1.5 pl-4 text-[13px] leading-5">
+            <li>Use read-only access with the smallest scope that covers products, stock and sales.</li>
+            <li>Credentials are used by the sync worker and never sent to the AI model.</li>
+            <li>Imported data keeps its source label and stays read-only while your existing POS is the register.</li>
           </ul>
-        </section>
+        </InfoDisclosure>
       </div>
     </main>
   );

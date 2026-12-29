@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, BarChart3, Check, Link2, MessageCircle, PackageSearch, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth";
 import { ConnectionDataPanel } from "@/components/ConnectionDataPanel";
 import { FirstInsightReport } from "@/components/FirstInsightReport";
@@ -25,19 +25,19 @@ const ADVICE_LINKS = [
     href: "/stock/replenishment",
     icon: PackageSearch,
     title: "Inventory advice",
-    description: "See which products need attention next, based on your imported stock and sales history.",
+    description: "See what needs attention next, based on your imported stock and sales.",
   },
   {
     href: "/stock/price-suggestions",
     icon: BarChart3,
     title: "Pricing advice",
-    description: "Review price candidates using your shelf price, cost and recent sales. Missing costs limit margin advice.",
+    description: "Review price candidates from shelf price, cost and recent sales.",
   },
   {
     href: "/assistant",
     icon: MessageCircle,
     title: "Ask Orithos",
-    description: "Ask questions about your own store data in plain language.",
+    description: "Ask questions about your store data in plain language.",
   },
 ] as const;
 
@@ -122,12 +122,7 @@ export function AiOnlyHome() {
             </div>
             <h1 className="oh-type-title mt-2">{firstName ? `Welcome back, ${firstName}` : "Welcome to your AI workspace"}</h1>
             <p className="mt-2 max-w-2xl text-[15px] leading-6 text-[var(--oh-muted)]">
-              {nativePreview ? (
-                <>This is a read-only preview of the AI-only workspace using this outlet&apos;s Orithos data. Checkout stays in Orithos POS and you can switch back at any time. <span className="font-medium text-[var(--oh-text-secondary)]">Nothing here writes to the ledger.</span></>
-              ) : (
-                <>Here is what changed and what deserves a closer look. Orithos reads the products, stock and sales you
-                authorise from your existing POS, then explains what the data shows. <span className="font-medium text-[var(--oh-text-secondary)]">Nothing here writes back to that POS.</span></>
-              )}
+              Here&apos;s what changed and what deserves a closer look, using the data this outlet has connected.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -159,7 +154,7 @@ export function AiOnlyHome() {
         {nativePreview ? (
           <p className="mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
             <span className="font-semibold text-[var(--oh-text)]">AI-only preview</span>
-            <span>Read-only view of this outlet&apos;s Orithos data. Checkout stays in Orithos POS; switch back from Settings → Store mode at any time.</span>
+            <span>Read-only view of this outlet&apos;s Orithos data. Checkout stays in Orithos POS; switch back from Settings → Store mode.</span>
           </p>
         ) : trial ? (
           <p className="mt-4 flex w-fit max-w-full flex-wrap items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 py-2 text-sm text-[var(--oh-text-secondary)]" role="status">
@@ -204,9 +199,9 @@ export function AiOnlyHome() {
         {!trialActive && !previewActive ? <section aria-labelledby="getting-started" className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h2 id="getting-started" className="text-base font-semibold">Get useful advice from your existing POS</h2>
+              <h2 id="getting-started" className="text-base font-semibold">Bring in your store data</h2>
               <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">
-                The data connection is the first step. Until real data has arrived, AI suggestions will say they are waiting for data.
+                Until your POS is connected, AI suggestions will wait for data.
               </p>
             </div>
             <Link
@@ -220,15 +215,15 @@ export function AiOnlyHome() {
           <ol className="mt-5 grid gap-3 md:grid-cols-3">
             <li className="rounded-lg border border-[var(--oh-border)] p-3">
               <span className="flex items-center gap-2 text-sm font-semibold"><Check size={16} className="text-[var(--oh-primary)]" aria-hidden="true" />1. Workspace created</span>
-              <p className="mt-1.5 text-sm text-[var(--oh-text-secondary)]">Your Orithos account and store exist. No register or fake data was created.</p>
+              <p className="mt-1.5 text-sm text-[var(--oh-text-secondary)]">Your account and store are ready. No fake data was added.</p>
             </li>
             <li className="rounded-lg border border-[var(--oh-border)] p-3">
               <span className="flex items-center gap-2 text-sm font-semibold"><Link2 size={16} className="text-[var(--oh-primary)]" aria-hidden="true" />2. Authorise read-only access</span>
-              <p className="mt-1.5 text-sm text-[var(--oh-text-secondary)]">Choose your POS and let Orithos import products, stock, sales and, where available, cost.</p>
+              <p className="mt-1.5 text-sm text-[var(--oh-text-secondary)]">Choose your POS and import products, stock, sales and, where available, cost.</p>
             </li>
             <li className="rounded-lg border border-[var(--oh-border)] p-3">
-              <span className="flex items-center gap-2 text-sm font-semibold"><BarChart3 size={16} className="text-[var(--oh-primary)]" aria-hidden="true" />3. Review evidence-backed advice</span>
-              <p className="mt-1.5 text-sm text-[var(--oh-text-secondary)]">Each suggestion states its data date and limits. Accepting or dismissing only records your feedback.</p>
+              <span className="flex items-center gap-2 text-sm font-semibold"><BarChart3 size={16} className="text-[var(--oh-primary)]" aria-hidden="true" />3. Review advice</span>
+              <p className="mt-1.5 text-sm text-[var(--oh-text-secondary)]">Each suggestion shows its data date and limits. Accepting or dismissing only records feedback.</p>
             </li>
           </ol>
           <div className="mt-5 border-t border-[var(--oh-border)] pt-4">
@@ -245,7 +240,6 @@ export function AiOnlyHome() {
               <p className="text-[12px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Go deeper</p>
               <h2 id="ai-areas" className="mt-1 text-base font-semibold">Explore your AI workspace</h2>
             </div>
-            {trialActive ? <span className="hidden text-[12px] text-[var(--oh-muted)] sm:inline">{nativePreview ? "Read-only preview over your Orithos data." : "Review the advice before acting in your own POS."}</span> : null}
           </div>
           <div className="mt-3 grid gap-3 md:grid-cols-3">
             {ADVICE_LINKS.map((item) => {
@@ -285,11 +279,12 @@ export function AiOnlyHome() {
             {guidance.recommended ? (
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="max-w-2xl">
-                  <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Next step · only when you choose it</p>
+                  <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Optional next step</p>
                   <h2 id="migration-guidance-title" className="mt-1.5 text-base font-semibold">Orithos is already answering real questions.</h2>
                   <p className="mt-1 text-sm leading-6 text-[var(--oh-text-secondary)]">
-                    You have received {guidance.answersReceived} answers with the full store picture. If checkout is your next step, preview moving this outlet only.
-                    Nothing changes until you confirm: your current POS remains the source of truth until then, other outlets stay AI-only, and you can undo before the first native sale.
+                    You&apos;ve received {guidance.answersReceived} answers with the full store picture. If you want Orithos
+                    checkout next, preview switching this outlet only. Nothing changes until you confirm, and you can undo
+                    before the first native sale.
                   </p>
                 </div>
                 <Link
@@ -305,8 +300,9 @@ export function AiOnlyHome() {
                 <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Keep your current POS</p>
                 <h2 id="migration-guidance-title" className="mt-1.5 text-base font-semibold">Moving checkout is your choice, not a setup task.</h2>
                 <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                  We will only suggest the next step after the full data picture is ready and Orithos has answered at least {guidance.requiredAnswers} questions for this store.
-                  {" "}So far: <span className="font-semibold text-[var(--oh-text)]">{guidance.answersReceived} of {guidance.requiredAnswers} answers</span>.
+                  We&apos;ll suggest checkout after the full data picture is ready and Orithos has answered at least{" "}
+                  {guidance.requiredAnswers} questions. So far:{" "}
+                  <span className="font-semibold text-[var(--oh-text)]">{guidance.answersReceived} of {guidance.requiredAnswers} answers</span>.
                   {guidance.why[0] ? ` ${guidance.why[0]}` : ""}
                 </p>
                 <progress
@@ -329,27 +325,17 @@ export function AiOnlyHome() {
             <p className="font-semibold text-[var(--oh-text)]">{nativePreview ? "Checkout stays in Orithos POS." : "Your current POS stays the register."}</p>
             {nativePreview ? (
               <p className="mt-1">
-                Checkout, refunds, stock adjustments and price changes are disabled in this preview. Your Orithos ledger is
-                unchanged — switch back to Orithos POS from Settings → Store mode whenever you like.
+                Checkout, refunds, stock adjustments and price changes are disabled. Your Orithos ledger is unchanged —
+                switch back from Settings → Store mode.
               </p>
             ) : (
               <p className="mt-1">
-                Checkout, refunds, stock adjustments and price changes are not available in this workspace. Make those changes in
-                your existing POS. If you later choose to move checkout to Orithos, you can do it from this same store without
-                creating a new account.
+                Checkout, refunds, stock adjustments and price changes stay in your existing POS. Orithos only reads the
+                data you connect.
               </p>
             )}
           </div>
         </section>
-
-        {trialActive ? (
-          <p className="mt-4 flex items-start gap-2 text-[12.5px] leading-5 text-[var(--oh-muted)]">
-            <Sparkles size={15} className="mt-0.5 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-            {nativePreview
-              ? "Orithos gives you decision support from this outlet's own data. Nothing in this preview writes to the ledger."
-              : "Orithos gives you decision support from the data your current POS shares. Changing a product, price or stock level still happens in that POS."}
-          </p>
-        ) : null}
       </div>
     </main>
   );

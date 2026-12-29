@@ -441,7 +441,7 @@ function surfaceFromPath(pathname: string | null | undefined): string {
 }
 
 const ENABLED_GREETING =
-  "Hi, I'm the Orithos AI assistant. Ask about sales or stock, or try restock suggestions, price reviews, or product recommendations.";
+  "Ask about sales or stock — or try restock suggestions, price reviews or product recommendations.";
 const DISABLED_GREETING =
   "AI chat is off for this store. The shortcuts below still open the right page.";
 
@@ -1936,7 +1936,7 @@ export function SellAiPanel({
                     </h1>
                     <p className="ai-hero-lead">
                       {aiOnly
-                        ? "Ask about your imported sales and stock, or what deserves a closer look. Your existing POS stays the register."
+                        ? "Ask about your sales and stock. Your existing POS stays the register."
                         : "Your store’s numbers, in plain English. Ask about stock, sales, or what deserves your attention next."}
                     </p>
                   </div>

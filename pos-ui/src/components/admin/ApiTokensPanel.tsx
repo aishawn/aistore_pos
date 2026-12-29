@@ -276,10 +276,12 @@ export function ApiTokensPanel() {
         <div className="max-w-2xl">
           <h3 className="text-sm font-semibold text-[var(--oh-text)]">Scoped API tokens</h3>
           <p className="mt-1 text-sm leading-6 text-[var(--oh-muted)]">
-            Long-running integrations can use a dedicated token instead of a user password. Each token is
-            bound to this store and your current outlet, can be limited by scope, and can be revoked at
-            any time. The full value is shown once. Inside a module you grant, the token acts with
-            store-administrator authority, so give it only the scopes it needs.
+            For long-running integrations. Store and outlet scoped, module-limited, revocable at any time. The token is
+            shown in full once.
+          </p>
+          <p className="mt-1.5 text-xs font-medium leading-5 text-[var(--oh-text-secondary)]">
+            Inside a granted module, a token has store-administrator authority. Grant only the scopes it needs; admin
+            and token routes are excluded.
           </p>
         </div>
         <span className="rounded-full bg-[var(--oh-surface-elevated)] px-2.5 py-1 text-xs font-semibold text-[var(--oh-muted)]">
@@ -369,9 +371,7 @@ export function ApiTokensPanel() {
             >
               Clear
             </button>
-            . API tokens never cover platform or tenant administration, API-token management, or the
-            sign-in lifecycle routes (work context, password change, logout) — those need a signed-in user
-            session token.
+            .
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {groups.map((group) => (

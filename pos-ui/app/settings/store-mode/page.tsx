@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, Info, Sparkles } from "lucide-react";
+import { ArrowRight, Sparkles } from "lucide-react";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import { api, apiFailureMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useRequestedReturnPath } from "@/lib/use-auth-return-path";
@@ -39,6 +40,29 @@ export default function WorkspaceSettingsPage() {
   const nativeAuthority = workspaceState?.authorityKind === "ORITHOS_NATIVE";
   const aiOnlyPreview = aiOnly && workspaceState?.aiOnlyPreview === true;
   const canStartPreview = !aiOnly && nativeAuthority;
+  const modeNotesTitle = aiOnlyPreview
+    ? "About AI-only preview"
+    : aiOnly
+      ? "What changes when you switch"
+      : "About changing store mode";
+  const modeNotes = aiOnlyPreview
+    ? [
+      "Read-only: checkout, refunds, stock adjustments and price changes are disabled.",
+      "Applies to this outlet only. Your Orithos data and ledger are unchanged.",
+      "Switching back to Orithos POS takes effect immediately.",
+      "AI advice uses this outlet's Orithos data, not an external POS.",
+    ]
+    : aiOnly
+      ? [
+        "Switching applies to this outlet only. Other outlets keep their mode, and your existing POS stops being the authority for this outlet.",
+        "A preview is read-only. Nothing changes until a store administrator confirms the switch.",
+        "After the first Orithos sale, automatic undo is no longer possible. Both ledgers need manual reconciliation before any further change.",
+      ]
+      : [
+        "An activation cutover from an external POS can only be undone before the first Orithos sale and while stock still equals the opening snapshot.",
+        "A store already using the Orithos native ledger can try a reversible AI-only preview instead.",
+        "Any change applies to this outlet only.",
+      ];
 
   useEffect(() => {
     if (!ready || !user) return;
@@ -115,7 +139,7 @@ export default function WorkspaceSettingsPage() {
           <p className="text-[13px] font-semibold uppercase tracking-[.12em] text-[var(--oh-primary)]">Settings · Store mode</p>
           <h1 className="oh-type-title mt-2">Store mode</h1>
           <p className="mt-2 text-[15px] leading-6 text-[var(--oh-muted)]">
-            Switch this outlet between AI-only advice and Orithos POS checkout. Only this outlet changes.
+            Choose how this outlet runs. Changes apply to this outlet only.
           </p>
         </header>
 
@@ -133,17 +157,15 @@ export default function WorkspaceSettingsPage() {
           {aiOnly ? (
             aiOnlyPreview ? (
               <>
-                <h3 className="mt-3 text-sm font-semibold">Read-only AI-only mode using your Orithos data</h3>
+                <h3 className="mt-3 text-sm font-semibold">Read-only AI advice from your Orithos data</h3>
                 <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                  Your Orithos ledger stays the system of record. While the AI-only preview is on, Orithos gives you
-                  advice from that data but checkout, refunds, stock adjustments and price changes are disabled.
-                  Your data and ledger are unchanged, and you can switch back to Orithos POS at any time.
+                  Your Orithos ledger stays the record. Checkout, refunds, stock adjustments and price changes are
+                  off during the preview; your data is unchanged.
                 </p>
                 <div className="mt-4 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4">
-                  <h3 className="text-sm font-semibold">Change store mode</h3>
+                  <h3 className="text-sm font-semibold">Return to checkout</h3>
                   <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                    This is a reversible preview, not an authority change. Switching back resumes Orithos POS on the
-                    same native ledger.
+                    Reversible preview. Switching back resumes Orithos POS at any time on the same ledger.
                   </p>
                   {isAdmin ? (
                     <>
@@ -169,17 +191,16 @@ export default function WorkspaceSettingsPage() {
               </>
             ) : (
               <>
-                <h3 className="mt-3 text-sm font-semibold">Your existing POS is the system of record</h3>
+                <h3 className="mt-3 text-sm font-semibold">Your existing POS is the register</h3>
                 <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                  Orithos reads the products, stock and sales you have connected and gives you advice for this outlet.
-                  Checkout, refunds, stock adjustments and price changes stay in your existing POS.
+                  Orithos gives advice from the products, stock and sales you have connected. Checkout, refunds, stock
+                  adjustments and price changes stay in your existing POS.
                 </p>
                 <div className="mt-4 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4">
-                  <h3 className="text-sm font-semibold">Moving checkout to Orithos is a separate step</h3>
+                  <h3 className="text-sm font-semibold">Switch checkout to Orithos</h3>
                   <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                    When you are ready, review a switch. A preview checks the current POS authority, the latest complete
-                    stock snapshot and the mapped products. Nothing changes until you confirm — and you can still undo
-                    before the first Orithos sale.
+                    Review the switch first. Nothing changes until you confirm, and you can undo before your first
+                    Orithos sale.
                   </p>
                   {isAdmin ? (
                     <Link href={activatePosHref} className={`${PRIMARY_ACTION} mt-3`}>
@@ -198,14 +219,13 @@ export default function WorkspaceSettingsPage() {
             <>
               <h3 className="mt-3 text-sm font-semibold">Orithos is the system of record</h3>
               <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                Checkout, refunds, stock, purchasing and reports for this outlet use the Orithos native ledger.
+                Checkout, refunds, stock, purchasing and reports for this outlet use the Orithos ledger.
               </p>
               <div className="mt-4 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] p-4">
                 <h3 className="text-sm font-semibold">Change store mode</h3>
                 <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                  An activation cutover from an external POS can only be undone before the first Orithos sale and
-                  while stock still equals the opening snapshot. A store already using the Orithos native ledger can
-                  instead try a reversible AI-only preview.
+                  Undo is available only before the first Orithos sale and while stock still equals the opening
+                  snapshot. A native-ledger store can try a reversible AI-only preview instead.
                 </p>
 
                 {isAdmin ? (
@@ -227,11 +247,10 @@ export default function WorkspaceSettingsPage() {
                     </div>
                   ) : undoStatus?.available ? (
                     <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                      <p className="font-semibold">The undo window is still open</p>
+                      <p className="font-semibold">The undo window is open</p>
                       <p className="mt-1 leading-6">
-                        You can undo the last switch only while there are no Orithos sales and stock still equals the
-                        opening snapshot. Undo returns this outlet to AI-only and makes the existing POS the authority
-                        again.
+                        Returns this outlet to AI-only and makes your existing POS the authority again. Available while
+                        there are no Orithos sales and stock still equals the opening snapshot.
                       </p>
                       <Link href={activatePosHref} className={`${SECONDARY_ACTION} mt-3`}>
                         Review undo before your first sale
@@ -260,9 +279,8 @@ export default function WorkspaceSettingsPage() {
                   <div className="mt-4 border-t border-[var(--oh-border)] pt-4">
                     <h4 className="text-sm font-semibold">Try the AI-only mode</h4>
                     <p className="mt-1.5 max-w-3xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-                      Switch this outlet to an AI-only preview. Checkout and other ledger writes are disabled while
-                      the preview is on, but your Orithos data stays intact and you can switch back to Orithos POS at
-                      any time.
+                      Turn off checkout and other ledger writes on this outlet. Your Orithos data stays intact; switch
+                      back at any time.
                     </p>
                     {isAdmin ? (
                       <>
@@ -293,52 +311,11 @@ export default function WorkspaceSettingsPage() {
           </p>
         ) : null}
 
-        <section
-          aria-labelledby="switch-basics-title"
-          className="mt-6 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5"
-        >
-          <h2 id="switch-basics-title" className="text-base font-semibold">Good to know</h2>
-          {aiOnlyPreview ? (
-            <ul className="mt-3 space-y-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
-              <li className="flex gap-2">
-                <Info size={17} className="mt-1 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-                <span>An AI-only preview is read-only. Checkout, refunds, stock adjustments and price changes are disabled while it is on.</span>
-              </li>
-              <li className="flex gap-2">
-                <CheckCircle2 size={17} className="mt-1 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-                <span>
-                  The preview applies to this outlet only. Your Orithos data and ledger are not changed, and switching
-                  back to Orithos POS takes effect immediately.
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <CheckCircle2 size={17} className="mt-1 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-                <span>AI advice in the preview uses this outlet&apos;s Orithos data, not an external POS.</span>
-              </li>
-            </ul>
-          ) : (
-            <ul className="mt-3 space-y-2 text-sm leading-6 text-[var(--oh-text-secondary)]">
-              <li className="flex gap-2">
-                <Info size={17} className="mt-1 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-                <span>A preview is read-only. Nothing changes until a store administrator confirms the switch.</span>
-              </li>
-              <li className="flex gap-2">
-                <CheckCircle2 size={17} className="mt-1 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-                <span>
-                  Switching from an external POS applies to this outlet only. Other outlets keep their own store
-                  mode, and the existing POS stops being the authority for this outlet.
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <CheckCircle2 size={17} className="mt-1 shrink-0 text-[var(--oh-primary)]" aria-hidden="true" />
-                <span>
-                  After the first Orithos sale following a POS activation, automatic undo is no longer possible. Both
-                  ledgers would need manual reconciliation before any further change.
-                </span>
-              </li>
-            </ul>
-          )}
-        </section>
+        <InfoDisclosure summary={modeNotesTitle} className="mt-5 bg-[var(--oh-surface-elevated)]">
+          <ul className="list-disc space-y-1.5 pl-4 text-[13px] leading-5">
+            {modeNotes.map((note) => <li key={note}>{note}</li>)}
+          </ul>
+        </InfoDisclosure>
       </div>
     </main>
   );

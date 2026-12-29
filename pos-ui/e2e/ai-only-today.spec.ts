@@ -191,7 +191,7 @@ test("AI-only Today leads with this week and evidence-backed attention, not POS 
   await expect(page.getByRole("heading", { name: /2 items to look at/ })).toBeVisible();
   await expect(page.getByText("Recent sales, no stock · Pale Ale")).toBeVisible();
   await expect(page.getByText("On hand:", { exact: false })).toBeVisible();
-  await expect(page.getByText("Get useful advice from your existing POS")).toHaveCount(0);
+  await expect(page.getByText("Bring in your store data")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Ask Orithos why takings changed/ })).toHaveAttribute("href", /\/assistant\?ask=/);
   await page.getByRole("link", { name: /Ask Orithos about Pale Ale/ }).click();
   const box = page.getByRole("textbox", { name: /Ask Orithos AI/i });

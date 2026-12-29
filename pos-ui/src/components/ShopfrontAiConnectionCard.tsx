@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock3, KeyRound, LoaderCircle, RefreshCw, Store } from "lucide-react";
 import { api, apiFailureMessage } from "@/lib/api";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import { ShopfrontStageList } from "@/components/ShopfrontStageList";
 import type { ShopfrontSyncStatus } from "@/lib/shopfront-sync-status";
 
@@ -154,14 +155,11 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-[var(--oh-text)]">Shopfront SCA</h2>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--oh-text-secondary)]">
-              Connect the Shopfront account for this store. Orithos reads products, stock and sales on a schedule and never
-              writes back to Shopfront. Your first snapshot loads the full product catalogue, current stock and the last
-              completed business day of sales. Your snapshot report is ready first; AI answers and detailed reports unlock
-              when the 90-day history is ready. Earlier sales are then added in the background.
+              Read-only sync for products, stock and sales. Nothing is written back to Shopfront.
             </p>
             {view.shopfrontVendor ? (
               <p className="mt-1 text-xs text-[var(--oh-muted)]">
-                Shopfront store: {view.shopfrontVendor}.onshopfront.com.au
+                Store: {view.shopfrontVendor}.onshopfront.com.au
               </p>
             ) : null}
           </div>
@@ -185,36 +183,38 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
 
       {view.connected ? (
         <>
-          <dl className="mt-5 grid gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border border-[var(--oh-border)] p-3">
+          <dl className="mt-4 grid gap-2 sm:grid-cols-3">
+            <div className="rounded-lg border border-[var(--oh-border)] px-3 py-2.5">
               <dt className="text-xs text-[var(--oh-muted)]">Last successful sync</dt>
               <dd className="mt-1 text-sm font-semibold">{when(view.lastSuccessAt)}</dd>
             </div>
-            <div className="rounded-lg border border-[var(--oh-border)] p-3">
+            <div className="rounded-lg border border-[var(--oh-border)] px-3 py-2.5">
               <dt className="text-xs text-[var(--oh-muted)]">Next automatic sync</dt>
               <dd className="mt-1 text-sm font-semibold">{when(view.nextRunAt)}</dd>
             </div>
-            <div className="rounded-lg border border-[var(--oh-border)] p-3">
+            <div className="rounded-lg border border-[var(--oh-border)] px-3 py-2.5">
               <dt className="text-xs text-[var(--oh-muted)]">Schedule</dt>
               <dd className="mt-1 text-sm font-semibold">Every {view.intervalMinutes ?? 60} minutes</dd>
             </div>
           </dl>
           {view.sync?.stages?.length ? (
             <div className="mt-4 rounded-xl border border-[var(--oh-primary)]/25 bg-[var(--oh-primary)]/5 p-4 sm:p-5" aria-label="Store data sync">
-              <h3 className="text-base font-semibold text-[var(--oh-text)]">Store data</h3>
-              <p className="mb-3 mt-0.5 text-sm leading-6 text-[var(--oh-text-secondary)]">
-                You can keep working while the remaining data finishes. Data already ready stays available.
-              </p>
-              <ShopfrontStageList sync={view.sync} />
-              <p className="mt-3 flex items-start gap-1.5 border-t border-[var(--oh-border)] pt-3 text-xs leading-5 text-[var(--oh-muted)]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-[var(--oh-text)]">Store data</h3>
+                <span className="text-xs text-[var(--oh-muted)]">Updates automatically</span>
+              </div>
+              <div className="mt-1.5">
+                <ShopfrontStageList sync={view.sync} />
+              </div>
+              <p className="mt-2 flex items-start gap-1.5 border-t border-[var(--oh-border)] pt-2.5 text-xs leading-5 text-[var(--oh-muted)]">
                 <Clock3 size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>Read-only. This card refreshes automatically; you can leave this page and syncing will continue.</span>
+                <span>Sync continues if you leave this page.</span>
               </p>
             </div>
           ) : view.pending ? (
             <div role="status" className="mt-4 flex items-center gap-2 rounded-xl border border-[var(--oh-primary)]/25 bg-[var(--oh-primary)]/5 p-4 text-sm text-[var(--oh-text-secondary)]">
               <LoaderCircle size={16} className="animate-spin text-[var(--oh-primary)]" aria-hidden="true" />
-              Syncing in the background. You can leave this page; it will refresh automatically.
+              Syncing in the background. You can leave this page; status updates automatically.
             </div>
           ) : null}
           {!view.pending && !editing ? (
@@ -231,9 +231,6 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
                 <KeyRound size={16} aria-hidden="true" />
                 Update sign-in
               </button>
-              <span className="inline-flex items-center gap-1.5 text-xs text-[var(--oh-muted)]">
-                <Clock3 size={14} aria-hidden="true" /> Scheduled by Orithos
-              </span>
             </div>
           ) : null}
         </>
@@ -243,11 +240,10 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
         <form onSubmit={(event) => void saveAndTest(event)} className="mt-5 grid gap-4 rounded-lg border border-[var(--oh-border)] p-4">
           <div>
             <h3 className="text-sm font-semibold text-[var(--oh-text)]">
-              {view.connected || view.exists ? "Shopfront connection" : "Connect Shopfront"}
+              {view.connected ? "Update Shopfront sign-in" : "Connect Shopfront"}
             </h3>
             <p className="mt-1 text-sm leading-6 text-[var(--oh-text-secondary)]">
-              Use the Shopfront username and password for this store. The password is stored encrypted by the Shopfront
-              crawler and is never shown again or sent to the AI model.
+              Use this store&apos;s Shopfront sign-in. The password is encrypted, never shown again and never sent to the AI model.
             </p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -283,11 +279,18 @@ export function ShopfrontAiConnectionCard({ onChanged }: { onChanged?: () => voi
             ) : null}
           </div>
           <p className="text-xs leading-5 text-[var(--oh-muted)]">
-            A successful test verifies Shopfront access. A verified connection queues the first read-only sync automatically;
-            later syncs continue in the background on the crawler schedule.
+            We test the sign-in, then start a read-only sync automatically.
           </p>
         </form>
       ) : null}
+
+      <InfoDisclosure summary="What gets imported, and when?" className="mt-4 bg-[var(--oh-surface)]">
+        <ul className="list-disc space-y-1.5 pl-4 text-[13px] leading-5">
+          <li>First snapshot: the full product catalogue, current stock and the last completed business day of sales.</li>
+          <li>The snapshot report is ready first. AI answers and detailed reports unlock when 90-day sales history is ready.</li>
+          <li>Earlier sales are added in the background.</li>
+        </ul>
+      </InfoDisclosure>
     </section>
   );
 }

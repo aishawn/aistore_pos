@@ -239,7 +239,7 @@ function summaryText(summary: unknown): string {
   return parts.join(" · ");
 }
 
-export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
+export function ConnectorSourcesPanel({ canManage, embedded = false }: { canManage: boolean; embedded?: boolean }) {
   const [adapters, setAdapters] = useState<AdapterManifest[]>([]);
   const [sources, setSources] = useState<ConnectorSource[]>([]);
   const [loading, setLoading] = useState(true);
@@ -707,7 +707,7 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
 
   if (!canManage) {
     return (
-      <section className="mt-8">
+      <section className={embedded ? "" : "mt-8"}>
         <h2 className="text-lg font-semibold text-[var(--oh-text)]">Other data sources</h2>
         <p className="mt-2 text-sm text-[var(--oh-muted)]">
           Integrations permission is required to manage additional data sources.
@@ -737,14 +737,13 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
   }
 
   return (
-    <section className="mt-10 border-t border-[var(--oh-border)] pt-8">
+    <section className={embedded ? "" : "mt-10 border-t border-[var(--oh-border)] pt-8"}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-[var(--oh-text)]">Other data sources</h2>
           <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--oh-muted)]">
-            Optional connections for another supplier or store portal. Your Shopfront connection
-            above is managed automatically by the Shopfront crawler. Each source below signs in with
-            its own account and can be tested before it is enabled.
+            Optional connections for another supplier or portal. Each source signs in with its own
+            account and is tested before it is enabled; Shopfront is managed automatically.
           </p>
         </div>
         {!form && (
@@ -1047,8 +1046,8 @@ export function ConnectorSourcesPanel({ canManage }: { canManage: boolean }) {
           <div className="rounded-xl border border-dashed border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-5">
             <p className="text-sm font-medium text-[var(--oh-text)]">No other data sources</p>
             <p className="mt-1 max-w-2xl text-sm leading-6 text-[var(--oh-muted)]">
-              Your Shopfront sync is handled in the Shopfront section above. Add a source here only
-              if this store also imports from another portal.
+              Add one only if this store also imports from another portal. Shopfront sync is managed
+              separately.
             </p>
           </div>
         )}

@@ -9,6 +9,7 @@ import { StoreConnectionStatus } from "@/components/admin/StoreConnectionStatus"
 import { StoreOutletsSummary } from "@/components/StoreOutletsSummary";
 import { SettingsPage, SettingsSubTabs } from "@/components/admin/SettingsPage";
 import { ApiTokensPanel } from "@/components/admin/ApiTokensPanel";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 
 export default function AccountSecurityPage() {
   const params = useSearchParams();
@@ -64,13 +65,13 @@ export default function AccountSecurityPage() {
     ? requestedTab
     : "security";
   return (
-    <SettingsPage title="Account" subtitle="Manage your Orithos profile, security and service access." activeHref="/settings/account" subTabs={<SettingsSubTabs label="Account sections" tabs={tabs.map(([key, label]) => ({ label, href: `/settings/account?tab=${key}`, active: activeTab === key }))} />}>
+    <SettingsPage title="Account" subtitle="Profile, security and service access." activeHref="/settings/account" subTabs={<SettingsSubTabs label="Account sections" tabs={tabs.map(([key, label]) => ({ label, href: `/settings/account?tab=${key}`, active: activeTab === key }))} />}>
 
       {activeTab === "billing" && (
         <section className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-5 shadow-[var(--oh-shadow-card)] sm:p-6">
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Orithos billing</h2>
           <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
-            Legacy subscription billing is not cloned. Orithos billing and invoices will appear here later. Until then, account access is managed by your Orithos administrator.
+            Billing and invoices aren&apos;t available here yet. Until then, your administrator manages account access.
           </p>
           <div className="mt-4 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-3 text-sm text-[var(--oh-muted)]">
             Coming later — Orithos billing
@@ -151,15 +152,9 @@ function DeveloperApiPanel() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="max-w-2xl">
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Developer &amp; API</h2>
-          <p className="mt-2 text-sm leading-6 text-[var(--oh-muted)]">
-            Call this store&apos;s internal API from a script, integration or mobile client. Long-running
-            integrations should use a scoped API token; scripts and user-facing clients that need the
-            signed-in user&apos;s own role exchange an existing store user&apos;s credentials for a
-            short-lived session token at <code className="text-[var(--oh-text)]">POST /api/auth/token</code>.
-            Store scope applies to every request; session tokens keep role permissions, while API tokens
-            use their module scopes. Inside a module an API token is granted, it acts with
-            store-administrator authority. Replace{" "}
-            <code className="text-[var(--oh-text)]">&lt;store-host&gt;</code> with the host shown in your
+          <p className="mt-1.5 text-sm leading-6 text-[var(--oh-muted)]">
+            Call this store&apos;s API from scripts, integrations or mobile clients. Store scope applies to every
+            request; replace <code className="text-[var(--oh-text)]">&lt;store-host&gt;</code> with the host in your
             browser&apos;s address bar.
           </p>
         </div>
@@ -177,95 +172,83 @@ function DeveloperApiPanel() {
         <ApiTokensPanel />
       </div>
 
-      <div className="mt-5 grid gap-5 border-t border-[var(--oh-border)] pt-5 lg:grid-cols-2">
-        <div>
-          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Get a short-lived session token</h3>
-          <ol className="mt-2 list-decimal space-y-2 pl-5 text-sm leading-6 text-[var(--oh-muted)]">
+      <InfoDisclosure summary="Short-lived session tokens" className="mt-5 bg-[var(--oh-surface)]">
+        <p>
+          For user-facing scripts that need the signed-in user&apos;s role permissions. Use a scoped API token for
+          long-running integrations.
+        </p>
+        <ol className="mt-3 list-decimal space-y-2 pl-5 text-sm leading-6">
+          <li>
+            Sign in as the owner, or create a dedicated store user in{" "}
+            <Link href="/settings/users" className="font-semibold text-[var(--oh-primary)] underline">
+              Settings → Users
+            </Link>{" "}
+            with the smallest suitable role from{" "}
+            <Link href="/settings/roles" className="font-semibold text-[var(--oh-primary)] underline">
+              Settings → Roles
+            </Link>
+            .
+          </li>
+          <li>
+            Call <code className="text-[var(--oh-text)]">POST /api/auth/token</code> with that user&apos;s username
+            and password. The response contains <code className="text-[var(--oh-text)]">data.accessToken</code> and{" "}
+            <code className="text-[var(--oh-text)]">data.refreshToken</code>.
+          </li>
+          <li>
+            Send <code className="text-[var(--oh-text)]">Authorization: Bearer &lt;accessToken&gt;</code> with each
+            request. Access tokens expire; <code className="text-[var(--oh-text)]">expiresIn</code> is the lifetime
+            in seconds. Refresh with <code className="text-[var(--oh-text)]">POST /api/auth/token/refresh</code> and
+            replace the stored refresh token. Revoke with{" "}
+            <code className="text-[var(--oh-text)]">POST /api/auth/token/logout</code> using the access token as a
+            Bearer credential.
+          </li>
+        </ol>
+        <div className="mt-4 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 text-[13px] leading-5">
+          <p className="font-semibold text-[var(--oh-text)]">Permissions and limits</p>
+          <ul className="mt-2 list-disc space-y-1 pl-4">
             <li>
-              Every store already has an owner account from sign-up or provisioning — sign in as that user
-              first. Create a dedicated store user in{" "}
-              <Link href="/settings/users" className="font-semibold text-[var(--oh-primary)] underline">
-                Settings → Users
-              </Link>{" "}
-              and give it the smallest role that covers the integration in{" "}
-              <Link href="/settings/roles" className="font-semibold text-[var(--oh-primary)] underline">
-                Settings → Roles
-              </Link>
-              . Ask an administrator if you cannot manage users.
+              Session tokens keep the user&apos;s role permissions. API tokens use module scopes and act with
+              store-administrator authority inside each granted module.
             </li>
             <li>
-              Call <code className="text-[var(--oh-text)]">POST /api/auth/token</code> with that user&apos;s
-              username and password. The response includes{" "}
-              <code className="text-[var(--oh-text)]">data.accessToken</code> and{" "}
-              <code className="text-[var(--oh-text)]">data.refreshToken</code>.
+              API tokens are bound to this store and current outlet. They can be revoked immediately and default to
+              120 requests per minute and 10,000 per day.
             </li>
             <li>
-              Send{" "}
-              <code className="text-[var(--oh-text)]">Authorization: Bearer &lt;accessToken&gt;</code> on
-              every store API request.
-            </li>
-            <li>
-              Access tokens expire; the token response&apos;s{" "}
-              <code className="text-[var(--oh-text)]">expiresIn</code> gives the lifetime in seconds. Use{" "}
-              <code className="text-[var(--oh-text)]">POST /api/auth/token/refresh</code> with the{" "}
-              <code className="text-[var(--oh-text)]">refreshToken</code> in the request body to get a new pair.
-              Store the new refresh token after each refresh. Revoke the session with{" "}
-              <code className="text-[var(--oh-text)]">POST /api/auth/token/logout</code> and the access token as a
-              Bearer credential.
-            </li>
-          </ol>
-        </div>
-        <div>
-          <h3 className="text-sm font-semibold text-[var(--oh-text)]">Current limits</h3>
-          <ul className="mt-2 list-disc space-y-2 pl-5 text-sm leading-6 text-[var(--oh-muted)]">
-            <li>
-              Use a scoped API token for long-running integrations. Do not use a shared administrator
-              account for an integration.
-            </li>
-            <li>
-              API tokens are bound to this store and your current outlet, use module-level read/write
-              scopes, and can be revoked immediately. Each token defaults to 120 requests per minute and
-              10,000 requests per day.
-            </li>
-            <li>
-              Staff management is available to API tokens through the{" "}
-              <strong className="font-semibold">Users, roles &amp; sign-in</strong> scope. Platform and tenant
-              administration, API-token management and the sign-in lifecycle routes (work context, change
-              password, logout) require a signed-in user session token; an API token receives 40302 there.
+              API tokens never cover platform or tenant administration, token management, or sign-in lifecycle routes
+              (error 40302). Staff management is available through the{" "}
+              <strong className="font-semibold text-[var(--oh-text)]">Users, roles &amp; sign-in</strong> scope.
             </li>
             <li>
               The browser sign-in route <code className="text-[var(--oh-text)]">POST /api/auth/login</code> sets
-              HttpOnly session cookies and does not return tokens in JSON. Scripts that need user session tokens
-              should use <code className="text-[var(--oh-text)]">POST /api/auth/token</code>; long-running
-              integrations should use a scoped API token above.
+              HttpOnly cookies and returns no tokens in JSON. Use{" "}
+              <code className="text-[var(--oh-text)]">POST /api/auth/token</code> for user session tokens.
             </li>
             <li>
-              Server-side calls need no browser origin. If a browser client on another origin calls the API,
-              that origin must be allowed by the deployment&apos;s CORS configuration.
+              Server-side calls need no browser origin. Cross-origin browser calls require the origin to be allowed by
+              the deployment&apos;s CORS configuration.
             </li>
           </ul>
         </div>
-      </div>
-
-      <div className="mt-5 grid gap-3 border-t border-[var(--oh-border)] pt-5">
-        <div className="text-sm font-semibold text-[var(--oh-text)]">Short-lived user session examples</div>
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
-            1. Exchange user credentials for a token
+        <div className="mt-4 grid gap-3">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
+              1. Exchange user credentials for a token
+            </div>
+            <pre className="mt-1 overflow-x-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 text-xs leading-5 text-[var(--oh-text)]">
+              <code>{loginExample}</code>
+            </pre>
           </div>
-          <pre className="mt-1 overflow-x-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-xs leading-5 text-[var(--oh-text)]">
-            <code>{loginExample}</code>
-          </pre>
-        </div>
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
-            2. Call an endpoint with the returned accessToken
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
+              2. Call an endpoint with the returned accessToken
+            </div>
+            <pre className="mt-1 overflow-x-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-3 text-xs leading-5 text-[var(--oh-text)]">
+              <code>{callExample}</code>
+            </pre>
           </div>
-          <pre className="mt-1 overflow-x-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 text-xs leading-5 text-[var(--oh-text)]">
-            <code>{callExample}</code>
-          </pre>
         </div>
-      </div>
+      </InfoDisclosure>
     </section>
   );
 }
