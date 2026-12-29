@@ -46,6 +46,9 @@
             <if test="q.outletId != null">
                 AND p.outlet_id = #{q.outletId}
             </if>
+            <if test="q.catalogueConfirmedOnly">
+                AND p.shopfront_catalog_confirmed IS TRUE
+            </if>
             <if test="q.name != null and q.name != ''">
                 AND (
                     p.name ILIKE CONCAT('%', #{q.name}, '%')

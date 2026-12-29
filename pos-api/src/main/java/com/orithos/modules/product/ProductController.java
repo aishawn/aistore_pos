@@ -66,6 +66,8 @@ public class ProductController {
         q.setVendorId(vendorId);
         q.setOutletId(outletId);
         q.normalize();
+        q.setCatalogueConfirmedOnly(Boolean.TRUE.equals(q.getCatalogueOnly())
+                && mapper.outletHasConfirmedCatalogue(vendorId, outletId));
         var items = mapper.page(q);
         attachPerformance(items);
         return ApiResult.ok(PageResult.of(items, mapper.count(q), q.getPage(), q.getSize()));
@@ -176,21 +178,23 @@ public class ProductController {
      * products reference them).
      */
     @GetMapping("/filter-options")
-    public ApiResult<ProductFilterOptions> filterOptions() {
+    public ApiResult<ProductFilterOptions> filterOptions(
+            @RequestParam(required = false, defaultValue = "false") boolean catalogueOnly) {
         Long vendorId = CurrentUser.vendorId();
         Long outletId = CurrentUser.outletId();
         if (vendorId == null || outletId == null) {
             throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
         }
+        boolean restrictToConfirmed = catalogueOnly && mapper.outletHasConfirmedCatalogue(vendorId, outletId);
         ProductFilterOptions options = new ProductFilterOptions();
-        options.setBrands(mapper.listBrandFilterOptions(vendorId, outletId));
-        options.setCategories(mapper.listCategoryFilterOptions(vendorId, outletId));
-        options.setFamilies(mapper.listFamilyFilterOptions(vendorId, outletId));
-        options.setTags(mapper.listTagFilterOptions(vendorId, outletId));
-        options.setSuppliers(mapper.listSupplierFilterOptions(vendorId, outletId));
-        options.setTypes(mapper.listTypeFilterOptions(vendorId, outletId));
-        options.setTaxRates(mapper.listTaxRateFilterOptions(vendorId, outletId));
-        options.setCostTaxRates(mapper.listCostTaxRateFilterOptions(vendorId, outletId));
+        options.setBrands(mapper.listBrandFilterOptions(vendorId, outletId, restrictToConfirmed));
+        options.setCategories(mapper.listCategoryFilterOptions(vendorId, outletId, restrictToConfirmed));
+        options.setFamilies(mapper.listFamilyFilterOptions(vendorId, outletId, restrictToConfirmed));
+        options.setTags(mapper.listTagFilterOptions(vendorId, outletId, restrictToConfirmed));
+        options.setSuppliers(mapper.listSupplierFilterOptions(vendorId, outletId, restrictToConfirmed));
+        options.setTypes(mapper.listTypeFilterOptions(vendorId, outletId, restrictToConfirmed));
+        options.setTaxRates(mapper.listTaxRateFilterOptions(vendorId, outletId, restrictToConfirmed));
+        options.setCostTaxRates(mapper.listCostTaxRateFilterOptions(vendorId, outletId, restrictToConfirmed));
         return ApiResult.ok(options);
     }
 

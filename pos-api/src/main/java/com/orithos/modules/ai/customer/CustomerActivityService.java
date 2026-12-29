@@ -650,6 +650,7 @@ public class CustomerActivityService {
             case "零食", "snacks", "snack" -> {
                 categories.add("NUTS CHIPS");
                 categories.add("CONFECTIONERY");
+                categories.add("CONFECTIONRY");
                 categories.add("BISCUITS");
                 names.add("snack");
             }

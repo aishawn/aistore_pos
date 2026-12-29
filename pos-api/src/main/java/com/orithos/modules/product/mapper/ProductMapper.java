@@ -421,18 +421,36 @@ public interface ProductMapper {
     // PostgreSQL: CAST(id AS CHAR) is character(1) and truncates multi-digit ids.
     // Always CAST(... AS TEXT). Scope to the caller's vendor/outlet like product list.
 
+    /**
+     * True when the outlet holds any Shopfront-confirmed catalogue rows. QA/legacy outlets
+     * seeded without Shopfront confirmation keep showing their products unfiltered.
+     */
+    @Select("""
+            SELECT EXISTS (
+                SELECT 1 FROM product p
+                INNER JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = #{vendorId}
+                  AND o.id = #{outletId} AND o.deleted_at IS NULL
+                WHERE p.deleted_at IS NULL AND p.shopfront_catalog_confirmed IS TRUE
+            )
+            """)
+    boolean outletHasConfirmedCatalogue(@Param("vendorId") Long vendorId,
+                                        @Param("outletId") Long outletId);
+
     @Select("""
             SELECT CAST(b.id AS TEXT) AS id, b.name AS name, COUNT(p.id) AS product_count
             FROM brand b
             INNER JOIN outlet o ON o.id = b.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             LEFT JOIN product p ON p.brand_id = b.id AND p.outlet_id = b.outlet_id AND p.deleted_at IS NULL
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             WHERE b.deleted_at IS NULL
             GROUP BY b.id, b.name
+            HAVING (#{restrictToConfirmed} = FALSE OR COUNT(p.id) > 0)
             ORDER BY b.name
             """)
     List<ProductFilterOption> listBrandFilterOptions(@Param("vendorId") Long vendorId,
-                                                     @Param("outletId") Long outletId);
+                                                     @Param("outletId") Long outletId,
+                                                     @Param("restrictToConfirmed") boolean restrictToConfirmed);
 
     @Select("""
             SELECT CAST(c.id AS TEXT) AS id, c.name AS name, COUNT(*) AS product_count
@@ -441,11 +459,13 @@ public interface ProductMapper {
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             INNER JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             GROUP BY c.id, c.name
             ORDER BY c.name
             """)
     List<ProductFilterOption> listCategoryFilterOptions(@Param("vendorId") Long vendorId,
-                                                        @Param("outletId") Long outletId);
+                                                        @Param("outletId") Long outletId,
+                                                        @Param("restrictToConfirmed") boolean restrictToConfirmed);
 
     @Select("""
             SELECT CAST(f.id AS TEXT) AS id, f.name AS name, COUNT(*) AS product_count
@@ -454,11 +474,13 @@ public interface ProductMapper {
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             INNER JOIN family f ON f.id = p.family_id AND f.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             GROUP BY f.id, f.name
             ORDER BY f.name
             """)
     List<ProductFilterOption> listFamilyFilterOptions(@Param("vendorId") Long vendorId,
-                                                      @Param("outletId") Long outletId);
+                                                      @Param("outletId") Long outletId,
+                                                      @Param("restrictToConfirmed") boolean restrictToConfirmed);
 
     @Select("""
             SELECT CAST(t.id AS TEXT) AS id, t.name AS name, COUNT(DISTINCT p.id) AS product_count
@@ -468,11 +490,13 @@ public interface ProductMapper {
             INNER JOIN product_tag pt ON pt.product_id = p.id
             INNER JOIN tag t ON t.id = pt.tag_id AND t.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             GROUP BY t.id, t.name
             ORDER BY t.name
             """)
     List<ProductFilterOption> listTagFilterOptions(@Param("vendorId") Long vendorId,
-                                                   @Param("outletId") Long outletId);
+                                                   @Param("outletId") Long outletId,
+                                                   @Param("restrictToConfirmed") boolean restrictToConfirmed);
 
     @Select("""
             SELECT CAST(s.id AS TEXT) AS id, s.name AS name, COUNT(DISTINCT p.id) AS product_count
@@ -482,11 +506,13 @@ public interface ProductMapper {
             INNER JOIN product_supplier ps ON ps.product_id = p.id
             INNER JOIN supplier s ON s.id = ps.supplier_id AND s.outlet_id = p.outlet_id
             WHERE p.deleted_at IS NULL
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             GROUP BY s.id, s.name
             ORDER BY s.name
             """)
     List<ProductFilterOption> listSupplierFilterOptions(@Param("vendorId") Long vendorId,
-                                                        @Param("outletId") Long outletId);
+                                                        @Param("outletId") Long outletId,
+                                                        @Param("restrictToConfirmed") boolean restrictToConfirmed);
 
     @Select("""
             SELECT p.type AS id,
@@ -501,11 +527,13 @@ public interface ProductMapper {
             INNER JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             WHERE p.deleted_at IS NULL AND p.type IS NOT NULL AND p.type != ''
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             GROUP BY p.type
             ORDER BY name
             """)
     List<ProductFilterOption> listTypeFilterOptions(@Param("vendorId") Long vendorId,
-                                                    @Param("outletId") Long outletId);
+                                                    @Param("outletId") Long outletId,
+                                                    @Param("restrictToConfirmed") boolean restrictToConfirmed);
 
     @Select("""
             SELECT CAST(tr.id AS TEXT) AS id, tr.name AS name, COUNT(p.id) AS product_count
@@ -513,12 +541,15 @@ public interface ProductMapper {
             INNER JOIN outlet o ON o.id = tr.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             LEFT JOIN product p ON p.tax_rate_id = tr.id AND p.outlet_id = tr.outlet_id AND p.deleted_at IS NULL
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             WHERE tr.deleted_at IS NULL
             GROUP BY tr.id, tr.name, tr.amount
+            HAVING (#{restrictToConfirmed} = FALSE OR COUNT(p.id) > 0)
             ORDER BY tr.amount, tr.name
             """)
     List<ProductFilterOption> listTaxRateFilterOptions(@Param("vendorId") Long vendorId,
-                                                       @Param("outletId") Long outletId);
+                                                       @Param("outletId") Long outletId,
+                                                       @Param("restrictToConfirmed") boolean restrictToConfirmed);
 
     @Select("""
             SELECT CAST(tr.id AS TEXT) AS id, tr.name AS name, COUNT(p.id) AS product_count
@@ -526,10 +557,13 @@ public interface ProductMapper {
             INNER JOIN outlet o ON o.id = tr.outlet_id AND o.vendor_id = #{vendorId}
               AND o.id = #{outletId} AND o.deleted_at IS NULL
             LEFT JOIN product p ON p.cost_tax_rate_id = tr.id AND p.outlet_id = tr.outlet_id AND p.deleted_at IS NULL
+              AND (#{restrictToConfirmed} = FALSE OR p.shopfront_catalog_confirmed IS TRUE)
             WHERE tr.deleted_at IS NULL
             GROUP BY tr.id, tr.name, tr.amount
+            HAVING (#{restrictToConfirmed} = FALSE OR COUNT(p.id) > 0)
             ORDER BY tr.amount, tr.name
             """)
     List<ProductFilterOption> listCostTaxRateFilterOptions(@Param("vendorId") Long vendorId,
-                                                           @Param("outletId") Long outletId);
+                                                           @Param("outletId") Long outletId,
+                                                           @Param("restrictToConfirmed") boolean restrictToConfirmed);
 }

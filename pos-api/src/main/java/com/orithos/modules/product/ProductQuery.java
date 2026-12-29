@@ -41,6 +41,17 @@ public class ProductQuery {
     private String inventoryLevel;
     /** When set, filters Vii gift-card products (Shopfront {@code INTEGRATED} type). */
     private Boolean viiGiftCard;
+    /**
+     * Shopfront catalogue view (Products page, not the inventory report): restrict rows to
+     * the outlet's Shopfront-confirmed catalogue so legacy parser leftovers stay hidden.
+     */
+    private Boolean catalogueOnly;
+    /**
+     * Derived server-side: catalogueOnly was requested and the outlet actually holds
+     * confirmed rows (QA/legacy outlets seeded without Shopfront confirmation stay unfiltered).
+     */
+    @Schema(hidden = true)
+    private boolean catalogueConfirmedOnly;
     private int page = 1;
     private int size = 10;
     /** Explicit row offset for callers that page by offset instead of page number. */

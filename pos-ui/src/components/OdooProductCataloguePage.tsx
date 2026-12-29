@@ -549,6 +549,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
         categoryIds: categoryId ? (categoryGroups.find((group) => group.some((item) => item.id === categoryId))?.map((item) => item.id) ?? [categoryId]) : undefined,
         catalogueView,
         ...(!inventoryReport ? {
+          catalogueOnly: true,
           productFilters: catalogueProductFilters,
           // Catalogue defaults to Shopfront name order; Product column toggles asc/desc.
           sortBy: "name",
@@ -667,13 +668,17 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
         (async () => {
           const all: RetailPosCategoryRecord[] = [];
           for (let offset = 0; ; offset += 100) {
-            const page = await searchRetailRecords<RetailPosCategoryRecord>("posCategories", { limit: 100, offset });
+            const page = await searchRetailRecords<RetailPosCategoryRecord>("posCategories", {
+              limit: 100,
+              offset,
+              catalogueOnly: !inventoryReport,
+            });
             all.push(...page.items);
             if (!page.hasNext) return all;
             if (!page.items.length) throw new Error("Category pagination is unavailable.");
           }
         })(),
-        getProductFilterOptions(),
+        getProductFilterOptions(!inventoryReport),
       ]);
       return { items: categoryPages, options };
     })()
@@ -692,7 +697,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
       })
       .finally(() => { if (!cancelled) setCategoryLoading(false); });
     return () => { cancelled = true; };
-  }, [categoryRetryKey, connected, dialog]);
+  }, [categoryRetryKey, connected, dialog, inventoryReport]);
 
   function rememberProductsViewForInventory() {
     saveProductsInventoryReturnState({

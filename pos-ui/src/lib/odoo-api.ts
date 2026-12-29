@@ -956,7 +956,7 @@ export interface ProductCatalogueFilters {
 /** Read a named dataset. Prefer Orithos ledger APIs after the native cutover. */
 export async function searchOdooRecords<T>(
   type: OdooRecordType,
-  options: { groupId?: number; groupIds?: string; pricelistId?: number | string; query?: string; limit?: number; offset?: number; categoryId?: number; categoryIds?: number[]; stockOnly?: boolean; /** POS register catalogue: only ACTIVE and NOT_PURCHASING. */ sellCatalogue?: boolean; catalogueView?: import("./product-catalogue").CatalogueView; productFilters?: ProductCatalogueFilters; status?: OdooSalesStatusFilter; period?: OdooSalesPeriodFilter; inventoryReport?: boolean; inventoryFilter?: "all" | "zero" | "negative"; sortBy?: import("./inventory-report").InventorySort; sortDirection?: import("./inventory-report").InventoryDirection; snapshotId?: string; refresh?: boolean } = {},
+  options: { groupId?: number; groupIds?: string; pricelistId?: number | string; query?: string; limit?: number; offset?: number; categoryId?: number; categoryIds?: number[]; stockOnly?: boolean; /** POS register catalogue: only ACTIVE and NOT_PURCHASING. */ sellCatalogue?: boolean; catalogueView?: import("./product-catalogue").CatalogueView; /** Shopfront-confirmed catalogue view (Products page): hide legacy parser leftovers. */ catalogueOnly?: boolean; productFilters?: ProductCatalogueFilters; status?: OdooSalesStatusFilter; period?: OdooSalesPeriodFilter; inventoryReport?: boolean; inventoryFilter?: "all" | "zero" | "negative"; sortBy?: import("./inventory-report").InventorySort; sortDirection?: import("./inventory-report").InventoryDirection; snapshotId?: string; refresh?: boolean } = {},
 ): Promise<OdooPage<T>> {
   if (type === "customers") {
     const pageNumber = Math.floor((options.offset ?? 0) / (options.limit ?? 40)) + 1;
@@ -997,6 +997,7 @@ export async function searchOdooRecords<T>(
       categoryId: options.categoryId ?? options.categoryIds?.[0],
       page: pageNumber,
       size,
+      ...(options.catalogueOnly ? { catalogueOnly: true } : {}),
       ...(options.stockOnly ? { inventoryLevel: "on-hand" } : {}),
       ...(productStatuses ? { statuses: productStatuses } : {}),
       // Shopfront Products default: name ascending (symbol → digit → letter).
@@ -1023,7 +1024,10 @@ export async function searchOdooRecords<T>(
     };
   }
   if (type === "posCategories") {
-    const filters = await api.get<ProductFilterOptions>("/api/products/filter-options");
+    const filters = await api.get<ProductFilterOptions>(
+      "/api/products/filter-options",
+      options.catalogueOnly ? { catalogueOnly: true } : undefined,
+    );
     const all = (filters.categories || []).map((category) => ({
       id: Number(category.id),
       name: category.name,
@@ -1228,8 +1232,11 @@ export async function getOdooPriceRules(query?: string, offset = 0, limit = 30):
   return { items: filtered.slice(offset, offset + limit), hasNext: offset + limit < filtered.length };
 }
 
-export async function getProductFilterOptions(): Promise<ProductFilterOptions> {
-  return api.get<ProductFilterOptions>("/api/products/filter-options");
+export async function getProductFilterOptions(catalogueOnly = false): Promise<ProductFilterOptions> {
+  return api.get<ProductFilterOptions>(
+    "/api/products/filter-options",
+    catalogueOnly ? { catalogueOnly: true } : undefined,
+  );
 }
 
 export async function deleteOdooProduct(id: number): Promise<void> {

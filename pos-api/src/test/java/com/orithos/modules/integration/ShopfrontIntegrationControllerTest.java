@@ -127,7 +127,7 @@ class ShopfrontIntegrationControllerTest {
     }
 
     @Test
-    void classificationLookupFixesTheKnownSourceCategorySpelling() throws Exception {
+    void classificationLookupPreservesTheSourceCategorySpelling() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForList(contains("SELECT id FROM category"), eq(Long.class), any(Object[].class)))
                 .thenReturn(List.of());
@@ -141,7 +141,7 @@ class ShopfrontIntegrationControllerTest {
         assertEquals(902L, lookup.invoke(controller, "category", " CONFECTIONRY ", 87L));
 
         verify(jdbc).queryForObject(contains("INSERT INTO category"), eq(Long.class),
-                eq("CONFECTIONERY"), eq(87L));
+                eq("CONFECTIONRY"), eq(87L));
     }
 
     @Test

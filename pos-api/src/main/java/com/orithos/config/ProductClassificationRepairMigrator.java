@@ -13,9 +13,9 @@ import java.sql.Connection;
 import java.sql.ResultSet;
 
 /**
- * Repairs legacy product category/tag links that point at another outlet and
- * fixes the historical CONFECTIONRY category spelling. The repair is idempotent
- * and only runs when one of those conditions is present.
+ * Repairs legacy product category/tag links that point at another outlet. The repair
+ * is idempotent and only runs when one of those conditions is present. Category names
+ * are kept exactly as the Shopfront source spells them (e.g. "CONFECTIONRY").
  */
 @Component
 @Order(40)
@@ -58,8 +58,7 @@ public class ProductClassificationRepairMigrator implements CommandLineRunner {
                     JOIN product p ON p.id = pt.product_id AND p.deleted_at IS NULL
                     JOIN tag t ON t.id = pt.tag_id
                     WHERE t.outlet_id <> p.outlet_id LIMIT 1
-                    """)
-                    || exists(connection, "SELECT 1 FROM category WHERE upper(btrim(name)) = 'CONFECTIONRY' LIMIT 1");
+                    """);
         }
     }
 

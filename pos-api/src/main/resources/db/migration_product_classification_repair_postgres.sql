@@ -63,8 +63,3 @@ USING product p, tag t
 WHERE pt.product_id = p.id
   AND pt.tag_id = t.id
   AND t.outlet_id <> p.outlet_id;
-
--- 3. Fix the known source spelling retained by historical catalogue imports.
-UPDATE category
-SET name = 'CONFECTIONERY'
-WHERE upper(btrim(name)) = 'CONFECTIONRY';
