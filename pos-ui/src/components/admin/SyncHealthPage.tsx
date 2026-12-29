@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Boxes, CheckCircle2, Database, LoaderCircle, Package, RefreshCw } from "lucide-react";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import { apiFailureMessage, fetchSyncHealth, type SyncHealth, type SyncHealthStatus } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
@@ -90,7 +91,7 @@ export function SyncHealthPage() {
           <div>
             <h1 className="text-xl font-semibold text-[var(--oh-text)]">Sync health</h1>
             <p className="mt-1 text-sm text-[var(--oh-text-secondary)]">
-              What Shopfront delivered to this store, and how much of it is usable right now.
+              What Shopfront delivered, and how much is usable.
             </p>
             {data ? (
               <p className="mt-1 text-xs text-[var(--oh-muted)]">
@@ -122,7 +123,7 @@ export function SyncHealthPage() {
                 icon={<Package size={18} aria-hidden="true" />}
                 label="Products"
                 value={data.products.toLocaleString("en-AU")}
-                detail={`${data.unmappedProducts.toLocaleString("en-AU")} without a Shopfront mapping`}
+                detail={`${data.unmappedProducts.toLocaleString("en-AU")} without Shopfront mapping`}
               />
               <Stat
                 icon={<Boxes size={18} aria-hidden="true" />}
@@ -134,7 +135,7 @@ export function SyncHealthPage() {
                 icon={<Database size={18} aria-hidden="true" />}
                 label="Verified cost"
                 value={formatPercent(data.cost.landedShare)}
-                detail={`${data.cost.landedProducts.toLocaleString("en-AU")} from purchase lines · ${data.cost.catalogueProducts.toLocaleString("en-AU")} catalogue only`}
+                detail={`${data.cost.landedProducts.toLocaleString("en-AU")} from purchase lines · ${data.cost.catalogueProducts.toLocaleString("en-AU")} from catalogue`}
               />
               <Stat
                 icon={data.inventory.negativeRows === 0 ? <CheckCircle2 size={18} aria-hidden="true" /> : <AlertTriangle size={18} aria-hidden="true" />}
@@ -152,7 +153,7 @@ export function SyncHealthPage() {
               <div className="border-b border-[var(--oh-border)] px-4 py-3">
                 <h2 className="text-sm font-semibold text-[var(--oh-text)]">Per-entity parity</h2>
                 <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
-                  Counts come from POS-owned rows. A missing date is reported as unknown, never as healthy.
+                  Counts from Orithos records. Missing dates show as unknown.
                 </p>
               </div>
               <div className="overflow-x-auto">
@@ -191,11 +192,11 @@ export function SyncHealthPage() {
             </section>
 
             <section aria-label="Warnings" className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4">
-              <h2 className="text-sm font-semibold text-[var(--oh-text)]">What still needs work</h2>
+              <h2 className="text-sm font-semibold text-[var(--oh-text)]">Needs attention</h2>
               {warnings.length === 0 ? (
                 <p className="mt-2 flex items-center gap-2 text-sm text-[var(--oh-text-secondary)]">
                   <CheckCircle2 size={16} className="text-emerald-600" aria-hidden="true" />
-                  No parity warnings for this outlet.
+                  No sync warnings.
                 </p>
               ) : (
                 <ul className="mt-2 space-y-1.5">
@@ -209,10 +210,12 @@ export function SyncHealthPage() {
               )}
             </section>
 
-            <p className="text-xs text-[var(--oh-muted)]">
-              This page does not call the crawler and does not prove source-side correctness. Crawler job history and
-              source counts are checked separately.
-            </p>
+            <InfoDisclosure summary="About sync health" className="bg-[var(--oh-surface-elevated)]">
+              <p>
+                This page shows what Shopfront delivered and how much of it Orithos can use. It is not a full source
+                reconciliation; crawler job history and source counts are checked separately.
+              </p>
+            </InfoDisclosure>
           </>
         ) : null}
       </div>

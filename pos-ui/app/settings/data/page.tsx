@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Download, FileUp, LoaderCircle, RotateCcw } from "lucide-react";
 import { SettingsPage } from "@/components/admin/SettingsPage";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { exportStoreProductsCsv } from "@/lib/product-export";
@@ -125,52 +126,64 @@ export default function SettingsDataPage() {
         )}
 
         <section className="rounded-lg border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)]">
-          <h2 className="text-base font-semibold text-[var(--oh-text)]">Starting data</h2>
-          <p className="mt-1 text-sm text-[var(--oh-muted)]">
-            How this store was set up. Sample data is drawn from a reviewed Orithos retail catalogue with names and
-            contact details replaced. It is ordinary store data: you can edit, sell, adjust and delete it.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-[var(--oh-text)]">Starting data</h2>
+            {!loading && status ? (
+              <span className="inline-flex items-center rounded-full border border-[var(--oh-border)] bg-[var(--oh-surface)] px-2.5 py-1 text-xs font-medium text-[var(--oh-text-secondary)]">
+                {modeLabel(status.initialDataMode)}
+              </span>
+            ) : null}
+          </div>
           {loading ? (
             <p role="status" aria-live="polite" aria-busy="true" className="mt-4 inline-flex items-center gap-2 text-sm text-[var(--oh-muted)]">
               <LoaderCircle size={16} className="animate-spin" /> Checking starting data…
             </p>
           ) : status ? (
             <div className="mt-4 space-y-3">
-              <p className="text-sm font-semibold text-[var(--oh-text)]">{modeLabel(status.initialDataMode)}</p>
-
               {status.state === "active" && (
                 <>
                   <p className="text-sm text-[var(--oh-text-secondary)]">
-                    Sample data is active in your first outlet. It was produced from an anonymous snapshot derived
-                    from real Orithos retail data, and is not linked to any live store or Shopfront sync.
+                    Sample data is active in your first outlet. It is an anonymous sample snapshot, not linked to a live
+                    store or Shopfront sync.
                   </p>
                   {status.autoRefresh ? (
                     <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                      This shared demo store refreshes automatically {status.autoRefreshLabel || "on a daily schedule"}.
-                      Changes you make here are temporary and will be reset.
+                      Auto-refresh: {status.autoRefreshLabel || "on a daily schedule"}. Changes are temporary.
                     </p>
                   ) : (
                     <p className="text-sm text-[var(--oh-text-secondary)]">
-                      This sample copy is yours: edits are saved. Restore the baseline only when you choose.
+                      Edits are saved. Restore the baseline only when you choose.
                     </p>
                   )}
                   {counts && (
-                    <ul className="grid gap-1 text-sm text-[var(--oh-text-secondary)] sm:grid-cols-2">
-                      <li>Products: {counts.products}</li>
-                      <li>Sales: {counts.sales}</li>
-                      <li>Sample customers: {counts.customers}</li>
-                      <li>Sample suppliers: {counts.suppliers}</li>
-                    </ul>
-                  )}
-                  <p className="text-xs text-[var(--oh-muted)]">
-                    Snapshot {status.datasetVersion || status.stats?.datasetVersion || "—"} · source {status.sourceStoreKey || status.stats?.sourceStoreKey || "—"}
-                    {status.seededAt ? ` · seeded ${status.seededAt}` : ""}
-                  </p>
-                  {status.stats?.windowDays ? (
-                    <p className="text-xs text-[var(--oh-muted)]">
-                      Includes {status.stats.windowDays} days of sales history from the snapshot, shifted to your setup date — enough for AI sales forecasting, pricing and replenishment insights.
+                    <p className="text-sm text-[var(--oh-text-secondary)]">
+                      {counts.products.toLocaleString("en-AU")} products · {counts.sales.toLocaleString("en-AU")} sales ·{" "}
+                      {counts.customers.toLocaleString("en-AU")} customers · {counts.suppliers.toLocaleString("en-AU")} suppliers
                     </p>
-                  ) : null}
+                  )}
+                  <InfoDisclosure summary="Dataset details">
+                    <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-[7rem_1fr]">
+                      <dt className="text-[var(--oh-muted)]">Snapshot</dt>
+                      <dd className="break-words">{status.datasetVersion || status.stats?.datasetVersion || "—"}</dd>
+                      <dt className="text-[var(--oh-muted)]">Source</dt>
+                      <dd className="break-words">{status.sourceStoreKey || status.stats?.sourceStoreKey || "—"}</dd>
+                      {status.seededAt ? (
+                        <>
+                          <dt className="text-[var(--oh-muted)]">Seeded</dt>
+                          <dd className="break-words">{status.seededAt}</dd>
+                        </>
+                      ) : null}
+                      {status.stats?.windowDays ? (
+                        <>
+                          <dt className="text-[var(--oh-muted)]">Sales history</dt>
+                          <dd>
+                            {status.stats.windowDays} days, shifted to this outlet&rsquo;s setup date. Used for forecasting,
+                            pricing and replenishment.
+                          </dd>
+                        </>
+                      ) : null}
+                    </dl>
+                  </InfoDisclosure>
                 </>
               )}
 
@@ -179,7 +192,7 @@ export default function SettingsDataPage() {
                   <p className="inline-flex items-center gap-2 font-medium text-[var(--oh-text)]">
                     <LoaderCircle size={16} className="animate-spin" /> Sample data is being prepared…
                   </p>
-                  <p>This usually takes under a minute. Refresh this page or open the preparation screen to see when it is ready.</p>
+                  <p>This usually takes under a minute. Refresh or check the preparation status.</p>
                   <Link href="/onboarding/sample" className="inline-flex font-semibold text-[var(--oh-primary)] underline underline-offset-2">
                     Open preparation status
                   </Link>
@@ -196,13 +209,13 @@ export default function SettingsDataPage() {
 
               {status.state === "not_seeded" && (
                 <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-                  Sample data was selected for this store but has not been created yet. Contact support if this persists.
+                  Sample data has not been created yet. Contact support if this persists.
                 </p>
               )}
 
               {status.state === "import_pending" && (
                 <div className="space-y-2 text-sm text-[var(--oh-text-secondary)]">
-                  <p>You chose to bring your own POS data. This store starts empty so your real products, stock and sales are not mixed with sample records.</p>
+                  <p>You chose your own POS data. This store stays empty so real products, stock and sales are not mixed with samples.</p>
                   <Link href="/onboarding/import" className="inline-flex min-h-11 items-center rounded-md bg-[var(--oh-primary)] px-4 font-semibold text-white hover:bg-[var(--oh-primary-hover)]">
                     Continue to import data
                   </Link>
@@ -222,9 +235,9 @@ export default function SettingsDataPage() {
                 <div className="space-y-3 border-t border-[var(--oh-border)] pt-3">
                   <h3 className="text-sm font-semibold text-[var(--oh-text)]">Restore sample baseline</h3>
                   <p className="text-sm text-amber-900">
-                    This <strong>permanently deletes all catalogue, stock, sales, customers, suppliers, categories and
-                    payment methods in the sample outlet</strong>, including any changes or new records you made there,
-                    then recreates the original sample snapshot. Other outlets, users and settings are kept.
+                    <strong>Permanently deletes</strong> this outlet&rsquo;s catalogue, stock, sales, customers, suppliers,
+                    categories and payment methods, then restores the original sample. Other outlets, users and settings are
+                    kept.
                   </p>
                   {isAdmin ? (
                     <div className="space-y-2">
@@ -260,7 +273,7 @@ export default function SettingsDataPage() {
         <section className="rounded-lg border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)]">
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Catalogue</h2>
           <p className="mt-1 text-sm text-[var(--oh-muted)]">
-            Import or export Orithos products as CSV. Import does not set on-hand stock — use receive or stock adjustment afterward.
+            Import or export products as CSV. Import does not change stock; receive or adjust stock afterward.
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Link
@@ -291,10 +304,15 @@ export default function SettingsDataPage() {
         <section className="rounded-lg border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)]">
           <h2 className="text-base font-semibold text-[var(--oh-text)]">Next steps</h2>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--oh-text-secondary)]">
-            <li>Load opening stock with an Orithos receipt or stock adjustment after import.</li>
-            <li>Connect your current POS in Settings → Integrations, or import a catalogue file above.</li>
-            <li>Trial teardown from the platform console deletes the store host; it does not wipe the Orithos company rows.</li>
+            <li>After import, set opening stock with a receipt or stock adjustment.</li>
+            <li>To sync automatically, connect your current POS in Settings → Integrations.</li>
           </ul>
+          <InfoDisclosure summary="Trial teardown" className="mt-3 bg-[var(--oh-surface)]">
+            <p>
+              Deleting a trial store from the platform console removes the store host. It does not delete the Orithos company
+              records.
+            </p>
+          </InfoDisclosure>
         </section>
       </div>
     </SettingsPage>

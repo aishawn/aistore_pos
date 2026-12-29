@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Clock3, LoaderCircle, RefreshCw, ShieldCheck } from "lucide-react";
+import { InfoDisclosure } from "@/components/InfoDisclosure";
 import {
   apiFailureMessage,
   fetchAiCompoundMetrics,
@@ -64,7 +65,7 @@ export function AiMetricsPage() {
     return (
       <main className="grid h-full place-items-center bg-[var(--oh-surface)] p-6">
         <div className="max-w-md rounded-lg border border-[var(--brand-warning)] bg-[var(--brand-warning-tint)] px-4 py-3 text-sm text-[var(--brand-warning)]">
-          Only store administrators can view AI health (volume, latency, and guard rates). This is an ops dashboard — not a Q&amp;A quality review.
+          Only store administrators can view AI Health.
         </div>
       </main>
     );
@@ -74,11 +75,10 @@ export function AiMetricsPage() {
     <main aria-busy={loading || refreshing} className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto bg-[var(--oh-surface)] p-4 md:p-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="oh-type-meta font-semibold uppercase tracking-[.12em] text-[var(--oh-muted)]">Setup · Store admin</p>
-          <h1 className="oh-type-title mt-1 text-[var(--oh-text)]">AI Health</h1>
+          <h1 className="oh-type-title text-[var(--oh-text)]">AI Health</h1>
           <p className="oh-type-label mt-1 max-w-2xl text-[var(--oh-muted)]">
-            Ops view for this store: request volume, AI guard pass/reject rate, latency, and estimated tokens.
-            Not a Q&amp;A quality scorecard — questions, answers, and generated SQL are never shown.
+            Request volume, guard outcomes, latency and estimated token use for this store. No question, answer or SQL content
+            is shown.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -97,10 +97,10 @@ export function AiMetricsPage() {
       {data ? <>
         <section aria-label="AI summary" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
           <Metric title="AI requests" value={data.summary.requests.toLocaleString()} detail={`${data.summary.allowed} allowed · ${data.summary.rejected} rejected`} />
-          <Metric title="Allowed rate" value={`${data.summary.allowedRate.toFixed(1)}%`} detail="AI guard passed" />
+          <Metric title="Allowed rate" value={`${data.summary.allowedRate.toFixed(1)}%`} detail="Requests allowed by the guard" />
           <Metric title="Average latency" value={`${Math.round(data.summary.averageLatencyMs)} ms`} detail={`p50 ${data.summary.p50LatencyMs ?? "—"} · p95 ${data.summary.p95LatencyMs ?? "—"}`} icon={<Clock3 size={17} />} />
-          <Metric title="Estimated tokens" value={data.summary.estimatedTokens.toLocaleString()} detail="Character-based estimate only" />
-          <Metric title="Tenant scope" value="Current store" detail="Vendor-scoped and admin-only" icon={<ShieldCheck size={17} />} />
+          <Metric title="Estimated tokens" value={data.summary.estimatedTokens.toLocaleString()} detail="Estimated from text length" />
+          <Metric title="Data scope" value="This store" detail="Store admins only" icon={<ShieldCheck size={17} />} />
         </section>
 
         {data.highlights ? (
@@ -135,38 +135,40 @@ export function AiMetricsPage() {
             <div>
               <h2 className="oh-type-title text-[var(--oh-text)]">Multi-question answers</h2>
               <p className="oh-type-meta mt-1 text-[var(--oh-muted)]">
-                Did one assistant turn split into clauses, answer each clause, and actually display each clause?
-                These are aggregate counts only — questions, answers, and SQL are never shown here.
+                How well multi-part questions were answered and shown in chat.
               </p>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-3">
               <Metric
-                title="Compound share"
+                title="Multi-question share"
                 value={compound.assistantTurns ? `${compound.compoundTurnSharePercent.toFixed(1)}%` : "—"}
-                detail={`${compound.compoundTurns} compound of ${compound.assistantTurns} assistant turns (${compound.decomposedParts} clauses)`}
+                detail={`${compound.compoundTurns} of ${compound.assistantTurns} assistant turns had multiple questions (${compound.decomposedParts} sub-questions)`}
               />
               <Metric
-                title="Clauses answered"
+                title="Answered"
                 value={compound.decomposedParts ? `${compound.partAnswerRatePercent.toFixed(1)}%` : "—"}
-                detail={`${compound.answeredParts} of ${compound.decomposedParts} generated clauses produced an answer`}
+                detail={`${compound.answeredParts} of ${compound.decomposedParts} sub-questions answered`}
               />
               <Metric
-                title="Clauses rendered"
+                title="Displayed"
                 value={compound.decomposedParts ? `${compound.partRenderRatePercent.toFixed(1)}%` : "—"}
-                detail={`${compound.renderedParts} of ${compound.decomposedParts} clauses acknowledged by the chat UI`}
+                detail={`${compound.renderedParts} of ${compound.decomposedParts} sub-questions shown in chat`}
               />
             </div>
-            <p className="oh-type-meta mt-3 text-[var(--oh-muted)]">
-              Rendered is client acknowledgement of a committed chat list; a clause that was answered but never opened on a client counts as not yet rendered.
-            </p>
+            <InfoDisclosure summary="How these are counted" className="mt-3 bg-[var(--oh-surface)]">
+              <p>
+                Displayed means the chat screen acknowledged that the answer was available. An answered sub-question that was
+                never opened on a client is not counted as displayed.
+              </p>
+            </InfoDisclosure>
           </section>
         ) : null}
 
         <section className="overflow-hidden rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
-          <div className="border-b border-[var(--oh-border)] px-4 py-4 md:px-5"><h2 className="oh-type-title text-[var(--oh-text)]">By AI path</h2><p className="oh-type-meta mt-1 text-[var(--oh-muted)]">Assistant intents and report paths are aggregate only.</p></div>
+          <div className="border-b border-[var(--oh-border)] px-4 py-4 md:px-5"><h2 className="oh-type-title text-[var(--oh-text)]">Requests by path</h2></div>
           <div className="overflow-x-auto"><table className="min-w-[900px] w-full text-left text-sm"><caption className="sr-only">AI requests grouped by assistant intent and report path</caption><thead className="bg-[var(--oh-surface)] text-xs uppercase tracking-wide text-[var(--oh-muted)]"><tr><th scope="col" className="px-4 py-3 font-semibold md:px-5">Path</th><th scope="col" className="px-4 py-3 font-semibold">Requests</th><th scope="col" className="px-4 py-3 font-semibold">Allowed</th><th scope="col" className="px-4 py-3 font-semibold">Rate</th><th scope="col" className="px-4 py-3 font-semibold">Avg latency</th><th scope="col" className="px-4 py-3 font-semibold">P50</th><th scope="col" className="px-4 py-3 font-semibold">P95</th><th scope="col" className="px-4 py-3 font-semibold">Est. tokens</th></tr></thead><tbody className="divide-y divide-[var(--oh-border)]">{data.byPath.length ? data.byPath.map((item) => <tr key={item.path}><td className="px-4 py-3 font-medium text-[var(--oh-text)] md:px-5">{item.path}</td><td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">{item.requests}</td><td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">{item.allowed}</td><td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">{item.allowedRate.toFixed(1)}%</td><td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">{Math.round(item.averageLatencyMs)} ms</td><td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">{item.p50LatencyMs ?? "—"} ms</td><td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">{item.p95LatencyMs ?? "—"} ms</td><td className="px-4 py-3 tabular-nums text-[var(--oh-text-secondary)]">{item.estimatedTokens.toLocaleString()}</td></tr>) : <tr><td colSpan={8} className="px-4 py-8 text-center text-sm text-[var(--oh-muted)]">No AI audit events in this period.</td></tr>}</tbody></table></div>
         </section>
-        <p className="oh-type-meta inline-flex items-start gap-2 text-[var(--oh-muted)]"><ShieldCheck size={14} className="mt-0.5 shrink-0" />Generated {new Date(data.generatedAt).toLocaleString()} · Estimated tokens use character counts and are not provider billing usage.</p>
+        <p className="oh-type-meta inline-flex items-start gap-2 text-[var(--oh-muted)]"><ShieldCheck size={14} className="mt-0.5 shrink-0" />Updated {new Date(data.generatedAt).toLocaleString()} · Token counts are estimates, not provider billing.</p>
       </> : null}
     </main>
   );
