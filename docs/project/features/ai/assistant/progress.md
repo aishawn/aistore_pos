@@ -1,6 +1,8 @@
 # 门店助手、语音与历史：进展与问题
 
-更新日期：2026-12-27。负责人待分配，优先级 P0 为发布/数据安全阻断，P1 为功能质量，P2 为效果增强。
+更新日期：2026-12-29。负责人待分配，优先级 P0 为发布/数据安全阻断，P1 为功能质量，P2 为效果增强。
+
+2026-12-29 系统知识直答与未知问题兜底：新增 `SystemKnowledge`（当前 `data_policy_sales_history`），`DirectAnswerService`/`QueryAgentService` 可确定性回答“销售数据存了多久的？2年么？”，planner 也可选择已登记主题但答案文本由系统生成；`qa`/`unknown` 进入 QueryAgent 评审（`not_applicable` 回落既有路径，报表/分析 intent 保持 fail-closed）；`unknown` 经快速路由后进入带工具的响应模型，模型不可用与确定性兜底文案区分“服务不可用”和“数据无法回答”。源码依据：`ShopfrontAiSyncService` 常量与 `InventoryDailySnapshotService.RETENTION_DAYS`。本地 AI 模块测试 1285 运行、0 失败、0 错误、1 跳过；尚未做线上验收。设计见 [design.md](design.md)，验证见 [validation.md](validation.md)。
 
 2026-12-27 AI-only 只读报表导航：已提交 `1fb9a517177faefa35b62f478819f666fa58fa63`。AI-only 模式现在可直接打开 `/reports/ai` 详情（包括助手的 “View full report”），不再因 AppShell 白名单被重定向到 `/ai`；不在白名单的其他 POS 页面保留原 URL 并显示说明性 gate，管理员可显式进入 store mode，非管理员看到提示。gate → store-mode → activate-pos 保留校验过的回跳路径，切换成功后才返回；侧边栏与 AppShell 改用同一路由策略。本地验证：typecheck PASS、路由策略单测 3/3、新增两条 Playwright 用例 2/2（拦截 API 的 fixture，只能证明 UI 路由）；完整 spec 在共享脏工作树中 3 通过 1 失败，失败来自其他未提交的自动发送实验导致旧用例输入被清空，不属于本提交。Demo 公共版本端点确认前后端 runtime 均为该 SHA；已认证线上 UI 验收、真实 store-mode 切换和业务写入均未执行。设计见 [design.md](design.md)，验证见 [validation.md](validation.md)，原始记录见[本次 session](../../../../test-sessions/2026-12-27-ai-only-report-navigation.md)。下一步：在已有 AI-only 会话/门店做只读线上冒烟，不改 store mode；在干净 checkout 重跑完整 E2E 文件。
 

@@ -16,7 +16,7 @@ import java.util.List;
 public class InventoryDailySnapshotService {
     private static final Logger log = LoggerFactory.getLogger(InventoryDailySnapshotService.class);
     private static final LocalTime CAPTURE_AFTER = LocalTime.of(23, 45);
-    private static final int RETENTION_DAYS = 400;
+    public static final int RETENTION_DAYS = 400;
 
     private final JdbcTemplate jdbc;
     private final BusinessTimezoneService businessTimezone;

@@ -367,4 +367,39 @@ class QueryAgentServiceTest {
         assertEquals("TIME_BUDGET", outcome.reasonCode());
         verify(planner, never()).plan(anyString(), any(), any(), any(), anyLong());
     }
+
+    @Test
+    void retentionQuestionIsAnsweredFromSourceBackedKnowledgeWithoutThePlanner() {
+        QueryAgentOutcome outcome = service.evaluate("销售数据存了多久的？2年么？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.ANSWER, outcome.status());
+        assertEquals("data_policy_sales_history", outcome.reasonCode());
+        assertTrue(outcome.message().contains("没有 2 年的保存上限"));
+        assertTrue(outcome.message().contains("2010-01-01"));
+        assertTrue(outcome.message().contains("90 天"));
+        assertFalse(outcome.message().contains("暂时不可用"));
+        verify(planner, never()).plan(anyString(), any(), any(), any(), anyLong());
+    }
+
+    @Test
+    void plannerMaySelectARegisteredKnowledgeTopicButCannotAnswerByItself() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("answer", "data_policy_sales_history", null, null,
+                        null, null, null, null, null)));
+
+        QueryAgentOutcome outcome = service.evaluate("What does sales90d mean?", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.ANSWER, outcome.status());
+        assertEquals("data_policy_sales_history", outcome.reasonCode());
+        assertTrue(outcome.message().startsWith("No."));
+        assertTrue(outcome.message().contains("2010-01-01"));
+        verify(planner).plan(anyString(), any(), any(), eq(tenant), anyLong());
+
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("answer", "invented_topic", null, null,
+                        null, null, null, null, null)));
+        QueryAgentOutcome unknown = service.evaluate("Tell me about the manager's favourite colour", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE, unknown.status());
+        assertTrue(unknown.message().isBlank());
+    }
 }

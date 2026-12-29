@@ -5,6 +5,7 @@ import com.orithos.modules.ai.AiProperties;
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.PosAssistantTools;
 import com.orithos.modules.ai.configstore.IntentConfigService;
+import com.orithos.modules.ai.gateway.AiGateway;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 
@@ -12,7 +13,14 @@ import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -194,22 +202,45 @@ class GenerateResponseNodeTest {
     }
 
     @Test
-    void fastRouterUnknownReturnsBoundedClarificationWithoutAnotherModelCall() {
-        ChatClient chatClient = mock(ChatClient.class);
+    void fastRouterUnknownStillReachesTheModelAndAProviderOutageIsReportedHonestly() {
+        ChatClient chatClient = mock(ChatClient.class, RETURNS_DEEP_STUBS);
         IntentConfigService config = mock(IntentConfigService.class);
         AiProperties properties = mock(AiProperties.class);
         PosAssistantTools tools = mock(PosAssistantTools.class);
+        AiGateway gateway = mock(AiGateway.class);
+        doThrow(new RuntimeException("provider unavailable")).when(gateway)
+                .completeWithTools(any(), any(), any(), anyString(), anyString(), any(Object[].class));
         OverAllState state = mock(OverAllState.class);
-        when(state.value("question", String.class)).thenReturn(Optional.of("asdfgh"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("Why was trade down last week?"));
         when(state.value("intent", String.class)).thenReturn(Optional.of("unknown"));
+        when(state.value("intent_summary", String.class)).thenReturn(Optional.empty());
         when(state.value("fast_path_id", String.class)).thenReturn(Optional.of("fast_intent_router"));
         when(state.value("route_source", String.class)).thenReturn(Optional.of("llm"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("auto"));
+        when(state.value("vendor_id", Number.class)).thenReturn(Optional.of(55L));
+        when(state.value("user_id", Number.class)).thenReturn(Optional.of(1L));
+        when(state.value("outlet_id", Number.class)).thenReturn(Optional.of(87L));
 
-        GenerateResponseNode node = new GenerateResponseNode(chatClient, config, properties, tools);
+        GenerateResponseNode node = new GenerateResponseNode(
+                chatClient, config, properties, tools, "test-model", gateway);
 
-        assertEquals("I can help with products, stock, sales, customers, or opening recommendation and purchasing pages. Tell me what you want to finish.",
-                node.apply(state).get("answer"));
-        verifyNoInteractions(chatClient, config, properties, tools);
+        String answer = String.valueOf(node.apply(state).get("answer"));
+
+        assertEquals(GenerateResponseNode.providerUnavailableFallback("Why was trade down last week?"), answer);
+        assertFalse(answer.contains("Open the relevant products"));
+        assertFalse(answer.contains("reports, or purchasing page"));
+        verify(gateway).completeWithTools(any(), any(), any(), anyString(), anyString(), any(Object[].class));
+    }
+
+    @Test
+    void providerUnavailableFallbackIsLocalizedAndHonest() {
+        String zh = GenerateResponseNode.providerUnavailableFallback("销售数据存了多久的？2年么？");
+        assertTrue(zh.contains("暂时不可用"));
+        assertTrue(zh.contains("没有得到回答"));
+        assertFalse(zh.contains("打开对应的商品"));
+        String en = GenerateResponseNode.providerUnavailableFallback("How long do you keep sales data?");
+        assertTrue(en.contains("temporarily unavailable"));
+        assertFalse(en.contains("Open the relevant products"));
     }
 
     @Test

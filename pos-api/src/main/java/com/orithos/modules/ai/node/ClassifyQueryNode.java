@@ -835,7 +835,12 @@ public class ClassifyQueryNode implements NodeAction {
                     && hasSalesScopeSlot(agentOutcome.slots())) {
                 log.info("Scoped daily-sales planner result refused before it can substitute a different ranking");
                 return scopedDailySalesRefusal(question, agentOutcome.slots());
-            } else if (agentResult != null) {
+            } else if (agentResult != null
+                    && !(agentOutcome.status() == QueryAgentOutcome.Status.UNAVAILABLE
+                    && isGeneralAssistantIntent(result.intent()))) {
+                // A general qa/unknown question must still reach the legacy
+                // response path (and its model) when the planner is unavailable.
+                // Report/analytics intents keep the fail-closed planner message.
                 return agentResult;
             }
         }
@@ -946,23 +951,34 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     /**
-     * Model-selected analytics and fallback labels are reconsidered by the
-     * registry-backed planner. A result from the planner that is NOT_APPLICABLE
-     * returns null so the existing path remains exactly as before.
+     * Every model-selected label (including qa and unknown) is reconsidered by
+     * the registry-backed planner. A result from the planner that is
+     * NOT_APPLICABLE returns null so the existing path remains exactly as before.
      */
     private static boolean shouldConsultQueryAgent(String intent) {
         if (intent == null || intent.isBlank()) return false;
         return ReportTemplateRegistry.TEMPLATE_INTENTS.contains(intent)
-                // Do not spend an extra planner call on plain help/off-topic
-                // questions the legacy classifier already marked qa/unknown.
-                // The planner reviews the report/fallback candidates that could
-                // otherwise become a wrong metric or a literal search.
+                // qa/unknown are reviewed too: the planner can select a
+                // registered system-knowledge topic, and otherwise reports
+                // NOT_APPLICABLE so the question reaches the response model
+                // instead of being rejected as "AI unavailable".
                 || Set.of("report_adhoc", "product_count",
-                        "search_customer", "search_product").contains(intent);
+                        "search_customer", "search_product", "qa", "unknown").contains(intent);
+    }
+
+    private static boolean isGeneralAssistantIntent(String intent) {
+        return "qa".equals(intent) || "unknown".equals(intent);
     }
 
     private static Map<String, Object> queryAgentResult(QueryAgentOutcome outcome, String question) {
         if (outcome == null || outcome.status() == QueryAgentOutcome.Status.NOT_APPLICABLE) return null;
+        if (outcome.status() == QueryAgentOutcome.Status.ANSWER) {
+            Map<String, Object> answered = shortcutResult("qa", outcome.message(), Map.of(), "", "", "", "");
+            answered.put("fast_path_id", "query_agent_answer");
+            answered.put("route_source", "query_agent");
+            answered.put("llm_fallback", true);
+            return answered;
+        }
         if (outcome.status() == QueryAgentOutcome.Status.PLAN) {
             Map<String, Object> planned = shortcutResult(
                     outcome.intent(), "",
@@ -1683,7 +1699,7 @@ public class ClassifyQueryNode implements NodeAction {
             QueryAgentOutcome outcome = queryAgentService.evaluate(
                     question, lastIntent, agentSlots, tenant, requestStartedNanos, "");
             Map<String, Object> result = queryAgentResult(outcome, question);
-            if (result != null) {
+            if (result != null && outcome.status() != QueryAgentOutcome.Status.UNAVAILABLE) {
                 log.info("Classifier degraded; query agent handled question outcome={}", outcome.status());
                 return result;
             }

@@ -120,6 +120,12 @@ public class DirectAnswerService {
             return Optional.of(new Answer("qa", capabilityDirectory.answer(question, tenant),
                     "capability_directory", null, "capability_registry", null, null, null, "available"));
         }
+        Optional<SystemKnowledge.Answer> knowledge = SystemKnowledge.answer(question);
+        if (knowledge.isPresent()) {
+            SystemKnowledge.Answer k = knowledge.get();
+            return Optional.of(new Answer("qa", k.answer(), "system_knowledge_" + k.topicId(),
+                    null, "system_knowledge", null, null, null, "available"));
+        }
         if (FORECAST_READINESS.matcher(question).matches()) {
             return Optional.of(forecastReadiness(tenant, chinese));
         }

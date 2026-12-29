@@ -37,9 +37,9 @@ public class ShopfrontAiSyncService {
     private static final Logger log = LoggerFactory.getLogger(ShopfrontAiSyncService.class);
     private static final int PRODUCT_PAGE = 500;
     private static final int SALES_PAGE = 100;
-    private static final int INITIAL_SALES_DAYS = 90;
-    private static final int HISTORY_CHUNK_DAYS = 90;
-    static final LocalDate HISTORY_TARGET_START = LocalDate.of(2010, 1, 1);
+    public static final int INITIAL_SALES_DAYS = 90;
+    public static final int HISTORY_CHUNK_DAYS = 90;
+    public static final LocalDate HISTORY_TARGET_START = LocalDate.of(2010, 1, 1);
 
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper;

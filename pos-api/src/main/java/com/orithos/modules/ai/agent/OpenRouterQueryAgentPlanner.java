@@ -1,5 +1,6 @@
 package com.orithos.modules.ai.agent;
 
+import com.orithos.modules.ai.answer.SystemKnowledge;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -42,13 +43,16 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
     private static final int PLANNER_MAX_TOKENS = 400;
     private static final String SYSTEM_PROMPT =
             "You are a POS service. Return only JSON matching the schema. "
-                    + "Only propose a read-only report capability plan; never answer with numbers, "
-                    + "SQL, tenant ids, API paths or credentials.";
+                    + "Only propose a read-only report capability plan or select a registered knowledge topic; "
+                    + "never answer with numbers, SQL, tenant ids, API paths or credentials.";
     private static final String PROMPT_HEADER = """
-            你是 Orithos POS 的只读查询规划器。你只负责选择已注册的报表能力和填写参数，不负责直接回答数字。
+            你是 Orithos POS 的只读查询规划器。你只负责选择已注册的报表能力或系统知识主题并填写参数，不负责直接回答数字。
             只输出一个 JSON 对象，不要 Markdown、代码块、解释或额外文字。
 
             可用能力（capability id、用途、允许字段、不能用于什么）：
+            %s
+
+            可用系统知识主题（最新问题涉及以下主题时 decision=answer，capability 填主题 id；答案文本由系统生成）：
             %s
 
             常见边界提示：
@@ -67,7 +71,7 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
             - “按销售额排前五的商品”如果没有说任何时间段 → clarify，missing=time。
 
             输出格式（字段必须全部出现，不需要的填 null）：
-            {"decision":"query|clarify|unsupported|not_applicable","capability":null,"from":null,"to":null,
+            {"decision":"query|answer|clarify|unsupported|not_applicable","capability":null,"from":null,"to":null,
              "category":null,"query":null,"days":null,"limit":null,"missing":null}
 
             规则：
@@ -81,7 +85,8 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                report_top_product_profit / report_top_product_margin 已有默认最近 7 个完整营业日除外）
                如果用户完全没有说明任何时间段，必须 clarify，missing=time，不要默认今天或昨天；
                用户说了今天/昨天/上周/本月等相对时间仍是 query，from/to 留 null 让系统解析。
-            4. 不是只读数据分析问题（问候、操作教程、导航、写操作、页面操作等）时 decision=not_applicable。
+            4. 不是只读数据分析、也不是已登记系统知识主题的问题（问候、操作教程、导航、写操作、页面操作等）时
+               decision=not_applicable。
             5. from/to 仅在用户明确说出日期时填 ISO 日期 YYYY-MM-DD；今天、昨天、上周、本月等相对时间
                不要自行换算，留 null，系统会按门店时区解析。
             6. category 只填用户明确说出的品类；query 只填单品名称或 SKU；days 只填滞销回溯天数；
@@ -104,8 +109,10 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                  例如 “How many bottles of wine did we sell yesterday?” → report_qty，category=wine，query=null。
                - 单数第一名的说法（“最搶手”“最畅销”“卖得最好”“最火”“最走量”“which product sold best”“best seller”）→
                  limit="1"；用户明确说“前五/前 10/top 5/five”才填该数字；未说数量且不是单数最好时 limit=null。
-               - “库存值”“库存价值”“库存资金占用”“inventory value” → report_stock_value；
-                 其中“前 N 个库存值”不代表支持自定义 N（该报表固定最多 8 个）。
+                - “库存值”“库存价值”“库存资金占用”“inventory value” → report_stock_value；
+                  其中“前 N 个库存值”不代表支持自定义 N（该报表固定最多 8 个）。
+            10. 系统知识题（例如数据保留多久、保存多久、历史覆盖到哪一年）若匹配上方知识主题，
+                decision=answer，capability 填该主题 id；不要自己写答案、数字或凭记忆推断策略。
 
             """;
     private static final String LAST_STATE_NOTE =
@@ -344,7 +351,8 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
     }
 
     String prompt(String question, String lastIntent, Map<String, String> lastSlots) {
-        StringBuilder input = new StringBuilder(PROMPT_HEADER.formatted(registry.promptManifest()));
+        StringBuilder input = new StringBuilder(PROMPT_HEADER.formatted(
+                registry.promptManifest(), SystemKnowledge.promptManifest()));
         String safeState = safeLastState(lastIntent, lastSlots);
         if (!safeState.isBlank()) {
             input.append(LAST_STATE_NOTE.formatted(safeState));

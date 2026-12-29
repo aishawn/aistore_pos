@@ -303,4 +303,24 @@ class DirectAnswerServiceTest {
         assertEquals("tax_rate_denied", denied.fastPathId());
         assertEquals("denied", denied.dataStatus());
     }
+
+    @Test
+    void salesRetentionQuestionIsAnsweredFromSyncAndRetentionPolicyNotAProvider() {
+        DirectAnswerService.Answer zh = service.tryAnswer("销售数据存了多久的？2年么？", TENANT).orElseThrow();
+        assertEquals("qa", zh.intent());
+        assertEquals("system_knowledge_data_policy_sales_history", zh.fastPathId());
+        assertEquals("system_knowledge", zh.dataSource());
+        assertEquals("available", zh.dataStatus());
+        assertTrue(zh.answer().contains("没有 2 年的保存上限"));
+        assertTrue(zh.answer().contains("2010-01-01"));
+        assertTrue(zh.answer().contains("400 天"));
+        assertFalse(zh.answer().contains("暂时不可用"));
+
+        DirectAnswerService.Answer en = service.tryAnswer("How long do you keep sales data?", TENANT).orElseThrow();
+        assertTrue(en.answer().startsWith("No."));
+        assertTrue(en.answer().contains("2010-01-01"));
+
+        assertTrue(service.tryAnswer("今天销售额多少？", TENANT).isEmpty());
+        assertTrue(service.tryAnswer("How long does delivery take?", TENANT).isEmpty());
+    }
 }

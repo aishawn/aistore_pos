@@ -57,11 +57,13 @@ class OpenRouterQueryAgentPlannerTest {
         assertTrue(prompt.contains("\"capability\":\"report_top_product\""));
         assertTrue(prompt.contains("啤酒"));
         assertTrue(prompt.contains("\"limit\":\"5\""));
+        assertTrue(prompt.contains("data_policy_sales_history"));
+        assertTrue(prompt.contains("query|answer|clarify|unsupported|not_applicable"));
         assertFalse(prompt.contains("/admin"));
         // Registered capabilities now include profit, forecast/competitor
         // direct answers and the first P2 operating reports. Keep the
         // manifest bounded; a planner call must never grow with history.
-        assertTrue(prompt.length() < 6500, "prompt length=" + prompt.length());
+        assertTrue(prompt.length() < 7200, "prompt length=" + prompt.length());
     }
 
     @Test

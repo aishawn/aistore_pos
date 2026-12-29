@@ -83,12 +83,10 @@ public class GenerateResponseNode implements NodeAction {
         if ("unknown".equals(intent) && "deterministic".equals(routeSource)) {
             return Map.of("answer", deterministicFallback(question, intent));
         }
-        // The fast semantic router already decided that no supported action or
-        // report applies. Do not spend another long model round-trip on the same
-        // non-answer; return the bounded clarification immediately.
-        if ("unknown".equals(intent) && "fast_intent_router".equals(fastPathId)) {
-            return Map.of("answer", deterministicFallback(question, intent));
-        }
+        // An unknown intent from the semantic router (including after the query
+        // agent found no capability) is not a refusal: the response model still
+        // gets the read-only tools so it can answer general questions or ask for
+        // the missing detail instead of falling back to a generic error.
         if ("qa".equals(intent) && "deterministic".equals(routeSource) && !summary.isBlank()) {
             return Map.of("answer", summary);
         }
@@ -163,13 +161,20 @@ public class GenerateResponseNode implements NodeAction {
                 answer = prompt.call().content();
             }
         } catch (RuntimeException failure) {
-            // A provider outage must leave the assistant usable. Keep the fallback
-            // deterministic and avoid logging the staff member's question.
+            // A provider outage must leave the assistant usable. Say that the
+            // answer could not be produced; never present an unrelated screen
+            // shortcut as if it were the answer. Avoid logging the question.
             log.warn("AI response provider unavailable; using deterministic fallback");
-            answer = deterministicFallback(question, intent);
+            answer = providerUnavailableFallback(question);
         }
 
         return Map.of("answer", answer == null ? "" : answer);
+    }
+
+    static String providerUnavailableFallback(String question) {
+        return isChinese(question)
+                ? "AI 回复服务暂时不可用，请稍后重试。这次没有得到回答，我没有用猜测的数据或其他指标来替代。"
+                : "The AI response service is temporarily unavailable. Please try again shortly; I have not substituted guessed data or another metric for the answer.";
     }
 
     static String responsePreferencePolicy(String languagePreference, String lengthPreference) {
@@ -254,8 +259,8 @@ public class GenerateResponseNode implements NodeAction {
                     : "I can help with products, stock, sales, customers, or opening recommendation and purchasing pages. Tell me what you want to finish.";
         }
         return chinese
-                ? "AI 暂时不可用。请打开对应的商品、库存、报表或采购页面继续操作。"
-                : "AI is temporarily unavailable. Open the relevant products, stock, reports, or purchasing page to continue.";
+                ? "这个问题目前无法根据已核对的店铺数据回答。请说明要查的指标、时间范围或商品名称；我不会用猜测的数字代替。"
+                : "I can't answer that from the verified store data available right now. Tell me the metric, time period, or product you mean; I won't substitute a guessed number.";
     }
 
     private static boolean isGenericStockClarification(String question) {

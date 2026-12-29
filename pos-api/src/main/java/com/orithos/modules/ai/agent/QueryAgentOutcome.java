@@ -10,7 +10,7 @@ public record QueryAgentOutcome(
         String message,
         String reasonCode
 ) {
-    public enum Status { PLAN, CLARIFY, UNSUPPORTED, UNAVAILABLE, NOT_APPLICABLE }
+    public enum Status { PLAN, CLARIFY, UNSUPPORTED, ANSWER, UNAVAILABLE, NOT_APPLICABLE }
 
     public QueryAgentOutcome {
         slots = slots == null ? Map.of() : Map.copyOf(slots);
@@ -35,6 +35,11 @@ public record QueryAgentOutcome(
      */
     public static QueryAgentOutcome clarify(String message, String missing, String tentativeIntent) {
         return clarify(message, missing, tentativeIntent, Map.of());
+    }
+
+    /** A source-backed system-knowledge answer produced by the server, not by the planner model. */
+    public static QueryAgentOutcome answer(String message, String topicId) {
+        return new QueryAgentOutcome(Status.ANSWER, "", Map.of(), message, topicId == null ? "" : topicId);
     }
 
     /**

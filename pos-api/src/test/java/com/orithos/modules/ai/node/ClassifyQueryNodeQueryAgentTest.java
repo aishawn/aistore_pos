@@ -270,7 +270,7 @@ class ClassifyQueryNodeQueryAgentTest {
     }
 
     @Test
-    void offTopicUnknownDoesNotPayForAnExtraPlannerCall() {
+    void unknownIsReviewedByPlannerAndLegacyResultSurvivesNotApplicable() {
         Harness h = new Harness();
         String question = "tell me a joke";
         when(h.fast.classify(any(), eq(question), eq(""), eq("")))
@@ -279,11 +279,59 @@ class ClassifyQueryNodeQueryAgentTest {
         when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
                 "unknown", "Unknown", Map.of(), "", "", "", ""));
         when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
+                .thenReturn(QueryAgentOutcome.notApplicable());
 
         Map<String, Object> result = h.node.apply(state(question));
 
         assertEquals("unknown", result.get("intent"));
-        verify(h.agent, never()).evaluate(anyString(), anyString(), any(), any(), anyLong(), anyString());
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        assertEquals("llm", result.get("route_source"));
+        verify(h.agent).evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString());
+    }
+
+    @Test
+    void qaQuestionAnswerableFromSystemKnowledgeIsReturnedWithoutTheLegacyFallback() {
+        Harness h = new Harness();
+        String question = "销售数据存了多久的？2年么？";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("qa")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "qa", "Q&A", Map.of(), "", "", "", ""));
+        when(h.agent.isActive(any())).thenReturn(true);
+        String message = "不是的，销售记录没有 2 年的保存上限。";
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
+                .thenReturn(QueryAgentOutcome.answer(message, "data_policy_sales_history"));
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals(message, result.get("intent_summary"));
+        assertEquals("query_agent_answer", result.get("fast_path_id"));
+        assertEquals("query_agent", result.get("route_source"));
+        assertEquals("", result.get("ui_route"));
+    }
+
+    @Test
+    void generalQuestionKeepsTheLegacyPathWhenThePlannerIsUnavailable() {
+        Harness h = new Harness();
+        String question = "tell me a joke";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("unknown")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "unknown", "Unknown", Map.of(), "", "", "", ""));
+        when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
+                .thenReturn(QueryAgentOutcome.unavailable("查询规划服务暂时不可用。", "TIMEOUT"));
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("unknown", result.get("intent"));
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        assertEquals("llm", result.get("route_source"));
+        assertEquals("Unknown", result.get("intent_summary"));
     }
 
     private static class Harness {

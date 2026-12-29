@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.agent;
 
 import com.orithos.modules.ai.AssistantResponseLanguage;
+import com.orithos.modules.ai.answer.SystemKnowledge;
 import com.orithos.modules.ai.gateway.AiTenantContext;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
 import com.orithos.modules.ai.report.ReportQuestionSlots;
@@ -139,6 +140,10 @@ public class QueryAgentService {
     private QueryAgentOutcome decideWithin(String question, String lastIntent,
                                            Map<String, String> lastSlots, AiTenantContext tenant,
                                            long remainingMs, String candidateIntent) {
+        Optional<SystemKnowledge.Answer> knowledge = SystemKnowledge.answer(question);
+        if (knowledge.isPresent()) {
+            return QueryAgentOutcome.answer(knowledge.get().answer(), knowledge.get().topicId());
+        }
         if (!planner.isConfigured()) {
             return unavailable(question, "PLANNER_NOT_CONFIGURED");
         }
@@ -168,6 +173,14 @@ public class QueryAgentService {
 
         QueryAgentDecision decision = proposal.get();
         String action = lower(decision.decision());
+        if ("answer".equals(action)) {
+            // The planner may only select a registered knowledge topic by id.
+            // The user-visible text is always produced here, never by the model.
+            Optional<SystemKnowledge.Answer> answer = SystemKnowledge.answerFor(
+                    decision.capability(), AssistantResponseLanguage.isChinese(question));
+            return answer.map(a -> QueryAgentOutcome.answer(a.answer(), a.topicId()))
+                    .orElseGet(QueryAgentOutcome::notApplicable);
+        }
         if ("query".equals(action)) {
             QueryAgentPlanValidator.Validation validation = validator.validate(decision);
             if (validation.ok()) {

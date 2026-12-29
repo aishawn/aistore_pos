@@ -1,6 +1,14 @@
 # 门店助手、语音与历史：设计与实现
 
-更新日期：2026-12-27；代码基线见[基线](../../../baseline.md)。负责人待指定。
+更新日期：2026-12-29；代码基线见[基线](../../../baseline.md)。负责人待指定。
+
+## 系统知识与未知问题兜底（2026-12-29）
+
+原来 `qa`/`unknown` 不进入只读 QueryAgent，`unknown` 在快速分类器下直接返回通用降级文案，任何 provider 异常也都复用“请打开对应的商品、库存、报表或采购页面继续操作”，把“模型不可用”误报成“问题超出范围”。现在拆开三条路径：
+
+- **系统知识直答**：`SystemKnowledge` 登记可回答的主题与源码依据。当前只有 `data_policy_sales_history`（销售数据保留与历史覆盖）。确定性 `DirectAnswerService` 与 `QueryAgentService` 都先查 `SystemKnowledge.answer(question)`，因此保留问题不依赖 provider 或 `AI_QUERY_AGENT_ENABLED`；QueryAgent 的 planner 也能按主题 id 选择 `decision=answer`，但答案文本由系统生成，模型不能写答案或数字。答案引用 `ShopfrontAiSyncService` 的 `INITIAL_SALES_DAYS=90`、`HISTORY_CHUNK_DAYS=90`、`HISTORY_TARGET_START=2010-01-01`（历史回填目标，不代表每个门店当前已覆盖到该日期）以及 `InventoryDailySnapshotService.RETENTION_DAYS=400`（仅每日库存快照），并说明 `sales90d` 是首次同步/就绪覆盖，不是销售数据 90 天过期删除策略。
+- **qa/unknown 先经 QueryAgent**：`shouldConsultQueryAgent` 纳入 `qa` 与 `unknown`；planner 返回 `ANSWER` 时直接给出知识答案（`fast_path_id=query_agent_answer`）。planner 对这类问题须优先返回 `not_applicable`，且 `UNAVAILABLE` 不再作为 `qa`/`unknown` 的可见答案：快速路由的 `qa`/`unknown` 回落到既有分类结果与响应模型（带工具）路径，报表/分析类 intent 仍保留 fail-closed 的 planner 提示。
+- **诚实的降级文案**：`unknown` 经快速路由后不再直接进入确定性兜底，而是进入响应模型；模型调用异常时由 `providerUnavailableFallback` 明确说明回复服务暂时不可用且未用猜测数据替代。非未知 intent 的确定性兜底也改为说明无法根据已核对数据回答并请求指标/时间/商品，不再冒充范围不足或导航提示。写操作、客户查询等确定性守卫未放宽。
 
 ## AI-only 导航与只读报表（2026-12-27）
 

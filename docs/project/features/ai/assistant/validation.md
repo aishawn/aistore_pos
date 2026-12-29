@@ -1,5 +1,9 @@
 # 门店助手、语音与历史：验证与效果
 
+## 2026-12-29 系统知识直答与未知问题兜底
+
+在 `pos-api` 执行 `mvn test "-Dtest=com.orithos.modules.ai.**.*Test"`（本地 Java 21 / Maven 3.9.6）：1285 个测试运行，0 失败，0 错误，1 跳过，BUILD SUCCESS。定向覆盖：`GenerateResponseNodeTest`（unknown 快速路由仍调用带工具模型；provider 异常返回诚实的 `providerUnavailableFallback`；本地化文案）、`ClassifyQueryNodeQueryAgentTest`（unknown/qa 进入 planner；`ANSWER` 直答且 `ui_route` 为空；planner 不可用不覆盖既有路径；`not_applicable` 保留旧结果）、`QueryAgentServiceTest`（保留问题确定性回答且不调用 planner；planner 只能选主题 id，未知主题回落 `NOT_APPLICABLE`）、`DirectAnswerServiceTest`（中文/英文保留问题直答，非保留问题不被拦截）、`OpenRouterQueryAgentPlannerTest`（prompt 含知识主题清单与 `answer` 决策，长度上界放宽到 7200）。仅证明本地单元行为与 prompt 构造；未调用真实模型、未做 Demo/SKR 线上问答验收，答案中的历史覆盖范围为源码常量与同步目标，不代表任一门店已实际覆盖至 2010-01-01，需按当前店铺同步状态核对。
+
 ## 2026-12-27 AI-only 只读报表与原地 gate
 
 实现来源 `1fb9a517177faefa35b62f478819f666fa58fa63`；Demo 公共只读 `/api/public/version` 返回前后端相同 SHA（frontend builtAt `2026-12-27T12:23:53.475Z`，backend builtAt `2026-12-27T12:23:52Z`）。在 `pos-ui` 执行 `npm run typecheck` 退出 0；`node src/lib/workspace-route-policy.test.ts` 3/3 PASS；定向执行两条新增 Playwright 用例 2/2 PASS（本地拦截 API fixture：`/reports/ai/7001?from=assistant` 保留 URL 并渲染只读表格，`/products?q=pale` 保留 URL、显示说明并沿 store-mode → activate-pos 保留 `next`）。运行完整 `e2e/ai-only-today.spec.ts` 时为 3 通过 1 失败：其他未提交的自动发送实验清空输入，使旧 “AI-only Today leads...” 用例的 prefill 断言失败，该失败不计为通过，也不属于已提交改动。未执行已认证线上 UI 验收、真实 store-mode 切换或业务写入；fixture 只证明 UI 路由与展示。详见[本次验证记录](../../../../test-sessions/2026-12-27-ai-only-report-navigation.md)。
