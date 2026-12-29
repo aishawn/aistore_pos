@@ -15,6 +15,8 @@ import static org.mockito.Mockito.when;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConnectorReadinessServiceTest {
@@ -74,7 +76,7 @@ class ConnectorReadinessServiceTest {
     @Test
     void shopfrontStagesKeepNinetyDaysPendingUntilInitialSalesActuallyFinish() throws Exception {
         Instant snapshotAt = Instant.parse("2026-12-28T09:00:00Z");
-        Map<String, Object> sync = shopfrontStatus(false, null, null, null, null, snapshotAt);
+        Map<String, Object> sync = shopfrontStatus(false, null, null, null, null, snapshotAt, null, null);
 
         assertStageStates(sync, "snapshot", "ready", "sales90d", "queued", "fullHistory", "waiting");
         assertEquals("PENDING", capabilities(sync).get("sales90d"));
@@ -88,7 +90,8 @@ class ConnectorReadinessServiceTest {
         Instant snapshotAt = Instant.parse("2026-12-28T09:00:00Z");
         Instant salesDoneAt = Instant.parse("2026-12-28T09:03:00Z");
         Instant historyStartedAt = Instant.parse("2026-12-28T09:03:01Z");
-        Map<String, Object> sync = shopfrontStatus(true, salesDoneAt, historyStartedAt, null, null, snapshotAt);
+        Map<String, Object> sync = shopfrontStatus(true, salesDoneAt, historyStartedAt, null, null, snapshotAt,
+                null, null);
 
         assertStageStates(sync, "snapshot", "ready", "sales90d", "ready", "fullHistory", "running");
         assertEquals("READY", capabilities(sync).get("sales90d"));
@@ -100,16 +103,52 @@ class ConnectorReadinessServiceTest {
         Instant snapshotAt = Instant.parse("2026-12-28T09:00:00Z");
         Instant salesDoneAt = Instant.parse("2026-12-28T09:03:00Z");
         Instant historyStartedAt = Instant.parse("2026-12-28T09:03:01Z");
-        Map<String, Object> sync = shopfrontStatus(true, salesDoneAt, historyStartedAt, null, "HISTORY_SALES", snapshotAt);
+        Map<String, Object> sync = shopfrontStatus(true, salesDoneAt, historyStartedAt, null, "HISTORY_SALES", snapshotAt,
+                null, null);
 
         assertStageStates(sync, "snapshot", "ready", "sales90d", "ready", "fullHistory", "retrying");
         assertEquals("RUNNING", capabilities(sync).get("fullHistory"));
         assertEquals("retrying", sync.get("stage"));
     }
 
+    @Test
+    void runningSnapshotPublishesMeasuredEtaFromItsManagedRunStart() throws Exception {
+        Instant startedAt = Instant.now().minusSeconds(120);
+        Map<String, Object> sync = shopfrontStatus(false, null, null, null, null, null,
+                88L, startedAt);
+
+        assertStageStates(sync, "snapshot", "running", "sales90d", "waiting", "fullHistory", "waiting");
+        assertEquals("snapshot", sync.get("stage"));
+        Map<String, Object> snapshot = stage(sync, "snapshot");
+        assertEquals(startedAt, snapshot.get("startedAt"));
+        Map<String, Object> eta = (Map<String, Object>) snapshot.get("eta");
+        assertNotNull(eta, "a running snapshot with a real start gets an estimate");
+        int min = (Integer) eta.get("minutesMin");
+        int max = (Integer) eta.get("minutesMax");
+        assertTrue(min >= 4 && min <= 5, "min=" + min);
+        assertTrue(max >= 8 && max <= 9, "max=" + max);
+        assertEquals(startedAt.plusSeconds(390), eta.get("earliestReadyAt"));
+        assertEquals(startedAt.plusSeconds(660), eta.get("latestReadyAt"));
+        assertNull(stage(sync, "sales90d").get("eta"), "the waiting sales stage must not borrow the snapshot ETA");
+        assertNull(stage(sync, "fullHistory").get("eta"));
+    }
+
+    @Test
+    void runningSnapshotStopsPublishingMinutesAfterItsMeasuredWindow() throws Exception {
+        Instant startedAt = Instant.now().minusSeconds(700);
+        Map<String, Object> sync = shopfrontStatus(false, null, null, null, null, null,
+                88L, startedAt);
+
+        Map<String, Object> snapshot = stage(sync, "snapshot");
+        assertEquals("running", snapshot.get("state"));
+        assertEquals(startedAt, snapshot.get("startedAt"), "the elapsed time remains explainable");
+        assertNull(snapshot.get("eta"), "do not keep promising another minute after the measured window");
+    }
+
     private Map<String, Object> shopfrontStatus(
             boolean initialSalesDone, Instant initialSalesCompletedAt, Instant historyStartedAt,
-            Instant historyCompletedAt, String errorCode, Instant snapshotAt) throws Exception {
+            Instant historyCompletedAt, String errorCode, Instant snapshotAt,
+            Long pendingJobId, Instant backfillStartedAt) throws Exception {
         ResultSet rs = mock(ResultSet.class);
         JdbcTemplate jdbc = new JdbcTemplate() {
             @Override
@@ -124,10 +163,11 @@ class ConnectorReadinessServiceTest {
         for (String ignored : new String[]{"pending_kind", "last_error_code", "backfill_started_at"}) {
             when(rs.getString(ignored)).thenReturn(null);
         }
-        when(rs.getObject("pending_job_id")).thenReturn(null);
+        when(rs.getObject("pending_job_id")).thenReturn(pendingJobId);
         when(rs.next()).thenReturn(true);
         when(rs.getBoolean("initial_sales_done")).thenReturn(initialSalesDone);
-        when(rs.getTimestamp("last_full_snapshot_at")).thenReturn(Timestamp.from(snapshotAt));
+        when(rs.getTimestamp("last_full_snapshot_at"))
+                .thenReturn(snapshotAt == null ? null : Timestamp.from(snapshotAt));
         when(rs.getTimestamp("initial_sales_completed_at"))
                 .thenReturn(initialSalesCompletedAt == null ? null : Timestamp.from(initialSalesCompletedAt));
         when(rs.getTimestamp("history_started_at"))
@@ -136,12 +176,20 @@ class ConnectorReadinessServiceTest {
                 .thenReturn(historyCompletedAt == null ? null : Timestamp.from(historyCompletedAt));
         when(rs.getString("pending_kind")).thenReturn(initialSalesDone ? "HISTORY_SALES" : "INITIAL_SALES");
         when(rs.getString("last_error_code")).thenReturn(errorCode);
+        when(rs.getTimestamp("backfill_started_at"))
+                .thenReturn(backfillStartedAt == null ? null : Timestamp.from(backfillStartedAt));
         return new ConnectorReadinessService(jdbc).shopfrontSyncStatus(1L);
     }
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> capabilities(Map<String, Object> sync) {
         return (Map<String, Object>) sync.get("capabilities");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> stage(Map<String, Object> sync, String key) {
+        List<Map<String, Object>> stages = (List<Map<String, Object>>) sync.get("stages");
+        return stages.stream().filter(stage -> key.equals(stage.get("key"))).findFirst().orElseThrow();
     }
 
     @SuppressWarnings("unchecked")

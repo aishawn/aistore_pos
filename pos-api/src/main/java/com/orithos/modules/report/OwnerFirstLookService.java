@@ -41,6 +41,14 @@ public class OwnerFirstLookService {
     static final long UPPER_BACKFILL_SECONDS = 480L;
     static final long EXPECTED_SNAPSHOT_TO_FULL_SECONDS = 330L;
     static final long UPPER_SNAPSHOT_TO_FULL_SECONDS = 540L;
+    /*
+     * Eight real first snapshots of the live catalogue completed in 391-662s
+     * (2026-12-26 to 2026-12-29; median about 8.1 minutes). This is deliberately
+     * a measured estimate rather than an SLA. Like the backfill window below,
+     * it stops publishing minutes once the upper bound has passed.
+     */
+    static final long EXPECTED_SNAPSHOT_SECONDS = 390L;
+    static final long UPPER_SNAPSHOT_SECONDS = 660L;
 
     private final JdbcTemplate jdbc;
     private final ConnectorReadinessService readiness;
@@ -164,6 +172,20 @@ public class OwnerFirstLookService {
                     instant(sync.get("nextRunAt")));
         }
         return new WaitInfo(true, stage, null, null, null, null, coverage, target);
+    }
+
+    /**
+     * Time a first store snapshot from the start of its managed run. Only a
+     * real start time gets a range; a queued or started-at-unknown snapshot
+     * gets no invented countdown. Past the measured window the stage remains
+     * active but its minute range becomes null, just like sales history.
+     */
+    public static WaitInfo estimateSnapshot(Instant now, Instant startedAt) {
+        if (startedAt == null) {
+            return new WaitInfo(true, "snapshot", null, null, null, null, 0, 90);
+        }
+        return estimateWindow(now, "snapshot", startedAt, 0, 90,
+                EXPECTED_SNAPSHOT_SECONDS, UPPER_SNAPSHOT_SECONDS);
     }
 
     private static boolean salesHistoryStageReady(Map<String, Object> sync) {

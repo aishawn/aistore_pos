@@ -294,14 +294,17 @@ public class ConnectorReadinessService {
                 String historyState = historyDone ? "ready"
                         : historyRunning ? (retrying ? "retrying" : "running")
                         : initialSalesDone ? (retrying ? "retrying" : "queued") : "waiting";
+                Instant stageNow = Instant.now();
+                Instant snapshotStartedAt = pending && !snapshotDone && backfillStarted != null
+                        ? backfillStarted.toInstant() : null;
 
                 Map<String, Object> snapshotStage = new LinkedHashMap<>();
                 snapshotStage.put("key", "snapshot");
                 snapshotStage.put("state", snapshotState);
-                snapshotStage.put("startedAt", pending && !snapshotDone && backfillStarted != null
-                        ? backfillStarted.toInstant() : null);
+                snapshotStage.put("startedAt", snapshotStartedAt);
                 snapshotStage.put("completedAt", lastFullSnapshotAt == null ? null : lastFullSnapshotAt.toInstant());
-                snapshotStage.put("eta", null);
+                snapshotStage.put("eta", "running".equals(snapshotState) && snapshotStartedAt != null
+                        ? waitEta(OwnerFirstLookService.estimateSnapshot(stageNow, snapshotStartedAt)) : null);
 
                 Map<String, Object> salesStage = new LinkedHashMap<>();
                 salesStage.put("key", "sales90d");
@@ -311,7 +314,7 @@ public class ConnectorReadinessService {
                 salesStage.put("completedAt", initialSalesDone && initialSalesCompleted != null
                         ? initialSalesCompleted.toInstant() : null);
                 salesStage.put("eta", snapshotDone && !initialSalesDone && !"retrying".equals(salesState)
-                        ? waitEta(sync) : null);
+                        ? waitEta(OwnerFirstLookService.estimateWait(stageNow, sync)) : null);
 
                 Map<String, Object> historyStage = new LinkedHashMap<>();
                 historyStage.put("key", "fullHistory");
@@ -355,8 +358,7 @@ public class ConnectorReadinessService {
         return map;
     }
 
-    private static Map<String, Object> waitEta(Map<String, Object> sync) {
-        OwnerFirstLookService.WaitInfo wait = OwnerFirstLookService.estimateWait(Instant.now(), sync);
+    private static Map<String, Object> waitEta(OwnerFirstLookService.WaitInfo wait) {
         if (!wait.active() || wait.minutesMin() == null || wait.minutesMax() == null) return null;
         Map<String, Object> eta = new LinkedHashMap<>();
         eta.put("minutesMin", wait.minutesMin());

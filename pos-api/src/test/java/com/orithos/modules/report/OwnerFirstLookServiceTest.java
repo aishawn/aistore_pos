@@ -63,6 +63,36 @@ class OwnerFirstLookServiceTest {
     }
 
     @Test
+    void snapshotWaitUsesTheMeasuredFirstSnapshotWindow() {
+        OwnerFirstLookService.WaitInfo initial = OwnerFirstLookService.estimateSnapshot(NOW, NOW);
+        assertTrue(initial.active());
+        assertEquals("snapshot", initial.stage());
+        assertEquals(7, initial.minutesMin());
+        assertEquals(11, initial.minutesMax());
+        assertEquals(NOW.plusSeconds(390), initial.earliestReadyAt());
+        assertEquals(NOW.plusSeconds(660), initial.latestReadyAt());
+
+        OwnerFirstLookService.WaitInfo underway = OwnerFirstLookService.estimateSnapshot(
+                NOW, NOW.minus(Duration.ofMinutes(2)));
+        assertEquals(5, underway.minutesMin());
+        assertEquals(9, underway.minutesMax());
+        assertEquals(NOW.plusSeconds(270), underway.earliestReadyAt());
+        assertEquals(NOW.plusSeconds(540), underway.latestReadyAt());
+
+        OwnerFirstLookService.WaitInfo noStart = OwnerFirstLookService.estimateSnapshot(NOW, null);
+        assertTrue(noStart.active());
+        assertNull(noStart.minutesMin());
+        assertNull(noStart.minutesMax());
+
+        OwnerFirstLookService.WaitInfo overdue = OwnerFirstLookService.estimateSnapshot(
+                NOW, NOW.minus(Duration.ofSeconds(661)));
+        assertTrue(overdue.active());
+        assertNull(overdue.minutesMin());
+        assertNull(overdue.minutesMax());
+        assertNull(overdue.latestReadyAt());
+    }
+
+    @Test
     void readySalesHistoryIsNotGatedByAnUnstartedTrialOrTheEarlierHistoryBackfill() {
         OwnerFirstLookService.WaitInfo legacyLimited = OwnerFirstLookService.estimateWait(NOW, Map.of(
                 "stage", "limited", "salesCoverageDays", 30, "targetCoverageDays", 90));

@@ -52,6 +52,12 @@ export type ShopfrontSyncReadiness = {
   sales?: { lastBusinessDate?: string | null } | null;
 };
 
+/**
+ * Measured from eight real first snapshots (391–662s). The backend uses the
+ * same window to publish the live estimate; this label explains the total.
+ */
+export const SNAPSHOT_TYPICAL_DURATION = "7–11 minutes";
+
 export function shopfrontStage(
   sync: ShopfrontSyncStatus | null | undefined,
   key: "snapshot" | "sales90d" | "fullHistory",
@@ -73,7 +79,33 @@ function timeOf(value: string | null | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" });
+  return date.toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+}
+
+/**
+ * A clock window makes the estimate concrete without pretending it is a
+ * promise. If the earliest edge of the window has already passed, show only
+ * the remaining upper bound.
+ */
+export function etaReadyWindowLabel(eta: ShopfrontSyncEta | null | undefined): string | null {
+  const earliest = timeOf(eta?.earliestReadyAt);
+  const latest = timeOf(eta?.latestReadyAt);
+  if (earliest && latest && earliest !== latest) return `Expected between ${earliest} and ${latest}`;
+  if (latest) return `Expected around ${latest}`;
+  return null;
+}
+
+/** Elapsed time is derived from the managed run's real start, never a resetting timer. */
+export function snapshotElapsedLabel(stage: ShopfrontSyncStage | null, now: Date = new Date()): string | null {
+  if (stage?.state !== "running" || !stage.startedAt) return null;
+  const started = new Date(stage.startedAt);
+  if (Number.isNaN(started.getTime())) return null;
+  const minutes = Math.max(0, Math.floor((now.getTime() - started.getTime()) / 60_000));
+  if (minutes < 1) return "Started just now";
+  if (minutes < 60) return `${minutes} min elapsed`;
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return remainder ? `${hours} hr ${remainder} min elapsed` : `${hours} hr elapsed`;
 }
 
 /** The measured window for the 90-day history, or an honest wait/retry note. */
@@ -81,14 +113,14 @@ export function salesHistoryEtaLabel(stage: ShopfrontSyncStage | null, nextRunAt
   if (!stage) return "Waiting for the store snapshot";
   switch (stage.state) {
     case "ready":
-      return "90-day answers and detailed reports are ready";
+      return "AI answers and detailed reports are ready";
     case "running": {
       const measured = etaWindowLabel(stage.eta, { more: true });
       return measured ?? "Still working in the background — no reliable time estimate right now";
     }
     case "queued": {
       const measured = etaWindowLabel(stage.eta, { more: true });
-      return measured ?? "Queued to start in the background — no reliable time estimate right now";
+      return measured ?? "Queued to start automatically — no time estimate until it begins";
     }
     case "retrying": {
       const at = timeOf(nextRunAt ?? stage.eta?.latestReadyAt);
@@ -109,7 +141,7 @@ export function historyCoverageLabel(stage: ShopfrontSyncStage | null): string {
     case "ready":
       return "Earlier sales history is available";
     case "running": {
-      if (!earliest) return "Adding earlier sales in the background — covered period is updating";
+      if (!earliest) return "Adding earlier sales in the background — coverage is updating";
       const date = new Date(`${earliest}T00:00:00Z`);
       if (Number.isNaN(date.getTime())) return `Adding earlier sales in the background — covered through ${earliest}`;
       const month = date.toLocaleDateString("en-AU", { month: "short", year: "numeric", timeZone: "UTC" });
@@ -164,4 +196,109 @@ export function firstLookWaitEstimateLabel(wait: {
   }
   return etaWindowLabel(wait, { more: true })
     ?? "Still working in the background — no reliable time estimate right now";
+}
+
+export type ShopfrontSyncSummary = {
+  step: number;
+  total: number;
+  tone: "complete" | "active" | "attention";
+  title: string;
+  description: string;
+};
+
+/**
+ * The one-line answer to "what is happening and do I need to do anything?".
+ * Detail rows below carry the per-stage state, coverage and estimates.
+ */
+export function shopfrontSyncSummary(sync: ShopfrontSyncStatus): ShopfrontSyncSummary {
+  const stages = [
+    shopfrontStage(sync, "snapshot"),
+    shopfrontStage(sync, "sales90d"),
+    shopfrontStage(sync, "fullHistory"),
+  ];
+  const total = stages.length;
+  const allReady = stages.every((stage) => stage?.state === "ready");
+  const firstIncomplete = stages.findIndex((stage) => stage?.state !== "ready");
+  const index = allReady ? total - 1 : firstIncomplete >= 0 ? firstIncomplete : total - 1;
+  const step = index + 1;
+  const focus = stages[index];
+  const tone = allReady ? "complete" : focus?.state === "retrying" ? "attention" : "active";
+
+  if (allReady) {
+    return {
+      step, total, tone,
+      title: "Store data is ready",
+      description: "Products, current stock and sales history are ready for AI answers and detailed reports.",
+    };
+  }
+
+  if (index === 0) {
+    if (focus?.state === "running") {
+      return etaWindowLabel(focus.eta, { more: true })
+        ? {
+            step, total, tone,
+            title: "Preparing your store snapshot",
+            description: "Loading products, current stock and recent sales. You can keep working — this page updates by itself.",
+          }
+        : {
+            step, total, tone,
+            title: "Still preparing your store snapshot",
+            description: "This is taking a little longer than usual, but it is still running in the background. We’ll update this page as soon as the snapshot is ready.",
+          };
+    }
+    if (focus?.state === "retrying") {
+      return {
+        step, total, tone,
+        title: "Store snapshot paused",
+        description: "The system will retry automatically. Your connection is saved and you can leave this page.",
+      };
+    }
+    return {
+      step, total, tone,
+      title: "Store snapshot is queued",
+      description: "It starts automatically in the background. A remaining-time estimate appears here once it starts.",
+    };
+  }
+
+  if (index === 1) {
+    if (focus?.state === "retrying") {
+      return {
+        step, total, tone,
+        title: "90-day sales history paused",
+        description: salesHistoryEtaLabel(focus, sync.nextRunAt),
+      };
+    }
+    if (focus?.state === "running") {
+      return {
+        step, total, tone,
+        title: "Preparing your 90-day sales history",
+        description: "AI answers and detailed reports unlock when this finishes. Your store snapshot is already available.",
+      };
+    }
+    return {
+      step, total, tone,
+      title: "90-day sales history is next",
+      description: "It starts automatically now that the store snapshot is ready. A time estimate appears here once it starts.",
+    };
+  }
+
+  if (focus?.state === "running") {
+    return {
+      step, total, tone,
+      title: "AI answers are ready",
+      description: `${historyCoverageLabel(focus)}. You can ask AI now — no need to wait for this background step.`,
+    };
+  }
+  if (focus?.state === "retrying") {
+    return {
+      step, total, tone,
+      title: "AI answers are ready",
+      description: `${historyCoverageLabel(focus)}. Your answers and the 90-day reports stay available.`,
+    };
+  }
+  return {
+    step, total, tone,
+    title: "AI answers are ready",
+    description: "Earlier sales will be added in the background after the 90-day history. You can ask AI now — no need to wait.",
+  };
 }
