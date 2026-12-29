@@ -11,6 +11,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.metadata.Usage;
+import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -253,9 +254,14 @@ public final class RemoteAiGateway implements AiGateway {
                                 .temperature(0.1).maxTokens(1024).build());
                 if (tools != null && tools.length > 0) promptSpec = promptSpec.tools(tools);
                 var response = promptSpec.call();
-                String value = response.content();
+                // A CallResponseSpec consumes its advisor chain on the first read. Read the
+                // ChatResponse exactly once and derive both the text and the usage from it;
+                // calling content() followed by chatResponse() throws
+                // IllegalStateException("No CallAdvisors available to execute").
+                ChatResponse chatResponse = response.chatResponse();
+                String value = textOf(chatResponse);
                 if (value == null || value.isBlank()) throw new IllegalStateException("AI provider returned empty output");
-                Integer[] usage = usageTokens(response.chatResponse());
+                Integer[] usage = usageTokens(chatResponse);
                 return completed(tenant, task, new AiCompletion<>(value, PROVIDER, model, usage[0], usage[1],
                         Duration.between(started, Instant.now()), false));
             } catch (BusinessException rejected) {
@@ -275,9 +281,10 @@ public final class RemoteAiGateway implements AiGateway {
                                 .temperature(0.1).maxTokens(1024).build());
                 if (tools != null && tools.length > 0) promptSpec = promptSpec.tools(tools);
                 var response = promptSpec.call();
-                String value = response.content();
+                ChatResponse chatResponse = response.chatResponse();
+                String value = textOf(chatResponse);
                 if (value == null || value.isBlank()) throw new IllegalStateException("AI provider returned empty output");
-                Integer[] usage = usageTokens(response.chatResponse());
+                Integer[] usage = usageTokens(chatResponse);
                 return completed(tenant, task, new AiCompletion<>(value, PROVIDER, fallback, usage[0], usage[1],
                         Duration.between(started, Instant.now()), true));
             } catch (BusinessException rejected) {
@@ -376,6 +383,11 @@ public final class RemoteAiGateway implements AiGateway {
     private static Integer[] usageTokens(org.springframework.ai.chat.model.ChatResponse response) {
         if (response == null || response.getMetadata() == null) return new Integer[]{null, null};
         return usageTokens(response.getMetadata().getUsage());
+    }
+
+    private static String textOf(ChatResponse response) {
+        if (response == null || response.getResult() == null || response.getResult().getOutput() == null) return null;
+        return response.getResult().getOutput().getText();
     }
 
     private static Integer[] usageTokens(Usage usage) {
