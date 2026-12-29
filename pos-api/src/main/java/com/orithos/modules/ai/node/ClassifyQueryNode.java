@@ -77,6 +77,22 @@ public class ClassifyQueryNode implements NodeAction {
     private static final Pattern EXPLICIT_STORE_QUALIFIER = Pattern.compile(
             "(?i)\\b(?:at\\s+)?(?:the\\s+)?(skr|demo)\\s+(?:store|shop)\\b|"
                     + "(skr|demo)\\s*(?:门店|店铺|店)");
+    private static final Pattern CUSTOMER_COVERAGE_FOLLOW_UP = Pattern.compile(
+            "(?is)^\\s*(?:为什么|为啥|为什么啊|为什么呀|为什么呢|怎么会|"
+                    + "why(?:\\s+so|\\s+is\\s+that|\\s+is\\s+this)?|how\\s+come)"
+                    + "(?:\\s*(?:这么说|这样|如此|会这样|这么说呢|呢))?[\\s?？!！。.]*$");
+    /**
+     * Report intents that always resolve against a business period. A vague
+     * "最近/近期" without a stated span must not silently default them to today
+     * — neither in the deterministic shortcuts nor in the legacy classifier.
+     */
+    private static final Set<String> PERIOD_BOUND_REPORTS = Set.of(
+            "report_sales", "report_qty", "report_aov",
+            "report_top_product", "report_top_product_revenue",
+            "report_top_product_profit", "report_top_product_margin",
+            "report_top_category", "report_top_category_revenue",
+            "report_sales_adjustments", "report_payment_mix", "report_register_closures",
+            "report_purchase_summary", "report_sales_by_day", "report_dead_stock");
 
     private final ChatClient chatClient;
     private final IntentConfigService configService;
@@ -443,6 +459,20 @@ public class ClassifyQueryNode implements NodeAction {
             }
             return answered;
         }
+        // A bare "为什么？" after a customer-directory answer or the
+        // customer-insight refusal is asking why the customer view is limited.
+        // Answer it from the store's own linkage coverage instead of letting the
+        // free-form model guess or ask "which why do you mean".
+        if (CUSTOMER_COVERAGE_FOLLOW_UP.matcher(question == null ? "" : question.trim()).matches()
+                && ("customer_directory".equals(lastIntent) || "customer_insight_unavailable".equals(lastIntent))) {
+            Map<String, Object> answered = shortcutResult("qa",
+                    customerCoverageExplanation(question), Map.of(), "", "", "", "");
+            answered.put("fast_path_id", "customer_coverage_follow_up");
+            answered.put("route_source", "deterministic");
+            answered.put("llm_fallback", false);
+            answered.put("continuity_intent", lastIntent);
+            return answered;
+        }
         String conversationHistory = optionalString(state, "conversation_history");
         CustomerQuestionScope.Kind customerScope = CustomerQuestionScope.classify(question);
         if (customerScope == CustomerQuestionScope.Kind.CONTACT_DETAILS) {
@@ -709,6 +739,12 @@ public class ClassifyQueryNode implements NodeAction {
                     Map.of(), "", "", "", "");
         }
 
+        if (fast != null
+                && PERIOD_BOUND_REPORTS.contains(fast.intent())
+                && QueryAgentPlanValidator.vagueRecentPeriod(question)) {
+            log.info("Vague-recent period clarified before fast-path report intent={}", fast.intent());
+            return vagueRecentClarification(question, fast.intent());
+        }
         if (fast != null) {
             log.info("Fast-path intent={} (skipped classify LLM)", fast.intent());
             if ("search_product".equals(fast.intent())
@@ -729,6 +765,12 @@ public class ClassifyQueryNode implements NodeAction {
         }
 
         String reportIntent = ReportAdhocRouter.maybeOverride(question, null);
+        if (reportIntent != null
+                && PERIOD_BOUND_REPORTS.contains(reportIntent)
+                && QueryAgentPlanValidator.vagueRecentPeriod(question)) {
+            log.info("Vague-recent period clarified before deterministic report fast-path intent={}", reportIntent);
+            return vagueRecentClarification(question, reportIntent);
+        }
         if ("report_sales".equals(reportIntent) || "report_aov".equals(reportIntent)
                 || "report_qty".equals(reportIntent)
                 || "report_top_category".equals(reportIntent)
@@ -917,25 +959,14 @@ public class ClassifyQueryNode implements NodeAction {
         if (ReportAdhocRouter.mentionsDailySalesWording(question) && hasSalesScopeSlot(slots)) {
             return scopedDailySalesRefusal(question, slots);
         }
-        if (Set.of("report_sales", "report_qty", "report_aov",
-                "report_top_product", "report_top_product_revenue",
-                "report_top_category", "report_top_category_revenue",
-                "report_sales_adjustments", "report_payment_mix", "report_register_closures",
-                "report_purchase_summary", "report_sales_by_day").contains(intent)
-                && !QueryAgentPlanValidator.mentionsPeriod(question, Map.of())) {
+        if (PERIOD_BOUND_REPORTS.contains(intent)
+                && (QueryAgentPlanValidator.vagueRecentPeriod(question)
+                || !QueryAgentPlanValidator.mentionsPeriod(question, Map.of()))) {
             // The planner may return NOT_APPLICABLE, leaving the legacy semantic
-            // classification as the visible route. These new period reports
-            // must still not silently default to today.
-            boolean zh = isChinese(question);
-            Map<String, Object> clarify = shortcutResult("qa",
-                    zh ? "要查哪个时间段？例如“今天”“昨天”或具体日期。"
-                            : "Which time period do you mean? For example today, yesterday or specific dates.",
-                    slots, "", "", "", "");
-            clarify.put("fast_path_id", "query_agent_clarify");
-            clarify.put("continuity_intent", intent);
-            clarify.put("route_source", "deterministic");
-            clarify.put("llm_fallback", false);
-            return clarify;
+            // classification as the visible route. These period reports must
+            // still not silently default to today — and "最近"/"recently"
+            // without a stated span is vague even though TIME_MENTION lists it.
+            return vagueRecentClarification(question, intent, slots);
         }
         String summary = result.summary();
         AssistantCard assistantCard = null;
@@ -1686,6 +1717,69 @@ public class ClassifyQueryNode implements NodeAction {
             result.put("continuity_intent", lastIntent);
         }
         return result;
+    }
+
+    /**
+     * Deterministic answer to a bare "为什么？" after a customer-directory or
+     * customer-insight answer: the limitation comes from incomplete linkage
+     * between sales and customer accounts, not from a missing report.
+     */
+    private String customerCoverageExplanation(String question) {
+        boolean chinese = isChinese(question);
+        TenantContext tenant = AssistantTenantContext.get();
+        com.orithos.modules.ai.customer.CustomerDirectoryReader.SalesLinkage stats = null;
+        if (customerDirectoryService != null && tenant != null) {
+            try {
+                stats = customerDirectoryService.coverage(tenant.vendorId(), tenant.requireOutletId());
+            } catch (RuntimeException e) {
+                log.debug("Customer linkage coverage unavailable: {}", e.toString());
+            }
+        }
+        String coverage;
+        if (stats == null) {
+            coverage = chinese
+                    ? "当前无法确认销售记录与客户账户的关联覆盖情况。"
+                    : "I cannot verify how many completed sales are linked to customer accounts right now.";
+        } else if (stats.completedSales() == 0) {
+            coverage = chinese ? "当前没有可验证的已完成销售记录。"
+                    : "There are no verifiable completed sales right now.";
+        } else {
+            double pct = stats.linkedSales() * 100d / stats.completedSales();
+            coverage = chinese
+                    ? "本店 %s 笔已完成销售中只有 %s 笔关联了客户账户（%.1f%%），其余交易无法知道购买人。"
+                            .formatted(String.format(Locale.ROOT, "%,d", stats.completedSales()),
+                                    String.format(Locale.ROOT, "%,d", stats.linkedSales()), pct)
+                    : "Only %s of this store's %s completed sales are linked to a customer account (%.1f%%); the buyer of the remaining sales is unknown."
+                            .formatted(String.format(Locale.ROOT, "%,d", stats.linkedSales()),
+                                    String.format(Locale.ROOT, "%,d", stats.completedSales()), pct);
+        }
+        return chinese
+                ? "因为客户身份关联不完整。" + coverage
+                        + " 所以客户排名或“谁买得最多”只能基于已关联客户账户的交易；未关联的销售无法归属到具体客户，已完成的交易也不能证明客户的喜好或忠诚度。"
+                : "Because customer-account linkage is incomplete. " + coverage
+                        + " Any customer ranking covers only sales linked to customer accounts; unlinked sales cannot be attributed to a person, and completed receipts alone cannot establish preference or loyalty.";
+    }
+
+    /**
+     * One clarification for a period-bound report asked with a vague
+     * "最近/近期/recently" and no stated span, whichever router produced the intent.
+     */
+    private Map<String, Object> vagueRecentClarification(String question, String continuityIntent) {
+        return vagueRecentClarification(question, continuityIntent, Map.of());
+    }
+
+    private Map<String, Object> vagueRecentClarification(String question, String continuityIntent,
+                                                         Map<String, String> slots) {
+        boolean zh = isChinese(question);
+        Map<String, Object> clarify = shortcutResult("qa",
+                zh ? "要查哪个时间段？例如“今天”“昨天”或具体日期。"
+                        : "Which time period do you mean? For example today, yesterday or specific dates.",
+                slots, "", "", "", "");
+        clarify.put("fast_path_id", "query_agent_clarify");
+        clarify.put("continuity_intent", continuityIntent);
+        clarify.put("route_source", "deterministic");
+        clarify.put("llm_fallback", false);
+        return clarify;
     }
 
     private static boolean isExplicitlyQualifiedForAnotherStore(String question, String storeContext,

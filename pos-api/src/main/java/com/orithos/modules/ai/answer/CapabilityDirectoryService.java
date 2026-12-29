@@ -25,6 +25,11 @@ public class CapabilityDirectoryService {
                     + "|.*\\bwhat\\s+can\\s+(?:you|this\\s+assistant|i)\\s+(?:answer|ask|query|do)\\b.*"
                     + "|.*\\b(?:what|which)\\s+(?:questions?|queries|data)\\s+(?:can|do)\\s+(?:you|i)\\s+(?:answer|ask|query)\\b.*"
                     + "|.*\\bwhat\\s+(?:features?|capabilit(?:y|ies)|permissions?)\\s+(?:can|do)\\s+(?:my\\s+role|i)\\s+(?:use|see|access|ask)\\b.*"
+                    // Bare capability questions ("可以做什么？", "能做什么", "有什么功能")
+                    // reached the free-form model and answered inconsistently; the
+                    // permission-aware registry list is the deterministic source.
+                    + "|^(?:请问)?(?:你|你们|助手)?(?:都)?(?:能|可以|会)(?:做|干|问|查)(?:些什么|什么|啥|哪些事|哪些)(?:事情|事|东西)?[?？!！。\\s]*$"
+                    + "|^(?:请问)?(?:你|你们|助手)?有(?:什么|哪些)(?:功能|能力|用途)[?？!！。\\s]*$"
     );
     private static final Set<String> SALES = Set.of(
             "report_sales", "report_qty", "report_aov", "report_sales_adjustments", "report_payment_mix",

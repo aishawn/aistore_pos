@@ -66,6 +66,33 @@ class ClassifyQueryNodeFastRouterTest {
     }
 
     @Test
+    void modelSelectedRankingWithVagueRecentPeriodClarifiesInsteadOfUsingToday() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "最近哪个商品卖得最好？";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), eq(""), eq(""))).thenReturn(Optional.of(raw("report_top_product")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product", "Product ranking",
+                Map.of("limit", "1", "from", "2026-12-30", "to", "2026-12-30"), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("query_agent_clarify", result.get("fast_path_id"));
+        assertEquals("report_top_product", result.get("continuity_intent"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("哪个时间段"));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
     void modelSelectedCustomerSearchCannotTurnAnUnrecognisedSentenceIntoNavigation() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

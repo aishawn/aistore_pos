@@ -1058,6 +1058,30 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void bareWhyAfterCustomerDirectoryExplainsLinkageCoverageDeterministically() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+
+        for (String lastIntent : List.of("customer_directory", "customer_insight_unavailable")) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value("question", String.class)).thenReturn(Optional.of("为什么？"));
+            when(state.value("last_intent", String.class)).thenReturn(Optional.of(lastIntent));
+            when(state.value("last_slots")).thenReturn(Optional.of(Map.of()));
+
+            Map<String, Object> result = node.apply(state);
+
+            assertEquals("customer_coverage_follow_up", result.get("fast_path_id"), lastIntent);
+            assertEquals("qa", result.get("intent"), lastIntent);
+            assertEquals(false, result.get("llm_fallback"), lastIntent);
+            assertTrue(((String) result.get("intent_summary")).contains("客户身份关联不完整"), lastIntent);
+        }
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void historicalStockFollowUpIsRefusedInsteadOfReusingLiveSnapshot() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

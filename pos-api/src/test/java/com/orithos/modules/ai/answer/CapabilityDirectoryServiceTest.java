@@ -21,10 +21,12 @@ class CapabilityDirectoryServiceTest {
     @Test
     void matchesCapabilityAndRoleHelpQuestionsWithoutMatchingOrdinaryQuestions() {
         for (String q : new String[]{"你能回答什么？", "你可以查询哪些数据？", "我的角色能看到哪些功能？",
-                "What can you answer?", "What questions can I ask?"}) {
+                "What can you answer?", "What questions can I ask?",
+                "可以做什么？", "可以做什么", "能做什么", "你会干什么？", "有什么功能？"}) {
             assertTrue(CapabilityDirectoryService.matches(q), q);
         }
-        for (String q : new String[]{"昨天营业额是多少？", "库存健康怎么样？", "你能查库存吗？"}) {
+        for (String q : new String[]{"昨天营业额是多少？", "库存健康怎么样？", "你能查库存吗？",
+                "今天可以做什么促销活动？", "可以做什么报表？"}) {
             assertFalse(CapabilityDirectoryService.matches(q), q);
         }
     }
