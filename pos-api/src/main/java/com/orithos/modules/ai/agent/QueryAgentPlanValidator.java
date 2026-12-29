@@ -146,6 +146,26 @@ public class QueryAgentPlanValidator {
                 .orElse("");
     }
 
+    private static final Pattern VAGUE_RECENCY = Pattern.compile(
+            "(?i)(?:最近|近期|过去|\\brecent(?:ly)?\\b|\\blately\\b|\\bpast\\b)");
+    private static final Pattern EXPLICIT_RECENT_PERIOD = Pattern.compile(
+            "(?i)(?:最近|近期|过去|近|前)\\s*的?\\s*(?:\\d+|[一二两三四五六七八九十百半]+)\\s*个?\\s*(?:天|日|周|星期|礼拜|月|季度|年)"
+                    + "|(?:recent(?:ly)?|lately|past|last)\\s+(?:\\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an|few|several)\\s+(?:days?|weeks?|months?|quarters?|years?)"
+                    + "|(?:recent(?:ly)?|lately|past|last)\\s+(?:week|month|quarter|year)");
+
+    /**
+     * True when the utterance asks for a recent period without stating how far
+     * back it reaches (for example "最近" or "recently" on its own). Such
+     * wording is vague for a period-bound report: the model must not silently
+     * turn it into today's date. "最近 7 天", "过去两周" and "last 7 days" name
+     * a period and are not vague.
+     */
+    public static boolean vagueRecentPeriod(String question) {
+        if (question == null || question.isBlank()) return false;
+        return VAGUE_RECENCY.matcher(question).find()
+                && !EXPLICIT_RECENT_PERIOD.matcher(question).find();
+    }
+
     /** Whether the utterance names any time scope; used only to prevent a silent today default. */
     public static boolean mentionsPeriod(String question, Map<String, String> slots) {
         if (slots != null && (!slots.getOrDefault("from", "").isBlank()

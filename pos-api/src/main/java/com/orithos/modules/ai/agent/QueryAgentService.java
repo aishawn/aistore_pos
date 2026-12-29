@@ -221,11 +221,15 @@ public class QueryAgentService {
                     effectiveSlots = Map.copyOf(singular);
                 }
                 if (validation.requiresPeriod()
-                        && !QueryAgentPlanValidator.mentionsPeriod(question, effectiveSlots)) {
+                        && (QueryAgentPlanValidator.vagueRecentPeriod(question)
+                        || !QueryAgentPlanValidator.mentionsPeriod(question, effectiveSlots))) {
                     // The model tends to choose a report and let the resolver default
                     // to today when no period was given. That produces a confident
                     // "no sales today" answer to a different question. Enforce the
                     // capability metadata here, after the model, not only in a prompt.
+                    // "最近"/"recently" without a stated range is one of those
+                    // missing periods even though the planner eagerly fills
+                    // from/to with today's date.
                     return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time",
                             validation.capability(), effectiveSlots);
                 }
@@ -245,12 +249,15 @@ public class QueryAgentService {
             String tentative = tentativeIntent(decision, lastIntent, candidateIntent);
             if ("time".equals(missing) && partial.ok()
                     && (!partial.requiresPeriod()
-                    || QueryAgentPlanValidator.mentionsPeriod(question, partial.slots()))) {
+                    || (QueryAgentPlanValidator.mentionsPeriod(question, partial.slots())
+                    && !QueryAgentPlanValidator.vagueRecentPeriod(question)))) {
                 // The model occasionally asks for a period even when the
                 // question already names one, or for a capability whose
                 // documented behavior has a default window. Do not bounce the
                 // user with a redundant time question; execute the validated
-                // candidate and let the existing period resolver bind it.
+                // candidate and let the existing period resolver bind it. A
+                // vague "最近"/"recently" must stay a clarification: "最近"
+                // alone is not a period, even though it matches TIME_MENTION.
                 return QueryAgentOutcome.plan(partial.capability(), partial.slots());
             }
             if ("time".equals(missing) && "report_dead_stock".equals(tentative)) {

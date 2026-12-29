@@ -415,4 +415,42 @@ class QueryAgentServiceTest {
         assertEquals(QueryAgentOutcome.Status.NOT_APPLICABLE, unknown.status());
         assertTrue(unknown.message().isBlank());
     }
+
+    @Test
+    void vagueRecentPeriodIsClarifiedEvenWhenThePlannerSilentlyChoosesToday() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_top_product",
+                        "2026-12-30", "2026-12-30", null, null, null, "1", null)));
+
+        QueryAgentOutcome outcome = service.evaluate("最近销量最好的商品是什么？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.CLARIFY, outcome.status());
+        assertEquals("time", outcome.reasonCode());
+        assertEquals("report_top_product", outcome.intent());
+        assertTrue(outcome.message().contains("时间段"));
+        assertEquals("1", outcome.slots().get("limit"),
+                "the singular limit survives the clarification so the follow-up stays focused");
+
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_top_product",
+                        "2026-12-23", "2026-12-29", null, null, null, "1", null)));
+        QueryAgentOutcome explicit = service.evaluate("最近 7 天销量最好的商品是什么？", "", Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.PLAN, explicit.status());
+        assertEquals("report_top_product", explicit.intent());
+        assertEquals(Map.of("from", "2026-12-23", "to", "2026-12-29", "limit", "1"), explicit.slots());
+    }
+
+    @Test
+    void modelAskingForTimeIsNotOverriddenWhenTheQuestionOnlySaysRecently() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("clarify", "report_top_product",
+                        "2026-12-30", "2026-12-30", null, null, null, "1", "time")));
+
+        QueryAgentOutcome outcome = service.evaluate("最近销量最好的商品是什么？", "", Map.of(), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.CLARIFY, outcome.status());
+        assertEquals("time", outcome.reasonCode());
+        assertTrue(outcome.message().contains("时间段"),
+                "'最近' alone is not a period and the clarification must survive");
+    }
 }
