@@ -55,6 +55,7 @@ public class OrderController {
                                              @RequestParam(required = false) Long sentById,
                                              @RequestParam(required = false) Long receivedById,
                                              @RequestParam(required = false) Long productId,
+                                             @RequestParam(required = false) String keyword,
                                              @RequestParam(defaultValue = "1") int page,
                                              @RequestParam(defaultValue = "10") int size) {
         OrderListQuery query = new OrderListQuery();
@@ -73,6 +74,7 @@ public class OrderController {
         query.setSentById(sentById);
         query.setReceivedById(receivedById);
         query.setProductId(productId);
+        query.setKeyword(keyword);
         query.setVendorId(requireVendor());
         query.setPage(page);
         query.setSize(size);

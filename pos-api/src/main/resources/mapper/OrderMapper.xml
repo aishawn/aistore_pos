@@ -35,6 +35,17 @@
         <result property="toName" column="to_name"/>
     </resultMap>
 
+    <!-- Shared FROM/JOIN block. Every join is a to-one lookup on a primary key, so both the
+         paged select and the count can include it without duplicating rows. -->
+    <sql id="listJoins">
+        FROM purchase_order po
+        LEFT JOIN supplier sup ON sup.id = po.from_id AND po.type = 'ORDER'
+        LEFT JOIN outlet from_outlet ON from_outlet.id = po.from_id AND po.type IN ('TRANSFER', 'RETURN', 'RECEIVE', 'CREDIT')
+        LEFT JOIN outlet to_outlet ON to_outlet.id = po.to_id AND po.type &lt;&gt; 'RETURN'
+        LEFT JOIN supplier to_sup ON to_sup.id = po.to_id AND po.type IN ('RETURN', 'CREDIT')
+        LEFT JOIN transferee tr ON tr.id = po.to_id AND tr.deleted_at IS NULL
+    </sql>
+
     <sql id="listSelect">
         SELECT po.*,
                (SELECT COUNT(*) FROM order_product op WHERE op.order_id = po.id) AS line_count,
@@ -58,12 +69,7 @@
                    WHEN po.type = 'CREDIT' AND to_outlet.id IS NULL THEN COALESCE(to_sup.name, tr.name)
                    ELSE COALESCE(to_outlet.name, tr.name)
                END AS to_name
-        FROM purchase_order po
-        LEFT JOIN supplier sup ON sup.id = po.from_id AND po.type = 'ORDER'
-        LEFT JOIN outlet from_outlet ON from_outlet.id = po.from_id AND po.type IN ('TRANSFER', 'RETURN', 'RECEIVE', 'CREDIT')
-        LEFT JOIN outlet to_outlet ON to_outlet.id = po.to_id AND po.type &lt;&gt; 'RETURN'
-        LEFT JOIN supplier to_sup ON to_sup.id = po.to_id AND po.type IN ('RETURN', 'CREDIT')
-        LEFT JOIN transferee tr ON tr.id = po.to_id AND tr.deleted_at IS NULL
+        <include refid="listJoins"/>
     </sql>
 
     <sql id="filters">
@@ -152,6 +158,35 @@
                     WHERE op.order_id = po.id AND op.product_id = #{q.productId}
                 )
             </if>
+            <!-- Keyword search: whitespace-separated terms, all terms must match at least one
+                 display-relevant field. strpos() gives a literal case-insensitive substring
+                 match, so % and _ typed by the user are not wildcards. Bind parameters only. -->
+            <if test="q.keywordTerms != null and q.keywordTerms.size() > 0">
+                <foreach collection="q.keywordTerms" item="term">
+                    AND (
+                        CAST(po.id AS TEXT) = #{term}
+                        OR strpos(lower(po.invoice_number), lower(#{term})) &gt; 0
+                        OR strpos(lower(po.reference), lower(#{term})) &gt; 0
+                        OR strpos(lower(po.notes), lower(#{term})) &gt; 0
+                        OR strpos(lower(po.internal_notes), lower(#{term})) &gt; 0
+                        OR strpos(lower(COALESCE(sup.name, from_outlet.name)), lower(#{term})) &gt; 0
+                        OR strpos(lower(CASE
+                                WHEN po.type = 'RETURN' THEN to_sup.name
+                                WHEN po.type = 'CREDIT' AND to_outlet.id IS NULL THEN COALESCE(to_sup.name, tr.name)
+                                ELSE COALESCE(to_outlet.name, tr.name)
+                            END), lower(#{term})) &gt; 0
+                        OR EXISTS (
+                            SELECT 1 FROM order_product kw_op
+                            LEFT JOIN product kw_p
+                                   ON kw_p.id = kw_op.product_id
+                                  AND kw_p.outlet_id = kw_op.outlet_id
+                            WHERE kw_op.order_id = po.id
+                              AND (strpos(lower(kw_p.name), lower(#{term})) &gt; 0
+                                   OR strpos(lower(kw_op.supplier_code), lower(#{term})) &gt; 0)
+                        )
+                    )
+                </foreach>
+            </if>
         </where>
     </sql>
 
@@ -177,7 +212,7 @@
 
     <select id="count" resultType="long">
         SELECT COUNT(*)
-        FROM purchase_order po
+        <include refid="listJoins"/>
         <include refid="filters"/>
     </select>
 

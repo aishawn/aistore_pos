@@ -6,9 +6,10 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, Eye, FileText, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import { formatAuDate } from "@/lib/au";
-import { useApi, useApiList } from "@/hooks/useApi";
+import { useApi, useApiList, useDebouncedValue } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { Modal } from "@/components/admin/Modal";
+import { AdminSearchInput } from "@/components/admin/AdminPageLayout";
 import { CreatePurchaseOrderModal } from "@/components/admin/CreatePurchaseOrderModal";
 import { OrderPdfPreviewModal } from "@/components/admin/OrderPdfPreviewModal";
 import { ListPagination } from "@/components/admin/Pagination";
@@ -126,6 +127,16 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
       // Filter persistence is a convenience; the list still works without storage.
     }
   }, [draftFilters, appliedFilters, page]);
+  // The search box is the only filter that applies without pressing Filter. Typing keeps
+  // updating the draft so the input never lags; the trimmed value reaches the applied
+  // filters after a short pause, so one keystroke burst issues one request.
+  const debouncedKeyword = useDebouncedValue(draftFilters.keyword.trim(), 300);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- debounced search commits into applied filters; the input keeps its own draft value
+    setAppliedFilters((current) =>
+      current.keyword === debouncedKeyword ? current : { ...current, keyword: debouncedKeyword },
+    );
+  }, [debouncedKeyword]);
   const [createOpen, setCreateOpen] = useState(false);
   const [receivingOrderId, setReceivingOrderId] = useState<string | number | null>(null);
   const [pdfOrderId, setPdfOrderId] = useState<string | number | null>(null);
@@ -146,6 +157,8 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
     ...orderFiltersToQuery(appliedFilters),
   });
   const filtered = purchaseOrderFiltersActive(appliedFilters);
+  const keywordOutstandingOnly =
+    appliedFilters.keyword.trim() !== "" && appliedFilters.status === "OUTSTANDING";
 
   function applyFilters() {
     setAppliedFilters({ ...draftFilters });
@@ -209,6 +222,34 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
         aria-label="Purchase order filters"
         className="shrink-0 rounded-xl border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)] md:p-5"
       >
+        <div className="mb-4 max-w-xl">
+          <AdminSearchInput
+            label="Search purchase orders"
+            value={draftFilters.keyword}
+            onChange={(value) => {
+              setDraftFilters((current) => ({ ...current, keyword: value }));
+              setPage(1);
+            }}
+            placeholder="Invoice, supplier, product, reference or notes"
+          />
+          <p className="mt-1 text-xs text-[var(--oh-muted)]">
+            {keywordOutstandingOnly
+              ? "Searching outstanding orders only — received and cancelled orders are hidden."
+              : "Searches all matching purchase orders, not just this page. Results follow the status and filters below."}
+            {keywordOutstandingOnly && result.items.length > 0 && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={showAllStatuses}
+                  className="font-semibold text-[var(--oh-primary)] underline-offset-2 hover:underline"
+                >
+                  Include all statuses
+                </button>
+              </>
+            )}
+          </p>
+        </div>
         <OrdersFilterPanel
           filters={draftFilters}
           onChange={setDraftFilters}
@@ -237,7 +278,9 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
             </h2>
             <p className="mt-1 text-sm text-[var(--oh-muted)]">
               {filtered
-                ? "Try All statuses or clear the search — Outstanding only shows open, sent, and partially received orders."
+                ? appliedFilters.keyword.trim()
+                  ? "No purchase orders match your search with the current filters. Try fewer or different words, All statuses, or clear the search."
+                  : "Try All statuses or clear the search — Outstanding only shows open, sent, and partially received orders."
                 : "Create a purchase order to begin receiving stock."}
             </p>
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3">

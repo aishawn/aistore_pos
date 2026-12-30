@@ -14,6 +14,8 @@ interface Named {
 export interface OrderFilters {
   status: string;
   type: string;
+  /** Free-text search across invoice, supplier, product, reference and notes. */
+  keyword: string;
   invoiceNumber: string;
   orderDate: string;
   dueDate: string;
@@ -30,6 +32,7 @@ export interface OrderFilters {
 export const DEFAULT_ORDER_FILTERS: OrderFilters = {
   status: "OUTSTANDING",
   type: "",
+  keyword: "",
   invoiceNumber: "",
   orderDate: "",
   dueDate: "",
@@ -47,6 +50,7 @@ export function orderFiltersToQuery(filters: OrderFilters): Record<string, strin
   return {
     status: filters.status || undefined,
     type: filters.type || undefined,
+    keyword: filters.keyword.trim() || undefined,
     invoiceNumber: filters.invoiceNumber || undefined,
     orderDate: filters.orderDate || undefined,
     dueDate: filters.dueDate || undefined,
@@ -158,6 +162,10 @@ export function OrderFilterChips({
   const chips: Array<{ key: keyof OrderFilters; label: string }> = [];
   if (filters.status && filters.status !== DEFAULT_ORDER_FILTERS.status) {
     chips.push({ key: "status", label: statusLabelByValue[filters.status] || filters.status });
+  }
+  if (filters.keyword.trim()) {
+    const term = filters.keyword.trim();
+    chips.push({ key: "keyword", label: `Search: ${term.length > 32 ? `${term.slice(0, 32)}…` : term}` });
   }
   if (filters.invoiceNumber.trim()) chips.push({ key: "invoiceNumber", label: `Invoice ${filters.invoiceNumber.trim()}` });
   if (filters.orderDate) chips.push({ key: "orderDate", label: `Order date ${filters.orderDate}` });
@@ -342,7 +350,7 @@ export function OrdersFilterPanel({
         <div className="flex flex-wrap items-center gap-3">
           {onStatusChange && (
             <p className="text-xs text-[var(--oh-muted)]">
-              Status updates immediately. Other filters apply with Filter.
+              Status and search update immediately. Other filters apply with Filter.
             </p>
           )}
           <button
@@ -384,6 +392,7 @@ export function purchaseOrderFiltersActive(filters: OrderFilters): boolean {
   const f = filters;
   return (
     f.status !== DEFAULT_ORDER_FILTERS.status ||
+    f.keyword.trim() !== "" ||
     f.invoiceNumber.trim() !== "" ||
     f.orderDate !== "" ||
     f.dueDate !== "" ||
