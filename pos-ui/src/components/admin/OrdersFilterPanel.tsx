@@ -204,6 +204,7 @@ export function OrdersFilterPanel({
   filtering = false,
   appliedFilters,
   onAppliedClear,
+  onStatusChange,
 }: {
   filters: OrderFilters;
   onChange: (filters: OrderFilters) => void;
@@ -213,6 +214,8 @@ export function OrdersFilterPanel({
   filtering?: boolean;
   appliedFilters?: OrderFilters;
   onAppliedClear?: (next: OrderFilters) => void;
+  /** Apply a status selection immediately instead of waiting for the Filter button. */
+  onStatusChange?: (status: string) => void;
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const applied = appliedFilters ?? filters;
@@ -255,7 +258,10 @@ export function OrdersFilterPanel({
         <FilterSelect
           label="Status"
           value={filters.status}
-          onChange={(v) => set("status", v)}
+          onChange={(v) => {
+            onChange({ ...filters, status: v });
+            onStatusChange?.(v);
+          }}
           options={STATUS_OPTIONS}
           placeholder="All statuses"
         />
@@ -333,14 +339,21 @@ export function OrdersFilterPanel({
         >
           {advancedOpen ? "Hide advanced filters" : "Show advanced filters"}
         </button>
-        <button
-          type="button"
-          onClick={onFilter}
-          disabled={filtering}
-          className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[var(--oh-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
-        >
-          {filtering ? "Filtering…" : "Filter"}
-        </button>
+        <div className="flex flex-wrap items-center gap-3">
+          {onStatusChange && (
+            <p className="text-xs text-[var(--oh-muted)]">
+              Status updates immediately. Other filters apply with Filter.
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={onFilter}
+            disabled={filtering}
+            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[var(--oh-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+          >
+            {filtering ? "Filtering…" : "Filter"}
+          </button>
+        </div>
       </div>
       {appliedFilters && onAppliedClear && (
         <OrderFilterChips

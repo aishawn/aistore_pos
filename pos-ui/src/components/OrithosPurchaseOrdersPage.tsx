@@ -152,6 +152,13 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
     setPage(1);
   }
 
+  function applyStatusFilter(status: string) {
+    // Status is a single-choice control, so apply it immediately without
+    // also submitting other draft fields the operator has not confirmed yet.
+    setAppliedFilters((current) => ({ ...current, status }));
+    setPage(1);
+  }
+
   function showAllStatuses() {
     const next = { ...appliedFilters, status: "" };
     setDraftFilters((current) => ({ ...current, status: "" }));
@@ -210,6 +217,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           filtering={result.loading}
           appliedFilters={appliedFilters}
           onAppliedClear={clearAppliedFilters}
+          onStatusChange={applyStatusFilter}
         />
       </section>
       {result.error && (
