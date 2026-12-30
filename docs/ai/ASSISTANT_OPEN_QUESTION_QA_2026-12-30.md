@@ -191,3 +191,33 @@ S12 t1 0.7s 客户目录 → t2 0.6s `customer_coverage_follow_up` → t3 0.6s `
 - `pos-api/src/main/java/com/orithos/modules/ai/CustomerDirectoryService.java`
 - `pos-api/src/main/java/com/orithos/modules/ai/ClassifyQueryNode.java`
 - 对应测试文件与迁移器 `PurchaseOrderSourcePrecisionSchemaMigrator`
+
+---
+
+## 7. 扩展开放式问答测试（不同问法，第二轮）
+
+为验证不止用户原始 12 个问题能通过，另建 36 个场景 / 83 轮的多轮开放式问法（`scenarios-expanded.json`，中英混合：换说法、指代追问、模糊时间、纠正、格式要求、写操作/注入拒绝、预测解释、客户欠款、滞销、支付方式等），在 SKR 与 Demo 两站、同一助手接口 `/api/ai/assistant` 上复跑。原始输出：`out/expanded-{skr,demo}-assistant-<版本>.txt` 与 `out/probe-*-assistant-*.json`。
+
+### 7.1 扩展轮修复
+
+- `c9c5620c`（远程 `d7533b05`，SKR+Demo 已上线验证）：`退款了几笔` 继承上一轮报表期间并确定性走 `followup_sales_adjustments`（不再变成今日平均客单价）；英文 `Why can't you rank them?` 走 `customer_coverage_follow_up` 确定性覆盖口径解释，与目录回答同口径（SKR 277/163,565、Demo 18/66,565）；planner 提示新增纯格式追问规则（本轮未稳定生效，见 7.2）。
+- `df1a9e30`（远程 `1273e211`，SKR+Demo 已上线验证：两站 `？？？` 均返回 `intent=qa / fast_path_id=empty_question_clarification`，HTTP 200 code 0，SKR 1451 ms / Demo 747 ms）：`？？？` 等纯标点/纯符号问题此前在 `AssistantFastPathRouter` 死库存正则全空组上触发 `Map.of("days", null)` NPE（接口 `code=50210`，后端日志 NPE / 75 ms）；现先确定性澄清（`empty_question_clarification`）并加空组守卫，不调用模型。
+- 之前已上线的商品身份/价格/库存快路径在扩展问法中继续有效：SKR `What is product 1330?` → `product_identity`（含售价 A$6.99、库存 12、条码 9300682047500），`How much stock does it have?` → `followup_product_metric`（12 件）；Demo 商品目录中不存在 `1330`，返回目录查无此商品属真实数据差异。
+
+### 7.2 扩展测试线上结果（SKR / Demo，`d7533b05`）
+
+- 83 轮中非 `code=0` 的行：SKR 2 行（`ZH-05 t2` 60.9 s HTTP 502、`ZH-27 t1` `code=50210` NPE）；Demo 1 行（`ZH-27 t1` `code=50210`）。其余 HTTP 200 / code 0。
+- 本轮修复点两站验证通过：`退款了几笔`（SKR 3236 ms / Demo 761 ms，`intent=report_sales_adjustments`、`fast_path_id=followup_sales_adjustments`，继承 2026-12-29 期间）、`Why can't you rank them?`（SKR 975 ms / Demo 873 ms，`fast_path_id=customer_coverage_follow_up`）。
+- 扩展问法中稳定通过的代表：英文销售链（EN-01）、英文商品身份+库存（EN-04 t1/t2）、模糊 `recently` 先澄清再答 `Yesterday`、销量/收入排行区分、补货工作流（SKR 157 / Demo 554 个需补货，含负库存口径说明）、`预测明天能卖多少件`（门店级 P50/P80/P90 与回测 WAPE）、`昨天退款有多少`、`那昨天刷卡占多少`（SKR）、`本周/上周/本月/今天`、`滞销商品`、SKR `客户账户余额`（21 位客户、3 位正余额合计 AUD 20,687.77）、权限能力清单、写操作引导与提示注入拒绝、复合问句拆分（SKR）。
+- 代表性保留问题（未在本轮修复，如实记录）：
+  - **格式/表达方式追问**：`把上面的结果做成表格`、`不要报表，用一句话说`、`换成英文说` 在 SKR 仍落到 `query_agent_clarify`（问时间段）；Demo 同类问法亦为澄清；planner 规则 11 未被稳定遵守，需后续基于上一轮答案做确定性改写（不重新查询）。
+  - **对象级指标追问**：SKR `What's its price?` 仍为 `entity_action` 通用提示；`5084还有库存吗` 为「没有找到匹配库存」；`它比5084贵多少` 为「暂不支持这种自定义查询」（fail-closed）。
+  - **时间追问**：`最近一周销售` → `上周呢` 两站都回到 `query_agent_clarify`（未把「上周」解析为 12-21~12-27）。
+  - **数据新鲜度**：`昨天的数据什么时候更新的`、`这些数字准吗` 由 LLM 回答；SKR 出现「每天凌晨 2:00 自动更新」等无系统提示依据的说法，Demo 该轮在分类服务降级时走 `classify_provider_degraded`。需后续补确定性「以回答内数据截至时间为准」口径。
+  - **两站语义路由差异**：Demo `那昨天刷卡占多少`、`上周支付方式` 落到 `report_adhoc` 不支持（SKR 由查询代理走 `report_payment_mix`）；Demo 客户欠款被 `unverified_customer_lookup` 拒答（SKR 查询代理可答）；Demo `How many are there?` 被 LLM 答成目录 5,073 个可售商品（上下文指代丢失）；Demo `为什么` 在滞销场景被 LLM 反问澄清而非受控拒答。
+  - **路由稳定性与延迟**：同一问法在 SKR/Demo 或不同运行间可能落到 `query_agent`、`report_adhoc`、`fast_intent_router` 或澄清；确定性路径 0.6–2 s，补货 13–19 s，模型/工具链路 4–13 s，个别上游慢响应 30–60 s（SKR `那红酒呢` 60.9 s HTTP 502；Demo 同问为 38.6 s 的 sommelier 推荐，路由不同）。
+
+### 7.3 结论
+
+扩展轮显示：凡进入确定性快路径（商品身份/库存/价格、采购单、报表模板、覆盖口径、权限能力、澄清护栏）的开放式问法都能稳定正确作答；主要缺口在**模型语义路由的稳定性**、**需要基于上一轮答案改写格式或解析对象/时间的追问**，以及**未经系统知识兜底的系统行为类问题**。这些列为下一轮改进项，不属于本轮已修复范围。
+
