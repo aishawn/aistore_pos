@@ -8,7 +8,7 @@
 ### On-order stock correction (2026-12-30 follow-up)
 
 - Code commit `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f` replaces stale `product_inventory.on_order` reads with a shared open supplier-purchase-order roll-up. Native order lines are converted from cases to product units using the line pack size; Shopfront-imported lines remain in stocking units. Non-`ORDER` document types and completed/cancelled orders are excluded. Replenishment workspace, daily snapshot, forecast risk, decision shadow, and retail shadow now use the same calculation.
-- Targeted Java 21 tests 54/54 PASS (nine classes; fixture/mock JDBC only). PostgreSQL execution, authenticated SKR/SCA on-order parity, full builds, and business writes were not run. See [on-order session](docs/test-sessions/2026-12-30-replenishment-on-order.md) and [forecasting progress](docs/project/features/ai/forecasting/progress.md).
+- Targeted Java 21 tests 54/54 PASS (nine classes; fixture/mock JDBC only). Demo/SKR frontend/backend reported matching runtime `edda40e1` (contains `5ae0ccd3`), and authenticated read-only plan/report/brief/page KPI parity passed on both stores. SKR plan-product open-order comparison found no mismatches; the only outstanding OPEN line belonged to a product outside the plan, so a positive in-scope `onOrder` row was not exercised. Direct PostgreSQL execution, authenticated browser click-through, full builds, and business writes were not run. See [on-order session](docs/test-sessions/2026-12-30-replenishment-on-order.md) and [forecasting progress](docs/project/features/ai/forecasting/progress.md).
 
 ## Current release status (2026-11-17)
 
