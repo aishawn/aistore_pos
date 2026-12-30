@@ -79,6 +79,7 @@ public class ShopfrontIntegrationController {
         private final Map<String, Long> productIdsByIdentity = new HashMap<>();
         private final Map<Long, Object[]> productUpdates = new LinkedHashMap<>();
         private final Map<Long, List<Object[]>> pricesByProduct = new LinkedHashMap<>();
+        private final Map<String, Long> priceSetIds = new HashMap<>();
         private final List<BarcodeWrite> barcodes = new ArrayList<>();
         private int barcodeConflictCount;
         private final List<BarcodeConflict> barcodeConflicts = new ArrayList<>();
@@ -4507,7 +4508,7 @@ public class ShopfrontIntegrationController {
             deleteProductPrices(new ArrayList<>(batch.pricesByProduct.keySet()), outletId);
             List<Object[]> prices = batch.pricesByProduct.values().stream().flatMap(List::stream).toList();
             if (!prices.isEmpty()) {
-                jdbc.batchUpdate("INSERT INTO product_price (product_id,quantity,price,price_ex,outlet_id) VALUES (?,?,?,?,?)", prices);
+                jdbc.batchUpdate("INSERT INTO product_price (product_id,quantity,price,price_ex,outlet_id,price_set_id) VALUES (?,?,?,?,?,?)", prices);
             }
         }
 
@@ -4869,15 +4870,38 @@ public class ShopfrontIntegrationController {
                 if (quantity == null || quantity.signum() <= 0 || value == null) continue;
                 BigDecimal priceEx = decimal(price, "price_ex");
                 if (priceEx == null) priceEx = decimal(price, "priceEx");
-                prices.add(new Object[]{productId, quantity, value, priceEx, outletId});
+                String priceSetName = text(price, "price_set_name");
+                Long priceSetId = ensurePriceSet(priceSetName, outletId, batch.priceSetIds);
+                prices.add(new Object[]{productId, quantity, value, priceEx, outletId, priceSetId});
                 if (quantity.compareTo(BigDecimal.ONE) == 0) hasUnitPrice = true;
             }
         }
         BigDecimal shelfPrice = decimal(item, "price");
         if (!hasUnitPrice && shelfPrice != null && shelfPrice.signum() >= 0) {
-            prices.add(new Object[]{productId, BigDecimal.ONE, shelfPrice, null, outletId});
+            prices.add(new Object[]{productId, BigDecimal.ONE, shelfPrice, null, outletId, null});
         }
         batch.pricesByProduct.put(productId, prices);
+    }
+
+    /**
+     * Resolve the Shopfront price set ("Default Price", member/promotional tier names)
+     * that a product price row belongs to. The crawler only sends the name; the POS
+     * table is created on first use per outlet.
+     */
+    private Long ensurePriceSet(String name, long outletId, Map<String, Long> cache) {
+        if (name == null || name.isBlank()) return null;
+        String storedName = name.trim();
+        String key = outletId + ":" + storedName.toLowerCase(Locale.ROOT);
+        if (cache.containsKey(key)) return cache.get(key);
+        List<Long> matches = jdbc.queryForList(
+                "SELECT id FROM price_set WHERE lower(trim(name))=lower(trim(?)) AND outlet_id = ? ORDER BY id LIMIT 1",
+                Long.class, storedName, outletId);
+        Long id = matches.isEmpty()
+                ? jdbc.queryForObject("INSERT INTO price_set (name, outlet_id) VALUES (?,?) RETURNING id",
+                        Long.class, storedName, outletId)
+                : matches.get(0);
+        cache.put(key, id);
+        return id;
     }
 
     private boolean hasUnitPrice(JsonNode item) {

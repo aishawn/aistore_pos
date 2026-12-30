@@ -316,6 +316,16 @@ public class ProductController {
         if (product.getFamilyId() != null) {
             product.setFamilyMemberNames(mapper.findFamilyMemberNames(product.getFamilyId(), id));
         }
+        // Names and core supplier are derived from the stored ids so the product
+        // detail view does not have to resolve every lookup client-side.
+        product.setCategoryName(mapper.findCategoryName(product.getCategoryId()));
+        product.setBrandName(mapper.findBrandName(product.getBrandId()));
+        product.setFamilyName(mapper.findFamilyName(product.getFamilyId()));
+        product.setTaxRateName(mapper.findTaxRateName(product.getTaxRateId()));
+        Long coreSupplierId = product.getSupplierIds() != null && !product.getSupplierIds().isEmpty()
+                ? product.getSupplierIds().get(0) : null;
+        product.setCoreSupplierId(coreSupplierId);
+        product.setCoreSupplierName(coreSupplierId == null ? null : mapper.findSupplierName(coreSupplierId));
     }
 
     @PostMapping

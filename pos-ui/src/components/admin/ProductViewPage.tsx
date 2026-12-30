@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { useApi, useApiList } from "@/hooks/useApi";
-import { AsyncDependencyNotice, AsyncState } from "@/components/admin/AsyncState";
+import { AsyncState } from "@/components/admin/AsyncState";
 import { ConfirmDialog } from "@/components/admin/ConfirmDialog";
 import { AlertDialog } from "@/components/admin/AlertDialog";
 import { ListTable } from "@/components/admin/ListTable";
@@ -97,6 +97,16 @@ interface ProductCostProvenance {
   observationCount: number;
 }
 
+/** One row of the Relevant Prices table, with quantity-total figures like Shopfront. */
+interface PriceDisplayRow {
+  key: string;
+  source: string;
+  quantity: number;
+  price: number | null;
+  cost: number | null;
+  margin: string;
+}
+
 const EMPTY_YEAR = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 const NAV: { id: NavId; label: string; description: string; Icon: typeof LineChartIcon }[] = [
@@ -150,6 +160,8 @@ const NAV: { id: NavId; label: string; description: string; Icon: typeof LineCha
   },
 ];
 
+const NAV_IDS = new Set<string>(NAV.map((item) => item.id));
+
 const MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "Apr", "May", "Jun"];
 
 function money(x?: number | null) {
@@ -177,9 +189,10 @@ function formatTimestamp(ts?: string) {
   return time ? `${date} ${time}` : date;
 }
 
+/** Shopfront margin: (price − cost) / price, rounded to two decimal places. */
 function marginPct(price?: number | null, cost?: number | null) {
   if (price == null || cost == null || price === 0) return "—";
-  return `${(((price - cost) / price) * 100).toFixed(1)}%`;
+  return `${(((price - cost) / price) * 100).toFixed(2)}%`;
 }
 
 function splitCasesItems(total?: number | null, caseQuantity?: number | null) {
@@ -306,10 +319,10 @@ function SalesPurchasesChart({
 
 function InfoCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-<div className="rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
+    <section className="rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 shadow-[var(--oh-shadow-card)]">
       <h3 className="mb-3 text-[13px] font-semibold text-[var(--oh-text)]">{title}</h3>
       {children}
-    </div>
+    </section>
   );
 }
 
@@ -386,93 +399,116 @@ function ProductRevisionPanel({
 
 function ProductHomeReport({
   product,
-  taxRateName,
-  familyName,
-  coreSupplierName,
-  coreSupplierId,
-  chart,
   cost,
 }: {
   product: ProductDetail;
-  taxRateName?: string;
-  familyName?: string;
-  coreSupplierName?: string;
-  coreSupplierId?: string;
-  chart: ActivityChart | null;
   cost: ProductCostProvenance | null;
 }) {
   const router = useRouter();
-  // Prefer the cost observed on received purchase lines; fall back to the catalogue value.
-  const unitCost = cost?.effectiveCost ?? product.cost;
-  const priceRows: React.ReactNode[][] = [];
-  if (product.price != null) {
-    priceRows.push([
-      "Default Price",
-      "1",
-      money(product.price),
-      money(unitCost),
-      marginPct(product.price, unitCost),
-    ]);
+  // Relevant Prices uses the Shopfront-synced catalogue unit cost (product.cost),
+  // the same figure Shopfront multiplies by quantity for its Cost column.
+  const unitCost = product.cost ?? cost?.effectiveCost ?? null;
+  const unitCostSource = product.cost != null ? "Shopfront catalogue" : cost?.effectiveCost != null ? "recorded purchase cost" : null;
+
+  const tiers = (product.prices ?? [])
+    .filter((tier) => tier != null && tier.price != null && Number.isFinite(Number(tier.price)))
+    .map((tier, index) => {
+      const rawQuantity = Number(tier.quantity ?? 1);
+      const quantity = Number.isFinite(rawQuantity) && rawQuantity > 0 ? rawQuantity : 1;
+      return {
+        key: String(tier.id ?? `${index}-${quantity}`),
+        source: tier.priceSetName?.trim() || "Default Price",
+        quantity,
+        unitPrice: Number(tier.price),
+      };
+    })
+    .sort((a, b) => a.quantity - b.quantity);
+
+  // Older saved products may not have price-tier rows yet; fall back to the shelf price.
+  if (tiers.length === 0 && product.price != null) {
+    tiers.push({ key: "default", source: "Default Price", quantity: 1, unitPrice: Number(product.price) });
   }
+
+  const priceRows: PriceDisplayRow[] = tiers.map((tier) => {
+    const totalPrice = tier.unitPrice * tier.quantity;
+    const totalCost = unitCost != null ? unitCost * tier.quantity : null;
+    return {
+      key: tier.key,
+      source: tier.source,
+      quantity: tier.quantity,
+      price: totalPrice,
+      cost: totalCost,
+      margin: marginPct(totalPrice, totalCost),
+    };
+  });
   if (priceRows.length === 0) {
-    priceRows.push(["Default Price", "1", "—", money(unitCost), "—"]);
+    priceRows.push({ key: "none", source: "Default Price", quantity: 1, price: null, cost: null, margin: "—" });
   }
 
-  const barcodeRows: React.ReactNode[][] =
-    product.barcodes && product.barcodes.length > 0
-      ? product.barcodes.map((b) => ["1", b.code])
-      : [["1", "—"]];
-
+  const barcodes = product.barcodes ?? [];
   const { cases, items } = splitCasesItems(product.stockQuantity, product.caseQuantity);
+  const coreSupplierId = product.coreSupplierId != null
+    ? String(product.coreSupplierId)
+    : product.supplierIds?.[0] != null
+      ? String(product.supplierIds[0])
+      : undefined;
+  const coreSupplierName = product.coreSupplierName?.trim() || undefined;
 
   return (
     <div className="space-y-4">
-      <InfoCard title="Sales & Purchases">
-        <SalesPurchasesChart
-          sales={chart?.sales?.length === 12 ? chart.sales : EMPTY_YEAR}
-          purchases={chart?.purchases?.length === 12 ? chart.purchases : EMPTY_YEAR}
-        />
-      </InfoCard>
-
       <InfoCard title="Relevant Prices">
-        <ListTable
-          columns={[
-            { label: "Source" },
-            { label: "Quantity", width: "w-[90px]", align: "center" },
-            { label: "Price", width: "w-[90px]", align: "right" },
-            { label: "Cost", width: "w-[90px]", align: "right" },
-            { label: "%", width: "w-[60px]", align: "right" },
-          ]}
-          rows={priceRows}
-        />
-        <div className="mt-3 border-t border-[var(--oh-border)] pt-2 text-xs text-[var(--oh-muted)]">
+        <div className="overflow-x-auto rounded-[var(--oh-radius)] border border-[var(--oh-border)]">
+          <table className="w-full border-collapse text-sm">
+            <caption className="sr-only">Relevant prices, costs and margins</caption>
+            <thead>
+              <tr className="border-b border-[var(--oh-border)] bg-[var(--oh-surface-muted)]">
+                <th scope="col" className="px-3 py-2.5 text-left text-[13px] font-semibold text-[var(--oh-text)]">Source</th>
+                <th scope="col" className="w-[96px] px-3 py-2.5 text-center text-[13px] font-semibold text-[var(--oh-text)]">Quantity</th>
+                <th scope="col" className="w-[110px] px-3 py-2.5 text-right text-[13px] font-semibold text-[var(--oh-text)]">Price</th>
+                <th scope="col" className="w-[110px] px-3 py-2.5 text-right text-[13px] font-semibold text-[var(--oh-text)]">Cost</th>
+                <th scope="col" className="w-[84px] px-3 py-2.5 text-right text-[13px] font-semibold text-[var(--oh-text)]">%</th>
+              </tr>
+            </thead>
+            <tbody>
+              {priceRows.map((row) => (
+                <tr key={row.key} className="border-b border-[var(--oh-border)] last:border-b-0">
+                  <td className="px-3 py-3 text-left font-medium text-[var(--oh-text)]">{row.source}</td>
+                  <td className="px-3 py-3 text-center tabular-nums text-[var(--oh-text-secondary)]">{row.quantity.toLocaleString("en-AU")}</td>
+                  <td className="px-3 py-3 text-right font-semibold tabular-nums text-[var(--oh-text)]">{money(row.price)}</td>
+                  <td className="bg-[var(--oh-surface-muted)] px-3 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{money(row.cost)}</td>
+                  <td className="px-3 py-3 text-right tabular-nums text-[var(--oh-text)]">{row.margin}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-[var(--oh-border)] pt-2 text-xs text-[var(--oh-muted)]">
+          <span>
+            {unitCost != null && unitCostSource
+              ? `Cost = ${money(unitCost)} per unit (${Number(unitCost).toFixed(4)} unrounded, ${unitCostSource}) × quantity. % = (price − cost) ÷ price, 2 decimal places — same as Shopfront.`
+              : "Unit cost unavailable — cost and margin cannot be calculated for this product."}
+          </span>
           {cost && cost.landedCost != null ? (
             <span>
-              Cost from <strong className="font-medium text-[var(--oh-text-secondary)]">{cost.observationCount}</strong>{" "}
-              received purchase line{cost.observationCount === 1 ? "" : "s"}
+              Landed cost {money(cost.landedCost)} from {cost.observationCount} received purchase line{cost.observationCount === 1 ? "" : "s"}
               {cost.observedAt ? ` · last seen ${formatCostDate(cost.observedAt)}` : ""}
               {cost.sampleUnits != null ? ` · ${Math.round(cost.sampleUnits).toLocaleString("en-AU")} units observed` : ""}
-              {cost.catalogueCost != null && Math.abs(cost.catalogueCost - cost.landedCost) > 0.0005
-                ? ` · catalogue ${money(cost.catalogueCost)}`
-                : ""}
             </span>
-          ) : (
-            <span>Catalogue cost only — no received purchase line in the last 12 months.</span>
-          )}
+          ) : null}
         </div>
       </InfoCard>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid items-start gap-4 lg:grid-cols-2">
         <InfoCard title="Product Information">
           <MetaRow label="Case Quantity" value={product.caseQuantity ?? "—"} />
-          <MetaRow label="Tax Rate" value={taxRateName ?? "—"} />
+          <MetaRow label="Tax Rate" value={product.taxRateName?.trim() || "—"} />
+          <MetaRow label="Category" value={product.categoryName?.trim() || "—"} />
+          <MetaRow label="Brand" value={product.brandName?.trim() || "—"} />
+          <MetaRow label="Family" value={product.familyName?.trim() || "—"} />
           <MetaRow label="ABV %" value={product.abv != null ? `${Number(product.abv).toFixed(1)}%` : "—"} />
           <MetaRow label="Volume" value={product.volumeMl != null ? `${product.volumeMl} ml` : "—"} />
           <MetaRow label="Region" value={product.region?.trim() || "—"} />
           <MetaRow label="Vintage" value={product.vintage?.trim() || "—"} />
-          <MetaRow label="Category" value={product.categoryName ?? "—"} />
-          <MetaRow label="Brand" value={product.brandName ?? "—"} />
-          <MetaRow label="Family" value={familyName ?? "—"} />
         </InfoCard>
 
         <div className="space-y-4">
@@ -487,16 +523,25 @@ function ProductHomeReport({
                 <div className="mt-1 text-[13px] text-[var(--oh-muted)]">Items</div>
               </div>
             </div>
+            {product.caseQuantity != null && product.caseQuantity > 0 ? (
+              <p className="mt-3 text-xs text-[var(--oh-muted)]">
+                {Number(product.stockQuantity ?? 0).toLocaleString("en-AU")} units on hand · {product.caseQuantity} per case
+              </p>
+            ) : null}
           </InfoCard>
 
           <InfoCard title="Barcodes">
-            <ListTable
-              columns={[
-                { label: "Quantity", width: "w-[90px]", align: "center" },
-                { label: "Barcode" },
-              ]}
-              rows={barcodeRows}
-            />
+            {barcodes.length > 0 ? (
+              <ListTable
+                columns={[
+                  { label: "Quantity", width: "w-[90px]", align: "center" },
+                  { label: "Barcode" },
+                ]}
+                rows={barcodes.map((barcode) => ["1", barcode.code || "—"])}
+              />
+            ) : (
+              <p className="text-sm text-[var(--oh-muted)]">No barcodes recorded for this product.</p>
+            )}
           </InfoCard>
 
           <InfoCard title="Core Supplier">
@@ -512,8 +557,6 @@ function ProductHomeReport({
               ) : (
                 <p className="text-[14px] font-medium text-[var(--oh-text)]">{coreSupplierName}</p>
               )
-            ) : coreSupplierId ? (
-              <p className="text-[14px] text-[var(--oh-muted)]">Loading…</p>
             ) : (
               <p className="text-[14px] text-[var(--oh-muted)]">No supplier assigned</p>
             )}
@@ -526,24 +569,36 @@ function ProductHomeReport({
 
 export function ProductViewPage({ productId }: { productId: string }) {
   const router = useRouter();
-  const [nav, setNav] = useState<NavId>("home");
+  const [nav, setNavState] = useState<NavId>("home");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
+  // Keep the active section in the URL (?tab=...) so refresh, deep links and
+  // returning from Edit land on the same report.
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab && NAV_IDS.has(tab)) setNavState(tab as NavId);
+  }, []);
+
+  function selectNav(id: NavId) {
+    setNavState(id);
+    const url = new URL(window.location.href);
+    if (id === "home") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", id);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
   const { data: product, loading, error, reload: reloadProduct } = useApi<ProductDetail>(
     productId ? `/api/products/${productId}` : null,
   );
-  const taxRates = useApi<{ id: string; name: string }[]>("/api/tax-rates");
-  const families = useApi<{ id: string; name: string }[]>("/api/classifications/family");
-  const suppliers = useApi<{ items: { id: string; name: string }[] }>("/api/suppliers", {
-    size: 200,
-  });
   const revisions = useApiList<ProductRevision>(
     nav === "revision-history" ? `/api/products/${productId}/revisions` : null,
     { page: 1, size: 50 },
   );
-  const chart = useApi<ActivityChart>(productId ? `/api/products/${productId}/activity-chart` : null);
+  const chart = useApi<ActivityChart>(
+    nav === "sales-summary" && productId ? `/api/products/${productId}/activity-chart` : null,
+  );
   const costProvenance = useApi<ProductCostProvenance>(
     productId ? `/api/products/${productId}/cost` : null,
   );
@@ -562,18 +617,6 @@ export function ProductViewPage({ productId }: { productId: string }) {
   const offers = useApi<ShopfrontOffers>(
     nav === "promotions" ? `/api/products/${productId}/shopfront-offers` : null,
   );
-
-  const coreSupplierIdRaw = product?.supplierIds?.[0];
-  const coreSupplierId =
-    coreSupplierIdRaw !== undefined && coreSupplierIdRaw !== null
-      ? String(coreSupplierIdRaw)
-      : undefined;
-  const coreSupplierName = coreSupplierId
-    ? suppliers.data?.items?.find((s) => String(s.id) === coreSupplierId)?.name
-    : undefined;
-
-  const taxRateName = taxRates.data?.find((t) => String(t.id) === String(product?.taxRateId))?.name;
-  const familyName = families.data?.find((f) => String(f.id) === String(product?.familyId))?.name;
 
   async function confirmDelete() {
     setDeleteBusy(true);
@@ -640,45 +683,16 @@ export function ProductViewPage({ productId }: { productId: string }) {
         {product && (
           <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
             <main className="order-last min-h-0 min-w-0 flex-1 overflow-auto p-4 sm:p-6 lg:order-first">
-              <AsyncDependencyNotice
-                dependencies={[
-                  { label: "Tax rates", error: taxRates.error, loading: taxRates.loading, onRetry: taxRates.reload },
-                  { label: "Families", error: families.error, loading: families.loading, onRetry: families.reload },
-                  { label: "Suppliers", error: suppliers.error, loading: suppliers.loading, onRetry: suppliers.reload },
-                ]}
-              />
-              {nav === "home" && chart.error && (
-                <div role="alert" aria-live="assertive" className="mb-4 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-tile-red-bg)] px-4 py-3 text-sm text-[var(--oh-tile-red-text)]">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>Sales and purchases chart: {chart.error}</span>
-                    <button
-                      type="button"
-                      onClick={chart.reload}
-className="min-h-9 rounded-md border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 py-1.5 text-xs font-semibold text-[var(--oh-danger-text)] hover:bg-[var(--oh-tile-red-bg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-danger)]"
-                    >
-                      Retry chart
-                    </button>
-                  </div>
-                </div>
-              )}
-              {nav === "home" && (
-                <ProductHomeReport
-                  product={product}
-                  taxRateName={taxRateName}
-                  familyName={familyName}
-                  coreSupplierName={coreSupplierName}
-                  coreSupplierId={coreSupplierId}
-                  chart={chart.data}
-                  cost={costProvenance.data}
-                />
-              )}
+              {nav === "home" && <ProductHomeReport product={product} cost={costProvenance.data} />}
               {nav === "sales-summary" && (
                 <div className="space-y-4">
                   <InfoCard title="Sales & Purchases">
-                    <SalesPurchasesChart
-                      sales={chart.data?.sales?.length === 12 ? chart.data.sales : EMPTY_YEAR}
-                      purchases={chart.data?.purchases?.length === 12 ? chart.data.purchases : EMPTY_YEAR}
-                    />
+                    <AsyncState loading={chart.loading} error={chart.error} empty={false} onRetry={chart.reload}>
+                      <SalesPurchasesChart
+                        sales={chart.data?.sales?.length === 12 ? chart.data.sales : EMPTY_YEAR}
+                        purchases={chart.data?.purchases?.length === 12 ? chart.data.purchases : EMPTY_YEAR}
+                      />
+                    </AsyncState>
                   </InfoCard>
                   <ActivityTable
                     loading={sales.loading}
@@ -837,8 +851,9 @@ className="min-h-9 rounded-md border border-[var(--oh-tile-red-border)] bg-[var(
                     <button
                       key={id}
                       type="button"
-                      onClick={() => setNav(id)}
+                      onClick={() => selectNav(id)}
                       aria-pressed={active}
+                      aria-current={active ? "page" : undefined}
                       className={cn(
                         "relative flex min-h-11 w-auto shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] lg:w-full lg:items-start lg:gap-2.5 lg:py-3",
                         active

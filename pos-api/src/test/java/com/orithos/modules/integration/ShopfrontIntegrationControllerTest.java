@@ -1902,7 +1902,7 @@ class ShopfrontIntegrationControllerTest {
         flush.invoke(controller, batch, 48L, "skr");
 
         verify(jdbc).update(contains("DELETE FROM product_price WHERE outlet_id=? AND product_id IN"), any(Object[].class));
-        verify(jdbc).batchUpdate(contains("INSERT INTO product_price (product_id,quantity,price,price_ex,outlet_id) VALUES (?,?,?,?,?)"), any(List.class));
+        verify(jdbc).batchUpdate(contains("INSERT INTO product_price (product_id,quantity,price,price_ex,outlet_id,price_set_id) VALUES (?,?,?,?,?,?)"), any(List.class));
     }
 
     @Test

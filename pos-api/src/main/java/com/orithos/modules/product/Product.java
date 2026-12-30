@@ -70,6 +70,14 @@ public class Product {
     private String categoryName;
     @Schema(description = "Brand name for list display.", accessMode = Schema.AccessMode.READ_ONLY)
     private String brandName;
+    @Schema(description = "Family name for detail display.", accessMode = Schema.AccessMode.READ_ONLY)
+    private String familyName;
+    @Schema(description = "Tax rate name for detail display.", accessMode = Schema.AccessMode.READ_ONLY)
+    private String taxRateName;
+    @Schema(description = "Core supplier identifier for detail display.", accessMode = Schema.AccessMode.READ_ONLY)
+    private Long coreSupplierId;
+    @Schema(description = "Core supplier name for detail display.", accessMode = Schema.AccessMode.READ_ONLY)
+    private String coreSupplierName;
     @Schema(description = "Default selling price for list display.", accessMode = Schema.AccessMode.READ_ONLY)
     private BigDecimal price;
     @Schema(description = "Tag identifiers; populated on read and accepted on update to replace associations.")

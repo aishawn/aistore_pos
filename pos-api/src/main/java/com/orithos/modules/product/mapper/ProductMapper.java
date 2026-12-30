@@ -231,12 +231,14 @@ public interface ProductMapper {
             + "AND " + CatalogueSql.CURRENT_PRODUCT)
     Product findActiveForSell(@Param("id") Long id);
 
-    @Select("SELECT id, product_id AS productId, quantity, price FROM product_price "
-            + "WHERE product_id = #{productId} ORDER BY quantity")
+    @Select("SELECT pp.id, pp.product_id AS productId, pp.quantity, pp.price, ps.name AS priceSetName "
+            + "FROM product_price pp LEFT JOIN price_set ps ON ps.id = pp.price_set_id "
+            + "WHERE pp.product_id = #{productId} ORDER BY pp.quantity, pp.id")
     List<ProductPrice> findPricesByProductId(@Param("productId") Long productId);
 
-    @Select("SELECT id, product_id AS productId, quantity, price FROM product_price "
-            + "WHERE product_id = #{productId} AND outlet_id = #{outletId} ORDER BY quantity")
+    @Select("SELECT pp.id, pp.product_id AS productId, pp.quantity, pp.price, ps.name AS priceSetName "
+            + "FROM product_price pp LEFT JOIN price_set ps ON ps.id = pp.price_set_id "
+            + "WHERE pp.product_id = #{productId} AND pp.outlet_id = #{outletId} ORDER BY pp.quantity, pp.id")
     List<ProductPrice> findPricesForOutlet(@Param("productId") Long productId,
                                            @Param("outletId") Long outletId);
 
@@ -347,6 +349,18 @@ public interface ProductMapper {
 
     @Select("SELECT name FROM category WHERE id = #{id}")
     String findCategoryName(@Param("id") Long id);
+
+    @Select("SELECT name FROM brand WHERE id = #{id}")
+    String findBrandName(@Param("id") Long id);
+
+    @Select("SELECT name FROM family WHERE id = #{id} AND deleted_at IS NULL")
+    String findFamilyName(@Param("id") Long id);
+
+    @Select("SELECT name FROM tax_rate WHERE id = #{id} AND deleted_at IS NULL")
+    String findTaxRateName(@Param("id") Long id);
+
+    @Select("SELECT name FROM supplier WHERE id = #{id} AND deleted_at IS NULL")
+    String findSupplierName(@Param("id") Long id);
 
     @Select("SELECT outlet_id FROM category WHERE id = #{id} AND deleted_at IS NULL")
     Long findCategoryOutletId(@Param("id") Long id);

@@ -14,4 +14,6 @@ public class ProductPrice {
     private BigDecimal quantity;
     @Schema(description = "Selling price.")
     private BigDecimal price;
+    @Schema(description = "Shopfront price set name this tier belongs to.")
+    private String priceSetName;
 }

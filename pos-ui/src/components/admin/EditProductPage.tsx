@@ -56,6 +56,8 @@ interface ProductPriceRow {
   id?: string | number;
   quantity?: number | null;
   price?: number | null;
+  /** Shopfront price-set name the tier came from (e.g. "Default Price"). */
+  priceSetName?: string | null;
 }
 
 interface ProductInventoryRow {
@@ -104,6 +106,10 @@ export interface ProductDetail {
   image?: string;
   categoryName?: string;
   brandName?: string;
+  familyName?: string;
+  taxRateName?: string;
+  coreSupplierId?: string | number | null;
+  coreSupplierName?: string;
   tagIds?: (string | number)[];
   supplierIds?: (string | number)[];
   barcodes?: ProductBarcodeRow[];
