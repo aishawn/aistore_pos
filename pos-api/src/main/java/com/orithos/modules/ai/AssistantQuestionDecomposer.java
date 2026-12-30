@@ -3,6 +3,7 @@ package com.orithos.modules.ai;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.report.ReportPeriodResolver;
+import com.orithos.modules.ai.report.RelativePeriodComparison;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -295,6 +296,12 @@ public final class AssistantQuestionDecomposer {
 
     private static List<String> expand(String segment, int depth) {
         if (depth >= MAX_EXPANSION_DEPTH) {
+            return List.of(segment);
+        }
+        // A comparison between two named relative periods is one question. Splitting it
+        // into one clause per period would bypass the relative-period comparison guard
+        // and answer each period separately (or not at all).
+        if (RelativePeriodComparison.looksLikePeriodComparison(segment)) {
             return List.of(segment);
         }
         if (EXPLICIT_RESPECTIVELY.matcher(segment).find()) {

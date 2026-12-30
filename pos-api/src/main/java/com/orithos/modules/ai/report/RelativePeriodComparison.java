@@ -57,6 +57,13 @@ public final class RelativePeriodComparison {
                     + "|versus|\\bvs\\b\\.?|\\bcompare[ds]?\\b|\\bcomparison\\b|\\bdifference\\b)"
     );
 
+    /** In-progress periods are not answerable as a completed-period comparison, but the
+     *  sentence still names two periods and must not be split into two separate questions. */
+    private static final Pattern IN_PROGRESS_PERIOD = Pattern.compile(
+            "(?i)(?:今天|今日|本周|这周|本星期|这个星期|这星期|本月|这个月|这月"
+                    + "|\\btoday\\b|\\btonight\\b|\\bthis\\s+week\\b|\\bthis\\s+month\\b)"
+    );
+
     private static final Pattern REVENUE_METRIC = Pattern.compile(
             "(?i)(?:营业额|销售额|流水|收入|营收|\\bsales\\b|\\brevenue\\b|\\btakings\\b|\\bturnover\\b)"
     );
@@ -104,6 +111,32 @@ public final class RelativePeriodComparison {
 
     public static boolean supports(String question, LocalDate today) {
         return resolve(question, today).isPresent();
+    }
+
+    /**
+     * True when the wording is a comparison between two named periods, whether or not the
+     * metric/period combination can be answered. Multi-question decomposition must leave
+     * these sentences intact so the comparison guard can answer or clarify them as a whole;
+     * splitting them into one question per period otherwise bypasses that guard.
+     */
+    public static boolean looksLikePeriodComparison(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String q = question.trim();
+        if (!COMPARISON_MARKER.matcher(q).find()) {
+            return false;
+        }
+        return countMatches(PERIOD, q) + countMatches(IN_PROGRESS_PERIOD, q) >= 2;
+    }
+
+    private static int countMatches(Pattern pattern, String text) {
+        Matcher matcher = pattern.matcher(text);
+        int count = 0;
+        while (matcher.find()) {
+            count++;
+        }
+        return count;
     }
 
     private static Period resolveToken(String rawToken, LocalDate today) {

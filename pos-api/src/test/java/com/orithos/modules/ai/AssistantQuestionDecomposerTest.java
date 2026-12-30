@@ -108,7 +108,11 @@ class AssistantQuestionDecomposerTest {
         for (String question : List.of(
                 "昨天销量和营业额哪个更高？",
                 "昨天红酒和啤酒哪个卖得更好？",
-                "Compare yesterday sales with the day before yesterday.")) {
+                "Compare yesterday sales with the day before yesterday.",
+                "昨天和大前天营业额对比",
+                "昨天和前天销量对比",
+                "本周和上周营业额对比",
+                "上周和上上周营业额对比")) {
             var plan = AssistantQuestionDecomposer.plan(question);
             assertFalse(plan.compound(), question);
         }
