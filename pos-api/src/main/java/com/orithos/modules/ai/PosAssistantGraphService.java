@@ -534,29 +534,34 @@ public class PosAssistantGraphService {
             Map<String, String> slots, String answer, Map<String, Object> data) {
         Map<String, String> source = slots == null ? Map.of() : slots;
         Map<String, String> out = new LinkedHashMap<>(source);
-        boolean added = false;
+        boolean changed = false;
         if (answer != null && !answer.isBlank()) {
-            out.put("ctx_answer", answer.length() > 6000 ? answer.substring(0, 6000) : answer);
-            added = true;
+            String clipped = answer.length() > 6000 ? answer.substring(0, 6000) : answer;
+            if (!clipped.equals(out.put("ctx_answer", clipped))) changed = true;
+        } else if (out.remove("ctx_answer") != null) {
+            changed = true;
         }
-        added |= copyProvenance(out, "ctx_data_as_of", data, "report_data_as_of");
-        added |= copyProvenance(out, "ctx_data_source", data, "report_data_source");
-        added |= copyProvenance(out, "ctx_data_status", data, "report_data_status");
-        added |= copyProvenance(out, "ctx_period_from", data, "report_period_from");
-        added |= copyProvenance(out, "ctx_period_to", data, "report_period_to");
-        added |= copyProvenance(out, "ctx_time_zone", data, "report_time_zone");
-        return added ? Collections.unmodifiableMap(out) : source;
+        // A format rewrite keeps the previous answer's facts (and therefore its
+        // provenance). Every other turn must not inherit the previous answer's
+        // data-as-of time, otherwise freshness questions would describe the wrong answer.
+        Object rewrite = source.get("answer_rewrite_mode");
+        if (rewrite == null || rewrite.toString().isBlank()) {
+            changed |= copyProvenance(out, "ctx_data_as_of", data, "report_data_as_of");
+            changed |= copyProvenance(out, "ctx_data_source", data, "report_data_source");
+            changed |= copyProvenance(out, "ctx_data_status", data, "report_data_status");
+            changed |= copyProvenance(out, "ctx_period_from", data, "report_period_from");
+            changed |= copyProvenance(out, "ctx_period_to", data, "report_period_to");
+            changed |= copyProvenance(out, "ctx_time_zone", data, "report_time_zone");
+        }
+        return changed ? Collections.unmodifiableMap(out) : source;
     }
 
     private static boolean copyProvenance(
             Map<String, String> out, String target, Map<String, Object> data, String key) {
         Object value = data == null ? null : data.get(key);
-        if (value == null) {
-            return false;
-        }
-        String text = value.toString();
+        String text = value == null ? "" : value.toString();
         if (text.isBlank()) {
-            return false;
+            return out.remove(target) != null;
         }
         out.put(target, text);
         return true;

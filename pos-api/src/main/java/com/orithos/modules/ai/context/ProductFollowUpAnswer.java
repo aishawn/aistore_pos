@@ -60,7 +60,29 @@ public final class ProductFollowUpAnswer {
     private static final Pattern NUMBER = Pattern.compile("(?<![\\d.])(?:#|？)?(\\d{1,8})(?![\\d.])");
 
     private static final Pattern AFTER_UNIT = Pattern.compile(
-            "(?s)^(?:年|月|日|号|號|点|點|分|秒|天|周|期|件|瓶|罐|个|個|箱|盒|包|克|%|g\\b|kg\\b|ml\\b|l\\b|元|块|元\\b)");
+            "(?is)^(?:年|月|日|号|號|点|點|分|秒|天|周|期|件|瓶|罐|个|個|箱|盒|包|袋|桶|支|条|款|种|張|张|把|台|份|只|双|套|组|克|公斤|千克|升|毫升|斤|%|"
+                    + "items?|pieces?|bottles?|cans?|packs?|boxes?|units?|skus?|days?|weeks?|months?|years?|hours?|mins?|g\\b|kg\\b|ml\\b|l\\b|元|块)");
+
+    /**
+     * Filter/ranking wording means the user is asking for a set of products (for example
+     * "库存低于10的商品" or "top 3 by stock"), never for the single product whose id
+     * happens to equal the number in the sentence.
+     */
+    private static final Pattern SET_OR_FILTER_WORDS = Pattern.compile(
+            "(?is)低于|少于|超过|高于|以上|以下|不到|不足|至少|最多|最少|哪些|哪几|几种|几个|多少种|多少款|排名|榜单|排行|最贵|最便宜|畅销|滞销"
+                    + "|\\btop\\b|\\bbest\\b|\\bworst\\b|\\bbelow\\b|\\bunder\\b|\\bover\\b|\\babove\\b|\\bless\\s+than\\b|\\bmore\\s+than\\b|\\bat\\s+least\\b"
+                    + "|\\bwhich\\s+(?:products?|items?|skus?)\\b|\\blist\\s+(?:all|the)\\b|\\bhow\\s+many\\s+(?:products?|items?|skus?)\\b"
+                    + "|\\bcheapest\\b|\\bmost\\s+expensive\\b|\\bslow\\s*moving\\b|\\bfast\\s*moving\\b");
+
+    /**
+     * Wording that points at a metric/period rather than at a product object. Combined
+     * with a pronoun ("this month's profit", "这个月毛利") it signals a new question,
+     * not "this product".
+     */
+    private static final Pattern METRIC_OR_PERIOD_WORDS = Pattern.compile(
+            "(?is)今天|昨天|前天|本周|这周|上周|本月|这个月|上个月|今年|去年|最近|过去|销量|销售额|营业收入|营业额|营收|毛利|利润|成本|合计|总计|汇总|报表|报告|整体"
+                    + "|\\btoday\\b|\\byesterday\\b|\\bthis\\s+(?:week|month|year)\\b|\\blast\\s+(?:week|month|year)\\b|\\bweek\\b|\\bmonth\\b|\\byear\\b"
+                    + "|\\bprofit\\b|\\bmargin\\b|\\brevenue\\b|\\bsales\\b|\\bturnover\\b|\\bcost\\b|\\btotal\\b|\\breport\\b|\\bsummary\\b|\\boverall\\b");
 
     private final NativeAiReportQueryService reports;
 
@@ -84,6 +106,8 @@ public final class ProductFollowUpAnswer {
         boolean compare = COMPARE_WORDS.matcher(lower).find();
         boolean sales = SALES_WORDS.matcher(lower).find();
         List<String> ids = numericIds(q);
+        if (SET_OR_FILTER_WORDS.matcher(q).find()) return null;
+        if (pronoun && METRIC_OR_PERIOD_WORDS.matcher(q).find()) return null;
 
         // 1) Comparison between two explicit product ids, or between "it" and an id.
         if (ids.size() >= 2 && (compare || price || stock)) {

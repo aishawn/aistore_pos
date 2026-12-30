@@ -511,8 +511,7 @@ public class ClassifyQueryNode implements NodeAction {
             }
         }
         // -- Object-level follow-ups about a concrete product (price, stock, comparison) --
-        if (reportQueryService != null && !WorkflowRouteRouter.hasWriteIntent(question)
-                && lastSlots != null && !lastSlots.isEmpty()) {
+        if (reportQueryService != null && !WorkflowRouteRouter.hasWriteIntent(question)) {
             ProductFollowUpAnswer.Outcome objectOutcome = new ProductFollowUpAnswer(reportQueryService)
                     .tryAnswer(question, lastSlots, AssistantTenantContext.get(), isChinese(question));
             if (objectOutcome != null) {

@@ -91,4 +91,27 @@ class ProductFollowUpAnswerTest {
         assertEquals(List.of(), ProductFollowUpAnswer.numericIds("2026年12月30日 top 10"));
         assertEquals(List.of(), ProductFollowUpAnswer.numericIds("3件商品"));
     }
+
+    @Test
+    void doesNotHijackFilteredProductListsOrMetricQuestions() {
+        ProductFollowUpAnswer answer = new ProductFollowUpAnswer(catalogue());
+        assertNull(answer.tryAnswer("库存低于10的商品有哪些", Map.of("focus_product_id", "1330"), TENANT, true));
+        assertNull(answer.tryAnswer("top 3 products by stock", Map.of("focus_product_id", "1330"), TENANT, false));
+        assertNull(answer.tryAnswer("How much is this month's profit?",
+                Map.of("focus_product_id", "1330"), TENANT, false));
+        assertNull(answer.tryAnswer("这个月利润多少钱", Map.of("focus_product_id", "1330"), TENANT, true));
+    }
+
+    @Test
+    void answersExplicitProductIdWithoutAnyPreviousTurn() {
+        ProductFollowUpAnswer answer = new ProductFollowUpAnswer(catalogue());
+        ProductFollowUpAnswer.Outcome outcome = answer.tryAnswer(
+                "5084还有库存吗", Map.of(), TENANT, true);
+        assertNotNull(outcome);
+        assertEquals("product_stock_follow_up", outcome.fastPathId());
+        assertTrue(outcome.answer().contains("Premium Lager 375mL"));
+        ProductFollowUpAnswer.Outcome noFocus = answer.tryAnswer("它多少钱", Map.of(), TENANT, true);
+        assertNotNull(noFocus);
+        assertEquals("product_reference_clarification", noFocus.fastPathId());
+    }
 }
