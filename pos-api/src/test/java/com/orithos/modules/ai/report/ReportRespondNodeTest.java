@@ -1007,6 +1007,45 @@ class ReportRespondNodeTest {
     }
 
     @Test
+    void paymentMixShareSuperlativeLeadsWithTheTopMethodAndStillShowsBreakdown() {
+        OverAllState state = state("", List.of(
+                Map.of("payment_method", "Cash", "amount", BigDecimal.valueOf(20),
+                        "ledgerSalesInclGst", BigDecimal.valueOf(100),
+                        "unreconciledAmount", BigDecimal.ZERO),
+                Map.of("payment_method", "EFTPOS", "amount", BigDecimal.valueOf(80),
+                        "ledgerSalesInclGst", BigDecimal.valueOf(100),
+                        "unreconciledAmount", BigDecimal.ZERO)),
+                "2026-12-29", "2026-12-29");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_payment_mix"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("那占比最高的是哪种？"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.startsWith("占比最高的是 EFTPOS：AUD 80.00（占已记录支付金额的 80.0%）。"));
+        assertTrue(answer.contains("1. Cash：AUD 20.00（占比 20.0%）"));
+        assertTrue(answer.contains("2. EFTPOS：AUD 80.00（占比 80.0%）"));
+    }
+
+    @Test
+    void paymentMixShareLowestQuestionInEnglishLeadsWithTheSmallestMethod() {
+        OverAllState state = state("", List.of(
+                Map.of("payment_method", "EFTPOS", "amount", BigDecimal.valueOf(80),
+                        "ledgerSalesInclGst", BigDecimal.valueOf(100),
+                        "unreconciledAmount", BigDecimal.ZERO),
+                Map.of("payment_method", "Cash", "amount", BigDecimal.valueOf(20),
+                        "ledgerSalesInclGst", BigDecimal.valueOf(100),
+                        "unreconciledAmount", BigDecimal.ZERO)),
+                "2026-12-29", "2026-12-29");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_payment_mix"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("Which payment method has the lowest share?"));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.startsWith("The lowest payment share is Cash: AUD 20.00 (20.0% of recorded payments)."));
+        assertTrue(answer.contains("Total AUD 100.00"));
+    }
+
+    @Test
     void paymentMixDisclosesReconciliationGapInsteadOfCallingSharesComplete() {
         OverAllState state = state("", List.of(
                 Map.of("payment_method", "Cash", "amount", BigDecimal.valueOf(60),

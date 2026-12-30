@@ -13,12 +13,22 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Comparator;
 import java.util.stream.Collectors;
+import java.util.regex.Pattern;
 
 /** Builds report answers while preserving the language of the user's question. */
 @Component
 public class ReportRespondNode implements NodeAction {
 
     private static final int STOCK_RESULT_LIMIT = 50;
+
+    private static final Pattern PAYMENT_SHARE_HIGHEST = Pattern.compile(
+            "(?is)(?:占比|份额|比例|支付方式|付款方式|payment\\s+method|\\bshare\\b)[^。?!？]{0,12}"
+                    + "(?:最高|最大|最多|\\btop\\b|\\bhighest\\b|\\blargest\\b|\\bbiggest\\b)"
+                    + "|(?:\\bhighest\\b|\\blargest\\b|\\bbiggest\\b|\\btop\\b)[^。?!？]{0,20}\\bshare\\b");
+    private static final Pattern PAYMENT_SHARE_LOWEST = Pattern.compile(
+            "(?is)(?:占比|份额|比例|支付方式|付款方式|payment\\s+method|\\bshare\\b)[^。?!？]{0,12}"
+                    + "(?:最低|最小|最少|\\blowest\\b|\\bsmallest\\b|\\bleast\\b)"
+                    + "|(?:\\blowest\\b|\\bsmallest\\b|\\bleast\\b)[^。?!？]{0,20}\\bshare\\b");
 
     private final AiReportAuditService auditService;
 
@@ -194,7 +204,7 @@ public class ReportRespondNode implements NodeAction {
             case "report_top_product_margin" ->
                     formatProductProfit(rows, from, to, chinese, question, true);
             case "report_sales_adjustments" -> formatSalesAdjustments(rows.get(0), from, to, chinese);
-            case "report_payment_mix" -> formatPaymentMix(rows, from, to, chinese);
+            case "report_payment_mix" -> formatPaymentMix(rows, from, to, chinese, question);
             case "report_register_closures" -> formatRegisterClosures(rows, from, to, chinese);
             case "report_inventory_health" -> formatInventoryHealth(rows.get(0), chinese);
             case "report_purchase_summary" -> formatPurchaseSummary(rows, from, to, chinese);
@@ -228,10 +238,35 @@ public class ReportRespondNode implements NodeAction {
                 + "Net discount movement comes from recorded sale rows, not promotion attribution. Source: reported Orithos POS sales ledger.";
     }
 
-    private String formatPaymentMix(List<Map<String, Object>> rows, String from, String to, boolean chinese) {
+    private String formatPaymentMix(List<Map<String, Object>> rows, String from, String to, boolean chinese,
+                                    String question) {
         BigDecimal total = BigDecimal.ZERO;
         for (Map<String, Object> row : rows) total = total.add(ReportQueryService.toDecimal(row.get("amount")));
-        StringBuilder answer = new StringBuilder(chinese
+        StringBuilder answer = new StringBuilder();
+        String q = question == null ? "" : question;
+        boolean askHighest = PAYMENT_SHARE_HIGHEST.matcher(q).find();
+        boolean askLowest = !askHighest && PAYMENT_SHARE_LOWEST.matcher(q).find();
+        if ((askHighest || askLowest) && total.signum() != 0 && !rows.isEmpty()) {
+            Map<String, Object> chosen = rows.get(0);
+            BigDecimal chosenAmount = ReportQueryService.toDecimal(chosen.get("amount"));
+            for (Map<String, Object> row : rows) {
+                BigDecimal amount = ReportQueryService.toDecimal(row.get("amount"));
+                int cmp = amount.compareTo(chosenAmount);
+                if ((askHighest && cmp > 0) || (askLowest && cmp < 0)) {
+                    chosen = row;
+                    chosenAmount = amount;
+                }
+            }
+            String chosenShare = chosenAmount.multiply(new BigDecimal("100"))
+                    .divide(total, 1, RoundingMode.HALF_UP).toPlainString() + "%";
+            String chosenMethod = String.valueOf(chosen.getOrDefault("payment_method", "Unknown"));
+            answer.append(chinese
+                    ? "占比" + (askHighest ? "最高" : "最低") + "的是 " + chosenMethod + "：AUD " + money(chosenAmount)
+                        + "（占已记录支付金额的 " + chosenShare + "）。\n"
+                    : "The " + (askHighest ? "highest" : "lowest") + " payment share is " + chosenMethod
+                        + ": AUD " + money(chosenAmount) + " (" + chosenShare + " of recorded payments).\n");
+        }
+        answer.append(chinese
                 ? rangeText(from, to, true) + "按支付方式的已记录成交金额（含退款负数）："
                 : "Recorded sale tender amounts by payment method for " + rangeText(from, to) + " (refunds negative):");
         for (int i = 0; i < rows.size(); i++) {
