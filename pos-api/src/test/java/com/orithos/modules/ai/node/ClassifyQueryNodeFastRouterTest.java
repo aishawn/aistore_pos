@@ -418,6 +418,31 @@ class ClassifyQueryNodeFastRouterTest {
         verifyNoInteractions(chatClient, gateway);
     }
 
+    @Test
+    void paymentMixShareSuperlativeFollowUpKeepsThePriorPeriod() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+        OverAllState state = state("那占比最高的是哪种？");
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_payment_mix"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "from", "2026-12-29", "to", "2026-12-29")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_payment_mix", result.get("intent"));
+        assertEquals("followup_payment_mix_share", result.get("fast_path_id"));
+        Map<?, ?> slots = (Map<?, ?>) result.get("slots");
+        assertEquals("2026-12-29", slots.get("from"));
+        assertEquals("2026-12-29", slots.get("to"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
+    }
+
     private static OverAllState state(String question) {
         OverAllState state = mock(OverAllState.class);
         when(state.value("question", String.class)).thenReturn(Optional.of(question));

@@ -87,6 +87,12 @@ public final class FollowUpSupport {
     private static final Pattern PAYMENT_MIX_SHARE_FOLLOW_UP = Pattern.compile(
             "(?is)(?=.*(?:现金|cash|刷卡|card|信用卡|借记卡|eftpos|付款方式|支付方式|怎么付|怎么支付))"
                     + "(?=.*(?:占比|占多少|比例|多少|最多|主要|为主|哪个多|哪种多|还是|多吗|多不多|如何|怎么样|哪些|排名|排行))");
+    /** "那占比最高的是哪种？" asks which payment has the largest share; only
+     * used as a follow-up to a prior payment-mix turn so it cannot collide with
+     * product-category share questions. */
+    private static final Pattern SHARE_SUPERLATIVE_FOLLOW_UP = Pattern.compile(
+            "(?is)(?=.*(?:占比|份额|比例|payment\\s+share|\\bshare\\b))"
+                    + "(?=.*(?:最高|最低|最大|最小|最多|最少|第一|top|highest|lowest|largest|biggest))");
     private static final String METRIC_FOLLOW_UP_PREFIX =
             "(?:(?:and|also|plus|so|then)\\s+|(?:what|how)\\s+about\\s+|"
                     + "what(?:\\s+(?:was|is)|'s)\\s+|how\\s+much\\s+(?:was|is)\\s+)?(?:the\\s+)?";
@@ -209,7 +215,8 @@ public final class FollowUpSupport {
             return false;
         }
         String value = question.trim();
-        return PAYMENT_MIX_SHARE_FOLLOW_UP.matcher(value).find()
+        return (PAYMENT_MIX_SHARE_FOLLOW_UP.matcher(value).find()
+                || SHARE_SUPERLATIVE_FOLLOW_UP.matcher(value).find())
                 && !PERIOD_HINT.matcher(value).find();
     }
 
