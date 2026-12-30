@@ -28,6 +28,7 @@ export {
   getOdooPurchaseOrderDetail as getRetailPurchaseOrderDetail,
   getOdooSession as getRetailSession,
   getOdooSessionStatus as getRetailSessionStatus,
+  getOdooSupplier as getRetailSupplier,
   getOdooSuppliers as getRetailSuppliers,
   getOdooTransfers as getRetailTransfers,
   getOrithosSession,

@@ -24,7 +24,7 @@ import {
   Store,
   X,
 } from "lucide-react";
-import { createRetailDraftRfq, getRetailSuppliers, type RetailDraftRfq, type RetailSupplierOption } from "@/lib/retail-api";
+import { createRetailDraftRfq, getRetailSupplier, type RetailDraftRfq, type RetailSupplierOption } from "@/lib/retail-api";
 import { readReplenishmentAudit, type ReplenishmentAuditEntry } from "@/lib/replenishment-audit";
 import { fetchReplenishmentApprovals } from "@/lib/replenishment-approvals";
 import { formatStoreDateTime, formatStoreEpoch } from "@/lib/retail-date";
@@ -803,12 +803,14 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     setRfqSuppliers([]);
     setRfqSupplierId("");
     try {
-      const suppliers = await getRetailSuppliers();
+      const supplier = await getRetailSupplier(supplierId);
       if (revision !== rfqSupplierRevision.current) return;
-      const matched = suppliers.filter((supplier) => supplier.id === supplierId);
-      setRfqSuppliers(matched);
-      if (matched.length) setRfqSupplierId(String(supplierId));
-      else setRfqSupplierError("The mapped supplier is unavailable in the current store.");
+      if (!supplier || supplier.id !== supplierId) {
+        setRfqSupplierError("The mapped supplier is unavailable in the current store.");
+        return;
+      }
+      setRfqSuppliers([supplier]);
+      setRfqSupplierId(String(supplier.id));
     } catch (cause) {
       if (revision === rfqSupplierRevision.current) {
         setRfqSupplierError(cause instanceof Error ? cause.message : "Could not load Orithos suppliers.");

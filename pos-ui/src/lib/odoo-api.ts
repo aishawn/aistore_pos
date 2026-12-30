@@ -1338,6 +1338,17 @@ export async function getOdooSuppliers(): Promise<OdooSupplierOption[]> {
   }));
 }
 
+export async function getOdooSupplier(supplierId: number): Promise<OdooSupplierOption> {
+  const supplier = await api.get<{ id: number; name: string; email?: string | null }>(
+    `/api/suppliers/${encodeURIComponent(String(supplierId))}`,
+  );
+  return {
+    id: Number(supplier.id),
+    name: supplier.name,
+    email: supplier.email || false,
+  };
+}
+
 export interface OdooDraftRfq {
   id: number;
   name: string;
