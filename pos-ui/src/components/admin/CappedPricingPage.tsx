@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { RefreshCw, X } from "lucide-react";
+import { LoaderCircle, RefreshCw, X } from "lucide-react";
 import { AsyncState } from "@/components/admin/AsyncState";
 import { getRetailPriceRules, updateRetailProduct } from "@/lib/retail-api";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
@@ -196,7 +196,7 @@ export function CappedPricingPage() {
     const revision = ++requestRevision.current;
     const offset = append ? nextOffset.current : 0;
     if (append) setLoadingMore(true);
-    else { setLoading(true); setLoadingMore(false); setHasNext(false); nextOffset.current = 0; scrollRoot.current?.scrollTo({ top: 0 }); }
+    else { setLoading(true); setLoadingMore(false); nextOffset.current = 0; }
     setError(null);
     try {
       const result = await getRetailPriceRules(debouncedSearch, offset, PAGE_SIZE);
@@ -213,7 +213,7 @@ export function CappedPricingPage() {
     }
   }, [debouncedSearch]);
   useEffect(() => {
-    setItems([]);
+    scrollRoot.current?.scrollTo({ top: 0 });
     void reload();
     return () => { requestRevision.current += 1; requestBusy.current = false; };
   }, [reload]);
@@ -304,10 +304,13 @@ export function CappedPricingPage() {
               />
             ))}
           </AsyncState>
-          <div ref={sentinel} className="flex flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]" aria-live="polite">
-            <span>{loadingMore ? "Loading more prices…" : hasNext ? `Loaded ${items.length} prices` : `${items.length} prices loaded`}</span>
+          <div ref={sentinel} className="flex flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]">
+            <span role="status" aria-live="polite" className="inline-flex items-center gap-2">
+              {(loading || loadingMore) && <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />}
+              {loadingMore ? "Loading more prices…" : loading ? (items.length ? "Updating prices…" : "Loading prices…") : error ? "Prices unavailable" : hasNext ? `Showing ${items.length} prices` : `All ${items.length} prices shown`}
+            </span>
             {error && items.length > 0 && <span role="alert">{error}</span>}
-            {(hasNext || (error && items.length > 0)) && <button type="button" disabled={loading || loadingMore} onClick={() => void reload(error ? failedAppend.current : true)} className="min-h-11 rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{error ? "Retry" : "Load more"}</button>}
+            {(hasNext || (error && items.length > 0)) && <button type="button" disabled={loading || loadingMore} onClick={() => void reload(error ? failedAppend.current : true)} className="min-h-11 min-w-[7.5rem] rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{loadingMore ? "Loading…" : error ? "Retry" : "Load more"}</button>}
           </div>
         </div>
       </div>

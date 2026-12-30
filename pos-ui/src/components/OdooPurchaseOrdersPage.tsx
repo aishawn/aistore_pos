@@ -161,7 +161,7 @@ function OdooNativePurchaseOrdersPage({ embedded = false }: { embedded?: boolean
     if (append && requestBusy.current) return;
     requestBusy.current = true;
     const offset = append ? nextOffset.current : 0;
-    if (!append) { setHasNext(false); nextOffset.current = 0; }
+    if (!append) nextOffset.current = 0;
     const revision = ++requestRevision.current;
     if (append) setLoadingMore(true); else setLoading(true);
     setError(null);
@@ -194,8 +194,10 @@ function OdooNativePurchaseOrdersPage({ embedded = false }: { embedded?: boolean
 
   useEffect(() => {
     const filters = JSON.stringify([debouncedQuery, state]);
-    if (loadedFilters.current !== filters) { setItems([]); loadedFilters.current = filters; }
-    scrollRoot.current?.scrollTo({ top: 0 });
+    if (loadedFilters.current !== filters) {
+      loadedFilters.current = filters;
+      scrollRoot.current?.scrollTo({ top: 0 });
+    }
     void loadOrders();
     return () => { requestRevision.current += 1; requestBusy.current = false; };
   }, [loadOrders, refreshKey, debouncedQuery, state]);
@@ -440,9 +442,13 @@ function OdooNativePurchaseOrdersPage({ embedded = false }: { embedded?: boolean
             </article>
           ))}
         </div>
-      {items.length > 0 && <footer ref={sentinel} className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]" aria-live="polite">{loadingMore ? "Loading more purchase orders…" : hasNext ? `Loaded ${items.length} purchase orders` : `${items.length} purchase orders loaded`}
-            {hasNext && <button type="button" disabled={loading || loadingMore || Boolean(error)} onClick={() => void loadOrders(true)} className="min-h-11 rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
-          </footer>}
+      {items.length > 0 && <footer ref={sentinel} className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]">
+        <span role="status" aria-live="polite" className="inline-flex items-center gap-2">
+          {(loading || loadingMore) && <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />}
+          {loadingMore ? "Loading more purchase orders…" : loading ? "Updating purchase orders…" : hasNext ? `Showing ${items.length} purchase orders` : `All ${items.length} purchase orders shown`}
+        </span>
+        {hasNext && !error && <button type="button" disabled={loading || loadingMore} onClick={() => void loadOrders(true)} className="min-h-11 min-w-[7.5rem] rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
+      </footer>}
       </section>
 
 

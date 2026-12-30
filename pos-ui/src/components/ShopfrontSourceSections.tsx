@@ -1,17 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, LoaderCircle, RefreshCw } from "lucide-react";
-import { api, type Page } from "@/lib/api";
-
-type ProductRow = {
-  id: number;
-  name: string;
-  categoryName?: string | null;
-  status?: string | null;
-  price?: number | null;
-  stockQuantity?: number | null;
-};
+import { LoaderCircle, RefreshCw } from "lucide-react";
 
 type NativeOverview = {
   source: "orithos_ledger";
@@ -34,18 +24,8 @@ const buttonClass = "inline-flex min-h-10 items-center gap-2 rounded-md border b
 const number = (value: unknown) => Number.isFinite(Number(value)) ? new Intl.NumberFormat("en-AU", { maximumFractionDigits: 2 }).format(Number(value)) : "—";
 const money = (value: unknown) => Number.isFinite(Number(value)) ? new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(Number(value)) : "—";
 
-function SectionFrame({ title, subtitle, expanded, setExpanded, children }: { title: string; subtitle: string; expanded: boolean; setExpanded: (value: boolean) => void; children: ReactNode }) {
-  return <section className="shrink-0 overflow-hidden rounded-lg border border-[var(--oh-border)] bg-white">
-    <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-      <div><h2 className="text-sm font-semibold text-[var(--oh-text)]">{title}</h2><p className="mt-0.5 text-xs text-[var(--oh-muted)]">{subtitle}</p></div>
-      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className={buttonClass}>{expanded ? "Hide" : "View"} <ChevronDown size={15} aria-hidden="true" /></button>
-    </header>
-    {expanded && <div className="border-t border-[var(--oh-border)] p-4">{children}</div>}
-  </section>;
-}
-
-function SourceState({ loading, error, onRetry, children }: { loading: boolean; error: string; onRetry: () => void; children: ReactNode }) {
-  if (loading) return <p role="status" className="flex items-center gap-2 text-sm text-[var(--oh-muted)]"><LoaderCircle size={15} className="animate-spin" /> Loading Orithos ledger…</p>;
+function SourceState({ loading, error, onRetry, loadingFallback, children }: { loading: boolean; error: string; onRetry: () => void; loadingFallback?: ReactNode; children: ReactNode }) {
+  if (loading) return <>{loadingFallback ?? <p role="status" className="flex items-center gap-2 text-sm text-[var(--oh-muted)]"><LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> Loading Orithos ledger…</p>}</>;
   if (error) return <div role="status" className="flex flex-wrap items-center justify-between gap-3 text-sm"><span className="text-[var(--oh-muted)]">{error}</span><button type="button" onClick={onRetry} className={buttonClass}><RefreshCw size={15} /> Retry</button></div>;
   return <>{children}</>;
 }
@@ -69,6 +49,7 @@ export function ShopfrontInventorySummary({ productCount }: { productCount?: num
   const [overview, setOverview] = useState<NativeOverview | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [retryKey, setRetryKey] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const today = dayInAdelaide();
@@ -79,14 +60,19 @@ export function ShopfrontInventorySummary({ productCount }: { productCount?: num
       .catch((cause) => { if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Orithos inventory summary unavailable."); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, []);
+  }, [retryKey]);
+  const loadingFallback = <div role="status" className="flex min-h-[68px] flex-wrap content-start gap-x-8 gap-y-3 text-sm">
+    {typeof productCount === "number" && <p><span className="block text-xs text-[var(--oh-muted)]">Catalogue products</span><strong>{number(productCount)}</strong></p>}
+    <p><span className="block text-xs text-[var(--oh-muted)]">On-hand units</span><span className="mt-1 block h-5 w-16 animate-pulse rounded bg-[var(--oh-border)]" /></p>
+    <p className="flex basis-full items-center gap-2 text-xs text-[var(--oh-muted)]"><LoaderCircle size={14} className="animate-spin" aria-hidden="true" />Loading Orithos inventory snapshot…</p>
+  </div>;
   return <section className="shrink-0 overflow-hidden rounded-lg border border-[var(--oh-border)] bg-white">
     <header className="px-4 py-3">
       <h2 className="text-sm font-semibold text-[var(--oh-text)]">Orithos inventory snapshot</h2>
       <p className="mt-0.5 text-xs text-[var(--oh-muted)]">Orithos ledger · on-hand quantities for this store</p>
     </header>
     <div className="px-4 pb-4">
-      <SourceState loading={loading} error={error} onRetry={() => { setLoading(true); setError(""); void readNativeOverview(dayInAdelaide(), dayInAdelaide()).then(setOverview).catch((cause) => setError(cause instanceof Error ? cause.message : "Orithos inventory summary unavailable.")).finally(() => setLoading(false)); }}>
+      <SourceState loading={loading && !overview} error={error} onRetry={() => setRetryKey((value) => value + 1)} loadingFallback={loadingFallback}>
         {(overview || typeof productCount === "number") && <div className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
           {typeof productCount === "number" && <p><span className="block text-xs text-[var(--oh-muted)]">Catalogue products</span><strong>{number(productCount)}</strong></p>}
           {overview?.inventoryUnits != null && <p><span className="block text-xs text-[var(--oh-muted)]">On-hand units</span><strong>{number(overview.inventoryUnits)}</strong></p>}
@@ -96,42 +82,6 @@ export function ShopfrontInventorySummary({ productCount }: { productCount?: num
       </SourceState>
     </div>
   </section>;
-}
-
-/** Product sample list from Orithos catalogue (replaces retired Shopfront history). */
-export function ShopfrontProductHistorySection() {
-  const [expanded, setExpanded] = useState(false);
-  const [requestId, setRequestId] = useState(0);
-  const [resolvedId, setResolvedId] = useState(-1);
-  const [rows, setRows] = useState<ProductRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [error, setError] = useState("");
-  const loading = expanded && resolvedId !== requestId && !error;
-
-  useEffect(() => {
-    if (!expanded) return;
-    const controller = new AbortController();
-    const active = requestId;
-    setError("");
-    void api.get<Page<ProductRow>>("/api/products", { page: 1, size: 25, status: "ACTIVE" })
-      .then((page) => {
-        if (controller.signal.aborted) return;
-        setRows(page.items);
-        setTotal(page.total);
-        setResolvedId(active);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Orithos products unavailable.");
-      });
-    return () => controller.abort();
-  }, [expanded, requestId]);
-
-  return <SectionFrame title="Orithos product catalogue" subtitle="Orithos ledger · active products" expanded={expanded} setExpanded={(open) => { setExpanded(open); if (open) setRequestId((value) => value + 1); }}>
-    <SourceState loading={loading} error={error} onRetry={() => setRequestId((value) => value + 1)}>
-      <p className="mb-3 text-xs text-[var(--oh-muted)]">{number(total)} active Orithos products · showing first {rows.length}.</p>
-      {rows.length ? <div className="overflow-x-auto"><table className="w-full min-w-[560px] text-left text-sm"><thead><tr className="text-xs text-[var(--oh-muted)]"><th className="border-b px-2 py-2">Product</th><th className="border-b px-2 py-2">Category</th><th className="border-b px-2 py-2">Status</th><th className="border-b px-2 py-2 text-right">Shelf price</th><th className="border-b px-2 py-2 text-right">On hand</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td className="border-b px-2 py-2">{row.name}</td><td className="border-b px-2 py-2">{row.categoryName || "—"}</td><td className="border-b px-2 py-2">{row.status || "ACTIVE"}</td><td className="border-b px-2 py-2 text-right">{money(row.price)}</td><td className="border-b px-2 py-2 text-right">{number(row.stockQuantity)}</td></tr>)}</tbody></table></div> : !loading && !error ? <p role="status" className="text-sm text-[var(--oh-muted)]">No Orithos products found.</p> : null}
-    </SourceState>
-  </SectionFrame>;
 }
 
 /** Period sales strip from Orithos native-overview (replaces retired Shopfront source sales). */
@@ -160,10 +110,11 @@ export function ShopfrontSalesSummary({ from, to, enabled = true }: { from: stri
   return <section className="rounded-lg border border-[var(--oh-border)] bg-white">
     <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div><h2 className="text-sm font-semibold text-[var(--oh-text)]">Orithos ledger sales</h2><p className="mt-0.5 text-xs text-[var(--oh-muted)]">{from} to {to} · Australia/Adelaide</p></div>
-      <button type="button" onClick={() => { lastKey.current = ""; setRefreshKey((value) => value + 1); }} disabled={loading} className={buttonClass}><RefreshCw size={15} /> Refresh</button>
+      <button type="button" onClick={() => { lastKey.current = ""; setRefreshKey((value) => value + 1); }} disabled={loading} className={buttonClass}>{loading ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />} Refresh</button>
     </header>
     <div className="border-t border-[var(--oh-border)] px-4 py-3">
-      <SourceState loading={loading} error={error} onRetry={() => { lastKey.current = ""; setRefreshKey((value) => value + 1); }}>
+      <SourceState loading={loading && !data} error={error} onRetry={() => { lastKey.current = ""; setRefreshKey((value) => value + 1); }}>
+        {loading && data ? <p role="status" className="mb-2 inline-flex items-center gap-2 text-xs text-[var(--oh-muted)]"><LoaderCircle size={13} className="animate-spin" aria-hidden="true" />Updating Orithos sales…</p> : null}
         {data ? <div className="flex flex-wrap gap-x-8 gap-y-3 text-sm">
           <p><span className="block text-xs text-[var(--oh-muted)]">Revenue</span><strong>{money(data.revenue)}</strong></p>
           <p><span className="block text-xs text-[var(--oh-muted)]">Gross profit</span><strong>{data.grossProfit == null ? "—" : money(data.grossProfit)}</strong></p>

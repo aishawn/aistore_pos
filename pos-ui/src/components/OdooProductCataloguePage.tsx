@@ -37,7 +37,7 @@ import { FilterDropdownSelect } from "@/components/admin/FilterDropdownSelect";
 import { OdooStocktakePanel } from "@/components/admin/OdooStocktakePanel";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
 import { useShopfrontSyncRefresh } from "@/hooks/useShopfrontSyncRefresh";
-import { ShopfrontInventorySummary, ShopfrontProductHistorySection } from "@/components/ShopfrontSourceSections";
+import { ShopfrontInventorySummary } from "@/components/ShopfrontSourceSections";
 import { ProductImage } from "@/components/ProductImage";
 import { Sparkline } from "@/components/admin/Sparkline";
 import { prepareProductImage } from "@/lib/product-image";
@@ -239,6 +239,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const loadedQuery = useRef("");
   const [hasNext, setHasNext] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const [storeTimezone, setStoreTimezone] = useState("Australia/Adelaide");
   const [inventorySource, setInventorySource] = useState<{ company: string; timezone: string; source: string; generatedAt: string; shopfrontSync: { fromDay: string; toDay: string; status: "completed" | "partial" | "failed"; updatedAt: string } | null } | null>(null);
@@ -272,7 +273,9 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
   const [importErrors, setImportErrors] = useState<string[]>([]);
   const [importResult, setImportResult] = useState<{ created: number; skipped: Array<{ line: number; reason: string }> } | null>(null);
   const [importBusy, setImportBusy] = useState(false);
-  const resultsPending = loading || query.trim() !== debouncedQuery;
+  const queryPending = query.trim() !== debouncedQuery;
+  const resultsPending = loading || queryPending;
+  const initialLoading = resultsPending && !hasLoaded;
   const renderedProductCount = printItems?.length ?? items.length;
   const deleteProductLabel = deleteTarget ? friendlyProductName(deleteTarget.display_name || deleteTarget.name) : "";
   const requestRevision = useRef(0);
@@ -535,8 +538,6 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
     else {
       setLoading(true);
       setLoadingMore(false);
-      setHasNext(false);
-      setTotals(null);
       snapshotId.current = undefined;
       nextOffset.current = 0;
     }
@@ -585,6 +586,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
         requestBusy.current = false;
         setLoading(false);
         setLoadingMore(false);
+        if (!append) setHasLoaded(true);
       }
     }
   }, [catalogueProductFilters, categoryId, categoryGroups, catalogueView, connected, debouncedQuery, dialog, inventoryFilter, inventoryReport, sortBy, sortDirection, refreshKey]);
@@ -596,10 +598,9 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
       statusFilters, brandId, familyId, tagId, supplierId, typeFilter, taxRateId, costTaxRateId,
     ]);
     if (loadedQuery.current !== key) {
-      setItems([]);
       loadedQuery.current = key;
+      scrollRoot.current?.scrollTo({ top: 0 });
     }
-    scrollRoot.current?.scrollTo({ top: 0 });
     void loadProducts();
     return () => { requestRevision.current += 1; requestBusy.current = false; };
   }, [loadProducts, refreshKey, categoryId, categoryGroups, catalogueView, debouncedQuery, sortBy, sortDirection, inventoryFilter, dialog, statusFilters, brandId, familyId, tagId, supplierId, typeFilter, taxRateId, costTaxRateId]);
@@ -918,7 +919,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
         <div className="min-w-0">
           <h1 className="oh-type-title flex flex-wrap items-baseline gap-2 text-[var(--oh-text)]">
             {inventoryReport ? "Inventory report" : "Products"}
-            {!inventoryReport && totals && !resultsPending && (
+            {!inventoryReport && totals && (
               <span className="text-base font-semibold text-[var(--oh-muted)]">{quantity(totals.totalItems)} Results</span>
             )}
           </h1>
@@ -981,7 +982,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
             <div className="print:hidden flex shrink-0 flex-col gap-3">
               <label className="flex h-11 w-full items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 transition-colors focus-within:border-[var(--oh-primary)] focus-within:ring-2 focus-within:ring-[var(--oh-primary)]/15">
                 <Search size={17} className="text-[var(--oh-muted)]" />
-                <input aria-label="Search products by name, barcode or SKU" value={query} onChange={(event) => { requestRevision.current += 1; setLoading(true); setQuery(event.target.value); }} placeholder="Search product, barcode or SKU" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--oh-placeholder)]" />
+                <input aria-label="Search products by name, barcode or SKU" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search product, barcode or SKU" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--oh-placeholder)]" />
               </label>
               {/* Match the Shopfront Products filter set so the same lookups and
                   counts can be compared on both systems. */}
@@ -1076,7 +1077,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
             <div className="print:hidden flex shrink-0 flex-wrap items-center gap-3">
               <label className="flex h-11 w-full min-w-0 flex-1 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 transition-colors focus-within:border-[var(--oh-primary)] focus-within:ring-2 focus-within:ring-[var(--oh-primary)]/15">
                 <Search size={17} className="text-[var(--oh-muted)]" />
-                <input aria-label="Search products by name, barcode or SKU" value={query} onChange={(event) => { requestRevision.current += 1; setLoading(true); setQuery(event.target.value); }} placeholder="Search product, barcode or SKU" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--oh-placeholder)]" />
+                <input aria-label="Search products by name, barcode or SKU" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search product, barcode or SKU" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--oh-placeholder)]" />
               </label>
               <select aria-label="Filter by POS category" aria-busy={categoryLoading} value={categoryGroups.find((group) => group.some((item) => item.id === categoryId))?.[0].id ?? ""} onChange={(event) => selectCategory(event.target.value)} disabled={categoryLoading} className="h-11 w-full min-w-0 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm text-[var(--oh-text)] outline-none transition-colors focus:border-[var(--oh-primary)] focus:ring-2 focus:ring-[var(--oh-primary)]/15 disabled:cursor-not-allowed disabled:opacity-60 sm:w-[220px] sm:flex-none">
                 <option value="">All categories</option>
@@ -1143,7 +1144,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--oh-border)]">
-                {resultsPending ? Array.from({ length: 6 }, (_, index) => <tr key={`product-skeleton-${index}`} aria-hidden="true">
+                {initialLoading ? Array.from({ length: 6 }, (_, index) => <tr key={`product-skeleton-${index}`} aria-hidden="true">
                   <td colSpan={inventoryReport ? inventoryColumns.length : 8} className="px-4 py-3"><div className="grid grid-cols-[1.3fr_1fr_1fr_.7fr_.7fr_.65fr_.55fr] items-center gap-4">
                     <span className="h-4 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-4 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-4 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-4 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-4 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-6 animate-pulse rounded-full bg-[var(--oh-border)]" /><span className="ml-auto h-11 w-16 animate-pulse rounded-lg bg-[var(--oh-border)]" />
                   </div></td>
@@ -1182,14 +1183,13 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
             </table>
             </div>
             <div className="divide-y divide-[var(--oh-border)] xl:hidden">
-              {resultsPending ? (
-                <div role="status" aria-label="Loading products" className="divide-y divide-[var(--oh-border)]">
+              {initialLoading ? (
+                <div aria-hidden="true" className="divide-y divide-[var(--oh-border)]">
                   {Array.from({ length: 6 }, (_, index) => <div key={`product-mobile-skeleton-${index}`} aria-hidden="true" className="px-4 py-4">
                     <div className="flex items-center justify-between gap-3"><span className="h-4 w-44 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-4 w-20 animate-pulse rounded bg-[var(--oh-border)]" /></div>
                     <div className="mt-3 grid grid-cols-2 gap-3"><span className="h-3 w-28 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-3 w-24 animate-pulse rounded bg-[var(--oh-border)]" /><span className="h-3 w-20 animate-pulse rounded bg-[var(--oh-border)]" /></div>
                     <div className="mt-3 flex justify-end border-t border-[var(--oh-border)] pt-3"><span className="h-11 w-20 animate-pulse rounded-lg bg-[var(--oh-border)]" /></div>
                   </div>)}
-                  <p className="flex items-center justify-center gap-2 px-4 py-3 text-sm text-[var(--oh-muted)]"><LoaderCircle size={15} className="animate-spin" />Loading products…</p>
                 </div>
               ) : items.length === 0 ? (
                 <div className="px-4 py-12 text-center">
@@ -1232,19 +1232,22 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
             </div>
           </section>
 
-          <div ref={sentinel} className="print:hidden flex min-h-12 shrink-0 items-center justify-center gap-2 text-sm text-[var(--oh-muted)]" role="status" aria-live="polite">
-            {loadingMore ? <><LoaderCircle aria-hidden="true" size={16} className="animate-spin" /> Loading more products…</> : !resultsPending && !error && !hasNext ? "All results loaded" : null}
-          </div>
+          <div ref={sentinel} aria-hidden="true" className="print:hidden h-px shrink-0" />
 
         </>
       )}
-      {connected === true && tab !== "stocktake" && (inventoryReport ? <ShopfrontInventorySummary productCount={totals?.totalItems} /> : tab === "catalogue" ? <ShopfrontProductHistorySection /> : null)}
+      {connected === true && tab !== "stocktake" && inventoryReport && <ShopfrontInventorySummary productCount={totals?.totalItems} />}
       </div>
       {connected === true && tab !== "stocktake" && (
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-x-6 gap-y-2 border-t border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3 pr-24 md:px-6 md:pr-24 text-sm shadow-[0_-2px_8px_#0000000a]" aria-label={inventoryReport ? "Totals for matching Orithos inventory products" : "Orithos catalogue totals"}>
-            <span role="status" aria-live="polite" className="text-[var(--oh-muted)]">{resultsPending ? "Loading products…" : totals ? `Loaded ${renderedProductCount} / ${totals.totalItems} Orithos products` : "Totals unavailable"}</span>
-            {hasNext && !resultsPending && !error && <button type="button" onClick={() => void loadProducts(true)} disabled={loadingMore} className="print:hidden min-h-11 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
-            {totals && !resultsPending && <>
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
+              <span role="status" aria-live="polite" className="inline-flex items-center gap-2 text-[var(--oh-muted)]">
+                {(loading || loadingMore || queryPending) && <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />}
+                {!hasLoaded ? "Loading products…" : loadingMore ? "Loading more products…" : resultsPending ? "Updating products…" : totals ? (totals.totalItems === 0 ? "0 products shown" : hasNext ? `Showing ${quantity(renderedProductCount)} of ${quantity(totals.totalItems)} products` : `All ${quantity(totals.totalItems)} products shown`) : error ? "Results unavailable" : "Totals unavailable"}
+              </span>
+              {hasNext && hasLoaded && !error && <button type="button" onClick={() => void loadProducts(true)} disabled={loading || loadingMore || queryPending} className="print:hidden inline-flex min-h-11 min-w-[7.5rem] items-center justify-center gap-2 rounded-md border border-[var(--oh-border)] px-3 text-sm font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60">{loadingMore && <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />}{loadingMore ? "Loading more…" : "Load more"}</button>}
+            </div>
+            {totals && <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
               <span>Positive on-hand units <strong className="ml-2 tabular-nums">{totals.totalQty === null ? "Mixed units" : quantity(totals.totalQty)}</strong></span>
               <details className="relative">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center text-xs font-medium text-[var(--oh-muted)] underline decoration-dotted underline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--oh-primary)]">How stock totals work</summary>
@@ -1254,7 +1257,7 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                   {totals.mixedUnits && <p className="mt-1">Different stock units cannot be added together.</p>}
                 </div>
               </details>
-            </>}
+            </div>}
           </footer>
       )}
 

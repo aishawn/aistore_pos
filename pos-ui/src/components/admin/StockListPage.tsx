@@ -4,7 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ExportIcon } from "@/components/icons";
-import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw, ShoppingCart, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, LoaderCircle, RefreshCw, ShoppingCart, X } from "lucide-react";
 import { AdminPrimaryButton } from "@/components/admin/AdminPageLayout";
 import { AsyncState } from "@/components/admin/AsyncState";
 import { FilterSelect, SelectOption } from "@/components/admin/FilterSelect";
@@ -252,12 +252,8 @@ function StockListPageInner() {
     const current = ++request.current;
     const offset = reset ? 0 : nextOffset.current;
     if (reset) {
-      scrollRoot.current?.scrollTo({ top: 0 });
       setLoading(true);
       setLoadingMore(false);
-      setItems([]);
-      setTotal(0);
-      setHasNext(false);
       nextOffset.current = 0;
       setLoadMoreError(null);
     } else {
@@ -314,7 +310,16 @@ function StockListPageInner() {
   });
 
   useEffect(() => { reloadCategories(); }, [reloadCategories]);
-  useEffect(() => { reload(); return () => { request.current += 1; requestBusy.current = false; }; }, [reload]);
+  const filterKey = JSON.stringify([debouncedSearch, categoryId, inStockOnly]);
+  const lastFilterKey = useRef("");
+  useEffect(() => {
+    if (lastFilterKey.current !== filterKey) {
+      lastFilterKey.current = filterKey;
+      scrollRoot.current?.scrollTo({ top: 0 });
+    }
+    reload();
+    return () => { request.current += 1; requestBusy.current = false; };
+  }, [filterKey, reload]);
 
   useEffect(() => {
     const node = sentinel.current;
@@ -478,15 +483,18 @@ function StockListPageInner() {
             <button type="button" onClick={() => toggleSort("price")} aria-sort={sortBy === "price" ? sortDirection === "asc" ? "ascending" : "descending" : "none"} className="w-[20%] shrink-0 px-2 text-right hover:text-[var(--oh-text)]"><span className="inline-flex items-center gap-1">Retail price{sortBy === "price" ? sortDirection === "asc" ? <ArrowUp size={13} /> : <ArrowDown size={13} /> : <ArrowUpDown size={13} />}</span></button>
           </div>
 
-          <AsyncState loading={loading} error={error} empty={items.length === 0} onRetry={reload}>
+          <AsyncState loading={loading && !items.length} error={error} empty={items.length === 0} onRetry={reload}>
             {displayedItems.map((row) => (
               <StockListRowEditor key={row.id} row={row} onSaved={reload} canEdit={canEdit} />
             ))}
             <div ref={sentinel} aria-hidden="true" className="h-2" />
             {loadMoreError ? <div role="alert" className="flex items-center justify-center gap-3 py-3 text-xs text-[var(--oh-danger-text)]"><span>{loadMoreError}</span><button type="button" onClick={() => loadMore()} className="font-semibold underline underline-offset-2">Retry</button></div> : null}
-            <div className="py-3 text-center text-xs text-[var(--oh-muted)]" aria-live="polite">
-              {loadingMore ? "Loading more products…" : hasNext ? `Loaded ${items.length.toLocaleString()} of ${total.toLocaleString()}` : `All ${total.toLocaleString()} products loaded`}
-              {hasNext && !loadMoreError && <button type="button" disabled={loading || loadingMore} onClick={loadMore} className="ml-3 min-h-11 rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">Load more</button>}
+            <div className="py-3 text-center text-xs text-[var(--oh-muted)]">
+              <span role="status" aria-live="polite" className="inline-flex items-center gap-2">
+                {loadingMore && <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />}
+                {loadingMore ? "Loading more products…" : loading ? (items.length ? "Updating products…" : "Loading products…") : hasNext ? `Showing ${items.length.toLocaleString()} of ${total.toLocaleString()} products` : `All ${total.toLocaleString()} products shown`}
+              </span>
+              {hasNext && !loadMoreError && <button type="button" disabled={loading || loadingMore} onClick={loadMore} className="ml-3 min-h-11 min-w-[7.5rem] rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
             </div>
           </AsyncState>
         </div>

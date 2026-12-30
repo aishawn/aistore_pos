@@ -195,7 +195,7 @@ export function OdooCustomerDirectoryPage() {
     if (append && requestBusy.current) return;
     requestBusy.current = true;
     const offset = append ? nextOffset.current : 0;
-    if (!append) { setHasNext(false); nextOffset.current = 0; }
+    if (!append) nextOffset.current = 0;
     const revision = ++requestRevision.current;
     if (append) setLoadingMore(true); else setLoading(true);
     setError(null);
@@ -223,8 +223,10 @@ export function OdooCustomerDirectoryPage() {
 
   useEffect(() => {
     const filters = JSON.stringify([connected, debouncedQuery, groupFilterValues, priceListFilter]);
-    if (loadedFilters.current !== filters) { setItems([]); loadedFilters.current = filters; }
-    scrollRoot.current?.scrollTo({ top: 0 });
+    if (loadedFilters.current !== filters) {
+      loadedFilters.current = filters;
+      scrollRoot.current?.scrollTo({ top: 0 });
+    }
     void loadCustomers();
     return () => { requestRevision.current += 1; requestBusy.current = false; };
   }, [loadCustomers, refreshKey, connected, debouncedQuery, groupFilterValues, priceListFilter]);
@@ -479,10 +481,12 @@ export function OdooCustomerDirectoryPage() {
             </div>
           </section>
 
-          <footer ref={sentinel} className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]" aria-live="polite">
-            {loadingMore ? "Loading more customers…" : hasNext ? `Loaded ${items.length} of ${total ?? "more"} customers` : `${items.length} customers loaded`}
-
-            {hasNext && <button type="button" disabled={loading || loadingMore || Boolean(error)} onClick={() => void loadCustomers(true)} className="min-h-11 rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
+          <footer ref={sentinel} className="flex shrink-0 flex-wrap items-center justify-center gap-3 py-3 text-sm text-[var(--oh-muted)]">
+            <span role="status" aria-live="polite" className="inline-flex items-center gap-2">
+              {(loading || loadingMore) && <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />}
+              {loadingMore ? "Loading more customers…" : loading ? (items.length ? "Updating customers…" : "Loading customers…") : error ? "Customers unavailable" : hasNext ? (total != null ? `Showing ${items.length.toLocaleString("en-AU")} of ${total.toLocaleString("en-AU")} customers` : `Showing ${items.length.toLocaleString("en-AU")} customers`) : `All ${(total ?? items.length).toLocaleString("en-AU")} customers shown`}
+            </span>
+            {hasNext && !error && <button type="button" disabled={loading || loadingMore} onClick={() => void loadCustomers(true)} className="min-h-11 min-w-[7.5rem] rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-60">{loadingMore ? "Loading…" : "Load more"}</button>}
           </footer>
         </>
       )}
