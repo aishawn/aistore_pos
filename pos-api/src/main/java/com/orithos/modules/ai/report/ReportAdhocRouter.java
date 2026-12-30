@@ -517,6 +517,13 @@ public final class ReportAdhocRouter {
         return question != null && TICKET_COUNT.matcher(question).find();
     }
 
+    /** Wording belongs to the refunds/discounts summary, independent of whether a period was supplied. */
+    public static boolean isSalesAdjustmentQuestion(String question) {
+        if (question == null || question.isBlank()) return false;
+        return SALES_ADJUSTMENTS.matcher(question).matches()
+                && !isRawSqlStatement(question) && !containsSqlMutation(question);
+    }
+
     /**
      * True for an unsupported ranking of products by on-hand stock quantity.
      * Stock-value ranking is a different, supported report and is excluded by

@@ -79,7 +79,10 @@ public class ClassifyQueryNode implements NodeAction {
                     + "(skr|demo)\\s*(?:门店|店铺|店)");
     private static final Pattern CUSTOMER_COVERAGE_FOLLOW_UP = Pattern.compile(
             "(?is)^\\s*(?:为什么|为啥|为什么啊|为什么呀|为什么呢|怎么会|"
-                    + "why(?:\\s+so|\\s+is\\s+that|\\s+is\\s+this)?|how\\s+come)"
+                    + "why(?:\\s+so|\\s+is\\s+that|\\s+is\\s+this)?|"
+                    + "why\\s+(?:can'?t|cannot|can\\s+not|won'?t|don'?t|do\\s+you\\s+not)"
+                    + "\\s+(?:you\\s+)?(?:rank|show|list|tell|give|see|know|do|answer|provide)"
+                    + "(?:\\s+(?:them|it|that|this|us|so))?|how\\s+come)"
                     + "(?:\\s*(?:这么说|这样|如此|会这样|这么说呢|呢))?[\\s?？!！。.]*$");
     /**
      * Report intents that always resolve against a business period. A vague
@@ -649,6 +652,24 @@ public class ClassifyQueryNode implements NodeAction {
             Map<String, Object> result = shortcutResult(
                     metricFollowUp, "Follow-up report", slots, "", "", "", "");
             result.put("fast_path_id", "followup_metric");
+            return result;
+        }
+        if (FollowUpSupport.isReportIntent(lastIntent)
+                && !"report_adhoc".equals(lastIntent)
+                && lastSlots != null && !lastSlots.isEmpty()
+                && !FollowUpSupport.hasPeriodHint(question)
+                && ReportAdhocRouter.isSalesAdjustmentQuestion(question)) {
+            // "How many refunds?" after a refund summary must keep that summary's
+            // resolved period. Without this the ticket-count remap turns the
+            // follow-up into today's average ticket.
+            Map<String, String> slots = new HashMap<>();
+            for (String key : new String[] {"from", "to", "days"}) {
+                String prior = lastSlots.get(key);
+                if (prior != null && !prior.isBlank()) slots.put(key, prior);
+            }
+            Map<String, Object> result = shortcutResult(
+                    "report_sales_adjustments", "Follow-up report", slots, "", "", "", "");
+            result.put("fast_path_id", "followup_sales_adjustments");
             return result;
         }
 

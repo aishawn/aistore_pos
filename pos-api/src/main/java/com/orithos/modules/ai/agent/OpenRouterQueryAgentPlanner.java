@@ -118,6 +118,9 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                   其中“前 N 个库存值”不代表支持自定义 N（该报表固定最多 8 个）。
             10. 系统知识题（例如数据保留多久、保存多久、历史覆盖到哪一年）若匹配上方知识主题，
                 decision=answer，capability 填该主题 id；不要自己写答案、数字或凭记忆推断策略。
+            11. 纯格式或表达方式的追问（例如“一句话说”“换成英文说”“把上面的结果做成表格”“不要报表”“说简单点”）
+                在没有提出新的指标、时间或筛选条件时，不是新的报表查询：decision=not_applicable，
+                不要 clarify，也不要返回 query；主助手会沿用上一轮答案改写成所需格式。
 
             """;
     private static final String LAST_STATE_NOTE =

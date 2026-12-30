@@ -277,6 +277,34 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void refundTicketCountFollowUpKeepsPriorPeriodInsteadOfBecomingAverageTicket() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+        for (String lastIntent : List.of("report_sales_adjustments", "report_sales")) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value("question", String.class)).thenReturn(Optional.of("退款了几笔"));
+            when(state.value("last_intent", String.class)).thenReturn(Optional.of(lastIntent));
+            when(state.value("last_slots")).thenReturn(Optional.<Object>of(Map.of(
+                    "days", "1", "from", "2026-12-29", "to", "2026-12-29")));
+            when(state.value("conversation_history", String.class)).thenReturn(Optional.of(""));
+
+            Map<String, Object> result = node.apply(state);
+
+            assertEquals("report_sales_adjustments", result.get("intent"), lastIntent);
+            @SuppressWarnings("unchecked")
+            Map<String, String> slots = (Map<String, String>) result.get("slots");
+            assertEquals("2026-12-29", slots.get("from"), lastIntent);
+            assertEquals("2026-12-29", slots.get("to"), lastIntent);
+            assertEquals("1", slots.get("days"), lastIntent);
+            assertEquals("followup_sales_adjustments", result.get("fast_path_id"), lastIntent);
+        }
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void rawDeleteStatementIsRejectedBeforeWriteIntentGuidance() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);
@@ -1077,6 +1105,30 @@ class ClassifyQueryNodeTest {
             assertEquals("qa", result.get("intent"), lastIntent);
             assertEquals(false, result.get("llm_fallback"), lastIntent);
             assertTrue(((String) result.get("intent_summary")).contains("客户身份关联不完整"), lastIntent);
+        }
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
+    void englishWhyCantRankFollowUpAfterCustomerDirectoryExplainsCoverageDeterministically() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+
+        for (String lastIntent : List.of("customer_directory", "customer_insight_unavailable")) {
+            OverAllState state = mock(OverAllState.class);
+            when(state.value("question", String.class)).thenReturn(Optional.of("Why can't you rank them?"));
+            when(state.value("last_intent", String.class)).thenReturn(Optional.of(lastIntent));
+            when(state.value("last_slots")).thenReturn(Optional.of(Map.of()));
+
+            Map<String, Object> result = node.apply(state);
+
+            assertEquals("customer_coverage_follow_up", result.get("fast_path_id"), lastIntent);
+            assertEquals("qa", result.get("intent"), lastIntent);
+            assertEquals(false, result.get("llm_fallback"), lastIntent);
+            assertTrue(((String) result.get("intent_summary")).contains("customer-account linkage"), lastIntent);
         }
         verifyNoInteractions(chatClient, config, sanitizer, properties);
     }

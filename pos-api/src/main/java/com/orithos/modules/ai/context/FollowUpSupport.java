@@ -298,6 +298,11 @@ public final class FollowUpSupport {
         return question != null && TWO_DAYS_BEFORE_FOLLOW_UP.matcher(question.trim()).matches();
     }
 
+    /** True when the question itself names a business period (so no prior period should be inherited). */
+    public static boolean hasPeriodHint(String question) {
+        return question != null && PERIOD_HINT.matcher(question).find();
+    }
+
     public static String normalizeSurface(String surface) {
         if (surface == null || surface.isBlank()) {
             return "";
