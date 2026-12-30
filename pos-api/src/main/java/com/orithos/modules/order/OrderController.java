@@ -81,7 +81,10 @@ public class OrderController {
         Long vendorId = requireVendor();
         Order order = mapper.findByIdForVendor(id, vendorId);
         if (order != null) {
-            order.setProducts(mapper.findProductsByOrderId(id));
+            List<OrderProduct> lines = mapper.findProductsByOrderId(id);
+            boolean shopfront = "SHOPFRONT".equalsIgnoreCase(order.getEnteredAs());
+            lines.forEach(line -> OrderLineAmounts.apply(line, shopfront));
+            order.setProducts(lines);
             if ("ORDER".equals(order.getType()) && order.getOutletId() != null
                     && order.getOutletId().equals(CurrentUser.outletId())) {
                 order.setReceivedBatches(mapper.findReceivedBatches(id, vendorId, order.getOutletId()));

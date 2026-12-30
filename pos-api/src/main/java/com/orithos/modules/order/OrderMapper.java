@@ -27,7 +27,20 @@ public interface OrderMapper {
     ReceiptExpiryReviewController.Coverage expiryReviewCoverage(@Param("vendorId") Long vendorId,
                                                                  @Param("outletId") Long outletId);
 
-    @Select("SELECT * FROM order_product WHERE order_id = #{orderId} ORDER BY id")
+    @Select("""
+            SELECT op.*,
+                   p.name AS product_name,
+                   tr.amount AS cost_tax_rate
+            FROM order_product op
+            LEFT JOIN product p
+                   ON p.id = op.product_id
+                  AND p.outlet_id = op.outlet_id
+            LEFT JOIN tax_rate tr
+                   ON tr.id = p.cost_tax_rate_id
+                  AND tr.outlet_id = p.outlet_id
+            WHERE op.order_id = #{orderId}
+            ORDER BY op.id
+            """)
     List<OrderProduct> findProductsByOrderId(Long orderId);
 
     @Select("""

@@ -10,24 +10,37 @@ import { api } from "@/lib/api";
 import { AsyncState } from "@/components/admin/AsyncState";
 import { ArrowLeftIcon, EditIcon } from "@/components/icons";
 import { formatAuDate } from "@/lib/au";
-import { formatPurchaseQuantity } from "@/lib/purchase-quantity";
+import {
+  formatOrderPurchaseQuantity,
+  formatPurchaseQuantity,
+  purchaseQuantityParts,
+  type PurchaseQuantityParts,
+} from "@/lib/purchase-quantity";
 import { canRecordPurchaseOrderSent, formatPurchaseOrderSentAt } from "@/lib/purchase-order-events";
 
 interface OrderProduct {
   id: string;
   productId: string | number;
+  productName?: string | null;
   supplierCode?: string;
   caseQuantity?: number;
   orderedQuantity?: number;
   receivedQuantity?: number;
   baseCost?: number;
   orderedCost?: number;
+  costTaxRate?: number | null;
+  baseCostExTax?: number | null;
+  orderedTotalExTax?: number | null;
+  orderedTotalIncTax?: number | null;
+  totalExTax?: number | null;
+  totalIncTax?: number | null;
 }
 
 interface OrderDetail {
   id: string;
   type: string;
   status: string;
+  enteredAs?: string | null;
   sentAt?: string | null;
   fromId?: string | number;
   toId?: string | number;
@@ -72,6 +85,30 @@ function display(value?: string | number | null) {
   return str ? str : "—";
 }
 
+function orderProductLabel(line: Pick<OrderProduct, "productName" | "productId">) {
+  const name = line.productName?.trim();
+  return name || `Product ${display(line.productId)}`;
+}
+
+function QuantityCell({ parts }: { parts: PurchaseQuantityParts | null }) {
+  if (!parts) return <>—</>;
+  return (
+    <span className="inline-flex min-w-9 flex-col items-center leading-[1.15]">
+      <span className="tabular-nums text-[var(--oh-text)]">{parts.primary}</span>
+      <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--oh-muted)]">{parts.primaryUnit}</span>
+      {parts.secondary !== null && (
+        <>
+          <span className="mt-1.5 tabular-nums text-[var(--oh-text)]">{parts.secondary}</span>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--oh-muted)]">{parts.secondaryUnit}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
+const HEAD_CELL = "border-r border-white/30 px-3 py-3 align-middle text-xs font-semibold leading-4 last:border-r-0";
+const BODY_CELL = "border-r border-[var(--oh-border)] px-3 py-2.5 text-center align-middle last:border-r-0";
+
 function DetailField({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="min-w-0">
@@ -87,6 +124,7 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const idempotencyKey = useRef<string | null>(null);
+  const quantityIsCases = (order.enteredAs ?? "").toUpperCase() !== "SHOPFRONT";
   const outstanding = (order.products ?? []).filter((line) => Number(line.orderedQuantity ?? 0) > Number(line.receivedQuantity ?? 0));
   if (order.type !== "ORDER" || !["OPEN", "SENT", "PARTIALLY_RECEIVED"].includes(order.status) || !outstanding.length) return null;
 
@@ -130,13 +168,14 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
         <h2 id="receive-stock-heading" className="text-sm font-semibold">Receive stock</h2>
       </div>
       <div className="space-y-3 p-4">
-        <div className="grid grid-cols-[1fr_100px] gap-3 text-xs font-semibold text-[var(--oh-muted)]"><span>Product ID · outstanding</span><span>Receive quantity</span></div>
+        <div className="grid grid-cols-[1fr_100px] gap-3 text-xs font-semibold text-[var(--oh-muted)]"><span>Product · outstanding</span><span>Receive quantity</span></div>
         {outstanding.map((line) => {
           const remaining = Number(line.orderedQuantity ?? 0) - Number(line.receivedQuantity ?? 0);
+          const productLabel = orderProductLabel(line);
           return <div key={line.id} className="space-y-2">
             <label className="grid grid-cols-[1fr_100px] items-center gap-3 text-sm">
-            <span className="min-w-0 truncate">{display(line.productId)} · {formatPurchaseQuantity(remaining, line.caseQuantity)}</span>
-            <input type="number" min="0" max={remaining} step="0.0001" inputMode="decimal" aria-label={`Receive quantity for product ${line.productId}`} value={quantities[line.id] ?? ""} onChange={(event) => {
+            <span className="min-w-0 truncate" title={productLabel}>{productLabel} · {formatOrderPurchaseQuantity(remaining, line.caseQuantity, quantityIsCases)}</span>
+            <input type="number" min="0" max={remaining} step="0.0001" inputMode="decimal" aria-label={`Receive quantity for ${productLabel}`} value={quantities[line.id] ?? ""} onChange={(event) => {
               idempotencyKey.current = null;
               setQuantities((current) => ({ ...current, [line.id]: event.target.value }));
             }} className="h-10 w-full rounded-md border border-[var(--oh-border)] px-2 text-right tabular-nums" />
@@ -168,6 +207,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
 
   const products = order?.products ?? [];
   const lineCount = order?.lineCount ?? products.length;
+  const quantityIsCases = (order?.enteredAs ?? "").toUpperCase() !== "SHOPFRONT";
   const invoiceScanId = order?.reference?.match(/\bInvoice scan #(\d+)/i)?.[1];
 
   async function recordPurchaseOrderSent() {
@@ -243,7 +283,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
       </header>
 
       <main aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-        <div className="mx-auto w-full max-w-5xl space-y-4 sm:space-y-5">
+        <div className="mx-auto w-full max-w-[1440px] space-y-4 sm:space-y-5">
           <AsyncState loading={loading} error={error} empty={!order} onRetry={reload}>
             {order && (
               <>
@@ -300,30 +340,63 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                       <p className="mt-1 text-xs text-[var(--oh-muted)]">Product details will appear here when they are added.</p>
                     </div>
                   ) : (
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[620px] border-collapse text-left text-sm">
-                        <thead className="bg-[var(--oh-surface)] text-xs font-semibold uppercase tracking-wide text-[var(--oh-text-secondary)]">
-                          <tr>
-                            <th scope="col" className="px-4 py-3 sm:px-5">Product ID</th>
-                            <th scope="col" className="px-4 py-3">Supplier code</th>
-                            <th scope="col" className="px-4 py-3 text-right">Ordered</th>
-                            <th scope="col" className="px-4 py-3 text-right">Received</th>
-                            <th scope="col" className="px-4 py-3 text-right sm:px-5">Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--oh-border)]">
-                          {products.map((product) => (
-                            <tr key={product.id} className="transition-colors hover:bg-[var(--oh-surface)]/60">
-                              <td className="px-4 py-3.5 font-medium text-[var(--oh-text)] sm:px-5">{display(product.productId)}</td>
-                              <td className="px-4 py-3.5 text-[var(--oh-text-secondary)]">{display(product.supplierCode)}</td>
-                              <td className="px-4 py-3.5 text-right tabular-nums text-[var(--oh-text)]">{formatPurchaseQuantity(product.orderedQuantity, product.caseQuantity)}</td>
-                              <td className="px-4 py-3.5 text-right tabular-nums text-[var(--oh-text)]">{formatPurchaseQuantity(product.receivedQuantity, product.caseQuantity)}</td>
-                              <td className="px-4 py-3.5 text-right font-medium tabular-nums text-[var(--oh-text)] sm:px-5">{money(product.baseCost ?? product.orderedCost)}</td>
+                    <>
+                      <div className="overflow-x-auto">
+                        <table className="w-full min-w-[1180px] table-fixed border-collapse text-sm">
+                          <colgroup>
+                            <col className="w-[23%]" />
+                            <col className="w-[8%]" />
+                            <col className="w-[7%]" />
+                            <col className="w-[7%]" />
+                            <col className="w-[9%]" />
+                            <col className="w-[9.5%]" />
+                            <col className="w-[9.5%]" />
+                            <col className="w-[9.5%]" />
+                            <col className="w-[8.5%]" />
+                            <col className="w-[9%]" />
+                          </colgroup>
+                          <thead className="bg-[#5ebbeb] text-white">
+                            <tr>
+                              <th scope="col" className="border-r border-white/30 px-4 py-3 text-left align-middle text-xs font-semibold leading-4 sm:px-5">Product</th>
+                              <th scope="col" className={HEAD_CELL}>Supplier <span className="block">Code</span></th>
+                              <th scope="col" className={HEAD_CELL}>Case <span className="block">Quantity</span></th>
+                              <th scope="col" className={HEAD_CELL}>Base <span className="block">Cost</span></th>
+                              <th scope="col" className={HEAD_CELL}>Ordered</th>
+                              <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(ex)</span></th>
+                              <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(inc)</span></th>
+                              <th scope="col" className={HEAD_CELL}>Received</th>
+                              <th scope="col" className={HEAD_CELL}>Total <span className="block">(ex)</span></th>
+                              <th scope="col" className="py-3 pr-4 text-center align-middle text-xs font-semibold leading-4 sm:pr-5">Total <span className="block">(inc)</span></th>
                             </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
+                          </thead>
+                          <tbody className="divide-y divide-[var(--oh-border)]">
+                            {products.map((product) => (
+                              <tr key={product.id} className="align-middle transition-colors hover:bg-[var(--oh-surface)]/60">
+                                <td className="border-r border-[var(--oh-border)] px-4 py-2.5 text-left align-middle font-medium text-[var(--oh-text)] sm:px-5">
+                                  <span className="block break-words leading-5" title={orderProductLabel(product)}>{orderProductLabel(product)}</span>
+                                </td>
+                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{display(product.supplierCode)}</td>
+                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{display(product.caseQuantity)}</td>
+                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.baseCost ?? product.orderedCost)}</td>
+                                <td className={BODY_CELL}>
+                                  <QuantityCell parts={purchaseQuantityParts(product.orderedQuantity, product.caseQuantity, quantityIsCases)} />
+                                </td>
+                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.orderedTotalExTax)}</td>
+                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.orderedTotalIncTax)}</td>
+                                <td className={BODY_CELL}>
+                                  <QuantityCell parts={purchaseQuantityParts(product.receivedQuantity, product.caseQuantity, quantityIsCases)} />
+                                </td>
+                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.totalExTax)}</td>
+                                <td className="py-2.5 pr-4 text-center align-middle tabular-nums text-[var(--oh-text)] sm:pr-5">{money(product.totalIncTax)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="border-t border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 py-3 text-xs leading-5 text-[var(--oh-muted)] sm:px-5">
+                        Ex-tax amounts use each product&apos;s configured purchase tax rate; a dash means no rate is set. Shopfront totals follow received quantities and source line adjustments; Orithos orders use ordered cases × ordered cost.
+                      </p>
+                    </>
                   )}
                 </section>
                 {!!order.receivedBatches?.length && (
@@ -336,7 +409,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                           <li key={JSON.stringify([batch.receiptId, batch.orderProductId, batch.batchCode])} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2 text-sm">
                             <span className="break-all font-medium">{batch.batchCode}</span>
                             <span className="text-[var(--oh-text-secondary)]">
-                              Product {product?.productId ?? "—"} · Receipt {batch.receiptId} · {receiptDateTypeLabel(batch.dateType)} · {formatAuDate(batch.expiryDate)} · {formatPurchaseQuantity(batch.inventoryQuantity)}
+                              {product ? orderProductLabel(product) : "Product —"} · Receipt {batch.receiptId} · {receiptDateTypeLabel(batch.dateType)} · {formatAuDate(batch.expiryDate)} · {formatPurchaseQuantity(batch.inventoryQuantity)}
                             </span>
                           </li>
                         );
