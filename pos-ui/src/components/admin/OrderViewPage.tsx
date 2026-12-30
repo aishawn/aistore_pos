@@ -104,7 +104,7 @@ function QuantityCell({ parts }: { parts: PurchaseQuantityParts | null }) {
   );
 }
 
-const HEAD_CELL = "border-r border-white/30 px-3 py-3 align-middle text-xs font-semibold leading-4 last:border-r-0";
+const HEAD_CELL = "border-r border-[var(--oh-border)] px-3 py-3 align-middle text-xs font-semibold leading-4 last:border-r-0";
 const BODY_CELL = "border-r border-[var(--oh-border)] px-3 py-2.5 text-center align-middle last:border-r-0";
 
 function DetailField({ label, value }: { label: string; value: React.ReactNode }) {
@@ -269,15 +269,15 @@ function OrderLineItemsSection({ products, quantityIsCases }: { products: OrderP
                 <col className="w-[8.5%]" />
                 <col className="w-[9%]" />
               </colgroup>
-              <thead className="bg-[var(--oh-primary)] text-white">
+              <thead className="bg-[var(--oh-surface)] text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)] shadow-[inset_0_-1px_0_var(--oh-border)]">
                 <tr>
-                  <th scope="col" className="border-r border-white/30 px-4 py-3 text-left align-middle text-xs font-semibold leading-4 sm:px-5">Product</th>
+                  <th scope="col" className="border-r border-[var(--oh-border)] px-4 py-3 text-left align-middle text-xs font-semibold leading-4 sm:px-5">Product</th>
                   <th scope="col" className={HEAD_CELL}>Supplier <span className="block">Code</span></th>
                   <th scope="col" className={HEAD_CELL}>Case <span className="block">Quantity</span></th>
                   <th scope="col" className={HEAD_CELL}>Base <span className="block">Cost</span></th>
                   <th scope="col" className={HEAD_CELL}>Ordered</th>
-                  <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(ex)</span></th>
-                  <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(inc)</span></th>
+                  <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block">(ex)</span></th>
+                  <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block">(inc)</span></th>
                   <th scope="col" className={HEAD_CELL}>Received</th>
                   <th scope="col" className={HEAD_CELL}>Total <span className="block">(ex)</span></th>
                   <th scope="col" className="py-3 pr-4 text-center align-middle text-xs font-semibold leading-4 sm:pr-5">Total <span className="block">(inc)</span></th>
