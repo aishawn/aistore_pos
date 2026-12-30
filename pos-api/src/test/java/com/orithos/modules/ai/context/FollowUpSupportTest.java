@@ -43,6 +43,38 @@ class FollowUpSupportTest {
     }
 
     @Test
+    void recognizesWeekdaySameDayCategoryAndStockFollowUps() {
+        assertTrue(FollowUpSupport.isWeekdayFollowUp("那上周二呢？"));
+        assertTrue(FollowUpSupport.isWeekdayFollowUp("What about last Monday?"));
+        assertTrue(FollowUpSupport.isSameDayLastWeekFollowUp("上周同一天呢？"));
+        assertTrue(FollowUpSupport.isCategorySwitchFollowUp("那红酒呢"));
+        assertTrue(FollowUpSupport.isBareProductStockFollowUp("库存还剩多少？"));
+        assertTrue(FollowUpSupport.isBareProductStockFollowUp("库存还有多少？"));
+    }
+
+    @Test
+    void resolvesWeekdayAndSameDayLastWeekAgainstThePriorReportDate() {
+        Map<String, String> previous = Map.of("query", "Shiraz",
+                "from", "2026-12-29", "to", "2026-12-29");
+
+        Map<String, String> lastTuesday = FollowUpSupport.mergeFollowUpSlots(
+                "那上周二呢？", "report_sales", Map.of(), previous);
+        assertEquals("2026-12-22", lastTuesday.get("from"));
+        assertEquals("2026-12-22", lastTuesday.get("to"));
+        assertEquals("Shiraz", lastTuesday.get("query"));
+
+        Map<String, String> lastMonday = FollowUpSupport.mergeFollowUpSlots(
+                "What about last Monday?", "report_sales", Map.of(), previous);
+        assertEquals("2026-12-28", lastMonday.get("from"));
+        assertEquals("2026-12-28", lastMonday.get("to"));
+
+        Map<String, String> sameDay = FollowUpSupport.mergeFollowUpSlots(
+                "上周同一天呢？", "report_sales", Map.of(), Map.of("from", "2026-12-30", "to", "2026-12-30"));
+        assertEquals("2026-12-23", sameDay.get("from"));
+        assertEquals("2026-12-23", sameDay.get("to"));
+    }
+
+    @Test
     void recognizesDatedSalesQuestionsAboutThePreviouslyMentionedItem() {
         assertTrue(FollowUpSupport.isContextualSalesFollowUp("这个商品昨天卖了多少？"));
         assertTrue(FollowUpSupport.isContextualSalesFollowUp("How many did this item sell yesterday?"));

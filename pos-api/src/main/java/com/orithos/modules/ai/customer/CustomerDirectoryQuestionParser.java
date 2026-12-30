@@ -70,7 +70,8 @@ public final class CustomerDirectoryQuestionParser {
                     + "\\b(?:bought|purchased|shopped|ordered)\\b.{0,12}\\b(?:recently|lately)\\b"
                     + "|\\b(?:recently|lately)\\b.{0,24}\\b(?:bought|purchased|shopped|ordered)\\b"
                     + "|\\b(?:customers?|buyers?|shoppers?|members?)\\s+(?:who\\s+)?"
-                    + "(?:bought|purchased|shopped|ordered)\\s+(?:recently|lately)\\b");
+                    + "(?:bought|purchased|shopped|ordered)\\s+(?:recently|lately)\\b"
+                    + "|\\b(?:recent|recently)\\s+(?:purchasing|buying|ordering|shopping|visiting)\\b");
 
     private static final Pattern RECENT_WORD = Pattern.compile(
             "(?is)最近|近期|新近|recent(?:ly)?|latest|最新|近\\s*[0-9零一二两三四五六七八九十百]+\\s*(?:天|日|周|星期|个月|年)"
@@ -108,9 +109,19 @@ public final class CustomerDirectoryQuestionParser {
 
     private static final Pattern POSSESSIVE_TAIL = Pattern.compile("(?i)(?:的|嘅|'s|’s)$");
     private static final Pattern LEADING_POLITE_OR_VERB = Pattern.compile(
-            "(?i)^(?:你好|您好|请问|麻烦|请|帮我|帮忙|我想|我要|想问|想知道|给我|列出|列一下|显示|展示|告诉我|查一查|查一下|查下|查查|查询|查找|搜索|搜一下|找一下|看看|看一下|看下|"
+            "(?i)^(?:你好|您好|请问|麻烦|请|帮我|帮忙|我想|我要|想问|想知道|给我|列出|列一下|显示|展示|告诉我|查一查|查一下|查下|查查|查询|查找|搜索|搜一下|找一下|看看|看一下|看下|只要|只看|只显示|只列出|只列|只保留|仅看|仅显示|仅列|仅要|只给我|只查|"
                     + "please|pls|kindly|can you|could you|would you|i want to|i'd like to|give me|show me|show|tell me|list|find|look up|lookup|search for|search|get|display|check|what is|what's|whats|who is)\\s*");
-    private static final Pattern LEADING_ARTICLE = Pattern.compile("(?i)^(?:the|a|an)\\s+");
+    private static final Pattern LEADING_ARTICLE = Pattern.compile("(?i)^(?:the|a|an)(?:\\s+|$)");
+    /**
+     * A terse field-only request after a customer list ("只要邮箱" / "only emails").
+     * It lists customers with that field instead of searching for a customer
+     * literally named after the field.
+     */
+    private static final Pattern ONLY_CONTACT_FIELD = Pattern.compile(
+            "(?is)^\\s*(?:只要|只看|只显示|只要看|仅要|仅看|仅显示|只保留|只列|只给|only|just)\\s*"
+                    + "(?:的)?\\s*(?:邮箱|电子邮箱|手机号|手机号码|电话|电话号码|姓名|联系方式|"
+                    + "e-?mails?(?:\\s+only)?|phone(?:\\s+numbers?)?(?:\\s+only)?|names?(?:\\s+only)?)"
+                    + "\\s*(?:就行|就好|即可|呢|please)?[?.!。！？\\s]*$");
     private static final Pattern LEADING_CUSTOMER = Pattern.compile(
             "(?i)^(?:客户|顾客|用户|会员|买家|客人|customers?|clients?|users?|members?|buyers?|shoppers?|patrons?)\\s*[:：]?\\s*");
     private static final Pattern TRAILING_AUXILIARY = Pattern.compile(
@@ -196,12 +207,15 @@ public final class CustomerDirectoryQuestionParser {
         boolean countOnly = isCountOnly(q, lower);
         boolean recentWord = RECENT_WORD.matcher(residual).find();
 
+        boolean onlyField = ONLY_CONTACT_FIELD.matcher(q).matches();
         if (!customerReference && top) customerReference = true;
         if (!customerReference && recent) customerReference = true;
+        if (!customerReference && onlyField) customerReference = true;
 
         Mode mode = top ? Mode.TOP_BUYERS : recent ? Mode.RECENT_BUYERS : Mode.ALL;
 
         String search = extractSpecificCandidate(q, scan, fullProfile, top || recent || countOnly);
+        if (onlyField) search = null;
         if (search != null && !top && !recent && !countOnly) mode = Mode.SPECIFIC;
         if (search != null && !customerReference && NON_CUSTOMER_CONTACT.matcher(q).find()) {
             return Optional.empty();
@@ -425,7 +439,7 @@ public final class CustomerDirectoryQuestionParser {
     /** Normalise the text before a field/history trigger into a customer search value. */
     static String cleanCustomerNameCandidate(String raw) {
         if (raw == null) return null;
-        String candidate = raw.trim();
+        String candidate = truncateAtClauseBreak(raw).trim();
         candidate = candidate.replaceAll("[，,。.!！？?：:；;\\s]+$", "").trim();
         candidate = POSSESSIVE_TAIL.matcher(candidate).replaceFirst("").trim();
         String previous;
@@ -443,6 +457,17 @@ public final class CustomerDirectoryQuestionParser {
         if (NON_NAME_FRAGMENT.matcher(candidate).find()) return null;
         if (!candidate.matches(".*[\\p{L}\\p{N}].*")) return null;
         return candidate;
+    }
+
+    /** "张三，显示他的手机号" — the name is the clause before the first comma. */
+    private static String truncateAtClauseBreak(String raw) {
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '，' || c == ',' || c == '。' || c == '；' || c == ';') {
+                return i == 0 ? raw : raw.substring(0, i);
+            }
+        }
+        return raw;
     }
 
     static Integer parseNumber(String raw) {

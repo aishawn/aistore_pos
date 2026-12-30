@@ -2,9 +2,11 @@ package com.orithos.modules.ai.context;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAdjusters;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Helpers for relative follow-ups that reuse the previous report intent/slots. */
@@ -27,6 +29,41 @@ public final class FollowUpSupport {
             "^(?:(?:and\\s+|那|还有|再看|换成)?\\s*(?:再)?往前\\s*两天"
                     + "|(?:and\\s+)?two\\s+days\\s+before(?:\\s+that)?)"
                     + "(?:呢|吗|啊)?[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
+    /** "上周二呢？" / "What about last Monday?" — a weekday inside the previous week. */
+    private static final Pattern WEEKDAY_FOLLOW_UP = Pattern.compile(
+            "^(?:and\\s+|what\\s+about\\s+|how\\s+about\\s+|那|还有|再看|换成)?\\s*"
+                    + "(?:(上周|上星期|上礼拜)\\s*([一二三四五六日天1-7])"
+                    + "|(?:周|星期|礼拜)\\s*([一二三四五六日天1-7])"
+                    + "|(last|this)\\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
+                    + "\\s*(?:的)?\\s*(?:呢|吗|啊|怎么样|如何|多少)?[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
+    /** "上周同一天呢？" / "上周同期呢？" — the prior period shifted back by exactly one week. */
+    private static final Pattern SAME_DAY_LAST_WEEK_FOLLOW_UP = Pattern.compile(
+            "^(?:and\\s+|what\\s+about\\s+|how\\s+about\\s+|那|还有|再看|换成)?\\s*"
+                    + "(?:(?:上周|上星期|上礼拜)\\s*(?:的)?\\s*(?:同一天|同一日|同期|同样的日子)"
+                    + "|(?:the\\s+)?same\\s+day\\s+last\\s+week\\b)"
+                    + "\\s*(?:呢|吗|啊|怎么样|如何)?[?.!。！？]*$",
+            Pattern.CASE_INSENSITIVE);
+    /**
+     * "那红酒呢？" / "And wine?" after a product ranking. Only a category-only
+     * clause qualifies; a sentence with a period or metric is not a switch.
+     */
+    private static final Pattern CATEGORY_SWITCH_FOLLOW_UP = Pattern.compile(
+            "^(?:and\\s+|what\\s+about\\s+|how\\s+about\\s+|那|还有|再看|换成)?\\s*"
+                    + "(?:(?:the\\s+)?(?:red\\s+wines?|white\\s+wines?|wines?|beers?|ales?|lagers?|whisk(?:y|ies)|"
+                    + "ciders?|snacks?|chips|soft\\s+drinks?|drinks?|beverages?|colas?|cokes?|spirits?|liquor"
+                    + "|红葡萄酒|白葡萄酒|葡萄酒|苹果酒|软饮料|威士忌|啤酒|红酒|白酒|可乐|零食|饮料|软饮|烈酒|洋酒)"
+                    + "\\s*(?:呢|吗|啊|怎么样|如何)?[?.!。！？]*)$",
+            Pattern.CASE_INSENSITIVE);
+    /** "库存还有多少？" / "库存还剩多少？" / "How much stock is left?" after an item answer. */
+    private static final Pattern BARE_PRODUCT_STOCK_FOLLOW_UP = Pattern.compile(
+            "^(?:那|还有|再看|它|这个|这款|这瓶|这件|那个|那款|那瓶)?\\s*"
+                    + "(?:库存|存货|还剩多少|还有多少|剩多少|还有货吗|有货吗|还有吗|还有存货吗"
+                    + "|how\\s+much\\s+(?:stock|inventory)\\s+(?:is\\s+)?(?:left|remaining|on\\s+hand)?"
+                    + "|how\\s+many\\s+(?:units?\\s+)?(?:are\\s+)?(?:left|in\\s+stock|remaining)"
+                    + "|(?:is\\s+there|any|do\\s+we\\s+have)\\s+(?:any\\s+)?(?:stock|inventory)(?:\\s+left)?"
+                    + "|in\\s+stock)\\s*(?:呢|吗|啊|还有多少|还剩多少)?[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
     private static final Pattern CONTEXTUAL_SALES_FOLLOW_UP = Pattern.compile(
             "(?is)^(?=.*(?:\\b(?:this|that|same)\\s+(?:item|product)\\b|这个商品|该商品|这款商品|这个产品|该产品))"
@@ -79,7 +116,52 @@ public final class FollowUpSupport {
         if (question == null || question.isBlank()) {
             return false;
         }
-        return RELATIVE_FOLLOW_UP.matcher(question.trim()).matches();
+        String value = question.trim();
+        return RELATIVE_FOLLOW_UP.matcher(value).matches()
+                || SAME_DAY_LAST_WEEK_FOLLOW_UP.matcher(value).matches()
+                || WEEKDAY_FOLLOW_UP.matcher(value).matches();
+    }
+
+    /** True for a weekday-only switch such as "上周二呢？" or "What about last Monday?". */
+    public static boolean isWeekdayFollowUp(String question) {
+        return question != null && WEEKDAY_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /** True for "上周同一天呢？" / "上周同期呢？". */
+    public static boolean isSameDayLastWeekFollowUp(String question) {
+        return question != null && SAME_DAY_LAST_WEEK_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /** True for a category-only switch such as "那红酒呢？" after a ranking. */
+    public static boolean isCategorySwitchFollowUp(String question) {
+        return question != null && CATEGORY_SWITCH_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /** True for a terse product-stock follow-up such as "库存还有多少？". */
+    public static boolean isBareProductStockFollowUp(String question) {
+        return question != null && BARE_PRODUCT_STOCK_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /**
+     * Carry the trusted item identity from the previous answer into a
+     * {@code report_stock} lookup. Only the identity comes from the prior turn;
+     * the absence of a period means the live snapshot.
+     */
+    public static Map<String, String> bareProductStockSlots(String previousIntent, Map<String, String> previous) {
+        if (previous == null || previous.isEmpty()) return Map.of();
+        String name = blankToNull(previous.get("focus_product_name"));
+        String id = blankToNull(previous.get("focus_product_id"));
+        if (name == null && "report_stock".equals(previousIntent)) {
+            name = blankToNull(previous.get("query"));
+        }
+        if (name == null && (isReportIntent(previousIntent))) {
+            name = blankToNull(previous.get("product_name"));
+        }
+        if (name == null) return Map.of();
+        Map<String, String> slots = new HashMap<>();
+        slots.put("query", name);
+        if (id != null) slots.put("product_id", id);
+        return slots;
     }
 
     /**
@@ -287,7 +369,100 @@ public final class FollowUpSupport {
                 // Keep the current slots when the prior report has no valid date anchor.
             }
         }
+        if (isSameDayLastWeekFollowUp(question)) {
+            applySameDayLastWeek(out, previous);
+        }
+        int weekday = weekdayOf(question);
+        if (weekday > 0) {
+            applyWeekday(out, previous, weekday, question);
+        }
         return out;
+    }
+
+    private static void applySameDayLastWeek(Map<String, String> out, Map<String, String> previous) {
+        if (previous == null) return;
+        try {
+            LocalDate from = LocalDate.parse(previous.get("from")).minusWeeks(1);
+            String priorTo = previous.get("to");
+            LocalDate to = priorTo == null || priorTo.isBlank()
+                    ? from : LocalDate.parse(priorTo).minusWeeks(1);
+            out.put("from", from.toString());
+            out.put("to", to.toString());
+            out.remove("days");
+        } catch (DateTimeParseException | NullPointerException ignored) {
+            // Keep the current slots when the prior report has no valid date anchor.
+        }
+    }
+
+    /**
+     * Resolve "上周二" / "周二" / "last Monday" against the previous report's
+     * resolved start date. "上周X" is always X inside the previous ISO week;
+     * "last Monday" is the most recent strictly earlier Monday (or X in the
+     * prior week when the anchor is Monday itself).
+     */
+    private static void applyWeekday(Map<String, String> out, Map<String, String> previous,
+                                     int weekday, String question) {
+        if (previous == null) return;
+        String raw = previous.get("from");
+        if (raw == null || raw.isBlank()) return;
+        try {
+            LocalDate anchor = LocalDate.parse(raw);
+            LocalDate monday = anchor.with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
+            boolean previousWeek = false;
+            boolean englishLast = false;
+            if (question != null) {
+                Matcher matcher = WEEKDAY_FOLLOW_UP.matcher(question.trim());
+                if (matcher.matches()) {
+                    previousWeek = matcher.group(1) != null;
+                    englishLast = matcher.group(4) != null
+                            && matcher.group(4).equalsIgnoreCase("last");
+                }
+            }
+            LocalDate target;
+            if (englishLast) {
+                // "last Monday" is the most recent strictly earlier Monday.
+                LocalDate candidate = monday.plusDays(weekday - 1);
+                target = candidate.isBefore(anchor) ? candidate : candidate.minusWeeks(1);
+            } else {
+                LocalDate weekStart = previousWeek ? monday.minusWeeks(1) : monday;
+                target = weekStart.plusDays(weekday - 1);
+            }
+            out.put("from", target.toString());
+            out.put("to", target.toString());
+            out.remove("days");
+        } catch (DateTimeParseException | NullPointerException ignored) {
+            // Keep the current slots when the prior report has no valid date anchor.
+        }
+    }
+
+    /** ISO weekday 1..7 from a weekday follow-up, or -1 when the wording is not one. */
+    private static int weekdayOf(String question) {
+        if (question == null) return -1;
+        Matcher matcher = WEEKDAY_FOLLOW_UP.matcher(question.trim());
+        if (!matcher.matches()) return -1;
+        String cn = matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+        if (cn != null) {
+            return switch (cn) {
+                case "一" -> 1;
+                case "二" -> 2;
+                case "三" -> 3;
+                case "四" -> 4;
+                case "五" -> 5;
+                case "六" -> 6;
+                case "日", "天", "七", "7" -> 7;
+                default -> Integer.parseInt(cn);
+            };
+        }
+        String en = matcher.group(5);
+        return switch (en.toLowerCase(Locale.ROOT)) {
+            case "monday" -> 1;
+            case "tuesday" -> 2;
+            case "wednesday" -> 3;
+            case "thursday" -> 4;
+            case "friday" -> 5;
+            case "saturday" -> 6;
+            default -> 7;
+        };
     }
 
     private static boolean isPreviousDayFollowUp(String question) {

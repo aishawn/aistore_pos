@@ -144,18 +144,19 @@ public final class ReportAdhocRouter {
                     + "|.*\\b(?:gross\\s+|profit\\s+)?margin\\b.*\\b(?:highest|best|top|ranking)\\b.*"
     );
     private static final Pattern SALES_ADJUSTMENTS = Pattern.compile(
-            "(?is).*(?:退款|退货|折扣|优惠|refund|discount).*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|情况|amount|total|count|how\\s+much|how\\s+many|report).*"
-                    + "|.*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|how\\s+much|how\\s+many|total).*(?:退款|折扣|优惠|refund|discount).*"
+            "(?is).*(?:退款|退货|折扣|优惠|refund|discount|refunds|discounts).*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|情况|多不多|有没有|是否有|多吗|amount|total|count|how\\s+much|how\\s+many|any|report).*"
+                    + "|.*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|多不多|有没有|是否有|多吗|how\\s+much|how\\s+many|total|any).*(?:退款|退货|折扣|优惠|refund|discount|refunds|discounts).*"
     );
     private static final Pattern PAYMENT_MIX = Pattern.compile(
-            "(?is).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?).*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total|by).*"
-                    + "|.*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?).*"
+            "(?is).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?|payment\\s+types?).*(?:多少|金额|占比|最常用|最常用的是|用得最多|最多|哪个多|哪种多|主要|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total|by|most\\s+(?:common|used|popular)).*"
+                    + "|.*(?:多少|金额|占比|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?|payment\\s+types?).*"
                     + "|.*\\b(?:by|across)\\s+(?:payment\\s+methods?|tender\\s+types?)\\b.*"
                     + "|.*\\bpayment\\s+(?:mix|mix\\s+breakdown|breakdown|composition)\\b.*"
                     + "|.*(?:现金|刷卡|银行卡|信用卡|借记卡).{0,8}(?:和|与|、|及|或|跟).{0,8}(?:现金|刷卡|银行卡|信用卡|借记卡).{0,16}(?:各|分别|多少|收款|收了).*"
+                    + "|.*(?:现金|刷卡|银行卡|信用卡|借记卡|cash|card(?:\\s+payments?)?).{0,12}(?:占比|比例|份额|占多少|占几成|百分比|%|percent(?:age)?|share\\s+of).*"
     );
     private static final Pattern REGISTER_CLOSURES = Pattern.compile(
-            "(?is).*(?:关班|交班|收银.*(?:对账|差异)|现金.*(?:差异|对账)|register\\s+clos|closing\\s+report|cash\\s+(?:variance|reconciliation|discrepanc)|till\\s+(?:variance|reconciliation)).*"
+            "(?is).*(?:关班|交班|收银.*(?:对账|差异|短款|长款|少钱|多钱)|短款|长款|现金.*(?:差异|对账|短|长|缺)|register\\s+clos|closing\\s+report|cash\\s+(?:variance|reconciliation|discrepanc|short(?:age)?|over(?:age)?)|till\\s+(?:variance|reconciliation|short(?:age)?|over(?:age)?)|cashier.{0,20}(?:short|over|variance)).*"
     );
     private static final Pattern INVENTORY_HEALTH = Pattern.compile(
             "(?is).*(?:库存健康|库存现状|库存状态|库存概览|库存质量|库存数据质量|库存有没有异常"
@@ -195,9 +196,12 @@ public final class ReportAdhocRouter {
                     + "|.*(?:销售|营业额|流水|营收|业绩)(?:额|情况|趋势)?(?:按天|按日|每天|每日|逐日|的趋势|趋势).*"
                     + "|.*哪(?:一)?天(?:的)?(?:营业额|销售额?|流水|营收|业绩).*"
                     + "|.*(?:营业额|销售额?|流水|营收|业绩).{0,2}哪(?:一)?天.*"
+                    + "|.*哪(?:一)?天.{0,6}(?:生意|销售|营业|营收|流水|业绩)(?:最好|最高|最旺|最差|最低|最淡).*"
+                    + "|.*(?:生意|销售|营业|营收|流水|业绩)(?:最好|最高|最旺|最差|最低|最淡).{0,6}(?:的是)?哪(?:一)?天.*"
                     + "|.*\\bdaily.{0,12}(?:sales|revenue|trade|takings).*"
                     + "|.*\\b(?:sales|revenue|trade|takings).{0,12}(?:daily|day[- ]by[- ]day|each day|by day|trend).*"
                     + "|.*\\bwhich\\s+day(?:\\s+(?:had|has|was|were|is|saw|with))?(?:\\s+the)?(?:\\s+(?:highest|lowest|best|worst|most|least))?\\s+(?:sales|revenue|trade|takings).*"
+                    + "|.*\\b(?:best|busiest|worst|slowest)\\s+(?:sales\\s+)?day\\b.*"
     );
     private static final Pattern DAILY_SALES_WORDING = Pattern.compile(
             "(?is).*(?:每天|每日|逐日|按天|按日|哪(?:一)?天|哪天|daily|day[- ]by[- ]day|each day|which\\s+day|best\\s+.*day|worst\\s+.*day).*"

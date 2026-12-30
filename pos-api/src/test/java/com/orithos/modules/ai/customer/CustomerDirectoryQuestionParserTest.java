@@ -186,6 +186,38 @@ class CustomerDirectoryQuestionParserTest {
         assertEquals(EnumSet.of(CustomerField.PHONE), many.fields());
     }
 
+    @Test
+    void englishRecentPurchasingAndArticleCandidatesAreRecognised() {
+        CustomerDirectoryQuestion english = parse(
+                "List the phone numbers and emails of recently purchasing customers");
+        assertEquals(Mode.RECENT_BUYERS, english.mode());
+        assertEquals(EnumSet.of(CustomerField.PHONE, CustomerField.EMAIL), english.fields());
+        assertNull(english.search());
+    }
+
+    @Test
+    void fieldOnlyFollowUpsListCustomersInsteadOfSearchingForTheFieldName() {
+        for (String question : new String[]{"只要邮箱", "只看手机号", "仅显示邮箱", "only emails"}) {
+            CustomerDirectoryQuestion parsed = parse(question);
+            assertEquals(Mode.ALL, parsed.mode(), question);
+            assertNull(parsed.search(), question);
+        }
+        assertEquals(EnumSet.of(CustomerField.EMAIL), parse("只要邮箱").fields());
+        assertEquals(EnumSet.of(CustomerField.PHONE), parse("只看手机号").fields());
+    }
+
+    @Test
+    void nameBeforeACommaIsCleanedToTheCustomerName() {
+        CustomerDirectoryQuestion parsed = parse("搜索客户张三，显示他的手机号和邮箱");
+        assertEquals(Mode.SPECIFIC, parsed.mode());
+        assertEquals("张三", parsed.search());
+        assertEquals(EnumSet.of(CustomerField.PHONE, CustomerField.EMAIL), parsed.fields());
+
+        CustomerDirectoryQuestion english = parse("Search for customer Alice, show her phone number and email");
+        assertEquals(Mode.SPECIFIC, english.mode());
+        assertEquals("Alice", english.search());
+    }
+
     private static CustomerDirectoryQuestion parse(String question) {
         Optional<CustomerDirectoryQuestion> parsed = CustomerDirectoryQuestionParser.parse(question);
         assertTrue(parsed.isPresent(), question);

@@ -109,6 +109,14 @@ public final class CustomerQuestionScope {
                     + "\\b(?:e-?mail|email)(?:\\s+address(?:es)?)?\\b|"
                     + "\\baddress(?:es)?\\b|\\bcontact\\s+(?:details?|info(?:rmation)?)\\b",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * A product-recommendation request ("recommend a wine for a customer who
+     * likes ...") mentions a customer only as the recipient, not as an
+     * analytics subject. Leave it to the sommelier/recommendation flow.
+     */
+    private static final Pattern PRODUCT_RECOMMENDATION_REQUEST = Pattern.compile(
+            "(?is)推荐|recommend(?:ation)?|suggest(?:ion)?|sommelier|帮我挑|挑一[瓶款支]|"
+                    + "选一[瓶款支]|搭配|配餐|佐餐|\\b(?:pairing|food\\s+pairing)\\b");
 
     private CustomerQuestionScope() {}
 
@@ -139,6 +147,9 @@ public final class CustomerQuestionScope {
         // plus a phone-number request is still a contact-detail request.
         if (isContactDetailsRequest(question)) {
             return Kind.CONTACT_DETAILS;
+        }
+        if (PRODUCT_RECOMMENDATION_REQUEST.matcher(question).find()) {
+            return null;
         }
         if (TOTAL_CUSTOMER_COUNT.matcher(question.trim()).matches()) {
             return null;

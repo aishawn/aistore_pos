@@ -93,6 +93,29 @@ public class ClassifyQueryNode implements NodeAction {
                     + "(?:\\s+(?:them|it|that|this|us|so))?|how\\s+come)"
                     + "(?:\\s*(?:这么说|这样|如此|会这样|这么说呢|呢))?[\\s?？!！。.]*$");
     /**
+     * Shelf-life / expiry questions are not supported by any Orithos read model.
+     * Answer deterministically so the model cannot invent an expiry list or a
+     * POS screen that does not exist.
+     */
+    private static final Pattern SHELF_LIFE_QUESTION = Pattern.compile(
+            "(?is)(?:快|即将|马上|快要|临期|临近)?过期|保质期|有效期|到期(?:的)?(?:货|商品|库存|产品)|临期(?:商品|货物|库存)?"
+                    + "|\\b(?:expir(?:e|es|ed|ing|y)|expiration|best[- ]before|use[- ]by|shelf[- ]life|"
+                    + "past\\s+(?:its\\s+|their\\s+)?(?:expiry|expiration)|about\\s+to\\s+expire|nearing\\s+(?:expiry|expiration))\\b");
+    /**
+     * Comparisons driven by relative periods ("上周和上上周比", "跟大前天比")
+     * cannot be resolved by the explicit-two-date comparison template; answer
+     * with the concrete wording it needs instead of reporting one period.
+     */
+    private static final Pattern RELATIVE_PERIOD_COMPARISON = Pattern.compile(
+            "(?is)(?:(?:昨天|今天|前天|大前天|上周|上上周|本周|这周|上周[一二三四五六日天])[^。?!？]*?"
+                    + "(?:比|对比|相比|versus|vs\\.?|compared\\s+(?:to|with)|compare\\b)"
+                    + "|(?:对比|比较|相比|compare|versus|vs\\.?|跟|比)[^。?!？]*?"
+                    + "(?:昨天|今天|前天|大前天|上周[一二三四五六日天]|上周|上上周|本周|这周))");
+    private static final Pattern BARE_COMPARE_FOLLOW_UP = Pattern.compile(
+            "(?is)^\\s*(?:compare\\s+(?:them|the\\s+two|these|those|the\\s+two\\s+days)"
+                    + "|(?:那|把)?(?:这|那)?两个?(?:比较|对比)(?:一下|下)?(?:呢)?|对比(?:一下)?|比较(?:一下)?)"
+                    + "[?.!。！？\\s]*$");
+    /**
      * Report intents that always resolve against a business period. A vague
      * "最近/近期" without a stated span must not silently default them to today
      * — neither in the deterministic shortcuts nor in the legacy classifier.
@@ -332,6 +355,21 @@ public class ClassifyQueryNode implements NodeAction {
                             : "I cannot compare these directly until the metric and time frame match. Ask for each measure or date separately, or name one shared metric to compare, such as revenue for the two dates.",
                     Map.of(), "", "", "", "");
             clarified.put("fast_path_id", "comparison_clarification");
+            return clarified;
+        }
+        if (RELATIVE_PERIOD_COMPARISON.matcher(question == null ? "" : question).find()
+                || (BARE_COMPARE_FOLLOW_UP.matcher(question == null ? "" : question.trim()).matches()
+                && "report_sales".equals(earlyLastIntent))) {
+            log.info("Relative-period comparison clarified before report/workflow routing");
+            Map<String, Object> clarified = shortcutResult(
+                    "qa",
+                    isChinese(question)
+                            ? "目前只能比较两个明确日期的营业额，例如“比较 2026-12-21 和 2026-12-22 的营业额”。"
+                                    + "“昨天和大前天”“上周和上上周”这类相对时间段的对比暂不支持，请给出两个具体日期后再问。"
+                            : "I can compare revenue for two explicit dates, for example \"compare revenue on 2026-12-21 and 2026-12-22\". "
+                                    + "Relative-period comparisons such as \"yesterday versus the day before\" or \"last week versus the week before\" are not supported yet. Please give two specific dates.",
+                    Map.of(), "", "", "", "");
+            clarified.put("fast_path_id", "relative_period_comparison_clarification");
             return clarified;
         }
         if (ReportAdhocRouter.needsReferenceClarification(question)) {
@@ -586,6 +624,18 @@ public class ClassifyQueryNode implements NodeAction {
             return answered;
         }
         String conversationHistory = optionalString(state, "conversation_history");
+        if (SHELF_LIFE_QUESTION.matcher(question == null ? "" : question).find()) {
+            String message = isChinese(question)
+                    ? "Orithos POS 暂不支持保质期、批次有效期或临期商品的查询，无法提供快过期商品清单，也不能据此判断损耗。"
+                            + "请以门店实际库存记录和人工检查为准。"
+                    : "Orithos POS does not support shelf-life, batch-expiry or near-expiry stock queries, "
+                            + "so I cannot provide a list of products about to expire or estimate spoilage from one. "
+                            + "Please rely on the store's actual stock records and a manual check.";
+            Map<String, Object> answered = shortcutResult("qa", message, Map.of(), "", "", "", "");
+            answered.put("fast_path_id", "shelf_life_unavailable");
+            answered.put("route_source", "deterministic");
+            return answered;
+        }
         CustomerQuestionScope.Kind customerScope = CustomerQuestionScope.classify(question);
         if (customerScope == CustomerQuestionScope.Kind.CONTACT_DETAILS) {
             if (WorkflowRouteRouter.hasWriteIntent(question)) {
@@ -738,16 +788,64 @@ public class ClassifyQueryNode implements NodeAction {
                     question, lastIntent, Map.of(), lastSlots);
             return shortcutResult(lastIntent, "Follow-up report", slots, "", "", "", "");
         }
-        if (FollowUpSupport.isLimitOnlyFollowUp(question)
+        // Category-only switch after a ranking ("那红酒呢？"). Without this the
+        // workflow router turns it into a wine recommendation page instead of
+        // re-ranking the previous period for the requested category.
+        if (FollowUpSupport.isCategorySwitchFollowUp(question)
                 && ("report_top_product".equals(lastIntent) || "report_top_product_revenue".equals(lastIntent))
+                && lastSlots != null && !lastSlots.isEmpty()) {
+            String category = ReportQuestionSlots.explicitCategoryHint(question);
+            if (category != null && !category.isBlank()) {
+                Map<String, String> slots = new HashMap<>(lastSlots);
+                slots.put("category", category);
+                for (String stale : new String[] {"query", "product_name", "product_id",
+                        "focus_product_id", "focus_product_name", "focus_product_units"}) {
+                    slots.remove(stale);
+                }
+                slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, null)));
+                Map<String, Object> result = shortcutResult(
+                        lastIntent, "Follow-up category ranking", slots, "", "", "", "");
+                result.put("fast_path_id", "followup_category_switch");
+                return result;
+            }
+        }
+        // Terse "库存还有多少？" after a product answer carries the focused item
+        // from the prior turn instead of searching for a stock with no name.
+        if (FollowUpSupport.isBareProductStockFollowUp(question)
+                && FollowUpSupport.isReportIntent(lastIntent)
+                && !"report_stock".equals(lastIntent)
+                && !"report_adhoc".equals(lastIntent)
+                && lastSlots != null && !lastSlots.isEmpty()) {
+            Map<String, String> slots = FollowUpSupport.bareProductStockSlots(lastIntent, lastSlots);
+            if (!slots.isEmpty()) {
+                Map<String, Object> result = shortcutResult(
+                        "report_stock", "Product stock follow-up", slots, "", "", "", "");
+                result.put("fast_path_id", "followup_product_stock");
+                return result;
+            }
+        }
+        boolean rankingIntent = "report_top_product".equals(lastIntent)
+                || "report_top_product_revenue".equals(lastIntent);
+        boolean salesIntentToRanking = "report_sales".equals(lastIntent) || "report_qty".equals(lastIntent);
+        if (FollowUpSupport.isLimitOnlyFollowUp(question)
+                && (rankingIntent || salesIntentToRanking)
                 && lastSlots != null && !lastSlots.isEmpty()) {
             // A pure "just the top three" refinement must keep the prior period,
             // category and metric. Without this, a model that leaves the period
             // empty silently defaults to today and changes the answer.
             Map<String, String> slots = new HashMap<>(lastSlots);
             slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, lastSlots.get("limit"))));
+            if (!rankingIntent) {
+                // "只看前5" after a monthly sales summary asks for the top 5
+                // products for that same period.
+                slots.remove("query");
+                slots.remove("product_name");
+                slots.remove("product_id");
+                slots.remove("category");
+            }
             Map<String, Object> result = shortcutResult(
-                    lastIntent, "Follow-up ranking limit", slots, "", "", "", "");
+                    rankingIntent ? lastIntent : "report_top_product",
+                    "Follow-up ranking limit", slots, "", "", "", "");
             result.put("fast_path_id", "followup_ranking_limit");
             return result;
         }
