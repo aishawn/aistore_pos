@@ -461,6 +461,103 @@ export async function askAssistant(session, {
   }
 }
 
+const COMMAND_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const COMMAND_TIMEOUT_MS = 60_000;
+const COMMAND_CONFIRM_TIMEOUT_MS = 90_000;
+
+function commandIdOrThrow(commandId) {
+  const id = typeof commandId === "string" ? commandId.trim() : "";
+  if (!COMMAND_ID_RE.test(id)) {
+    throw apiError("Orithos returned an invalid command reference", { kind: "invalid" });
+  }
+  return id;
+}
+
+async function commandEnvelope(session, path, body, {
+  fetchImpl = fetch,
+  signal,
+  timeoutMs = COMMAND_TIMEOUT_MS,
+} = {}) {
+  const slug = normalizeStoreAddress(session?.store || "");
+  const payload = await requestEnvelope(`${storeOrigin(slug)}${path}`, {
+    method: "POST",
+    body,
+    accessToken: session?.accessToken,
+    signal,
+    timeoutMs,
+    fetchImpl,
+    authContext: "session",
+  });
+  if (!payload || typeof payload !== "object" || typeof payload.commandId !== "string"
+    || !COMMAND_ID_RE.test(payload.commandId)) {
+    throw apiError("Orithos returned an incomplete command preview", { kind: "server" });
+  }
+  return payload;
+}
+
+/**
+ * Parses a natural-language write command into a server-held preview. This
+ * never executes a write; it is the same /api/ai/commands/parse endpoint the
+ * web POS assistant uses.
+ */
+export async function parseCommand(session, {
+  text,
+  threadId = null,
+  surface = ASSISTANT_SURFACE,
+}, {
+  fetchImpl = fetch,
+  signal,
+  timeoutMs = COMMAND_TIMEOUT_MS,
+} = {}) {
+  const value = String(text || "").trim();
+  if (!value) throw apiError("Type a command first", { kind: "invalid" });
+  if (value.length > MAX_QUESTION_LENGTH) {
+    throw apiError(`Commands can be up to ${MAX_QUESTION_LENGTH.toLocaleString("en-AU")} characters`, { kind: "invalid" });
+  }
+  const body = {
+    text: value,
+    surface: /^[a-z_]{1,32}$/.test(String(surface || "")) ? String(surface) : ASSISTANT_SURFACE,
+  };
+  if (threadId) body.threadId = String(threadId);
+  return commandEnvelope(session, "/api/ai/commands/parse", body, { fetchImpl, signal, timeoutMs });
+}
+
+/** Confirms a preview with the web contract (confirmation text + command version). */
+export async function confirmCommand(session, {
+  commandId,
+  confirmationText,
+  confirmationMode = "TEXT",
+  expectedVersion = null,
+}, {
+  fetchImpl = fetch,
+  signal,
+  timeoutMs = COMMAND_CONFIRM_TIMEOUT_MS,
+} = {}) {
+  const id = commandIdOrThrow(commandId);
+  const confirmation = String(confirmationText || "").trim();
+  if (!confirmation) throw apiError("Confirm the change first", { kind: "invalid" });
+  const body = {
+    confirmationText: confirmation.slice(0, 200),
+    confirmationMode: confirmationMode === "VOICE" ? "VOICE" : "TEXT",
+  };
+  if (expectedVersion) body.expectedVersion = String(expectedVersion);
+  return commandEnvelope(session, `/api/ai/commands/${encodeURIComponent(id)}/confirm`, body, {
+    fetchImpl, signal, timeoutMs,
+  });
+}
+
+/** Cancels an unconfirmed preview; never touches the POS ledger. */
+export async function cancelCommand(session, commandId, {
+  fetchImpl = fetch,
+  signal,
+  timeoutMs = COMMAND_TIMEOUT_MS,
+} = {}) {
+  const id = commandIdOrThrow(commandId);
+  return commandEnvelope(session, `/api/ai/commands/${encodeURIComponent(id)}/cancel`, {}, {
+    fetchImpl, signal, timeoutMs,
+  });
+}
+
 /** Revokes the current access token and refresh session on this device. */
 export async function logoutSession(session, {
   fetchImpl = fetch,

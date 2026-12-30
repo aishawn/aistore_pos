@@ -111,8 +111,8 @@ does not read the POS page.
 ## Install the pilot build (unpacked)
 
 1. Download
-   [`dist/orithos-assistant-extension-0.5.9.zip`](dist/orithos-assistant-extension-0.5.9.zip)
-   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.9.zip` after
+   [`dist/orithos-assistant-extension-0.5.10.zip`](dist/orithos-assistant-extension-0.5.10.zip)
+   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.10.zip` after
    the new artifact is uploaded),
    then unzip it. The archive contains an `extension/` folder.
 2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and
@@ -192,7 +192,7 @@ npm run test:readiness  # mocked AI-only no-source → partial → snapshot repo
 npm run test:handoff    # real orithos.com.au → external message handoff (skips offline)
 npm run test:brand-page # optional: brand /assistant on http://127.0.0.1:3211
 npm run test:brand-start # optional: brand /assistant/start on http://127.0.0.1:3211
- npm run package       # dist/orithos-assistant-extension-0.5.9.zip
+ npm run package       # dist/orithos-assistant-extension-0.5.10.zip
 ```
 
 `npm run test:e2e` reads `ORITHOS_SKR_USER` / `ORITHOS_SKR_PASS` from the environment,
@@ -230,6 +230,17 @@ PRIVACY.md                 Privacy / permission statement
 ```
 
 ## Version
+
+`0.5.10` — brings the web POS AI change flow into the side panel. Explicit edit
+requests ("Update product price to 20", "把红酒补货到 12") are parsed through the same
+`/api/ai/commands/parse` preview endpoint as the in-POS assistant, rendered as a
+reversible before/after preview card (products, price/stock edits and replenishment
+previews), and only applied after the same `confirm`/`确认修改` confirmation through
+`/confirm`; unconfirmed previews can be cancelled through `/cancel`. Expired previews
+cannot be confirmed, previews persist in chat history, and read-only/operations-preview
+questions stay on the normal answer path. The command, routing, state and API behaviour
+is covered by `tests/assistant-commands.test.mjs`. Artifact:
+`dist/orithos-assistant-extension-0.5.10.zip`.
 
 `0.5.9` — aligns extension answer rendering with the Orithos web assistant. Multi-part
 answers and brief cards now render every brief the server returns (replenishment, sales, ranking, pricing,

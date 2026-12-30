@@ -2,10 +2,13 @@ import {
   MAX_QUESTION_LENGTH,
   OrithosApiError,
   askAssistant,
+  cancelCommand,
+  confirmCommand,
   fetchAiClientConfig,
   isSessionExpiredError,
   login,
   logoutSession,
+  parseCommand,
   sessionNeedsRefresh,
   transcribeAudio,
 } from "./lib/api.js";
@@ -58,6 +61,21 @@ import {
 import { renderMarkdown } from "./lib/markdown.js";
 import { buildAnswerBriefs, uncoveredAnswerCards } from "./lib/answer-brief.js";
 import { normalizeAssistantAnswerText } from "./lib/answer-display.js";
+import {
+  COMMAND_RENDER_LIMIT,
+  commandCanCancel,
+  commandConfirmationText,
+  commandErrorText,
+  commandExcludedReason,
+  commandIsReplenishment,
+  commandRequiresConfirmation,
+  compactCommandResponse,
+  effectiveCommandStatus,
+  formatCommandValue,
+  isCommandConfirmation,
+  looksLikeAssistantWriteCommand,
+  operationsPreviewIntent,
+} from "./lib/answer-command.js";
 import {
   VOICE_VAD_SILENCE_MS,
   canUseMediaRecorder,
@@ -1010,11 +1028,20 @@ function sanitizeStoredMessages(messages) {
     .filter((message) => message && ["user", "assistant", "error"].includes(message.role)
       && typeof message.text === "string")
     .slice(-MAX_THREAD_MESSAGES)
-    .map((message) => ({
-      ...message,
-      id: typeof message.id === "string" ? message.id : uid("m"),
-      createdAt: Number.isFinite(message.createdAt) ? message.createdAt : Date.now(),
-    }));
+    .map((message) => {
+      const next = {
+        ...message,
+        id: typeof message.id === "string" ? message.id : uid("m"),
+        createdAt: Number.isFinite(message.createdAt) ? message.createdAt : Date.now(),
+      };
+      delete next.commandError;
+      if (next.command !== undefined) {
+        const command = compactCommandResponse(next.command);
+        if (command) next.command = command;
+        else delete next.command;
+      }
+      return next;
+    });
 }
 
 function applyStoredChat(saved, session) {
@@ -2196,6 +2223,97 @@ function appendFollowUps(container, response) {
   if (wrap.childElementCount > 1) container.append(wrap);
 }
 
+function renderCommandCard(message) {
+  const command = message.command;
+  const status = effectiveCommandStatus(command);
+  const replenishment = commandIsReplenishment(command);
+  const card = node("section", `command-card command-card--${replenishment ? "replenishment" : "edit"}`);
+  card.dataset.commandStatus = status;
+  card.setAttribute("aria-label", t("commandPreviewLabel"));
+
+  const head = node("div", "command-head");
+  const mark = node("span", "brief-mark");
+  appendIcon(mark, replenishment ? "icon-clipboard" : "icon-info", "icon");
+  head.append(mark);
+  const heading = node("div", "command-heading");
+  heading.append(node("p", "command-eyebrow", t(replenishment ? "commandReplenishmentTitle" : "commandEditTitle")));
+  heading.append(node("p", "command-summary", String(command.summary || "")));
+  head.append(heading);
+  head.append(node("span", "command-status", status));
+  card.append(head);
+
+  const items = Array.isArray(command.items) ? command.items.slice(0, COMMAND_RENDER_LIMIT) : [];
+  if (items.length) {
+    const wrap = node("div", "command-table-wrap");
+    const table = document.createElement("table");
+    table.className = "command-table";
+    const thead = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    const columns = replenishment
+      ? [t("commandItem"), t("commandStock"), t("commandSuggestedOrder")]
+      : [t("commandItem"), t("commandBefore"), t("commandAfter")];
+    for (const label of columns) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = label;
+      headRow.append(th);
+    }
+    thead.append(headRow);
+    table.append(thead);
+    const tbody = document.createElement("tbody");
+    for (const item of items) {
+      const row = document.createElement("tr");
+      const first = document.createElement("td");
+      first.append(node("span", "command-item-name", String(item.name || "")));
+      if (item.reason) first.append(node("span", "command-item-reason", String(item.reason)));
+      row.append(first);
+      row.append(node("td", "", formatCommandValue(item.before)));
+      row.append(node("td", "", formatCommandValue(item.after)));
+      tbody.append(row);
+    }
+    table.append(tbody);
+    wrap.append(table);
+    card.append(wrap);
+  }
+
+  const excluded = commandExcludedReason(command);
+  if (excluded) card.append(node("p", "command-excluded", `${t("commandExcluded")} ${excluded}`));
+
+  if (message.commandError) {
+    const alert = node("p", "command-error", String(message.commandError));
+    alert.setAttribute("role", "alert");
+    card.append(alert);
+  }
+
+  if (commandCanCancel(command)) {
+    const actions = node("div", "command-actions");
+    if (commandRequiresConfirmation(command)) {
+      const confirm = node("button", "brief-cta command-confirm", t("commandConfirm"));
+      confirm.type = "button";
+      confirm.dataset.action = "command-confirm";
+      confirm.dataset.messageId = message.id;
+      confirm.disabled = state.busy;
+      actions.append(confirm);
+    }
+    const cancel = node("button", "secondary-button command-cancel", t("commandCancel"));
+    cancel.type = "button";
+    cancel.dataset.action = "command-cancel";
+    cancel.dataset.messageId = message.id;
+    cancel.disabled = state.busy;
+    actions.append(cancel);
+    card.append(actions);
+  }
+
+  if (replenishment) {
+    const foot = node("div", "command-actions");
+    if (appendCtaLink(foot, "/stock/replenishment", t("commandOpenReplenishment"), currentStoreBase())) {
+      foot.lastElementChild.classList.add("command-open");
+      card.append(foot);
+    }
+  }
+  return card;
+}
+
 function renderUserMessage(message) {
   const li = document.createElement("li");
   li.className = "message message--user";
@@ -2298,6 +2416,11 @@ function renderAssistantMessage(message) {
     }
     card.append(actions);
     body.append(card);
+    li.append(body);
+    return li;
+  }
+  if (message.command && typeof message.command === "object") {
+    body.append(renderCommandCard(message));
     li.append(body);
     return li;
   }
@@ -2765,6 +2888,103 @@ async function sendQuestion(rawQuestion, { addUser = true, retryRequest = null, 
       state.messages.push({ id: uid("u"), role: "user", text: request.question, createdAt: Date.now() });
       trimThread();
     }
+
+    // Web POS write-command parity: a pending preview is confirmed by typing
+    // the confirmation phrase, and write-like text goes to the server-held
+    // command preview instead of the read-only assistant endpoint. Neither
+    // branch executes a write locally; the backend owns permissions/execution.
+    const commandText = String(request.question || "").trim();
+    const pendingPreview = state.messages
+      .filter((entry) => entry?.role === "assistant" && entry.command
+        && effectiveCommandStatus(entry.command) === "PREVIEWED")
+      .map((entry) => entry.command)
+      .pop() || null;
+    const confirmingCommand = Boolean(pendingPreview && isCommandConfirmation(commandText));
+    const preparingCommand = !requestedRetry && !confirmingCommand
+      && looksLikeAssistantWriteCommand(commandText)
+      && !operationsPreviewIntent(commandText);
+    if (confirmingCommand || preparingCommand) {
+      const targetMessage = pendingPreview
+        ? state.messages.find((entry) => entry?.role === "assistant"
+          && entry.command?.commandId === pendingPreview.commandId)
+        : null;
+      if (targetMessage) delete targetMessage.commandError;
+      state.busy = true;
+      state.requestStartedAt = Date.now();
+      const commandController = new AbortController();
+      state.abortController = commandController;
+      els.composerInput.value = "";
+      autosizeComposer();
+      updateBusyUI();
+      renderMessages();
+      scrollToBottom();
+      await persistChat();
+      try {
+        const data = confirmingCommand
+          ? await withSessionRecovery(commandController.signal, (session, signal) => confirmCommand(session, {
+            commandId: pendingPreview.commandId,
+            confirmationText: commandText,
+            confirmationMode: "TEXT",
+            expectedVersion: pendingPreview.version,
+          }, { signal }))
+          : await withSessionRecovery(commandController.signal, (session, signal) => parseCommand(session, {
+            text: commandText,
+            threadId: state.threadId,
+          }, { signal }));
+        if (!state.session || state.session.store !== store || state.abortController !== commandController) return;
+        const command = compactCommandResponse(data);
+        if (confirmingCommand) {
+          if (targetMessage && command) {
+            targetMessage.command = command;
+            targetMessage.text = command.summary;
+            delete targetMessage.commandError;
+          }
+        } else if (command) {
+          state.messages.push({
+            id: uid("a"),
+            role: "assistant",
+            text: command.summary,
+            command,
+            createdAt: Date.now(),
+          });
+          trimThread();
+          state.hasHadAnswer = true;
+        }
+        await persistChat();
+      } catch (error) {
+        if (error instanceof SessionEndedError) {
+          // endSession already cleared the chat and moved the UI back to sign-in.
+        } else if (isSessionExpiredError(error)) {
+          await endSession({ reason: "expired" });
+        } else if (confirmingCommand && targetMessage) {
+          targetMessage.commandError = commandErrorText(error, "confirm", state.lang);
+          await persistChat();
+          announce(t("requestFailedAnnouncement"));
+        } else {
+          state.messages.push({
+            id: uid("a"),
+            role: "assistant",
+            text: commandErrorText(error, "parse", state.lang),
+            createdAt: Date.now(),
+          });
+          trimThread();
+          await persistChat();
+          announce(t("requestFailedAnnouncement"));
+        }
+      } finally {
+        if (state.abortController === commandController) state.abortController = null;
+        state.busy = false;
+        state.requestStartedAt = 0;
+        updateBusyUI();
+        if (state.view === "chat" && state.session?.store === store) {
+          renderMessages();
+          scrollToBottom();
+          els.composerInput.focus({ preventScroll: true });
+        }
+      }
+      return;
+    }
+
     const retryMeta = sanitizeTurnRequest(request);
     state.pending = {
       ...request,
@@ -2852,6 +3072,80 @@ async function sendQuestion(rawQuestion, { addUser = true, retryRequest = null, 
         renderMessages();
         if (state.messages[state.messages.length - 1]?.role === "assistant") scrollToLatestAnswer();
         else scrollToBottom();
+        els.composerInput.focus({ preventScroll: true });
+      }
+    }
+  }, { ifAvailable: true });
+  if (!result.acquired) showToast(t("errorWindowBusy"));
+}
+
+async function handleCommandAction(messageId, action) {
+  if (action !== "confirm" && action !== "cancel") return;
+  if (state.busy || state.voicePhase !== "idle" || state.view !== "chat" || !state.session) return;
+  const store = state.session.store;
+  const result = await withChatLock(store, async () => {
+    if (state.busy || state.voicePhase !== "idle" || state.view !== "chat"
+      || !state.session || state.session.store !== store) return;
+    const latest = await loadChat(store).catch(() => null);
+    if (!latest || !state.session || state.session.store !== store || state.busy) return;
+    applyStoredChat(latest, state.session);
+    if (state.pending) {
+      renderMessages();
+      showToast(t("responseInterrupted"));
+      return;
+    }
+    const message = state.messages.find((entry) => entry?.role === "assistant" && entry.id === messageId);
+    if (!message?.command) return;
+    const command = message.command;
+    if (effectiveCommandStatus(command) !== "PREVIEWED") {
+      renderMessages();
+      return;
+    }
+    if (action === "confirm" && !commandRequiresConfirmation(command)) return;
+    delete message.commandError;
+    state.busy = true;
+    state.requestStartedAt = Date.now();
+    const controller = new AbortController();
+    state.abortController = controller;
+    updateBusyUI();
+    renderMessages();
+    await persistChat();
+    try {
+      const data = action === "confirm"
+        ? await withSessionRecovery(controller.signal, (session, signal) => confirmCommand(session, {
+          commandId: command.commandId,
+          confirmationText: commandConfirmationText(command, state.lang),
+          confirmationMode: "TEXT",
+          expectedVersion: command.version,
+        }, { signal }))
+        : await withSessionRecovery(controller.signal, (session, signal) => cancelCommand(session, command.commandId, { signal }));
+      if (!state.session || state.session.store !== store || state.abortController !== controller) return;
+      const next = compactCommandResponse(data);
+      if (next) {
+        message.command = next;
+        message.text = next.summary;
+        delete message.commandError;
+      }
+      await persistChat();
+    } catch (error) {
+      if (error instanceof SessionEndedError) {
+        // endSession already handled the sign-in transition.
+      } else if (isSessionExpiredError(error)) {
+        await endSession({ reason: "expired" });
+      } else {
+        message.commandError = commandErrorText(error, action === "confirm" ? "confirm" : "cancel", state.lang);
+        await persistChat();
+        showToast(message.commandError);
+        announce(t("requestFailedAnnouncement"));
+      }
+    } finally {
+      if (state.abortController === controller) state.abortController = null;
+      state.busy = false;
+      state.requestStartedAt = 0;
+      updateBusyUI();
+      if (state.view === "chat" && state.session?.store === store) {
+        renderMessages();
+        scrollToBottom();
         els.composerInput.focus({ preventScroll: true });
       }
     }
@@ -3490,6 +3784,12 @@ function bindEvents() {
     if (action.dataset.action === "follow-up") {
       const question = action.dataset.question || "";
       if (question.trim()) void sendQuestion(question);
+    }
+    if (action.dataset.action === "command-confirm") {
+      void handleCommandAction(action.dataset.messageId || "", "confirm");
+    }
+    if (action.dataset.action === "command-cancel") {
+      void handleCommandAction(action.dataset.messageId || "", "cancel");
     }
     if (action.dataset.action === "remind-first-look") {
       const message = state.messages.find((entry) => entry?.id === action.dataset.messageId);
