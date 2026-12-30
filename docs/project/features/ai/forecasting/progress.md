@@ -27,6 +27,12 @@
 - 缺失/无效交期的正数建议 SKU 会在计划顶部显示 SKU 数、件数和供应商入口；单供应商直达编辑页，多供应商进入供应商列表，并明确说明没有额外加交期天数。
 - 验证：`npx tsx --test src/lib/replenishment-scenario.test.ts` 4/4 通过，`npm run typecheck` 通过，目标 ESLint 0 error、5 条 effect warning（其中 1 条位于新增情景请求 effect）；未改变后端、API、数据库或采购草稿门禁。Demo/SKR 前端/后端运行版本均为 `c778e39f`，authenticated 只读浏览器检查确认两家门店的 42 天情景面板及 SKR 缺失交期横幅（157 SKU / 5,880 件）可见；只读核对 Demo 42 天 10 SKU / 126 件 对 21 天 6 / 42 件（已记录成本估算 +AUD 537.59），SKR 594 / 33,448 对 360 / 17,301（+AUD 90,048.72）。详见 [coverage scenario session](../../../../test-sessions/2026-12-30-replenishment-coverage-scenarios.md)；未做本地/生产构建、业务写入或采购草稿。
 
+2026-12-30 后续提交 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`）把缺交期提示继续落地到可操作明细：
+
+- 缺交期横幅的“View affected SKUs”可展开全部受影响推荐行（商品、供应商、当前建议件数），并明确说明 Shopfront 供应商记录没有履约交期字段，缺失值保持空白而不是猜测；该说明与对 Shopfront 供应商查询字段的只读核对一致，账期天数没有被当作交期。
+- 未改变后端、API、数据库、预测模型、缺交期计算公式或采购草稿门禁；明细只是把现有计划中的受影响行暴露给审批人。新增 `needsLeadTimeReview` 及测试覆盖：记录为 0 的交期视为已知，不误报；已有库存覆盖的行不触发缺交期提醒。
+- 本地验证：`npx tsx --test src/lib/replenishment-scenario.test.ts` 5/5 通过；`npm run typecheck` 通过；目标 ESLint 0 error、5 条既有 `react-hooks/set-state-in-effect` warning。Demo/SKR 前端/后端运行版本均为 `ed982d65`（builtAt `2026-12-30T10:23:17Z` 左右，前端 `10:23:17.854Z`），authenticated 只读浏览器检查确认 SKR 42 天计划横幅显示 157 个 SKU / 5,898 件、明细可展开 157 行，表头为 Product / Supplier / Suggested units，并有 Shopfront 字段说明；Demo 42 天计划无缺交期横幅、两店无页面错误。详见 [lead-time detail session](../../../../test-sessions/2026-12-30-replenishment-lead-time-detail.md)；未执行本地/生产构建、业务写入、采购草稿或供应商主数据写入。
+
 2026-11-04 已优化分群离线评测器显式模型路径，完整重跑 2,000 SKU、365 天、7/14/28 天及六模型，和既有分群报告逐字段一致。该优化只减少评测器开销，不改变预测策略。营业日评估已对 19 个 owner-confirmed 闭店日使用版本化日历；生产 forecast engine 仍不读取营业日历。详见[复跑 session](../../../../test-sessions/2026-11-04-forecast-evaluator-fast-path.md)和[分群报告](../../../../UAT_AI_FORECAST_SEGMENTED_2000SKU_2026-11-04.md)。
 
 ## 问题与下一步
