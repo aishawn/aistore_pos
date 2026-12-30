@@ -24,6 +24,7 @@ import {
 } from "@/components/icons";
 import { cn } from "@/lib/utils";
 import { consumeAiCreatePrefill } from "@/lib/ai-create-prefill";
+import { includeLeadTimeOnSave, supplierLeadTimeNeedsConfirmation } from "@/lib/supplier-lead-time";
 
 interface MdbReference {
   id: number;
@@ -67,6 +68,7 @@ interface SupplierDetail {
   maximumOrderValue?: number | null;
   defaultDaysUntilDue?: number | null;
   leadTimeDays?: number | null;
+  leadTimeSource?: string | null;
   feeAmount?: number | null;
   distributeFees?: string;
   distributeFreight?: string;
@@ -115,6 +117,7 @@ interface SupplierForm {
   maximumOrderValue: string;
   defaultDaysUntilDue: string;
   leadTimeDays: string;
+  leadTimeConfirmed: boolean;
   paymentFeePercentage: string;
   distributeFees: string;
   distributeFreightAcross: string;
@@ -180,6 +183,7 @@ const EMPTY_FORM: SupplierForm = {
   maximumOrderValue: "",
   defaultDaysUntilDue: "",
   leadTimeDays: "",
+  leadTimeConfirmed: false,
   paymentFeePercentage: "",
   distributeFees: "PROPORTIONALLY",
   distributeFreightAcross: "ITEMS",
@@ -265,6 +269,7 @@ function supplierDetailToForm(d: SupplierDetail): SupplierForm {
     maximumOrderValue: numStr(d.maximumOrderValue),
     defaultDaysUntilDue: numStr(d.defaultDaysUntilDue),
     leadTimeDays: numStr(d.leadTimeDays),
+    leadTimeConfirmed: false,
     paymentFeePercentage: numStr(d.feeAmount),
     distributeFees: d.distributeFees ?? "PROPORTIONALLY",
     distributeFreightAcross: d.distributeFreight ?? "ITEMS",
@@ -299,7 +304,11 @@ function detailToAdditionalContacts(
   }));
 }
 
-function buildSaveBody(form: SupplierForm, additionalContacts: AdditionalContact[]): Record<string, unknown> {
+function buildSaveBody(
+  form: SupplierForm,
+  additionalContacts: AdditionalContact[],
+  includeLeadTime = true,
+): Record<string, unknown> {
   const body: Record<string, unknown> = {
     name: form.name.trim(),
     status: form.status,
@@ -346,7 +355,9 @@ function buildSaveBody(form: SupplierForm, additionalContacts: AdditionalContact
   body.mdbId = form.mdbId ? Number(form.mdbId) : null;
   if (form.minimumOrderValue.trim()) body.minimumOrderValue = Number(form.minimumOrderValue);
   if (form.maximumOrderValue.trim()) body.maximumOrderValue = Number(form.maximumOrderValue);
-  body.leadTimeDays = form.leadTimeDays.trim() ? Number(form.leadTimeDays) : null;
+  if (includeLeadTime) {
+    body.leadTimeDays = form.leadTimeDays.trim() ? Number(form.leadTimeDays) : null;
+  }
   if (form.defaultDaysUntilDue.trim()) body.defaultDaysUntilDue = Number(form.defaultDaysUntilDue);
   if (form.paymentFeePercentage.trim()) body.feeAmount = Number(form.paymentFeePercentage);
   if (form.fixedFreightCostPerCase.trim()) {
@@ -683,7 +694,13 @@ export function CreateSupplierPage({ supplierId }: { supplierId?: string } = {})
     setBusy(true);
     setError(null);
     try {
-      const body = buildSaveBody(form, additionalContacts);
+      const includeLeadTime = includeLeadTimeOnSave({
+        isEdit,
+        storedLeadTimeDays: supplierQuery.data?.leadTimeDays,
+        leadTimeDays: form.leadTimeDays,
+        leadTimeConfirmed: form.leadTimeConfirmed,
+      });
+      const body = buildSaveBody(form, additionalContacts, includeLeadTime);
 
       if (isEdit && supplierId) {
         await api.put(`/api/suppliers/${supplierId}`, body);
@@ -706,6 +723,20 @@ export function CreateSupplierPage({ supplierId }: { supplierId?: string } = {})
   }
 
   const displayName = form.name.trim() || "New Supplier";
+  const leadTimeNeedsConfirmation = supplierLeadTimeNeedsConfirmation(
+    isEdit,
+    supplierQuery.data?.leadTimeDays,
+    supplierQuery.data?.leadTimeSource,
+  );
+  const leadTimeHint = !isEdit
+    ? "Leave blank unless the supplier has confirmed a lead time. An unconfirmed value is not used for AI replenishment."
+    : supplierQuery.data?.leadTimeSource === "MANUAL"
+      ? "Manually confirmed by your team. AI replenishment can use this lead time."
+      : supplierQuery.data?.leadTimeDays != null
+        ? supplierQuery.data.leadTimeSource === "DERIVED_PO_DUE_DATE"
+          ? "Estimated from purchase-order due dates, not confirmed by the supplier. AI replenishment treats it as missing until you confirm or edit it."
+          : "Source not recorded. AI replenishment treats it as missing until you confirm or edit it."
+        : "Not recorded. AI replenishment adds no lead-time days until the supplier confirms it.";
 
   return (
     <div className="absolute inset-0 z-50 flex items-stretch justify-center bg-[var(--oh-scrim)] p-4 font-sans md:p-6">
@@ -1022,7 +1053,7 @@ export function CreateSupplierPage({ supplierId }: { supplierId?: string } = {})
                     type="number"
                   />
                   <label className="block space-y-1 text-sm">
-                    <span>Confirmed supplier lead time (calendar days)</span>
+                    <span>Supplier lead time (calendar days)</span>
                     <input
                       value={form.leadTimeDays}
                       onChange={(e) => set("leadTimeDays", e.target.value)}
@@ -1032,8 +1063,32 @@ export function CreateSupplierPage({ supplierId }: { supplierId?: string } = {})
                       min={0}
                       max={365}
                       step={1}
+                      aria-describedby="supplier-lead-time-hint"
                     />
+                    <span
+                      id="supplier-lead-time-hint"
+                      className="block text-[13px] leading-5 text-[var(--oh-text-secondary)]"
+                    >
+                      {leadTimeHint}
+                    </span>
                   </label>
+                  {leadTimeNeedsConfirmation && (
+                    <label className="flex items-start gap-2 rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-muted)] px-3 py-2.5 text-sm text-[var(--oh-text)]">
+                      <input
+                        type="checkbox"
+                        className="mt-1 h-4 w-4 accent-[var(--oh-primary)]"
+                        checked={form.leadTimeConfirmed}
+                        onChange={(e) => set("leadTimeConfirmed", e.target.checked)}
+                      />
+                      <span>
+                        Confirm this as the supplier&apos;s lead time
+                        <span className="mt-0.5 block text-[13px] leading-5 text-[var(--oh-text-secondary)]">
+                          Saving with this box ticked marks the value above as manually confirmed. AI replenishment
+                          can then use it.
+                        </span>
+                      </span>
+                    </label>
+                  )}
                   <input
                     value={form.defaultDaysUntilDue}
                     onChange={(e) => set("defaultDaysUntilDue", e.target.value)}

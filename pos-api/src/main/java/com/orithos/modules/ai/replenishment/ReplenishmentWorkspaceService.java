@@ -3,6 +3,7 @@ package com.orithos.modules.ai.replenishment;
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.forecast.ForecastDtos;
 import com.orithos.modules.ai.forecast.ForecastService;
+import com.orithos.modules.supplier.SupplierLeadTimeSource;
 import com.orithos.modules.ai.report.TenantContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -174,6 +175,7 @@ public class ReplenishmentWorkspaceService {
                        (SELECT MIN(pp.price) FROM product_price pp
                         WHERE pp.product_id = p.id AND pp.outlet_id = p.outlet_id) AS unit_price,
                        chosen.id AS supplier_id, chosen.name AS supplier_name, chosen.lead_time_days,
+                       chosen.lead_time_source,
                        links.link_count AS supplier_link_count,
                 """ + ReplenishmentSalesQuery.SELECTED_MINIMUM_ORDER + """
                 FROM product p
@@ -407,6 +409,10 @@ public class ReplenishmentWorkspaceService {
         String roundedBy = caseQuantity != null && caseQuantity > 1 ? "CASE" : "WHOLE_UNIT";
         LinkedHashSet<String> warningSet = new LinkedHashSet<>();
         if (line.leadTimeDays() == null) warningSet.add("LEAD_TIME_MISSING");
+        if (line.leadTimeDays() != null
+                && !SupplierLeadTimeSource.MANUAL.equals(line.leadTimeSource())) {
+            warningSet.add("LEAD_TIME_UNCONFIRMED");
+        }
         if (!plan.available()) warningSet.add("FORECAST_UNAVAILABLE");
         else if (!applied) warningSet.add("RULES_FALLBACK");
         if ("CENSORED_DEMAND".equals(line.forecastQuality())) warningSet.add("STOCKOUT_ADJUSTED");
@@ -450,8 +456,9 @@ public class ReplenishmentWorkspaceService {
         String method = useForecast ? forecastModel(estimate, forecastPlan) : RULES_METHOD;
         double available = onHand + row.onOrder();
         double forecastStock = available;
+        Integer leadTimeDays = effectiveLeadTime(row);
         OrderMath math = calculateOrder(useForecast, estimate, rulesDemand, cover,
-                row.leadTimeDays(), available);
+                leadTimeDays, available);
         double demand = math.dailyDemand();
         boolean wouldOrder = demand > 0 && math.shortfallUnits() > 0;
         double candidateQuantity = wouldOrder
@@ -482,7 +489,11 @@ public class ReplenishmentWorkspaceService {
             }
         }
         List<String> blockers = dataIssues.stream().filter(ReplenishmentWorkspaceService::isOrderBlocker).toList();
-        if (needsCommercialData && row.leadTimeDays() == null) warnings.add("LEAD_TIME_MISSING");
+        if (needsCommercialData && leadTimeDays == null) warnings.add("LEAD_TIME_MISSING");
+        if (needsCommercialData && row.leadTimeDays() != null
+                && !SupplierLeadTimeSource.MANUAL.equals(row.leadTimeSource())) {
+            warnings.add("LEAD_TIME_UNCONFIRMED");
+        }
         double quantity;
 
         if (onHand < 0) {
@@ -558,7 +569,8 @@ public class ReplenishmentWorkspaceService {
                 risk,
                 attentionLevel,
                 List.copyOf(dataIssues), row.supplierId(), row.supplierName(),
-                row.caseQuantity() > 0 ? row.caseQuantity() : null, row.onOrder(), row.leadTimeDays(),
+                row.caseQuantity() > 0 ? row.caseQuantity() : null, row.onOrder(), leadTimeDays,
+                row.leadTimeSource(),
                 forecastQuality,
                 forecastConfidence,
                 estimate == null ? null : estimate.selectionStatus(),
@@ -1036,7 +1048,13 @@ public class ReplenishmentWorkspaceService {
                 asDouble(rs.getObject("unit_price")),
                 rs.getObject("supplier_id", Long.class), rs.getString("supplier_name"),
                 rs.getLong("supplier_link_count"),
-                rs.getDouble("minimum_order"), rs.getObject("lead_time_days", Integer.class));
+                rs.getDouble("minimum_order"), rs.getObject("lead_time_days", Integer.class),
+                rs.getString("lead_time_source"));
+    }
+
+    /** Only a manually confirmed lead time is used; estimates and unlabelled legacy values are not. */
+    private static Integer effectiveLeadTime(Row row) {
+        return SupplierLeadTimeSource.MANUAL.equals(row.leadTimeSource()) ? row.leadTimeDays() : null;
     }
 
     private static Double asDouble(Object value) {
@@ -1053,7 +1071,8 @@ public class ReplenishmentWorkspaceService {
                        Instant inventoryUpdatedAt, double sold7d, double recentUnits, double previousUnits,
                        Instant salesDataAsOf,
                        Double unitCost, Double unitPrice, Long supplierId, String supplierName,
-                       long supplierLinkCount, double minimumOrder, Integer leadTimeDays) { }
+                       long supplierLinkCount, double minimumOrder, Integer leadTimeDays,
+                       String leadTimeSource) { }
 
     private record Evaluation(
             String company, long outletId, int cover, ZoneId salesZone, LocalDate salesToday, List<Row> rows,

@@ -15,7 +15,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -108,6 +110,61 @@ class SupplierServiceTenantScopeTest {
         org.junit.jupiter.api.Assertions.assertTrue(cleared.isLeadTimeDaysProvided());
         org.junit.jupiter.api.Assertions.assertFalse(omitted.isLeadTimeDaysProvided());
         assertEquals(0, mapper.valueToTree(sameDay).path("leadTimeDays").asInt(-1));
+    }
+
+    @Test
+    void updateWithoutLeadTimePreservesDerivedProvenance() {
+        setUser(7L, 70L, 700L);
+        SupplierMapper suppliers = mock(SupplierMapper.class);
+        SupplierService service = service(suppliers, mock(OutletMapper.class));
+        SupplierDetail existing = new SupplierDetail();
+        existing.setId(42L);
+        existing.setOutletId(700L);
+        existing.setName("Distributor");
+        existing.setLeadTimeDays(14);
+        existing.setLeadTimeSource(SupplierLeadTimeSource.DERIVED_PO_DUE_DATE);
+        when(suppliers.findDetailByIdAndVendor(42L, 70L)).thenReturn(existing);
+        SupplierDetail input = new SupplierDetail();
+        input.setName("Distributor");
+
+        service.update(42L, input);
+
+        var captor = org.mockito.ArgumentCaptor.forClass(SupplierDetail.class);
+        verify(suppliers).updateDetail(captor.capture());
+        assertEquals(14, captor.getValue().getLeadTimeDays());
+        assertEquals(SupplierLeadTimeSource.DERIVED_PO_DUE_DATE, captor.getValue().getLeadTimeSource());
+        verify(suppliers, times(2)).findDetailByIdAndVendor(42L, 70L);
+    }
+
+    @Test
+    void explicitLeadTimeBecomesManualAndExplicitNullClearsIt() {
+        setUser(7L, 70L, 700L);
+        SupplierMapper suppliers = mock(SupplierMapper.class);
+        SupplierService service = service(suppliers, mock(OutletMapper.class));
+        SupplierDetail existing = new SupplierDetail();
+        existing.setId(42L);
+        existing.setOutletId(700L);
+        existing.setName("Distributor");
+        existing.setLeadTimeDays(14);
+        existing.setLeadTimeSource(SupplierLeadTimeSource.DERIVED_PO_DUE_DATE);
+        when(suppliers.findDetailByIdAndVendor(42L, 70L)).thenReturn(existing);
+
+        SupplierDetail confirmed = new SupplierDetail();
+        confirmed.setName("Distributor");
+        confirmed.setLeadTimeDays(9);
+        service.update(42L, confirmed);
+        var captor = org.mockito.ArgumentCaptor.forClass(SupplierDetail.class);
+        verify(suppliers).updateDetail(captor.capture());
+        assertEquals(9, captor.getValue().getLeadTimeDays());
+        assertEquals(SupplierLeadTimeSource.MANUAL, captor.getValue().getLeadTimeSource());
+
+        SupplierDetail cleared = new SupplierDetail();
+        cleared.setName("Distributor");
+        cleared.setLeadTimeDays(null);
+        service.update(42L, cleared);
+        verify(suppliers, times(2)).updateDetail(captor.capture());
+        assertNull(captor.getValue().getLeadTimeDays());
+        assertNull(captor.getValue().getLeadTimeSource());
     }
 
     private static SupplierService service(SupplierMapper suppliers, OutletMapper outlets) {

@@ -12,12 +12,11 @@ import org.springframework.stereotype.Component;
 import javax.sql.DataSource;
 
 /**
- * Fills supplier lead time from received purchase-order due dates.
+ * Ensures the supplier lead-time provenance columns exist.
  *
- * <p>Purchase orders imported from Shopfront carry a planned delivery date
- * ({@code due_date}). The median gap to the order date, over at least five
- * received orders, is a conservative operational lead time. Existing manual
- * values are never overwritten; the source column records the derivation.
+ * <p>This migrator is schema-only. It deliberately does not derive or clear
+ * lead times on application startup: a purchase-order due date is not proof
+ * that a person confirmed a supplier's fulfilment lead time.
  */
 @Component
 @Order(32)
@@ -33,12 +32,12 @@ public class SupplierLeadTimeSchemaMigrator implements CommandLineRunner {
     public void run(String... args) {
         try {
             ResourceDatabasePopulator populator = new ResourceDatabasePopulator();
-            populator.addScript(new ClassPathResource("db/migration_supplier_lead_time_backfill.sql"));
+            populator.addScript(new ClassPathResource("db/migration_supplier_lead_time_schema.sql"));
             DatabasePopulatorUtils.execute(populator, dataSource);
-            log.info("Supplier lead time backfill applied.");
+            log.info("Supplier lead time schema check applied.");
         } catch (Exception error) {
-            log.error("Supplier lead time backfill failed: {}", error.getClass().getSimpleName());
-            throw new IllegalStateException("Supplier lead time backfill failed", error);
+            log.error("Supplier lead time schema check failed: {}", error.getClass().getSimpleName());
+            throw new IllegalStateException("Supplier lead time schema check failed", error);
         }
     }
 }

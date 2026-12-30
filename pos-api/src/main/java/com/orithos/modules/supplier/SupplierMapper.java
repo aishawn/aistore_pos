@@ -174,7 +174,7 @@ public interface SupplierMapper {
                s.email_format, s.comments, s.fee_amount, s.distribute_fees, s.distribute_freight,
                s.freight_included_on_invoices, s.freight_tax_id, s.fees_tax_id,
                s.allow_order_below_minimum, s.minimum_order_value, s.maximum_order_value,
-               s.default_days_until_due, s.freight_fixed_cost_per_case, s.lead_time_days,
+               s.default_days_until_due, s.freight_fixed_cost_per_case, s.lead_time_days, s.lead_time_source,
                ct.email, ct.fax, ct.phone, ct.mobile, ct.website, ct.twitter, ct.facebook,
                ct.address_street1 AS street_address1,
                ct.address_street2 AS street_address2,
@@ -209,13 +209,13 @@ public interface SupplierMapper {
                               email_format, comments, fee_amount, distribute_fees, distribute_freight,
                               freight_included_on_invoices, freight_tax_id, fees_tax_id,
                               allow_order_below_minimum, minimum_order_value, maximum_order_value,
-                              default_days_until_due, freight_fixed_cost_per_case, lead_time_days)
+                              default_days_until_due, freight_fixed_cost_per_case, lead_time_days, lead_time_source)
         VALUES (#{outletId}, #{name}, #{mdbId}, #{status}, #{contactId}, #{businessNumber}, #{accountNumber},
                 #{orderNotes}, #{internalOrderNotes}, #{orderAutomaticEmail}, #{defaultOrderTax},
                 #{emailFormat}, #{comments}, #{feeAmount}, #{distributeFees}, #{distributeFreight},
                 #{freightIncludedOnInvoices}, #{freightTaxId}, #{feesTaxId},
                 #{allowOrderBelowMinimum}, #{minimumOrderValue}, #{maximumOrderValue},
-                #{defaultDaysUntilDue}, #{freightFixedCostPerCase}, #{leadTimeDays})
+                #{defaultDaysUntilDue}, #{freightFixedCostPerCase}, #{leadTimeDays}, #{leadTimeSource})
         """)
     int insertDetail(SupplierDetail s);
 
@@ -231,6 +231,7 @@ public interface SupplierMapper {
                allow_order_below_minimum=#{allowOrderBelowMinimum},
                minimum_order_value=#{minimumOrderValue}, maximum_order_value=#{maximumOrderValue},
                default_days_until_due=#{defaultDaysUntilDue}, lead_time_days=#{leadTimeDays},
+               lead_time_source=#{leadTimeSource},
                freight_fixed_cost_per_case=#{freightFixedCostPerCase}
         WHERE id=#{id} AND outlet_id=#{outletId}
         """)

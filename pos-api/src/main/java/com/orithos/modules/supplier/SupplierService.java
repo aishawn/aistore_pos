@@ -117,6 +117,7 @@ public class SupplierService {
         }
         detail.setOutletId(outletId);
         applyPersistableDefaults(detail);
+        detail.setLeadTimeSource(detail.getLeadTimeDays() == null ? null : SupplierLeadTimeSource.MANUAL);
         detail.setContactId(upsertContact(null, toContact(detail), outletId));
         supplierMapper.insertDetail(detail);
         saveAuthentication(detail.getId(), outletId, detail, null);
@@ -135,7 +136,12 @@ public class SupplierService {
         SupplierDetail detail = prepareForSave(input);
         detail.setId(id);
         detail.setOutletId(existing.getOutletId());
-        if (!detail.isLeadTimeDaysProvided()) detail.setLeadTimeDays(existing.getLeadTimeDays());
+        if (!detail.isLeadTimeDaysProvided()) {
+            detail.setLeadTimeDays(existing.getLeadTimeDays());
+            detail.setLeadTimeSource(existing.getLeadTimeSource());
+        } else {
+            detail.setLeadTimeSource(detail.getLeadTimeDays() == null ? null : SupplierLeadTimeSource.MANUAL);
+        }
         ensurePersistableDefaults(detail, existing);
         detail.setContactId(upsertContact(existing.getContactId(), toContact(detail), existing.getOutletId()));
         supplierMapper.updateDetail(detail);

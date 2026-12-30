@@ -11,6 +11,7 @@ import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
@@ -292,6 +293,31 @@ class ReplenishmentWorkspaceControllerTest {
     }
 
     @Test
+    void derivedLeadTimeIsDisclosedButTreatedAsMissing() throws Exception {
+        var product = singleProductWorkspace(28d, 0d, 2d, 4d, 7L, 14, "DERIVED_PO_DUE_DATE")
+                .products().getFirst();
+        var missing = singleProductWorkspace(28d, 0d, 2d, 4d, 7L, null).products().getFirst();
+
+        assertEquals("READY", product.recommendationStatus());
+        assertNull(product.leadTimeDays());
+        assertEquals("DERIVED_PO_DUE_DATE", product.leadTimeSource());
+        assertTrue(product.warnings().contains("LEAD_TIME_MISSING"));
+        assertTrue(product.warnings().contains("LEAD_TIME_UNCONFIRMED"));
+        assertEquals(missing.suggestedQuantity(), product.suggestedQuantity(), 1e-9);
+
+        var legacy = singleProductWorkspace(28d, 0d, 2d, 4d, 7L, 14, null).products().getFirst();
+        assertNull(legacy.leadTimeDays());
+        assertTrue(legacy.warnings().contains("LEAD_TIME_UNCONFIRMED"));
+        assertEquals(missing.suggestedQuantity(), legacy.suggestedQuantity(), 1e-9);
+
+        var manual = singleProductWorkspace(28d, 0d, 2d, 4d, 7L, 14, "MANUAL").products().getFirst();
+        assertEquals(14, manual.leadTimeDays());
+        assertEquals("MANUAL", manual.leadTimeSource());
+        assertFalse(manual.warnings().contains("LEAD_TIME_MISSING"));
+        assertFalse(manual.warnings().contains("LEAD_TIME_UNCONFIRMED"));
+    }
+
+    @Test
     void missingCostOrPriceAndNegativeMarginBlockOnlyWhenAnOrderIsNeeded() throws Exception {
         var missingCost = singleProductWorkspace(28d, 0d, null, 4d, 7L, 2).products().getFirst();
         assertEquals("REVIEW_DATA", missingCost.recommendationStatus());
@@ -319,6 +345,13 @@ class ReplenishmentWorkspaceControllerTest {
     private static ReplenishmentWorkspaceService singleProductService(
             double recentUnits, double previousUnits, Double unitCost, Double unitPrice,
             Long supplierId, Integer leadTimeDays) throws Exception {
+        return singleProductService(recentUnits, previousUnits, unitCost, unitPrice,
+                supplierId, leadTimeDays, null);
+    }
+
+    private static ReplenishmentWorkspaceService singleProductService(
+            double recentUnits, double previousUnits, Double unitCost, Double unitPrice,
+            Long supplierId, Integer leadTimeDays, String leadTimeSource) throws Exception {
         var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         var zones = mock(com.orithos.common.BusinessTimezoneService.class);
         var row = mock(java.sql.ResultSet.class);
@@ -345,6 +378,7 @@ class ReplenishmentWorkspaceControllerTest {
         if (leadTimeDays != null) {
             when(row.getObject("lead_time_days", Integer.class)).thenReturn(leadTimeDays);
         }
+        when(row.getString("lead_time_source")).thenReturn(leadTimeSource);
         when(jdbc.query(org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.PreparedStatementCreator.class),
                 org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.RowMapper.class)))
                 .thenAnswer(invocation -> {
@@ -365,6 +399,14 @@ class ReplenishmentWorkspaceControllerTest {
             double recentUnits, double previousUnits, Double unitCost, Double unitPrice,
             Long supplierId, Integer leadTimeDays) throws Exception {
         return singleProductService(recentUnits, previousUnits, unitCost, unitPrice, supplierId, leadTimeDays)
+                .plan(new TenantContext(1L, 2L, 3L, List.of(3L), Set.of()), 21, false, false);
+    }
+
+    private static ReplenishmentWorkspaceView singleProductWorkspace(
+            double recentUnits, double previousUnits, Double unitCost, Double unitPrice,
+            Long supplierId, Integer leadTimeDays, String leadTimeSource) throws Exception {
+        return singleProductService(recentUnits, previousUnits, unitCost, unitPrice,
+                supplierId, leadTimeDays, leadTimeSource)
                 .plan(new TenantContext(1L, 2L, 3L, List.of(3L), Set.of()), 21, false, false);
     }
 

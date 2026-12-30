@@ -63,6 +63,7 @@ type ReplenishmentProduct = {
   daysOfStock: number | null;
   daysOfStockAfterReplenishment?: number | null;
   leadTimeDays?: number | null;
+  leadTimeSource?: string | null;
   risk?: "LOW" | "MEDIUM" | "HIGH" | "UNKNOWN";
   attentionLevel?: "REVIEW" | "HIGH" | "MEDIUM" | "LOW";
   attentionScore?: number;
@@ -215,6 +216,7 @@ function isRfqReady(product: ReplenishmentProduct) {
 function productWarningLabel(code: string): string | null {
   switch (code) {
     case "LEAD_TIME_MISSING": return "Lead time not recorded";
+    case "LEAD_TIME_UNCONFIRMED": return "Lead time unconfirmed";
     case "FORECAST_UNAVAILABLE": return "Rules estimate";
     case "RULES_FALLBACK": return "Rules estimate";
     case "STOCKOUT_ADJUSTED": return "Stockout-adjusted";
@@ -971,8 +973,10 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             <div className="flex items-start gap-2">
               <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
               <p>
-                <strong>Supplier lead time is missing for {number.format(leadTimeGap.count)} recommended SKU{leadTimeGap.count === 1 ? "" : "s"} ({number.format(leadTimeGap.units)} units).</strong>{" "}
-                Shopfront&apos;s supplier record has no fulfilment lead-time field, so missing values stay blank rather than being guessed. These lines use only the {data.coverageDays}-day coverage period; no extra lead-time days are added. Confirm the lead time before approving the order.
+                <strong>Supplier lead time is not confirmed for {number.format(leadTimeGap.count)} recommended SKU{leadTimeGap.count === 1 ? "" : "s"} ({number.format(leadTimeGap.units)} units).</strong>{" "}
+                Shopfront&apos;s supplier record has no fulfilment lead-time field, and PO-date or legacy estimates are
+                excluded until your team confirms them. These lines use only the {data.coverageDays}-day coverage
+                period; no extra lead-time days are added. Confirm the lead time before approving the order.
               </p>
             </div>
             <Link
@@ -987,7 +991,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
               View affected SKUs ({number.format(leadTimeGap.count)})
             </summary>
             <div className="mt-2 max-h-72 overflow-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
-              <table aria-label="Recommended SKUs missing supplier lead time" className="w-full border-collapse text-left text-xs">
+              <table aria-label="Recommended SKUs without a confirmed supplier lead time" className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-[var(--oh-surface-muted)] text-[var(--oh-text)]">
                   <tr>
                     <th scope="col" className="px-3 py-2 font-semibold">Product</th>

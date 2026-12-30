@@ -22,6 +22,7 @@ export type ForecastDrawerProduct = {
   confidence?: string | null;
   suggestedQuantity: number;
   leadTimeDays?: number | null;
+  leadTimeSource?: string | null;
   caseQuantity?: number | null;
   recommendationStatus?: string | null;
   shortReason?: string | null;
@@ -191,6 +192,8 @@ function ForecastDetailContent({
   const canSelect = canOrder && product.suggestedQuantity > 0
     && (!product.recommendationStatus || product.recommendationStatus === "READY");
   const whyTitle = "Why this forecast";
+  const leadEstimateExcluded = product.leadTimeDays == null
+    && (product.warnings?.includes("LEAD_TIME_UNCONFIRMED") ?? false);
 
   return (
     <>
@@ -202,7 +205,7 @@ function ForecastDetailContent({
         <div className="rfd-quick-metric"><span className="rfd-quick-label">Forecast / day</span><b className="rfd-num">{amount(calc.dailyDemand, 2)}</b><small>P50 avg over {calc.coverageDays} protection days</small></div>
         <div className="rfd-quick-metric"><span className="rfd-quick-label">On hand</span><b className="rfd-num">{plainAmount(calc.onHand)}</b><small>available now</small></div>
         <div className="rfd-quick-metric"><span className="rfd-quick-label">On order</span><b className="rfd-num">{plainAmount(calc.onOrder)}</b><small>included in cover</small></div>
-        <div className="rfd-quick-metric"><span className="rfd-quick-label">Lead time</span>{product.leadTimeDays == null ? <b className="rfd-num rfd-lead-missing">Not recorded</b> : <b className="rfd-num">{product.leadTimeDays} days</b>}<small>{product.leadTimeDays == null ? "confirm with supplier" : "recorded lead time"}</small></div>
+        <div className="rfd-quick-metric"><span className="rfd-quick-label">Lead time</span>{product.leadTimeDays == null ? <b className="rfd-num rfd-lead-missing">{leadEstimateExcluded ? "Unconfirmed" : "Not recorded"}</b> : <b className="rfd-num">{product.leadTimeDays} days</b>}<small>{product.leadTimeDays == null ? (leadEstimateExcluded ? (product.leadTimeSource === "DERIVED_PO_DUE_DATE" ? "PO estimate excluded" : "unconfirmed value excluded") : "confirm with supplier") : (product.leadTimeSource === "MANUAL" ? "manually confirmed" : "recorded lead time")}</small></div>
         <button
           type="button" className={`rfd-btn rfd-btn-primary rfd-quick-action${selected ? " rfd-selected" : ""}`}
           onClick={onToggleSelect} disabled={!canSelect}
@@ -334,6 +337,7 @@ function recommendationIssueLabel(code: string): string {
     case "INVENTORY_RECORD_REPAIR": return "Stock record needs repair";
     case "RECENT_DEMAND_GAP": return "No recent sales";
     case "LEAD_TIME_MISSING": return "Lead time not recorded";
+    case "LEAD_TIME_UNCONFIRMED": return "Lead time unconfirmed";
     case "FORECAST_UNAVAILABLE": return "AI forecast unavailable";
     case "RULES_FALLBACK": return "Rules estimate";
     case "STOCKOUT_ADJUSTED": return "Stockout-adjusted demand";

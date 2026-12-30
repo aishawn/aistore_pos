@@ -118,6 +118,7 @@ export function trailingAverage(points: ForecastHistoryPoint[], window = 7): Arr
 export function forecastWarningLabel(code: string): string | null {
   switch (code) {
     case "LEAD_TIME_MISSING": return "Supplier lead time isn't recorded — the target uses review coverage only and adds no lead-time days.";
+    case "LEAD_TIME_UNCONFIRMED": return "A PO-date or legacy lead-time value exists but isn't manually confirmed. AI replenishment treats it as missing and adds no lead-time days.";
     case "FORECAST_UNAVAILABLE": return "AI forecast is unavailable for this plan — the suggestion uses the rules-based demand estimate.";
     case "RULES_FALLBACK": return "This product has no usable AI forecast — the suggestion uses the rules-based demand estimate.";
     case "STOCKOUT_ADJUSTED": return "Historical stockout days were treated as under-recorded demand, not as zero demand.";

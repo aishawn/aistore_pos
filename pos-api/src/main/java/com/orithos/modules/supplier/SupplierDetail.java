@@ -60,6 +60,9 @@ public class SupplierDetail {
     private Integer defaultDaysUntilDue;
     @Schema(description = "Expected lead time in days.", example = "7")
     private Integer leadTimeDays;
+    @Schema(description = "Source of the lead-time value: MANUAL, DERIVED_PO_DUE_DATE or null when unrecorded.",
+            example = "MANUAL", accessMode = Schema.AccessMode.READ_ONLY)
+    private String leadTimeSource;
     @JsonIgnore
     @Schema(description = "Internal flag indicating whether leadTimeDays was supplied.",
             accessMode = Schema.AccessMode.READ_ONLY)

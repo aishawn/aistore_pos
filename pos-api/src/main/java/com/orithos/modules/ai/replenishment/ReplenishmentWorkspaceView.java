@@ -118,6 +118,9 @@ public record ReplenishmentWorkspaceView(
             double onOrder,
             @Schema(description = "Supplier lead time in days.", example = "5")
             Integer leadTimeDays,
+            @Schema(description = "Source of the lead-time value: MANUAL, DERIVED_PO_DUE_DATE or null when unrecorded.",
+                    example = "MANUAL")
+            String leadTimeSource,
             @Schema(description = "Forecast quality classification, such as VALID, CENSORED_DEMAND or INSUFFICIENT_HISTORY.",
                     example = "VALID")
             String forecastQuality,
@@ -145,7 +148,7 @@ public record ReplenishmentWorkspaceView(
             this(id, name, sku, unit, soldUnits, recentUnits, previousUnits, unitsPerDay, trendPercent, trend,
                     onHand, forecastStock, daysOfStock, recommendationStatus, dataIssues, suggestedQuantity,
                     reason, reasonParts, method, unitCost, unitPrice, risk, attentionLevel, attentionReasons,
-                    supplierId, supplierName, caseQuantity, onOrder, leadTimeDays,
+                    supplierId, supplierName, caseQuantity, onOrder, leadTimeDays, null,
                     null, null, null, null, null, null, null);
         }
     }
