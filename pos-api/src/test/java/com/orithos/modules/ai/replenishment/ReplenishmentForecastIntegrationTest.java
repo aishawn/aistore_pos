@@ -190,6 +190,7 @@ class ReplenishmentForecastIntegrationTest {
         when(row.getLong("supplier_link_count")).thenReturn(1L);
         when(row.getDouble("minimum_order")).thenReturn(1d);
         when(row.getObject("lead_time_days", Integer.class)).thenReturn(2);
+        when(row.getString("lead_time_source")).thenReturn("MANUAL");
         when(jdbc.query(any(PreparedStatementCreator.class), any(RowMapper.class)))
                 .thenAnswer(invocation -> {
                     RowMapper<?> mapper = invocation.getArgument(1);
