@@ -503,4 +503,17 @@ class ReportAdhocRouterTest {
         assertNull(ReportAdhocRouter.maybeOverride("列出所有客户的欠款", null));
         assertNull(ReportAdhocRouter.maybeOverride("哪些客户有欠款？", null));
     }
+
+    @Test
+    void topProductByUnitsBestWordingIsRecognisedAndNeverClaimedByCategoryOrRevenue() {
+        assertEquals("report_top_product",
+                ReportAdhocRouter.maybeOverride("最近销量最好的商品", null));
+        assertEquals("report_top_product",
+                ReportAdhocRouter.topRankingCapability("那销量最好的商品是哪个"));
+        assertEquals("report_top_product_revenue",
+                ReportAdhocRouter.topRankingCapability("哪个商品销售额最高"));
+        assertEquals("",
+                ReportAdhocRouter.topRankingCapability("哪个品类销量最好"));
+        assertEquals("", ReportAdhocRouter.topRankingCapability("昨天销量多少"));
+    }
 }

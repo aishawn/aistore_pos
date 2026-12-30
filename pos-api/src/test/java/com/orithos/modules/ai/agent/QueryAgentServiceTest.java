@@ -453,4 +453,53 @@ class QueryAgentServiceTest {
         assertTrue(outcome.message().contains("时间段"),
                 "'最近' alone is not a period and the clarification must survive");
     }
+
+    @Test
+    void clarifyWithoutCapabilityKeepsTheRankingQuestionAsContinuity() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("clarify", null,
+                        null, null, null, null, null, null, "time")));
+
+        QueryAgentOutcome outcome = service.evaluate("最近销量最好的商品", "report_sales",
+                Map.of("from", "2026-12-29", "to", "2026-12-29"), tenant);
+
+        assertEquals(QueryAgentOutcome.Status.CLARIFY, outcome.status());
+        assertEquals("time", outcome.reasonCode());
+        assertEquals("report_top_product", outcome.intent(),
+                "continuity must follow the question asked, not the previous sales report");
+        assertTrue(outcome.message().contains("时间段"));
+    }
+
+    @Test
+    void rankingFollowUpWithoutItsOwnPeriodInheritsThePreviousResolvedPeriod() {
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("clarify", null,
+                        null, null, null, null, null, null, "time")));
+        Map<String, String> previous = Map.of("from", "2026-12-29", "to", "2026-12-29");
+
+        QueryAgentOutcome clarified = service.evaluate("那销量最好的商品是哪个", "report_sales",
+                previous, tenant);
+
+        assertEquals(QueryAgentOutcome.Status.PLAN, clarified.status());
+        assertEquals("report_top_product", clarified.intent());
+        assertEquals("2026-12-29", clarified.slots().get("from"));
+        assertEquals("2026-12-29", clarified.slots().get("to"));
+
+        when(planner.plan(anyString(), any(), any(), eq(tenant), anyLong())).thenReturn(Optional.of(
+                new QueryAgentDecision("query", "report_top_product",
+                        null, null, null, null, null, "5", null)));
+        QueryAgentOutcome planned = service.evaluate("那销量最好的商品是哪个", "report_sales",
+                previous, tenant);
+
+        assertEquals(QueryAgentOutcome.Status.PLAN, planned.status());
+        assertEquals("report_top_product", planned.intent());
+        assertEquals("2026-12-29", planned.slots().get("from"));
+        assertEquals("2026-12-29", planned.slots().get("to"));
+
+        QueryAgentOutcome noPeriod = service.evaluate("那销量最好的商品是哪个", "report_sales",
+                Map.of(), tenant);
+        assertEquals(QueryAgentOutcome.Status.CLARIFY, noPeriod.status(),
+                "without a prior resolved period the ranking still asks for one");
+        assertEquals("report_top_product", noPeriod.intent());
+    }
 }

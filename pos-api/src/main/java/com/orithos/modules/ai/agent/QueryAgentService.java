@@ -230,15 +230,19 @@ public class QueryAgentService {
                     // "最近"/"recently" without a stated range is one of those
                     // missing periods even though the planner eagerly fills
                     // from/to with today's date.
-                    return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time",
-                            validation.capability(), effectiveSlots);
+                    return timeClarificationOrInheritedRanking(question,
+                            validation.capability(), effectiveSlots, lastSlots);
                 }
                 return QueryAgentOutcome.plan(validation.capability(), effectiveSlots);
             }
             if (!validation.missing().isBlank()) {
+                String tentative = tentativeIntent(question, decision, lastIntent, candidateIntent);
+                if ("time".equals(normalizeMissing(validation.missing()))) {
+                    return timeClarificationOrInheritedRanking(question, tentative,
+                            validation.slots(), lastSlots);
+                }
                 return QueryAgentOutcome.clarify(clarificationMessage(question, validation.missing()),
-                        validation.missing(), tentativeIntent(decision, lastIntent, candidateIntent),
-                        validation.slots());
+                        validation.missing(), tentative, validation.slots());
             }
             return QueryAgentOutcome.unsupported(unsupportedMessage(question, validation.reasonCode()),
                     validation.reasonCode());
@@ -246,7 +250,7 @@ public class QueryAgentService {
         if ("clarify".equals(action)) {
             String missing = normalizeMissing(decision.missing());
             QueryAgentPlanValidator.Validation partial = validator.validate(decision);
-            String tentative = tentativeIntent(decision, lastIntent, candidateIntent);
+            String tentative = tentativeIntent(question, decision, lastIntent, candidateIntent);
             if ("time".equals(missing) && partial.ok()
                     && (!partial.requiresPeriod()
                     || (QueryAgentPlanValidator.mentionsPeriod(question, partial.slots())
@@ -265,6 +269,10 @@ public class QueryAgentService {
                 // Asking for a period here is not needed and made identical
                 // wording alternate between an answer and a clarification.
                 return QueryAgentOutcome.plan("report_dead_stock", partial.slots());
+            }
+            if ("time".equals(missing)) {
+                return timeClarificationOrInheritedRanking(question, tentative,
+                        partial.slots(), lastSlots);
             }
             return QueryAgentOutcome.clarify(clarificationMessage(question, missing), missing,
                     tentative, partial.slots());
@@ -304,9 +312,41 @@ public class QueryAgentService {
         };
     }
 
-    private String tentativeIntent(QueryAgentDecision decision, String lastIntent, String candidateIntent) {
+    /**
+     * A ranking follow-up ("那销量最好的商品是哪个") with no period of its own
+     * inherits the period already resolved for the preceding answer. The model
+     * often asks for the period again and forgets the inherited window; only
+     * unmistakable top-product ranking wording and an existing resolved period
+     * qualify, so unrelated questions still clarify instead of borrowing dates.
+     */
+    private QueryAgentOutcome timeClarificationOrInheritedRanking(String question, String tentative,
+                                                                 Map<String, String> slots,
+                                                                 Map<String, String> lastSlots) {
+        boolean inheritableRanking = TOP_RANKING_CAPABILITIES.contains(tentative)
+                && !QueryAgentPlanValidator.vagueRecentPeriod(question)
+                && !QueryAgentPlanValidator.mentionsPeriod(question, Map.of())
+                && lastSlots != null
+                && !lastSlots.getOrDefault("from", "").isBlank()
+                && !lastSlots.getOrDefault("to", "").isBlank();
+        if (inheritableRanking) {
+            Map<String, String> inherited = new LinkedHashMap<>(slots == null ? Map.of() : slots);
+            inherited.put("from", lastSlots.get("from"));
+            inherited.put("to", lastSlots.get("to"));
+            if (SINGULAR_TOP_QUESTION.matcher(question == null ? "" : question).find()) {
+                inherited.put("limit", "1");
+            }
+            return QueryAgentOutcome.plan(tentative, inherited);
+        }
+        return QueryAgentOutcome.clarify(clarificationMessage(question, "time"), "time",
+                tentative, slots);
+    }
+
+    private String tentativeIntent(String question, QueryAgentDecision decision,
+                                   String lastIntent, String candidateIntent) {
         String fromDecision = validator.tentativeIntent(decision.capability());
         if (!fromDecision.isBlank()) return fromDecision;
+        String fromQuestion = validator.tentativeIntent(ReportAdhocRouter.topRankingCapability(question));
+        if (!fromQuestion.isBlank()) return fromQuestion;
         String fromLast = validator.tentativeIntent(lastIntent);
         if (!fromLast.isBlank()) return fromLast;
         return validator.tentativeIntent(candidateIntent);

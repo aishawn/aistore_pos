@@ -99,7 +99,7 @@ public final class ReportAdhocRouter {
                     + "什么(?:货|商品|产品)(?:卖[得的]最好|卖[得的]最多|销量最高)|"
                     + "(?:热销|畅销).{0,12}(?:前|top)\\s*\\d+|"
                     + "最畅销|最热卖|最受欢迎|最抢手|最走俏|销量冠军|销售冠军|销冠|"
-                    + "(?:卖[得的]最好|卖[得的]最多|销量最高|卖最多|卖最好|卖得好|sell(?:s|ing)? most|sold most|best[- ]?sell(?:er|ing)?)|"
+                    + "(?:卖[得的]最好|卖[得的]最多|销量最高|销量最好|卖最多|卖最好|卖得好|sell(?:s|ing)? most|sold most|best[- ]?sell(?:er|ing)?)|"
                     + "(?:销量|售出)(?:前|top\\s*)(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:名|款|个|件)?|"
                     + "best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|hottest|most popular|number one seller|top sellers?|best sellers?|"
                     + "top\\s*\\d+\\s*(?:products?|items?|sellers?|goods?)?|"
@@ -364,6 +364,30 @@ public final class ReportAdhocRouter {
         return question != null && !question.isBlank()
                 && (TOP_PRODUCT_REVENUE.matcher(question.trim().toLowerCase(Locale.ROOT)).matches()
                 || TRAILING_REVENUE_QUALIFIER.matcher(question.trim()).matches());
+    }
+
+    /**
+     * Top-product ranking capability stated unambiguously by the wording of the
+     * question itself, regardless of whether a period was named. Used only to
+     * keep a clarification attached to the capability the user actually asked
+     * about; it never executes a query or invents a period.
+     */
+    public static String topRankingCapability(String question) {
+        if (question == null || question.isBlank()
+                || isRawSqlStatement(question) || containsSqlMutation(question)) {
+            return "";
+        }
+        String q = question.toLowerCase(Locale.ROOT);
+        if (PRODUCT_MARGIN_RANKING.matcher(q).matches()) return "report_top_product_margin";
+        if (PRODUCT_PROFIT_RANKING.matcher(q).matches()) return "report_top_product_profit";
+        if (isProductRevenueRanking(question)) return "report_top_product_revenue";
+        if (TOP_PRODUCT_SALES.matcher(q).matches()
+                && !TOP_CATEGORY_SALES.matcher(q).matches()
+                && !TOP_CATEGORY_UNITS_PHRASE.matcher(q).matches()
+                && !TOP_CATEGORY_REVENUE.matcher(q).matches()) {
+            return "report_top_product";
+        }
+        return "";
     }
 
     /** True only when the trailing metric qualifier belongs to the ranking itself. */
