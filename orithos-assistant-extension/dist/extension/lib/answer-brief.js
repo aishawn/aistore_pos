@@ -696,20 +696,295 @@ function buildReplenishmentBrief(response, lang) {
   };
 }
 
-export function buildAnswerBrief(response, lang = "en") {
-  if (!response || typeof response !== "object") return null;
-  const language = lang === "zh" ? "zh" : "en";
-  if (hasOwn(response, "answer") || hasOwn(response, "text") || response.table || response.cards) {
-    if (hasReplenishmentIncompleteSignal(response)) {
-      const issue = buildReplenishmentIssue(response, language);
-      if (issue) return issue;
+function findCard(response, predicate) {
+  if (!Array.isArray(response?.cards)) return null;
+  return response.cards.find((card) => card && typeof card === "object" && predicate(String(card.type || "").toLowerCase())) || null;
+}
+
+function cardItemLabels(card) {
+  if (!Array.isArray(card?.items)) return [];
+  return card.items.map(cardLabel).filter(Boolean);
+}
+
+function briefMetaFor(response, lang, fallbackSourceKey = "briefSourceReport") {
+  return buildMeta({
+    lang,
+    sourceRaw: textValue(response.dataSource),
+    fallbackSourceKey,
+    periodFrom: textValue(response.reportPeriodFrom),
+    periodTo: textValue(response.reportPeriodTo),
+    timeZone: textValue(response.reportTimeZone),
+    dataAsOfRaw: textValue(response.dataAsOf),
+  });
+}
+
+function briefCardCta(response, card, lang) {
+  const raw = card?.cta && typeof card.cta === "object" ? card.cta : null;
+  const route = raw?.route || response.ui?.route || null;
+  if (!route || typeof route !== "string") return null;
+  return { route, label: textValue(raw?.label) || t(lang, "briefOpenInOrithos") };
+}
+
+function buildPricingBrief(response, lang) {
+  const card = findCard(response, (type) => type === "pricing");
+  if (!card) return null;
+  const chinese = lang === "zh";
+  const summary = textValue(card.summary).replace(/\r\n/g, "\n");
+  const title = textValue(card.title) || (chinese ? "价格复核建议" : "Price review suggestions");
+  const targetMarginPct = chinese
+    ? countValue(/目标净毛利约\s*(\d+)%/.exec(summary)?.[1])
+    : countValue(/target\s*≈\s*(\d+)%\s*net margin/i.exec(summary)?.[1]);
+  const items = [];
+  for (const label of cardItemLabels(card)) {
+    const separator = label.indexOf(" — ");
+    const name = (separator >= 0 ? label.slice(0, separator) : label).trim();
+    const remainder = separator >= 0 ? label.slice(separator + 3).trim() : "";
+    if (!name) continue;
+    const change = /(?:A?\$)?\s*([\d,]+(?:\.\d+)?)\s*→\s*(?:建议\s*|suggest\s*)?(?:A?\$)?\s*([\d,]+(?:\.\d+)?)/i.exec(remainder);
+    if (change) {
+      const currentPrice = numberValue(change[1]);
+      const suggestedPrice = numberValue(change[2]);
+      const deltaPct = currentPrice && currentPrice > 0 && suggestedPrice !== null
+        ? Math.round(((suggestedPrice - currentPrice) / currentPrice) * 100)
+        : null;
+      items.push({ name, currentPrice, suggestedPrice, status: null, deltaPct });
+      continue;
     }
-    const sales = buildSalesBrief(response, language);
-    if (sales) return sales;
-    const ranking = buildRankingBrief(response, language);
-    if (ranking) return ranking;
-    const replenishment = buildReplenishmentBrief(response, language);
-    if (replenishment) return replenishment;
+    const withStatus = /^(?:A?\$)?\s*([\d,]+(?:\.\d+)?)\s*(?:[（(]([^）)]+)[）)])?$/.exec(remainder);
+    if (withStatus) {
+      items.push({
+        name,
+        currentPrice: numberValue(withStatus[1]),
+        suggestedPrice: null,
+        status: withStatus[2]?.trim() || null,
+        deltaPct: null,
+      });
+      continue;
+    }
+    items.push({ name, currentPrice: null, suggestedPrice: null, status: remainder || null, deltaPct: null });
   }
-  return null;
+  if (!items.length) return null;
+  return {
+    kind: "pricing",
+    chinese,
+    title,
+    subtitle: t(lang, "briefPricingSubtitle"),
+    targetMarginPct,
+    items,
+    guardrail: chinese
+      ? "按本店成本、税率与目标净毛利计算，不含竞品或市场价；任何改价都需员工在页面确认。"
+      : "Based on store cost, tax and target net margin — not market prices. Staff confirm any price change on the page.",
+    rawAnswer: textValue(response.answer),
+    meta: briefMetaFor(response, lang),
+    cta: briefCardCta(response, card, lang),
+  };
+}
+
+function wineTypeLabel(value, chinese) {
+  const normalized = textValue(value).toLowerCase();
+  if (!normalized) return "";
+  const labels = {
+    red: ["红葡萄酒", "Red wine"],
+    white: ["白葡萄酒", "White wine"],
+    sparkling: ["起泡酒", "Sparkling"],
+    champagne: ["香槟", "Champagne"],
+    rose: ["桃红葡萄酒", "Rosé"],
+    fortified: ["加强酒", "Fortified"],
+  };
+  return labels[normalized]?.[chinese ? 0 : 1] || textValue(value);
+}
+
+function groceryCategoryLabel(value, chinese) {
+  const normalized = textValue(value).toLowerCase();
+  if (!normalized) return "";
+  if (!chinese) return normalized.replaceAll("_", " ");
+  const labels = { beer: "啤酒", spirits: "烈酒", soft_drinks: "软饮", snacks: "零食" };
+  return labels[normalized] || textValue(value).replaceAll("_", " ");
+}
+
+function parseRecommendationLabel(label, chinese) {
+  const parts = label.split(/\s+—\s+/).map((part) => part.trim()).filter(Boolean);
+  if (!parts.length) return null;
+  let badge = parts[0];
+  let name;
+  let rest;
+  if (parts.length >= 2) {
+    name = parts[1];
+    rest = parts.slice(2).join(" — ");
+  } else {
+    badge = chinese ? "推荐" : "Pick";
+    name = parts[0];
+    rest = "";
+  }
+  const priceMatch = /A?\$\s*([\d,]+(?:\.\d+)?)/.exec(rest);
+  return {
+    name,
+    badge,
+    price: priceMatch ? numberValue(priceMatch[1]) : null,
+    stock: /缺货|out of stock/i.test(rest) ? "out" : null,
+    stockQuantity: null,
+    matchPct: null,
+    tags: [],
+    note: null,
+    saleQuantity: null,
+  };
+}
+
+function recommendationDate(value, chinese) {
+  const raw = String(value || "");
+  if (!raw) return "";
+  if (chinese) return raw.replaceAll("-", ".");
+  const parts = dateParts(raw);
+  if (!parts) return raw;
+  return new Intl.DateTimeFormat("en-AU", {
+    timeZone: "UTC",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(parts.date);
+}
+
+function buildRecommendationBrief(response, lang) {
+  const card = findCard(response, (type) => type === "sommelier" || type === "recommend");
+  if (!card) return null;
+  const chinese = lang === "zh";
+  const type = String(card.type || "").toLowerCase();
+  const kind = type === "sommelier" ? "wine" : "grocery";
+  const summary = textValue(card.summary);
+  const title = textValue(card.title) || (chinese ? (kind === "wine" ? "品鉴推荐" : "商品推荐") : (kind === "wine" ? "Wine recommendations" : "Product recommendations"));
+  const items = [];
+  for (const raw of Array.isArray(card.items) ? card.items : []) {
+    const source = raw && typeof raw === "object" ? raw : {};
+    const label = typeof raw === "string" ? textValue(raw) : textValue(source.label);
+    const parsedLabel = label ? parseRecommendationLabel(label, chinese) : null;
+    const name = textValue(source.name) || parsedLabel?.name;
+    if (!name) continue;
+    const badge = textValue(source.badge) || parsedLabel?.badge || (chinese ? "推荐" : "Pick");
+    const price = numberValue(source.price) ?? parsedLabel?.price ?? null;
+    const stockQuantity = countValue(source.stockQuantity);
+    const stock = stockQuantity === null
+      ? (parsedLabel?.stock ?? null)
+      : stockQuantity > 0 ? "in" : "out";
+    const tags = (kind === "wine"
+      ? [wineTypeLabel(source.wineType, chinese), textValue(source.varietal)]
+      : [groceryCategoryLabel(source.category, chinese)]).filter(Boolean);
+    const promotionName = textValue(source.promotionName);
+    const endsRaw = textValue(source.promotionEndsAt);
+    const promotionEndsAt = endsRaw ? endsRaw.slice(0, 10) : null;
+    const promotion = promotionName
+      ? promotionEndsAt
+        ? (chinese ? `${promotionName}，截止 ${recommendationDate(promotionEndsAt, true)}` : `${promotionName}, ends ${recommendationDate(promotionEndsAt, false)}`)
+        : promotionName
+      : null;
+    const note = promotion || textValue(source.reason) || null;
+    items.push({
+      name,
+      badge,
+      price,
+      stock,
+      stockQuantity,
+      matchPct: countValue(source.matchPct),
+      tags,
+      note: note && note.length <= 140 ? note : null,
+      saleQuantity: countValue(source.saleQuantity),
+    });
+  }
+  if (!items.length) return null;
+  return {
+    kind,
+    chinese,
+    title,
+    subtitle: summary || null,
+    items,
+    rawAnswer: textValue(response.answer),
+    meta: null,
+    cta: briefCardCta(response, card, lang),
+  };
+}
+
+function buildProductCountBrief(response, lang) {
+  const card = findCard(response, (type) => type === "product_count");
+  if (!card) return null;
+  const chinese = lang === "zh";
+  const summary = textValue(card.summary) || textValue(response.answer);
+  if (!summary) return null;
+  const rawCount = chinese
+    ? /共有\s*([\d,]+)\s*个/.exec(summary)?.[1] ?? /([\d,]+)\s*个(?:可售)?商品/.exec(summary)?.[1]
+    : /([\d,]+)\s+(?:sellable\s+)?(?:products?|items?)/i.exec(summary)?.[1];
+  const count = countValue(rawCount);
+  if (count === null) return null;
+  return {
+    kind: "product_count",
+    chinese,
+    title: textValue(card.title) || (chinese ? "商品目录" : "Product catalogue"),
+    subtitle: t(lang, "briefProductCountSubtitle"),
+    count,
+    label: t(lang, "briefProductCountLabel"),
+    unit: t(lang, "briefProductCountUnit"),
+    note: t(lang, "briefProductCountNote"),
+    rawAnswer: textValue(response.answer),
+    meta: briefMetaFor(response, lang),
+    cta: briefCardCta(response, card, lang),
+  };
+}
+
+function collectBriefs(response, language) {
+  if (!response || typeof response !== "object") return [];
+  if (!(hasOwn(response, "answer") || hasOwn(response, "text") || response.table || response.cards)) return [];
+  if (hasReplenishmentIncompleteSignal(response)) {
+    const issue = buildReplenishmentIssue(response, language);
+    if (issue) return [issue];
+  }
+  const sales = buildSalesBrief(response, language);
+  if (sales) return [sales];
+  const ranking = buildRankingBrief(response, language);
+  if (ranking) return [ranking];
+  const briefs = [];
+  const replenishment = buildReplenishmentBrief(response, language);
+  if (replenishment) briefs.push(replenishment);
+  const pricing = buildPricingBrief(response, language);
+  if (pricing) briefs.push(pricing);
+  const recommendation = buildRecommendationBrief(response, language);
+  if (recommendation) briefs.push(recommendation);
+  const productCount = buildProductCountBrief(response, language);
+  if (productCount) briefs.push(productCount);
+  return briefs;
+}
+
+export function buildAnswerBriefs(response, lang = "en") {
+  const language = lang === "zh" ? "zh" : "en";
+  return collectBriefs(response, language);
+}
+
+export function buildAnswerBrief(response, lang = "en") {
+  const language = lang === "zh" ? "zh" : "en";
+  return collectBriefs(response, language)[0] || null;
+}
+
+const BRIEF_COVERED_CARD_TYPES = {
+  replenishment: "replenishment",
+  replenishment_issue: "replenishment",
+  pricing: "pricing",
+  wine: "sommelier",
+  grocery: "recommend",
+  product_count: "product_count",
+};
+
+// Cards already drawn by a structured brief, so the renderer can show the
+// remaining generic cards without duplicating the brief-worthy ones. Only the
+// first card of each type is treated as consumed (matching the builders).
+export function uncoveredAnswerCards(cards, briefs) {
+  if (!Array.isArray(cards) || !cards.length) return [];
+  const covered = new Set();
+  for (const brief of Array.isArray(briefs) ? briefs : []) {
+    const type = BRIEF_COVERED_CARD_TYPES[brief?.kind];
+    if (type) covered.add(type);
+  }
+  const consumed = new Set();
+  return cards.filter((card) => {
+    const type = String(card?.type || "").toLowerCase();
+    if (!covered.has(type) || consumed.has(type)) return true;
+    consumed.add(type);
+    return false;
+  });
 }

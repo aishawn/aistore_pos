@@ -111,8 +111,8 @@ does not read the POS page.
 ## Install the pilot build (unpacked)
 
 1. Download
-   [`dist/orithos-assistant-extension-0.5.8.zip`](dist/orithos-assistant-extension-0.5.8.zip)
-   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.8.zip` after
+   [`dist/orithos-assistant-extension-0.5.9.zip`](dist/orithos-assistant-extension-0.5.9.zip)
+   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.9.zip` after
    the new artifact is uploaded),
    then unzip it. The archive contains an `extension/` folder.
 2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and
@@ -192,7 +192,7 @@ npm run test:readiness  # mocked AI-only no-source → partial → snapshot repo
 npm run test:handoff    # real orithos.com.au → external message handoff (skips offline)
 npm run test:brand-page # optional: brand /assistant on http://127.0.0.1:3211
 npm run test:brand-start # optional: brand /assistant/start on http://127.0.0.1:3211
-npm run package       # dist/orithos-assistant-extension-0.5.8.zip
+ npm run package       # dist/orithos-assistant-extension-0.5.9.zip
 ```
 
 `npm run test:e2e` reads `ORITHOS_SKR_USER` / `ORITHOS_SKR_PASS` from the environment,
@@ -230,6 +230,14 @@ PRIVACY.md                 Privacy / permission statement
 ```
 
 ## Version
+
+`0.5.9` — aligns extension answer rendering with the Orithos web assistant. Multi-part
+answers and brief cards now render every brief the server returns (replenishment, sales, ranking, pricing,
+recommendation/sommelier, product count) instead of only the first one, without duplicating
+generic cards. Clarifying questions are shown directly; suggested follow-ups are tappable
+chips that ask the next question; full-report links open `/reports/ai/<id>`. Reloaded
+history keeps `reportId`, clarification, follow-ups, scope, period and source fields
+through response compaction. Artifact: `dist/orithos-assistant-extension-0.5.9.zip`.
 
 `0.5.8` — sign in once across web and extension. When the tenant website is already signed in,
 opening the side panel adopts that sign-in through the web session's HttpOnly access cookie

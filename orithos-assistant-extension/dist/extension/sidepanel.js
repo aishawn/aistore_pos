@@ -56,7 +56,7 @@ import {
   storageSafeResponse,
 } from "./lib/format.js";
 import { renderMarkdown } from "./lib/markdown.js";
-import { buildAnswerBrief } from "./lib/answer-brief.js";
+import { buildAnswerBriefs, uncoveredAnswerCards } from "./lib/answer-brief.js";
 import { normalizeAssistantAnswerText } from "./lib/answer-display.js";
 import {
   VOICE_VAD_SILENCE_MS,
@@ -2019,8 +2019,111 @@ function appendIssueBrief(card, brief) {
   }
 }
 
-function renderAnswerBrief(payload, base) {
-  const brief = buildAnswerBrief(payload, state.lang);
+function wholeNumberLabel(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  return new Intl.NumberFormat(state.lang === "zh" ? "zh-CN" : "en-AU", { maximumFractionDigits: 0 }).format(number);
+}
+
+function appendPricingBrief(card, brief) {
+  if (brief.targetMarginPct !== null) {
+    const callout = node("div", "brief-highlight");
+    appendIcon(callout, "icon-tag", "icon icon--small");
+    callout.append(node("span", "", t("briefPricingTarget", { pct: brief.targetMarginPct })));
+    card.append(callout);
+  }
+  const list = node("ol", "brief-price-list");
+  brief.items.forEach((item, index) => {
+    const row = node("li", "brief-price-row");
+    row.append(node("span", `brief-price-index${index === 0 ? " brief-price-index--top" : ""}`, String(index + 1)));
+    const main = node("div", "brief-price-main");
+    const head = node("div", "brief-price-head");
+    head.append(node("span", "brief-price-name", item.name));
+    if (item.status) head.append(node("span", "brief-price-status", item.status));
+    main.append(head);
+    const prices = node("div", "brief-price-prices");
+    if (item.suggestedPrice !== null) {
+      if (item.currentPrice !== null) prices.append(node("span", "brief-price-current", moneyLabel(item.currentPrice)));
+      prices.append(node("span", "brief-price-arrow", "→"));
+      prices.append(node("span", "brief-price-suggested", moneyLabel(item.suggestedPrice)));
+      if (item.deltaPct !== null) {
+        prices.append(node("span", `brief-price-delta${item.deltaPct > 0 ? " brief-price-delta--up" : ""}`, `${item.deltaPct > 0 ? "+" : ""}${item.deltaPct}%`));
+      }
+    } else if (item.currentPrice !== null) {
+      prices.append(node("span", "brief-price-current", moneyLabel(item.currentPrice)));
+    }
+    main.append(prices);
+    row.append(main);
+    list.append(row);
+  });
+  card.append(list);
+  const note = node("p", "brief-note");
+  appendIcon(note, "icon-info", "icon icon--tiny");
+  note.append(node("span", "", brief.guardrail));
+  card.append(note);
+}
+
+function appendRecommendationBrief(card, brief) {
+  const list = node("ul", "brief-rec-list");
+  for (const item of brief.items) {
+    const row = node("li", "brief-rec-row");
+    const main = node("div", "brief-rec-main");
+    const top = node("div", "brief-rec-top");
+    const badge = node("span", "brief-rec-badge");
+    appendIcon(badge, "icon-lightbulb", "icon icon--tiny");
+    badge.append(node("span", "", item.badge));
+    top.append(badge);
+    if (item.matchPct !== null) {
+      top.append(node("span", "brief-rec-match", t("briefRecommendMatch", { pct: item.matchPct })));
+    }
+    main.append(top);
+    main.append(node("div", "brief-rec-name", item.name));
+    const notes = [];
+    if (item.tags.length) notes.push(item.tags.join(" · "));
+    if (item.saleQuantity !== null && item.saleQuantity > 1) {
+      notes.push(t("briefRecommendSaleQty", { count: wholeNumberLabel(item.saleQuantity) }));
+    }
+    if (item.note) notes.push(item.note);
+    if (notes.length) main.append(node("p", "brief-rec-notes", notes.join(" · ")));
+    if (item.matchPct !== null) {
+      const track = node("div", "brief-rec-bar");
+      const fill = node("div", "brief-rec-bar-fill");
+      fill.style.width = `${Math.max(0, Math.min(100, item.matchPct))}%`;
+      track.append(fill);
+      main.append(track);
+    }
+    row.append(main);
+    const side = node("div", "brief-rec-side");
+    if (item.price !== null) side.append(node("span", "brief-rec-price", moneyLabel(item.price)));
+    if (item.stock) {
+      const label = item.stock === "out"
+        ? t("briefStockOut")
+        : item.stockQuantity !== null
+          ? t("briefStockCount", { count: wholeNumberLabel(item.stockQuantity) })
+          : t("briefStockIn");
+      side.append(node("span", `brief-stock-tag brief-stock-tag--${item.stock === "out" ? "out" : "in"}`, label));
+    }
+    row.append(side);
+    list.append(row);
+  }
+  card.append(list);
+}
+
+function appendProductCountBrief(card, brief) {
+  const block = node("div", "brief-count-block");
+  block.append(node("span", "brief-count-label", brief.label));
+  const valueRow = node("div", "brief-count-value-row");
+  valueRow.append(node("span", "brief-count-value", wholeNumberLabel(brief.count)));
+  valueRow.append(node("span", "brief-count-unit", brief.unit));
+  block.append(valueRow);
+  card.append(block);
+  const note = node("p", "brief-note");
+  appendIcon(note, "icon-info", "icon icon--tiny");
+  note.append(node("span", "", brief.note));
+  card.append(note);
+}
+
+function renderBriefCard(brief, base) {
   if (!brief) return null;
   const card = node("article", `brief-card brief-card--${brief.kind}`);
   card.dataset.answerBrief = brief.kind;
@@ -2029,16 +2132,68 @@ function renderAnswerBrief(payload, base) {
     ranking: "icon-trophy",
     replenishment: "icon-clipboard",
     replenishment_issue: "icon-alert",
+    pricing: "icon-tag",
+    wine: "icon-wine",
+    grocery: "icon-basket",
+    product_count: "icon-box",
   };
   appendBriefHeader(card, brief, icons[brief.kind] || "icon-info");
   if (brief.kind === "sales") appendSalesBrief(card, brief);
   if (brief.kind === "ranking") appendRankingBrief(card, brief);
   if (brief.kind === "replenishment") appendRestockBrief(card, brief);
   if (brief.kind === "replenishment_issue") appendIssueBrief(card, brief);
+  if (brief.kind === "pricing") appendPricingBrief(card, brief);
+  if (brief.kind === "wine" || brief.kind === "grocery") appendRecommendationBrief(card, brief);
+  if (brief.kind === "product_count") appendProductCountBrief(card, brief);
   appendBriefActions(card, brief, base);
   appendBriefDetails(card, brief);
   appendBriefMeta(card, brief.meta);
   return card;
+}
+
+// Which generic card types each brief already renders. A response can carry a
+// brief-worthy card plus plain cards (e.g. a replenishment summary and a table
+// note); only the first card of a covered type is consumed by the brief.
+// Shared with the unit tests via uncoveredAnswerCards().
+function leftoverCards(cards, briefs) {
+  return uncoveredAnswerCards(cards, briefs);
+}
+
+function renderAnswerBriefs(payload, base) {
+  const briefs = buildAnswerBriefs(payload, state.lang);
+  if (!briefs.length) return null;
+  const wrap = node("div", "answer-briefs");
+  for (const brief of briefs) {
+    const card = renderBriefCard(brief, base);
+    if (card) wrap.append(card);
+  }
+  return wrap.childElementCount ? { element: wrap, briefs } : null;
+}
+
+function appendReportLink(container, response, base) {
+  let reportId = Number.isFinite(response?.reportId) ? response.reportId : null;
+  if (reportId === null && Array.isArray(response?.parts)) {
+    reportId = response.parts.map((part) => part?.reportId).find((value) => Number.isFinite(value)) ?? null;
+  }
+  if (reportId === null) return;
+  appendCtaLink(container, `/reports/ai/${reportId}`, t("viewFullReport"), base);
+}
+
+function appendFollowUps(container, response) {
+  const followUps = Array.isArray(response?.suggestedFollowUps) ? response.suggestedFollowUps : [];
+  if (!followUps.length) return;
+  const wrap = node("div", "follow-ups");
+  wrap.append(node("span", "follow-ups-label", t("followUpsLabel")));
+  for (const suggestion of followUps) {
+    const text = String(suggestion || "").trim();
+    if (!text) continue;
+    const button = node("button", "follow-up-chip", text);
+    button.type = "button";
+    button.dataset.action = "follow-up";
+    button.dataset.question = text;
+    wrap.append(button);
+  }
+  if (wrap.childElementCount > 1) container.append(wrap);
 }
 
 function renderUserMessage(message) {
@@ -2160,10 +2315,12 @@ function renderAssistantMessage(message) {
         q.textContent = part.question ? part.question : String(index + 1);
         partEl.append(q);
       }
-      const brief = response ? renderAnswerBrief({ ...response, ...part }, base) : null;
-      if (brief) {
-        partEl.append(brief);
+      const briefs = response ? renderAnswerBriefs({ ...response, ...part }, base) : null;
+      if (briefs) {
+        partEl.append(briefs.element);
         usedBrief = true;
+        const leftovers = leftoverCards(part.cards, briefs.briefs);
+        if (leftovers.length) appendResponseExtras(partEl, { cards: leftovers, table: part.table }, base, part.answer);
       } else {
         const md = document.createElement("div");
         md.className = "md";
@@ -2174,15 +2331,20 @@ function renderAssistantMessage(message) {
       body.append(partEl);
     });
   } else {
-    const answerText = normalizeAssistantAnswerText(response, message.text || response?.answer || "", state.lang);
+    const needsClarification = Boolean(response?.clarificationRequired && response?.clarifyingQuestion);
+    const answerText = needsClarification
+      ? String(response.clarifyingQuestion)
+      : normalizeAssistantAnswerText(response, message.text || response?.answer || "", state.lang);
     let displayedText = answerText;
-    if (response?.ui?.route && response.ui.view && /^(opened\b|已打开)/i.test(answerText.trim())) {
+    if (!needsClarification && response?.ui?.route && response.ui.view && /^(opened\b|已打开)/i.test(answerText.trim())) {
       displayedText = t("readyToOpenView", { view: columnLabel(response.ui.view) });
     }
-    const brief = response ? renderAnswerBrief({ ...response, answer: displayedText }, base) : null;
-    if (brief) {
-      body.append(brief);
+    const briefs = response ? renderAnswerBriefs({ ...response, answer: displayedText }, base) : null;
+    if (briefs) {
+      body.append(briefs.element);
       usedBrief = true;
+      const leftovers = leftoverCards(response.cards, briefs.briefs);
+      if (leftovers.length) appendResponseExtras(body, { cards: leftovers, table: response.table }, base, answerText);
     } else {
       const md = document.createElement("div");
       md.className = "md";
@@ -2190,6 +2352,11 @@ function renderAssistantMessage(message) {
       body.append(md);
       if (response) appendResponseExtras(body, response, base, answerText);
     }
+  }
+
+  if (response) {
+    appendReportLink(body, response, base);
+    appendFollowUps(body, response);
   }
 
   const writeRequests = Array.isArray(response?.writeRequests) ? response.writeRequests : [];
@@ -3319,6 +3486,10 @@ function bindEvents() {
     if (action.dataset.action === "retry") retryMessage(action.dataset.messageId);
     if (action.dataset.action === "open-store") {
       void openStorePage(action.dataset.route || "", action.dataset.label || "");
+    }
+    if (action.dataset.action === "follow-up") {
+      const question = action.dataset.question || "";
+      if (question.trim()) void sendQuestion(question);
     }
     if (action.dataset.action === "remind-first-look") {
       const message = state.messages.find((entry) => entry?.id === action.dataset.messageId);

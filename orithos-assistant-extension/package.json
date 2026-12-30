@@ -1,6 +1,6 @@
 {
   "name": "orithos-assistant-extension",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "private": true,
   "type": "module",
   "description": "Orithos Assistant in Chrome's side panel — for retailers who are not ready to migrate POS.",

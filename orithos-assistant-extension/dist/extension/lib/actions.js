@@ -57,6 +57,12 @@ const ALLOWED_PATHS = new Set([
   "/reports/staff",
 ]);
 
+// Generated AI reports live under /reports/ai/<id> on every store; only that
+// exact shape is allowed (no traversal, no arbitrary report "ids").
+const ALLOWED_PATTERNS = [
+  /^\/reports\/ai\/\d{1,12}$/,
+];
+
 // Only display/navigation parameters are allowed. Arbitrary query values from a
 // model response never flow through to a store URL.
 const ALLOWED_PARAMS = new Set([
@@ -86,7 +92,7 @@ export function resolveStoreAction(session, route, label = null) {
     return null;
   }
   const pathname = parsed.pathname.length > 1 ? parsed.pathname.replace(/\/+$/, "") : parsed.pathname;
-  if (!ALLOWED_PATHS.has(pathname)) return null;
+  if (!ALLOWED_PATHS.has(pathname) && !ALLOWED_PATTERNS.some((pattern) => pattern.test(pathname))) return null;
 
   const params = new URLSearchParams();
   for (const [key, value] of parsed.searchParams.entries()) {

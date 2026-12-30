@@ -111,6 +111,9 @@ export function cardItemLines(item) {
 
 export function storageSafeResponse(data) {
   if (!data || typeof data !== "object") return null;
+  const finiteNumber = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  const finiteInteger = (value) => (typeof value === "number" && Number.isFinite(value) ? Math.trunc(value) : null);
+  const textValue = (value) => (value == null ? null : String(value));
   const table = data.table && Array.isArray(data.table.columns) && Array.isArray(data.table.rows)
     ? {
       columns: data.table.columns.slice(0, 24).map(String),
@@ -131,6 +134,16 @@ export function storageSafeResponse(data) {
       status: card.status ? String(card.status) : null,
       emptyReason: card.emptyReason ? String(card.emptyReason) : null,
       items: Array.isArray(card.items) ? card.items.slice(0, 8) : [],
+      source: card.source ? String(card.source) : null,
+      generatedAt: card.generatedAt ? String(card.generatedAt) : null,
+      retryable: Boolean(card.retryable),
+      inventoryGapCount: finiteInteger(card.inventoryGapCount),
+      supplierGapCount: finiteInteger(card.supplierGapCount),
+      costGapCount: finiteInteger(card.costGapCount),
+      recentDemandGapCount: finiteInteger(card.recentDemandGapCount),
+      actionableItemCount: finiteInteger(card.actionableItemCount),
+      toOrderUnits: finiteNumber(card.toOrderUnits),
+      urgentStockoutCount: finiteInteger(card.urgentStockoutCount),
       cta: ctaRoute ? {
         label: rawCta.label || card.ctaLabel ? String(rawCta.label || card.ctaLabel).slice(0, 120) : null,
         route: ctaRoute,
@@ -158,6 +171,16 @@ export function storageSafeResponse(data) {
         totalRows: part.table.rows.length,
       }
       : null,
+    intent: textValue(part.intent),
+    reportId: finiteInteger(part.reportId),
+    source: textValue(part.source),
+    dataAsOf: textValue(part.dataAsOf),
+    dataSource: textValue(part.dataSource),
+    storeScope: textValue(part.storeScope),
+    reportTimeZone: textValue(part.reportTimeZone),
+    reportPeriodFrom: textValue(part.reportPeriodFrom),
+    reportPeriodTo: textValue(part.reportPeriodTo),
+    reportDataStatus: textValue(part.reportDataStatus),
     })) : [];
 
   // Only the small capability-wait contract is kept. It lets a restored
@@ -168,6 +191,14 @@ export function storageSafeResponse(data) {
   for (const key of ["blockedCapability", "waitStage", "waitMinutesMin", "waitMinutesMax", "salesCoverageDays", "targetCoverageDays"]) {
     if (rawSlots[key] != null) slots[key] = String(rawSlots[key]).slice(0, 64);
   }
+
+  const suggestedFollowUps = Array.isArray(data.suggestedFollowUps)
+    ? data.suggestedFollowUps
+      .map((item) => String(item == null ? "" : item).trim())
+      .filter(Boolean)
+      .slice(0, 4)
+      .map((item) => item.slice(0, 200))
+    : [];
 
   return {
     threadId: data.threadId ? String(data.threadId) : null,
@@ -181,6 +212,13 @@ export function storageSafeResponse(data) {
     writeRequests: Array.isArray(data.writeRequests) ? data.writeRequests.slice(0, 6).map(String) : [],
     dataAsOf: data.dataAsOf ? String(data.dataAsOf) : null,
     dataSource: data.dataSource ? String(data.dataSource) : null,
+    storeScope: data.storeScope ? String(data.storeScope) : null,
+    reportId: finiteInteger(data.reportId),
+    source: textValue(data.source),
+    assistantMessageId: finiteInteger(data.assistantMessageId),
+    clarificationRequired: Boolean(data.clarificationRequired),
+    clarifyingQuestion: data.clarifyingQuestion ? String(data.clarifyingQuestion).slice(0, 500) : null,
+    suggestedFollowUps,
     reportTimeZone: data.reportTimeZone ? String(data.reportTimeZone) : null,
     reportPeriodFrom: data.reportPeriodFrom ? String(data.reportPeriodFrom) : null,
     reportPeriodTo: data.reportPeriodTo ? String(data.reportPeriodTo) : null,
