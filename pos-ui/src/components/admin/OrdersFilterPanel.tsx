@@ -348,13 +348,13 @@ export function OrdersFilterPanel({
         <button
           type="button"
           onClick={() => setAdvancedOpen((open) => !open)}
-          className="order-2 inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] md:order-none"
+          className="order-2 inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] lg:order-none"
         >
           {advancedOpen ? "Hide advanced filters" : "Show advanced filters"}
         </button>
         <label
           htmlFor={searchId}
-          className="order-first flex min-h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 transition-colors focus-within:border-[var(--oh-primary)] focus-within:ring-2 focus-within:ring-[var(--oh-primary)]/15 md:order-none md:w-auto md:flex-1 md:max-w-[30rem]"
+          className="order-first flex min-h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 transition-colors focus-within:border-[var(--oh-primary)] focus-within:ring-2 focus-within:ring-[var(--oh-primary)]/15 lg:order-none lg:w-auto lg:flex-1 lg:max-w-[30rem]"
         >
           <Search size={16} aria-hidden className="shrink-0 text-[var(--oh-muted)]" />
           <input
@@ -374,7 +374,7 @@ export function OrdersFilterPanel({
           type="button"
           onClick={onFilter}
           disabled={filtering}
-          className="order-3 ml-auto inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[var(--oh-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60 md:order-none"
+          className="order-3 ml-auto inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[var(--oh-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60 lg:order-none"
         >
           {filtering ? "Filtering…" : "Filter"}
         </button>
