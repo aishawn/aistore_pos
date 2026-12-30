@@ -111,4 +111,18 @@ class UnsupportedQuestionScopeTest {
         assertTrue(UnsupportedQuestionScope.message(
                 UnsupportedQuestionScope.Kind.STOCK_THRESHOLD_FILTER, false).contains("Stock list"));
     }
+
+    @Test
+    void negatedReplenishmentWordingIsNotTurnedIntoReplenishmentAdvice() {
+        for (String question : new String[] {
+                "不要补货建议，只看库存不足的单品",
+                "不要给我补货建议，只看库存不足的商品",
+                "No replenishment advice, just low stock items"
+        }) {
+            assertEquals(UnsupportedQuestionScope.Kind.STOCK_THRESHOLD_FILTER,
+                    UnsupportedQuestionScope.classify(question), question);
+        }
+        // A genuine replenishment question is unaffected.
+        assertNull(UnsupportedQuestionScope.classify("哪些商品需要补货？"));
+    }
 }

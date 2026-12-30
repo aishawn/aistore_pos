@@ -1835,6 +1835,24 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void rejectingReplenishmentAdviceDoesNotOpenTheReplenishmentWorkflow() {
+        ChatClient chatClient = mock(ChatClient.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class), null, null);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class))
+                .thenReturn(Optional.of("不要补货建议，只看库存不足的单品"));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("scope_unavailable", result.get("intent"));
+        assertEquals("unsupported_stock_threshold_filter", result.get("fast_path_id"));
+        assertEquals("", result.get("ui_route"));
+        verifyNoInteractions(chatClient);
+    }
+
+    @Test
     void relativePeriodAnswerCompletesTheCapabilityThatRequestedTheClarification() {
         com.orithos.modules.ai.agent.QueryAgentService queryAgentService =
                 mock(com.orithos.modules.ai.agent.QueryAgentService.class);

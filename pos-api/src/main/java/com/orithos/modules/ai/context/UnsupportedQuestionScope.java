@@ -82,6 +82,19 @@ public final class UnsupportedQuestionScope {
                     + "|\\bbelow\\b|\\bunder\\b|\\bover\\b|\\babove\\b|\\bless\\s+than\\b|\\bfewer\\s+than\\b"
                     + "|\\bmore\\s+than\\b|\\bgreater\\s+than\\b)[^\\d。！？?!]{0,6}(?:\\d+|十|百|千)"
                     + "[^。！？?!]{0,16}(?:库存|存货|stock|inventory).*");
+    /**
+     * A request that explicitly rejects replenishment advice while asking for the
+     * shortage/low-stock list. It is the same unsupported filtered stock list:
+     * routing it to replenishment because 「补货」 appears inside the rejection would
+     * present exactly the thing the user said not to show.
+     */
+    private static final Pattern NEGATED_REPLENISHMENT_STOCK_LIST = Pattern.compile(
+            "(?is)(?:不要|不用|不需要|别|无需|不想看|不看|排除|除去|不是要|别再)"
+                    + "[^。！？?!]{0,24}(?:补货|进货|订货|备货|采购)(?:建议|清单|方案|提醒)?"
+                    + "[^。！？?!]{0,24}(?:库存不足|库存偏低|缺货|库存低|低库存|库存短缺)"
+                    + "|(?:\\bno\\b|\\bnot\\b|\\bwithout\\b|\\bskip\\b|\\bexclude\\b|don'?t|do\\s+not)"
+                    + "[^.!?]{0,32}(?:replenish(?:ment)?|restock(?:ing)?|reorder|purchase\\s+(?:advice|suggestions?))"
+                    + "[^.!?]{0,32}(?:low[- ]stock|out[- ]of[- ]stock|insufficient\\s+stock|stock\\s+(?:is\\s+)?low)");
 
     private UnsupportedQuestionScope() {}
 
@@ -92,7 +105,8 @@ public final class UnsupportedQuestionScope {
         if (NET_PROFIT.matcher(question).find()) return Kind.NET_PROFIT;
         if (SUPPLIER_RANKING.matcher(question).find()) return Kind.SUPPLIER_RANKING;
         if (HOURLY_BREAKDOWN.matcher(question).find()) return Kind.HOURLY_BREAKDOWN;
-        if (STOCK_THRESHOLD_FILTER.matcher(question).find()) return Kind.STOCK_THRESHOLD_FILTER;
+        if (STOCK_THRESHOLD_FILTER.matcher(question).find()
+                || NEGATED_REPLENISHMENT_STOCK_LIST.matcher(question).find()) return Kind.STOCK_THRESHOLD_FILTER;
         if (BRAND_RANKING.matcher(question).find()) return Kind.BRAND_RANKING;
         if (BOTTOM_RANKING.matcher(question).find()) return Kind.BOTTOM_RANKING;
         if (MAX_STOCK.matcher(question).find() && !STOCK_VALUE_TERMS.matcher(question).matches()) {
