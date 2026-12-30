@@ -39,6 +39,13 @@
 - 供应商编辑页对旧值/推导值要求操作者显式确认后才把该值作为人工交期发送；Shopfront 没有履约交期字段，账期天数或订单备注不能映射成交期。API 对显式提交的非空 `leadTimeDays` 视为人工输入，因此“确认”是 UI 守卫而非单独服务端令牌。
 - 验证：定向 Java 21 测试 27/27 通过（ForecastIntegration 4、WorkspaceController 16、SupplierServiceTenantScope 7）；`npx tsx --test src/lib/replenishment-scenario.test.ts src/lib/supplier-lead-time.test.ts` 8/8 通过；`npm run typecheck` 通过；目标 ESLint 0 error、保留既有 effect warning。首次 `fece8e24` Dokploy 构建因两处 fixture 未设置 `lead_time_source=MANUAL` 失败，测试-only 修正 `50b9a209` 后 Dokploy `1. Done`（镜像构建阶段执行完整 `mvn -B clean verify`）。Demo/SKR 前端/后端运行版本均为 `50b9a209...`；authenticated 只读 API/浏览器检查（42 天覆盖）：Demo 10 个推荐 SKU / 126 件全部缺确认交期，横幅和 10 行明细与 API 一致；SKR 874 个商品中 580 个 `DERIVED_PO_DUE_DATE`、294 个 null，447 个推荐 SKU / 19,285 件全部缺确认交期，横幅和 447 行明细与 API 一致。此前 SKR 594 / 33,448 依赖未确认/推导交期；排除后为 447 / 19,285。详见 [lead-time provenance session](../../../../test-sessions/2026-12-30-replenishment-lead-time-provenance.md)；未做供应商编辑、采购草稿或任何业务写入，真实补足率和缺货改善未验证。
 
+2026-12-30 后续提交 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`）让建议量链条与缺交期审批责任可见：
+
+- 计划商品增加 `demandShortfallQuantity`（P80 目标库存缺口，未做箱规/MOQ 取整）、`candidateOrderQuantity`（取整后的候选订单量，尚未应用行级数据/商业门禁）、`suggestedQuantity`（最终建议量），计划快照增加 `demandShortfallUnits` / `candidateOrderUnits`，页面 KPI、表格和详情算式使用同一口径。缺口和候选量不是新增建议，最终仍以 `suggestedQuantity` 为准。
+- 因交期缺失或未确认而只按复核覆盖期计算的订单行标记 `coverageOnlyTarget=true`。采购草稿审批 DTO 增加 `acknowledgeMissingLeadTime`；只要提交行对应的计划商品 `coverageOnlyTarget=true`，审批服务要求显式确认（否则 40900），在草稿内部备注中写明缺交期确认，并持久化 `lead_time_acknowledged`、`lead_time_policy`、确认时间、行数和件数；审批历史读回 `leadTimeAcknowledgment` 对象。迁移幂等加列，旧记录默认未确认。采购草稿弹窗显示待确认 SKU/件数和要求，未勾选时 Create draft RFQ 禁用，取消勾选恢复禁用。`aef18e8b` 通过零售供应商按 id 接口回填映射供应商，确保已映射供应商能预选并让确认门禁真正可操作。
+- 验证：定向 Java 21 测试 9 类 64/64 通过（fixture/mock JDBC），补货辅助测试 5/5，`npm run typecheck` 通过，目标 ESLint 0 error、6 条既有 effect warning。`aef18e8b` 首次自动部署 Cancelled（日志显示 Maven 已跑到 2275 tests / 0 failures / 0 errors / 4 skipped，属构建阶段取消而非测试失败），同一提交手动重新部署完成后 Dokploy `Done`；Demo/SKR 前端/后端运行版本均为 `aef18e8b...`（builtAt 前端 `2026-12-30T13:12:36.071Z`、后端 `13:12:34Z`）。
+- Authenticated 只读核对（21 天覆盖，`2026-12-30T13:18:30.534Z`）：Demo 1,322 个商品，5 个推荐 SKU / 36 件，全部 `coverageOnlyTarget=true`，快照缺口 10.4 / 候选 67，草稿被 5,094 个库存映射异常阻断；SKR 676 个商品，237 个推荐 SKU / 5,715 件，全部 coverage-only，快照缺口 4,208.4 / 候选 6,230，草稿被 8 条无效快照阻断。两店页面缺口/候选/最终建议、缺交期文案与详情算式均与 API 一致。因线上草稿被数据质量门禁禁用，确认勾选/按钮启用逻辑通过仅修改响应 `draftEnabled=true` 的浏览器 fixture 验证；真实业务写入和线上审批持久化未执行。详见 [order transparency session](../../../../test-sessions/2026-12-30-replenishment-order-transparency.md)。
+
 2026-11-04 已优化分群离线评测器显式模型路径，完整重跑 2,000 SKU、365 天、7/14/28 天及六模型，和既有分群报告逐字段一致。该优化只减少评测器开销，不改变预测策略。营业日评估已对 19 个 owner-confirmed 闭店日使用版本化日历；生产 forecast engine 仍不读取营业日历。详见[复跑 session](../../../../test-sessions/2026-11-04-forecast-evaluator-fast-path.md)和[分群报告](../../../../UAT_AI_FORECAST_SEGMENTED_2000SKU_2026-11-04.md)。
 
 ## 问题与下一步
@@ -52,6 +59,7 @@
 | AI-F05 | P1 | P80 缓冲是逐日预测区间宽度的启发式目标，未做覆盖率/缺货成本校准 | OPEN | 算法 owner 待指定 | 用固定门店/商品样本回测净需求、缺货删失和采购成本，Calibrate target service level 后再决定是否调权；当前不能对外宣称 80% 服务水平保证。 |
 | AI-F06 | P1 | 浅层读取建议的线上点击与真实 SKR/SCA 数据验收仍待做 | OPEN | QA/数据 owner 待指定 | 部署后在两个真实门店只读打开补货页与详情，核对 shortReason、缺口、保护期、警告与库存覆盖行；不创建采购草稿、不写业务数据。 |
 | AI-F07 | P1 | 在途库存修复尚未在真实 SKR/SCA 上核对 | OPEN | 后端/数据 owner 待指定 | 部署后在两个门店只读核对在途量、已订未收采购单与箱规/单品换算；覆盖原生采购和 Shopfront 导入行，确认不重复下单。 |
+| AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
 
 ## 验证闭环
 

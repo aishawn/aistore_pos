@@ -1,6 +1,6 @@
 # 销量预测与补货：设计与实现
 
-更新日期：2026-12-30；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），历史基线见[基线](../../../baseline.md)。负责人待指定。
+更新日期：2026-12-30；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），历史基线见[基线](../../../baseline.md)。负责人待指定。
 
 ## 业务与数据流
 
@@ -49,6 +49,14 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - 来源枚举为 `MANUAL` 与 `DERIVED_PO_DUE_DATE`。补货只使用 `MANUAL`；其他来源的数值仅作为原始 `leadTimeSource` 透明展示，有效 `leadTimeDays` 返回 null 并触发缺交期/未确认警告，保护期按 `L=0` 处理。
 - 新增供应商时提供非空 `leadTimeDays` 会记录为 `MANUAL`；更新时省略 `leadTimeDays` 保留原值及来源，显式提供非空值则记为 `MANUAL`。供应商编辑页对已有旧/推导值要求勾选确认来源后才把该值作为人工输入发送；Shopfront 没有履约交期字段，账期 `defaultDaysUntilDue` 与自由文本备注不得映射成交期。
 - 该契约改变 API 的“有效交期”语义：`leadTimeDays` 只在已确认时返回，排查时需同时查看 `leadTimeSource`。未确认行仍可人工审阅，但不得声称已具备完整交期或按未确认天数自动加库存。后续若有采购到货历史，只能作为只读证据或建议，写入必须由有权限的人明确应用。
+
+## 建议量链条与缺交期审批确认（2026-12-30 后续）
+
+- 计划商品在最终 `suggestedQuantity` 之外返回 `demandShortfallQuantity`、`candidateOrderQuantity` 和 `coverageOnlyTarget`；快照返回 `demandShortfallUnits` / `candidateOrderUnits`。`demandShortfallQuantity = max(target − available, 0)`，在箱规/MOQ 取整前；`candidateOrderQuantity` 是缺口按箱规/MOQ 取整后的候选量，尚未应用行级数据/商业阻断；`suggestedQuantity` 是最终建议量。三者都源自从前一轮保护期/P80 元数据，不改变预测、在途、取整或阻断规则。
+- 只要存在结构性需求缺口（`demand > 0`、缺口 > 0、库存非负、非近期需求断档）且有效交期为 null（缺失或未确认），`coverageOnlyTarget=true`；该标记在行级商业门禁之前计算，因此建议量可能随后被成本/售价/供应商门禁降为 0。最终建议量仍以 `suggestedQuantity` 为准；UI 的待确认统计只针对可选中且建议量 > 0 的行。
+- 采购草稿审批请求增加 `acknowledgeMissingLeadTime`。审批服务在提交行对应的计划商品存在 `coverageOnlyTarget=true` 时要求该布尔值为 true，否则拒绝（40900）；通过后把确认记录写入 `lead_time_acknowledged`、`lead_time_policy`、`lead_time_acknowledged_at`、`lead_time_acknowledged_lines`、`lead_time_acknowledged_units`，在草稿内部备注写入确认行数/件数，并在审批历史读回 `leadTimeAcknowledgment` 对象。迁移幂等加列、旧行默认 false/0。该确认是审批风险披露，不改变缺口、带交期目标或建议量。
+- 采购草稿弹窗对选中且建议量 > 0、未记录人工确认交期的行汇总待确认 SKU/件数，checkbox 未勾选时 Create draft RFQ 禁用，勾选后启用，取消勾选再次禁用；供应商映射刷新使用零售供应商按 id 接口（`aef18e8b`），确保已映射供应商可预选；审批请求随勾选值发送 `acknowledgeMissingLeadTime`。UI 本地门禁按 `needsLeadTimeReview` 统计，服务端独立按 `coverageOnlyTarget` 二次校验；即使 UI 数字/选择变化，缺少确认仍会被后端拒绝。
+- 缺口/候选/建议都显示在详情抽屉的行内算式和计划 KPI；缺口/候选/建议量不是新增建议、不是采购承诺，也不改变箱规/MOQ/供应商门禁。只读计划仍不创建采购单。
 
 ## 接口与边界
 

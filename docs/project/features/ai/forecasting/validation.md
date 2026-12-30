@@ -2,6 +2,15 @@
 
 更新日期：2026-12-30。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-30 建议量链条透明化与缺交期确认（`d8365861...` / `aef18e8b...`）
+
+- 功能提交 `d8365861d5c89ab6779eb357345b933de33523d8` 与映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02` 暴露 `demandShortfallQuantity`、`candidateOrderQuantity`、`suggestedQuantity` 和快照总计；标记 `coverageOnlyTarget`；采购草稿审批要求 `acknowledgeMissingLeadTime` 并持久化确认标志、policy、时间、行数、件数；UI 显示缺口/候选/最终建议并在草稿弹窗对缺交期批量确认设门禁。缺口为 P80 目标库存减现有库存，候选为箱规/MOQ 取整后、行级数据/商业门禁前的数量，最终仍以 `suggestedQuantity` 为准。
+- 本地验证（2026-12-30）：目标 Java 21 定向测试 9 类 64/64 PASS（DecisionEngine 3、ForecastIntegration 4、WorkspaceController 16、AssistantReplenishmentAlignmentContract 4、ApprovalService 3、ChatBrief 21、AiAssistantReadOnlyReportController 7、DecisionShadowController 1、AiReplenishmentDraftService 5；fixture/mock JDBC，不写业务数据）。前端 `npx tsx --test src/lib/replenishment-scenario.test.ts` 5/5 PASS、`npm run typecheck` PASS；目标 ESLint 0 errors，保留 6 条既有 `react-hooks/set-state-in-effect` warning。未做本地应用构建；完整 UI 套件历史结果有重试，不作为本次全量 PASS。
+- 部署：`aef18e8b` 首次自动部署 Cancelled；构建日志显示 Maven 已运行到 2275 tests、0 failures、0 errors、4 skipped（打包阶段被取消，非测试失败）。同一提交经 Dokploy 手动重新部署后 `Done`。Demo/SKR `/api/public/version` 均报告前端/后端 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`，builtAt 前端 `2026-12-30T13:12:36.071Z`、后端 `2026-12-30T13:12:34Z`。
+- 线上只读（21 天覆盖，`2026-12-30T13:18:30.534Z`）：Demo 1,322 个商品，5 个推荐 SKU / 36 件，均 `coverageOnlyTarget=true`，快照 `demandShortfallUnits=10.4` → `candidateOrderUnits=67`，草稿被 “Resolve 5094 outlet inventory mapping/coverage anomalies...” 阻断；SKR 676 个商品，237 个推荐 SKU / 5,715 件，均 coverage-only，快照缺口 4,208.4 → 候选 6,230，草稿被 “Resolve 0 missing snapshot day(s) and 8 invalid snapshot(s)...” 阻断；两店逐商品合计与快照一致。页面 KPI、行内 “Gap … · candidate …”、详情算式和缺交期说明均与 API 一致；真实计划下草稿复选框因数据质量禁用。
+- 仅响应 fixture 把 `draftEnabled=true` 后验证草稿弹窗：Demo “1 SKU / 6 units”、SKR “1 SKU / 105 units”确认文案可见，已映射供应商自动选中，Create draft RFQ 在确认前禁用、勾选后启用、取消后恢复禁用。观测到的 POST 仅认证刷新、RUM 与只读 stockout-loss 预测计算，无业务写入。审批持久化、真实线上数据库迁移和可用草稿创建未运行；确认/审计字段只在 service 单测的 mock 中验证。详见 [session](../../../../test-sessions/2026-12-30-replenishment-order-transparency.md)。
+- 限制：这些结果只证明代码、部署身份、只读接口/页面与响应式 UI 门禁，不证明真实缺货率/持有成本改善；数据质量仍以实时快照为准，草稿被阻断时不能绕过门禁上线采购。
+
 ## 2026-12-30 供应商交期来源与确认（`fece8e24...` / `50b9a209...`）
 
 - 功能提交 `fece8e24b338e6167830acef2a0d51a0d15d7773` 与 fixture-only 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`：删除启动时按采购日期推导交期的回填，改为幂等仅加列迁移（`lead_time_source`、`lead_time_updated_at`）；补货只接受 `MANUAL` 来源，非人工/旧值有效交期为 null，同时保留原始 `leadTimeSource` 并返回 `LEAD_TIME_MISSING`/`LEAD_TIME_UNCONFIRMED`。供应商编辑 UI 要求显式确认后才把旧/推导值作为人工输入发送；API 将显式提供的非空值视为人工输入。Shopfront 无履约交期字段，账期天数和备注不映射为交期。
@@ -59,6 +68,7 @@ E-FC730：730 天、500 个高销量商品，7/14/28 天回测，间歇需求 TS
 - [2026-12-30 覆盖情景与交期缺口 session](../../../../test-sessions/2026-12-30-replenishment-coverage-scenarios.md)：4 项前端定向测试、静态检查与限制。
 - [2026-12-30 缺交期 SKU 明细 session](../../../../test-sessions/2026-12-30-replenishment-lead-time-detail.md)：5 项前端定向测试、两店只读浏览器明细与限制。
 - [2026-12-30 供应商交期来源与确认 session](../../../../test-sessions/2026-12-30-replenishment-lead-time-provenance.md)：27 项后端定向测试、8 项 UI 辅助测试、Dokploy 构建状态、两店只读 API/浏览器结果与限制。
+- [2026-12-30 建议量透明化与缺交期确认 session](../../../../test-sessions/2026-12-30-replenishment-order-transparency.md)：64 项后端定向测试、5 项 UI 辅助测试、部署取消/重部署记录、两店只读 API/页面与响应式确认门禁。
 
 ## 测试方法
 
