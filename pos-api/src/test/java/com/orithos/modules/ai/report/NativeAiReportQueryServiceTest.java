@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -342,7 +344,7 @@ class NativeAiReportQueryServiceTest {
         LocalDate to = LocalDate.of(2026, 12, 30);
         when(dataSources.jdbc(87L)).thenReturn(jdbc);
         when(jdbc.queryForMap(anyString(), eq(87L), eq(from), eq(to)))
-                .thenReturn(Map.of("orders", 62L, "products", 730L));
+                .thenReturn(Map.of("orders", 62L, "cancelled_orders", 1L, "products", 730L));
         when(jdbc.queryForList(anyString(), eq(87L), eq(from), eq(to), eq(5)))
                 .thenReturn(List.of(Map.of("id", 6676L, "order_date", "2026-12-28", "status", "RECEIVED"),
                         Map.of("id", 6674L, "order_date", "2026-12-27", "status", "RECEIVED")));
@@ -351,11 +353,18 @@ class NativeAiReportQueryServiceTest {
 
         assertEquals(null, result.error());
         assertEquals(62L, result.orderCount());
+        assertEquals(1L, result.cancelledOrderCount());
         assertEquals(730L, result.productCount());
         verify(jdbc).queryForMap(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_purchase_order po"),
                 eq(87L), eq(from), eq(to));
         verify(jdbc).queryForList(org.mockito.ArgumentMatchers.contains("FROM ai_rpt_purchase_order po"),
                 eq(87L), eq(from), eq(to), eq(5));
+        var sqlCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(jdbc).queryForMap(sqlCaptor.capture(), eq(87L), eq(from), eq(to));
+        verify(jdbc).queryForList(sqlCaptor.capture(), eq(87L), eq(from), eq(to), eq(5));
+        java.util.List<String> capturedSql = sqlCaptor.getAllValues();
+        assertTrue(capturedSql.get(0).contains("cancelled_orders"));
+        assertFalse(capturedSql.get(1).contains("CANCELLED"));
     }
 
     @Test

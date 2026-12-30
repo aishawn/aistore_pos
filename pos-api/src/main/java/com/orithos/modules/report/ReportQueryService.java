@@ -375,17 +375,51 @@ public class ReportQueryService {
 
     public record PurchaseOrderCounts(long total, long outstanding) {}
 
-    /** Counts native purchase orders (type ORDER) for the authenticated outlet. */
+    /**
+     * Counts native purchase orders (type ORDER) using the same visibility rules as the
+     * Orders page list ({@code OrderMapper.xml} {@code filters}): only rows visible on the
+     * page are counted. {@code total} matches the page default list total; {@code outstanding}
+     * matches the page {@code status=OUTSTANDING} filter (OPEN, SENT, PARTIALLY_RECEIVED).
+     */
     public PurchaseOrderCounts purchaseOrderCounts(long vendorId, long outletId) {
         requireReportOutlet(vendorId, outletId);
         Map<String, Object> row = jdbc.queryForMap("""
                 SELECT COUNT(*) AS total,
                        COUNT(*) FILTER (
-                           WHERE status NOT IN ('RECEIVED', 'CANCELLED')
+                           WHERE po.status IN ('OPEN', 'SENT', 'PARTIALLY_RECEIVED')
                        ) AS outstanding
-                FROM purchase_order
-                WHERE outlet_id = ? AND type = 'ORDER'
-                """, outletId);
+                FROM purchase_order po
+                WHERE po.outlet_id = ? AND po.type = 'ORDER'
+                  AND EXISTS (
+                      SELECT 1 FROM outlet tenant_outlet
+                      WHERE tenant_outlet.id = po.outlet_id
+                        AND tenant_outlet.vendor_id = ?
+                        AND tenant_outlet.deleted_at IS NULL
+                  )
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM shopfront_purchase_order_business_mapping mapped
+                      JOIN purchase_order canonical ON canonical.id = mapped.purchase_order_id
+                          AND canonical.outlet_id = mapped.outlet_id
+                          AND canonical.type = 'ORDER' AND canonical.entered_as = 'SHOPFRONT'
+                      WHERE po.type = 'ORDER' AND po.entered_as = 'SHOPFRONT' AND po.status = 'RECEIVED'
+                        AND mapped.outlet_id = po.outlet_id AND mapped.source_id = po.reference
+                        AND canonical.id <> po.id
+                        AND NOT EXISTS (
+                            SELECT 1 FROM shopfront_purchase_order_business_mapping own
+                            WHERE own.outlet_id = po.outlet_id AND own.purchase_order_id = po.id
+                        )
+                        AND NOT EXISTS (
+                            SELECT 1 FROM purchase_receipt receipt
+                            WHERE receipt.vendor_id = ? AND receipt.outlet_id = po.outlet_id
+                              AND receipt.order_id = po.id
+                        )
+                        AND NOT EXISTS (
+                            SELECT 1 FROM purchase_order merged
+                            WHERE merged.outlet_id = po.outlet_id AND merged.merged_into_id = po.id
+                        )
+                  )
+                """, outletId, vendorId, vendorId);
         long total = row.get("total") instanceof Number n ? n.longValue() : 0L;
         long outstanding = row.get("outstanding") instanceof Number n ? n.longValue() : 0L;
         return new PurchaseOrderCounts(total, outstanding);

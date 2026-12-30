@@ -14,6 +14,8 @@ import com.orithos.modules.report.ReportQueryService;
 import com.orithos.modules.product.CompetitorPriceObservation;
 import com.orithos.modules.product.mapper.CompetitorPriceMapper;
 import com.orithos.security.AdminAccess;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -48,6 +50,7 @@ import java.util.stream.Collectors;
  */
 @Service
 public class DirectAnswerService {
+    private static final Logger log = LoggerFactory.getLogger(DirectAnswerService.class);
     private static final Pattern FORECAST_DAYS = Pattern.compile(
             "(?i)(?:未来|接下来|今后|next|coming|over\\s+the\\s+next)\\s*"
                     + "(\\d+|[一二两三四五六七八九十]+)\\s*(?:个)?\\s*(天|日|days?)");
@@ -308,6 +311,8 @@ public class DirectAnswerService {
         try {
             counts = reports.purchaseOrderCounts(tenant.vendorId(), outletId);
         } catch (RuntimeException ex) {
+            log.warn("AI purchase order count failed outlet={} type={} message={}",
+                    outletId, ex.getClass().getSimpleName(), ex.getMessage());
             return new Answer("qa",
                     chinese ? "暂时无法读取采购单数量，请稍后重试。" : "Purchase order counts are unavailable right now. Please try again shortly.",
                     "purchase_order_count", null, null, null, null, null, "unavailable");
@@ -393,6 +398,8 @@ public class DirectAnswerService {
         } catch (RuntimeException ex) {
             recent = null;
             counts = null;
+            log.warn("AI recent purchase orders failed outlet={} from={} to={} type={} message={}",
+                    outletId, from, to, ex.getClass().getSimpleName(), ex.getMessage());
         }
         if (recent == null || recent.error() != null || counts == null) {
             return new Answer("qa",
@@ -403,13 +410,18 @@ public class DirectAnswerService {
         StringBuilder text = new StringBuilder();
         if (recent.orderCount() == 0) {
             text.append(chinese
-                    ? "最近没有新的采购单：" + label + "内没有未取消的采购单。"
-                    : "No new purchase orders: there are no non-cancelled purchase orders in " + label + ".");
+                    ? "最近没有新的采购单：" + label + "内没有采购单。"
+                    : "No new purchase orders: there are no purchase orders in " + label + ".");
         } else {
             Map<String, Object> latest = recent.rows().isEmpty() ? Map.of() : recent.rows().get(0);
+            long cancelled = recent.cancelledOrderCount();
             text.append(chinese
-                    ? "有采购单：" + label + "内共 **" + recent.orderCount() + "** 条未取消的采购单，最近一条下单日期是 " + latest.get("order_date") + "。"
-                    : "Yes — **" + recent.orderCount() + "** non-cancelled purchase orders in " + label + "; the latest order date is " + latest.get("order_date") + ".");
+                    ? "有采购单：" + label + "内共 **" + recent.orderCount() + "** 条采购单"
+                    + (cancelled > 0 ? "（其中 **" + cancelled + "** 条已取消、**" + (recent.orderCount() - cancelled) + "** 条未取消）" : "")
+                    + "，最近一条下单日期是 " + latest.get("order_date") + "。"
+                    : "Yes — **" + recent.orderCount() + "** purchase orders in " + label
+                    + (cancelled > 0 ? " (**" + cancelled + "** cancelled, **" + (recent.orderCount() - cancelled) + "** not cancelled)" : "")
+                    + "; the latest order date is " + latest.get("order_date") + ".");
             text.append(chinese ? "\n\n最近几笔：" : "\n\nLatest:");
             for (Map<String, Object> row : recent.rows()) {
                 String supplier = row.get("supplier_name") == null || row.get("supplier_name").toString().isBlank()
@@ -443,6 +455,8 @@ public class DirectAnswerService {
             recent = reports.recentPurchasedProducts(tenant, from, to);
         } catch (RuntimeException ex) {
             recent = null;
+            log.warn("AI recent purchased products failed outlet={} from={} to={} type={} message={}",
+                    outletId, from, to, ex.getClass().getSimpleName(), ex.getMessage());
         }
         if (recent == null || recent.error() != null) {
             return new Answer("qa",

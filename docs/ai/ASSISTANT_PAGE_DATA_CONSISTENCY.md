@@ -168,3 +168,34 @@ P1：
   相同的语义并在注释里写明；禁止 `GRANT` 基础表给 `orithos_ai_ro`。
 - 回答文案中出现数字/计数时：只能引用结构化字段，禁止在文案层做 `size()` 推断或再计算。
 - PR 检查：同一指标的页面单测与插件单测断言同一预期值。
+
+## 8. 2026-12-30 采购单口径修复记录
+
+- **现场问题**：插件问“最近有下采购单么？”返回“暂时无法读取采购单记录，请稍后重试”。
+  根因有两层：(1) 生产磁盘 100% 导致 AI 只读视图不可用（运维已清理 WAL/槽，slots 与
+  `max_slot_wal_keep_size` 属运维变更，不在本仓库）；(2) 视图恢复后插件累计 **2568** vs
+  页面累计 **2487**（SKR，81 条隐藏的旧 Shopfront 重复单被插件计入），SCA 近 30 天
+  插件 **19** 条“未取消” vs 页面 **20** 条（页面列表含 1 条 CANCELLED）。
+- **统一口径（来源：页面 `OrderMapper.xml` `filters`，不是 AI 单独定义）**：
+  `type = 'ORDER'`、租户 outlet 存在且 `deleted_at IS NULL`、`NOT EXISTS` 旧 Shopfront
+  重复单隐藏规则（`shopfront_purchase_order_business_mapping` + 已映射/回执/被合并豁免）、
+  **包含所有状态**；“进行中”=`OPEN`/`SENT`/`PARTIALLY_RECEIVED`；“最近”窗口按业务日
+  `order_date` 闭区间过滤。
+- **实现**：
+  - `AiReportTenantProvisioner.PURCHASE_VIEW_SQL`：`ai_rpt_purchase_order` 视图 SQL 应用同一
+    页面可见性规则（`%1$d` outlet 参数重写；`ai_rpt_purchase_order_item` 同步参数化）。
+    `AiReportDataSourceRegistry.jdbc(outletId)` 每次 `ensureOutlet` 都 `CREATE OR REPLACE VIEW`，
+    部署后下一次 AI 查询即生效。
+  - `ReportQueryService.purchaseOrderCounts`：total/outstanding 走同一可见性与状态规则。
+  - `NativeAiReportQueryService.recentPurchaseOrders`：窗口内总数 = 页面列表 total（含取消），
+    追加 `cancelled_orders`，行集合 = 页面默认列表（含 CANCELLED）；
+    `RecentPurchaseOrders` 追加 `cancelledOrderCount`（保留 6 参兼容构造器）。
+  - `DirectAnswerService.recentPurchaseOrdersAnswer`：文案输出“共 N 条采购单（其中 C 条已取消、
+    N-C 条未取消）”，不再把“未取消”当作总数；已有成功/失败分类提示保留。
+  - 所有 AI 报表 `catch` 补 `log.warn`（intent/query、outlet、异常类型与 message；不含 SQL/凭据）。
+- **测试与验收**：
+  - `AiReportPurchaseViewSqlTest` 锁定视图可见性 SQL；`NativeAiReportQueryServiceTest` 覆盖
+    `cancelled_orders` 与行 SQL 不按状态过滤；`DirectAnswerServiceTest` 覆盖中英文取消计数文案。
+  - 生产只读验证（2026-12-30，SQL 与 `PURCHASE_VIEW_SQL` 同文）：SKR total=2487、outstanding=4、
+    12/01–12/30=63；SCA total=626、outstanding=0、12/01–12/30=20（cancelled=1），与
+    `/api/orders` 页面计数一致。

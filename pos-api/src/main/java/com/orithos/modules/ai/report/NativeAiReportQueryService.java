@@ -1,6 +1,8 @@
 package com.orithos.modules.ai.report;
 
 import com.orithos.modules.report.ReportQueryService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,6 +23,7 @@ import java.util.function.LongSupplier;
 @Service
 public class NativeAiReportQueryService {
 
+    private static final Logger log = LoggerFactory.getLogger(NativeAiReportQueryService.class);
     private static final int MAX_LIST_ROWS = 50;
     private static final int MAX_CATALOG_ROWS = 10_000;
     static final long TEMPLATE_CACHE_TTL_MILLIS = 5_000;
@@ -293,6 +296,8 @@ public class NativeAiReportQueryService {
                     currentTimeMillis.getAsLong() + TEMPLATE_CACHE_TTL_MILLIS));
             return result;
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI report query failed intent={} outlet={} type={} message={}",
+                    intent, tenant.requireOutletId(), e.getClass().getSimpleName(), e.getMessage());
             return Result.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
@@ -313,6 +318,8 @@ public class NativeAiReportQueryService {
             int active = counts.get("active") instanceof Number n ? n.intValue() : 0;
             return ProductCountResult.ok(active, total);
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI report query failed query=product_count outlet={} type={} message={}",
+                    tenant.requireOutletId(), e.getClass().getSimpleName(), e.getMessage());
             return ProductCountResult.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
@@ -387,6 +394,8 @@ public class NativeAiReportQueryService {
                     """.formatted(idPlaceholders), detailParams.toArray());
             return ProductSearchResult.ok(rows);
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI report query failed query=product_lookup outlet={} type={} message={}",
+                    tenant.requireOutletId(), e.getClass().getSimpleName(), e.getMessage());
             return ProductSearchResult.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
@@ -442,6 +451,8 @@ public class NativeAiReportQueryService {
             }
             return ProductSearchResult.ok(rows);
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI report query failed query=product_search outlet={} type={} message={}",
+                    tenant.requireOutletId(), e.getClass().getSimpleName(), e.getMessage());
             return ProductSearchResult.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
@@ -522,6 +533,8 @@ public class NativeAiReportQueryService {
             }
             return CustomerLinkageResult.ok(completed, linked);
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI report query failed query=customer_linkage outlet={} type={} message={}",
+                    tenant.requireOutletId(), e.getClass().getSimpleName(), e.getMessage());
             return CustomerLinkageResult.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
@@ -555,6 +568,8 @@ public class NativeAiReportQueryService {
             return ProductCatalogResult.ok(dataSources.jdbc(tenant.requireOutletId())
                     .queryForList(sql, params.toArray()));
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI report query failed query=product_catalog outlet={} type={} message={}",
+                    tenant.requireOutletId(), e.getClass().getSimpleName(), e.getMessage());
             return ProductCatalogResult.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
@@ -653,23 +668,28 @@ public class NativeAiReportQueryService {
     }
 
     /**
-     * Recent non-cancelled purchase orders for the authenticated store, newest first.
-     * Rows carry id, order_date, status, supplier_name, line_count and total_cost.
+     * Recent purchase orders for the authenticated store, newest first, using the Orders
+     * page visibility (the tenant purchase views hide pre-mapping Shopfront duplicates).
+     * {@code orderCount} is the page-visible total in the window (all statuses) and matches
+     * the Orders page total for the same date filter; {@code cancelledOrderCount} is the
+     * cancelled subset. Rows carry id, order_date, status, supplier_name, line_count and
+     * total_cost for the newest orders in the window.
      */
     public RecentPurchaseOrders recentPurchaseOrders(TenantContext tenant, LocalDate from, LocalDate to) {
         String error = validateCatalogTenant(tenant);
         if (error != null) return RecentPurchaseOrders.fail(error);
+        long outletId = tenant.requireOutletId();
+        LocalDate end = to != null ? to : LocalDate.now(businessTimezone(tenant));
+        LocalDate start = from != null ? from : end.minusDays(29);
         try {
-            long outletId = tenant.requireOutletId();
-            LocalDate end = to != null ? to : LocalDate.now(businessTimezone(tenant));
-            LocalDate start = from != null ? from : end.minusDays(29);
             var jdbc = dataSources.jdbc(outletId);
             Map<String, Object> totals = jdbc.queryForMap("""
-                    SELECT COUNT(DISTINCT po.id) AS orders, COUNT(DISTINCT op.product_id) AS products
+                    SELECT COUNT(DISTINCT po.id) AS orders,
+                           COUNT(DISTINCT po.id) FILTER (WHERE po.status = 'CANCELLED') AS cancelled_orders,
+                           COUNT(DISTINCT op.product_id) FILTER (WHERE po.status <> 'CANCELLED') AS products
                     FROM ai_rpt_purchase_order po
                     LEFT JOIN ai_rpt_purchase_order_item op ON op.order_id = po.id AND op.outlet_id = po.outlet_id
                     WHERE po.outlet_id = ? AND po.type = 'ORDER'
-                      AND po.status <> 'CANCELLED'
                       AND po.order_date IS NOT NULL
                       AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)
                     """, outletId, start, end);
@@ -678,16 +698,18 @@ public class NativeAiReportQueryService {
                            po.line_count, po.total_cost
                     FROM ai_rpt_purchase_order po
                     WHERE po.outlet_id = ? AND po.type = 'ORDER'
-                      AND po.status <> 'CANCELLED'
                       AND po.order_date IS NOT NULL
                       AND po.order_date >= CAST(? AS DATE) AND po.order_date <= CAST(? AS DATE)
                     ORDER BY po.order_date DESC, po.id DESC
                     LIMIT ?
                     """, outletId, start, end, 5);
             long orders = totals.get("orders") instanceof Number n ? n.longValue() : 0L;
+            long cancelled = totals.get("cancelled_orders") instanceof Number n ? n.longValue() : 0L;
             long products = totals.get("products") instanceof Number n ? n.longValue() : 0L;
-            return new RecentPurchaseOrders(rows, orders, products, start, end, null);
+            return new RecentPurchaseOrders(rows, orders, products, start, end, null, cancelled);
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI purchase order query failed query=recent_purchase_orders outlet={} from={} to={} type={} message={}",
+                    outletId, start, end, e.getClass().getSimpleName(), e.getMessage());
             return RecentPurchaseOrders.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
@@ -700,10 +722,10 @@ public class NativeAiReportQueryService {
     public RecentPurchasedProducts recentPurchasedProducts(TenantContext tenant, LocalDate from, LocalDate to) {
         String error = validateCatalogTenant(tenant);
         if (error != null) return RecentPurchasedProducts.fail(error);
+        long outletId = tenant.requireOutletId();
+        LocalDate end = to != null ? to : LocalDate.now(businessTimezone(tenant));
+        LocalDate start = from != null ? from : end.minusDays(29);
         try {
-            long outletId = tenant.requireOutletId();
-            LocalDate end = to != null ? to : LocalDate.now(businessTimezone(tenant));
-            LocalDate start = from != null ? from : end.minusDays(29);
             var jdbc = dataSources.jdbc(outletId);
             Map<String, Object> totals = jdbc.queryForMap("""
                     SELECT COUNT(DISTINCT po.id) AS orders, COUNT(DISTINCT op.product_id) AS products
@@ -742,18 +764,27 @@ public class NativeAiReportQueryService {
             long products = totals.get("products") instanceof Number n ? n.longValue() : 0L;
             return new RecentPurchasedProducts(rows, orders, products, start, end, null);
         } catch (DataAccessException | IllegalStateException e) {
+            log.warn("AI purchase order query failed query=recent_purchased_products outlet={} from={} to={} type={} message={}",
+                    outletId, start, end, e.getClass().getSimpleName(), e.getMessage());
             return RecentPurchasedProducts.fail("NATIVE_REPORT_UNAVAILABLE");
         }
     }
 
     public record RecentPurchaseOrders(List<Map<String, Object>> rows, long orderCount, long productCount,
-                                       LocalDate from, LocalDate to, String error) {
+                                       LocalDate from, LocalDate to, String error,
+                                       long cancelledOrderCount) {
+        /** Backward-compatible constructor for callers/tests that do not carry the cancelled subset. */
+        public RecentPurchaseOrders(List<Map<String, Object>> rows, long orderCount, long productCount,
+                                    LocalDate from, LocalDate to, String error) {
+            this(rows, orderCount, productCount, from, to, error, 0L);
+        }
+
         static RecentPurchaseOrders ok(List<Map<String, Object>> rows, long orderCount, long productCount,
                                        LocalDate from, LocalDate to) {
-            return new RecentPurchaseOrders(rows, orderCount, productCount, from, to, null);
+            return new RecentPurchaseOrders(rows, orderCount, productCount, from, to, null, 0L);
         }
         static RecentPurchaseOrders fail(String error) {
-            return new RecentPurchaseOrders(List.of(), 0L, 0L, null, null, error);
+            return new RecentPurchaseOrders(List.of(), 0L, 0L, null, null, error, 0L);
         }
     }
 

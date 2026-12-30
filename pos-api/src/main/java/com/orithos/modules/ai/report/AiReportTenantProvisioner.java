@@ -43,19 +43,53 @@ public class AiReportTenantProvisioner {
      * The AI report read-only role is granted SELECT only on the ai_rpt_* views in its
      * tenant schema, never on the base purchase tables, so the purchase answers must read
      * these outlet-hardcoded views instead of joining purchase_order directly.
+     *
+     * <p>The purchase-order view repeats the Orders page visibility rules from
+     * {@code OrderMapper.xml} ({@code filters}): tenant outlet must be live and a
+     * pre-mapping Shopfront RECEIVED duplicate is hidden when a canonical mapped order
+     * with the same source reference exists, so AI counts/lists never include rows the
+     * page hides.</p>
      */
     static final Map<String, String> PURCHASE_VIEW_SQL = Map.of(
             "ai_rpt_purchase_order", """
                     SELECT po.id, po.outlet_id, po.order_date, po.status, po.type, po.from_id,
                            COALESCE(s.name, '') AS supplier_name, po.line_count, po.total_cost
                     FROM "public"."purchase_order" po
+                    JOIN "public"."outlet" tenant_outlet ON tenant_outlet.id = po.outlet_id
+                        AND tenant_outlet.vendor_id = (
+                            SELECT vendor_id FROM "public"."outlet" WHERE id = %1$d
+                        )
+                        AND tenant_outlet.deleted_at IS NULL
                     LEFT JOIN "public"."supplier" s ON s.id = po.from_id AND s.outlet_id = po.outlet_id
-                    WHERE po.outlet_id = %d""",
+                    WHERE po.outlet_id = %1$d
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM "public"."shopfront_purchase_order_business_mapping" mapped
+                          JOIN "public"."purchase_order" canonical ON canonical.id = mapped.purchase_order_id
+                              AND canonical.outlet_id = mapped.outlet_id
+                              AND canonical.type = 'ORDER' AND canonical.entered_as = 'SHOPFRONT'
+                          WHERE po.type = 'ORDER' AND po.entered_as = 'SHOPFRONT' AND po.status = 'RECEIVED'
+                            AND mapped.outlet_id = po.outlet_id AND mapped.source_id = po.reference
+                            AND canonical.id <> po.id
+                            AND NOT EXISTS (
+                                SELECT 1 FROM "public"."shopfront_purchase_order_business_mapping" own
+                                WHERE own.outlet_id = po.outlet_id AND own.purchase_order_id = po.id
+                            )
+                            AND NOT EXISTS (
+                                SELECT 1 FROM "public"."purchase_receipt" receipt
+                                WHERE receipt.vendor_id = tenant_outlet.vendor_id
+                                  AND receipt.outlet_id = po.outlet_id AND receipt.order_id = po.id
+                            )
+                            AND NOT EXISTS (
+                                SELECT 1 FROM "public"."purchase_order" merged
+                                WHERE merged.outlet_id = po.outlet_id AND merged.merged_into_id = po.id
+                            )
+                      )""",
             "ai_rpt_purchase_order_item", """
                     SELECT op.order_id, op.outlet_id, op.product_id, op.supplier_code,
                            op.ordered_quantity, op.received_quantity
                     FROM "public"."order_product" op
-                    WHERE op.outlet_id = %d"""
+                    WHERE op.outlet_id = %1$d"""
     );
 
     private final DataSource adminDataSource;

@@ -367,6 +367,24 @@ class DirectAnswerServiceTest {
         DirectAnswerService.Answer en = service.tryAnswer("Did we place any purchase orders lately?", TENANT).orElseThrow();
         assertEquals("recent_purchase_orders", en.fastPathId());
         assertTrue(en.answer().contains("919"), en.answer());
+
+        // The window count includes cancelled orders, matching the Purchasing page,
+        // and the answer states how many of them were cancelled.
+        when(reports.recentPurchaseOrders(any(), any(), any())).thenReturn(
+                new NativeAiReportQueryService.RecentPurchaseOrders(
+                        List.of(Map.of("id", 7001, "order_date", "2026-12-29", "status", "CANCELLED",
+                                        "supplier_name", "ACME WINES", "line_count", 2, "total_cost", 120)),
+                        20L, 18L, today.minusDays(29), today, null, 1L));
+        DirectAnswerService.Answer mixed = service.tryAnswer("最近有下采购单吗?", TENANT).orElseThrow();
+        assertTrue(mixed.answer().contains("20"), mixed.answer());
+        assertTrue(mixed.answer().contains("已取消"), mixed.answer());
+        assertTrue(mixed.answer().contains("**19** 条未取消"), mixed.answer());
+        assertTrue(mixed.answer().contains("**1** 条已取消"), mixed.answer());
+        DirectAnswerService.Answer mixedEn = service.tryAnswer("Any recent purchase orders?", TENANT).orElseThrow();
+        assertTrue(mixedEn.answer().contains("20"), mixedEn.answer());
+        assertTrue(mixedEn.answer().contains("**1** cancelled"), mixedEn.answer());
+        assertTrue(mixedEn.answer().contains("**19** not cancelled"), mixedEn.answer());
+
         when(reports.recentPurchaseOrders(any(), any(), any())).thenReturn(
                 new NativeAiReportQueryService.RecentPurchaseOrders(List.of(), 0L, 0L, today, today, null));
         when(reports.purchaseOrderCounts(VENDOR, OUTLET)).thenReturn(new ReportQueryService.PurchaseOrderCounts(2567, 9));
