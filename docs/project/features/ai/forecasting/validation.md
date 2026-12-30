@@ -2,6 +2,14 @@
 
 更新日期：2026-12-30。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-30 供应商交期来源与确认（`fece8e24...` / `50b9a209...`）
+
+- 功能提交 `fece8e24b338e6167830acef2a0d51a0d15d7773` 与 fixture-only 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`：删除启动时按采购日期推导交期的回填，改为幂等仅加列迁移（`lead_time_source`、`lead_time_updated_at`）；补货只接受 `MANUAL` 来源，非人工/旧值有效交期为 null，同时保留原始 `leadTimeSource` 并返回 `LEAD_TIME_MISSING`/`LEAD_TIME_UNCONFIRMED`。供应商编辑 UI 要求显式确认后才把旧/推导值作为人工输入发送；API 将显式提供的非空值视为人工输入。Shopfront 无履约交期字段，账期天数和备注不映射为交期。
+- 本地定向验证（2026-12-30，Java 21.0.12.1、Maven 3.9.6）：`ReplenishmentForecastIntegrationTest`、`ReplenishmentWorkspaceControllerTest`、`SupplierServiceTenantScopeTest` 共 27/27 PASS（4 + 16 + 7；0 failure/error/skipped）；测试为 fixture/mock JDBC，不访问生产库、不写业务数据。`fece8e24` 首次部署时全量构建因两处 fixture 漏 `lead_time_source=MANUAL` 失败，`50b9a209` 仅修测试 fixture；随后 Dokploy `1. Done`（`pos-api/Dockerfile` 镜像构建阶段执行完整 `mvn -B clean verify`）。
+- UI 定向：`npx tsx --test src/lib/replenishment-scenario.test.ts src/lib/supplier-lead-time.test.ts` 8/8 PASS；`npm run typecheck` PASS；目标 ESLint 0 errors、保留既有 `react-hooks/set-state-in-effect` warnings。未运行本地应用构建（owner 无本地构建约束）。
+- 部署/线上只读核对：Demo/SKR `/api/public/version` 在检查时均报告 frontend/backend `50b9a2098898c68a31d00ecf804d67539bf5c969`（builtAt 前端 `2026-12-30T11:07:01.439Z`、后端 `2026-12-30T11:07:01Z`）。Authenticated headless Chrome/Playwright 以 GET 只读打开 `/stock/replenishment?coverageDays=42` 并核对 `/api/replenishment/plan`（`2026-12-30T11:11:40.222Z`）：Demo 1,328 个计划商品中来源全为 null，10 个推荐 SKU / 126 件全部缺确认交期，横幅显示 “Supplier lead time is not confirmed for 10 recommended SKUs (126 units).”，展开 10 行且与 API 一致。SKR 874 个商品来源 580 个 `DERIVED_PO_DUE_DATE`、294 个 null，推荐 447 SKU / 19,285 件全部缺确认交期，横幅显示 447 SKU / 19,285 件，展开 447 行且与 API 一致；`nonManualWithLeadDays=0`、`manualWithoutLeadDays=0`。此前 SKR 42 天 594 SKU / 33,448 件依赖未确认/推导交期；排除后为 447 / 19,285，证明此变更移除了未确认的额外交期天数，而非固定推荐承诺。
+- 适用边界：只证明了当时快照的 API/页面一致性、非人工交期被排除和确认 UI/回归；未编辑供应商主数据、未创建采购草稿/采购单、未写库存，未验证真实补货服务水平、缺货率或采购收益。完整证据见 [lead-time provenance session](../../../../test-sessions/2026-12-30-replenishment-lead-time-provenance.md)。
+
 ## 2026-12-30 缺交期 SKU 明细与 Shopfront 字段说明（`b6c41a29...` / `ed982d65...`）
 
 - 功能提交 `b6c41a299bcd77113c1538645b0e90875f5e166a` 与 UI token 对齐提交 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587` 只改补货页/情景辅助函数/其测试：缺交期横幅可展开受影响 SKU 明细（商品、供应商、建议件数），说明 Shopfront 供应商记录没有履约交期字段，缺失值不猜测；同时按 UI 语义 token 和可访问表头整理样式。没有后端/API/数据库/预测模型/采购门禁改动。
@@ -50,6 +58,7 @@ E-FC730：730 天、500 个高销量商品，7/14/28 天回测，间歇需求 TS
 - [2026-12-30 在途库存 session](../../../../test-sessions/2026-12-30-replenishment-on-order.md)：共享在途 CTE、单位契约、54 项定向测试、两店只读核对与限制。
 - [2026-12-30 覆盖情景与交期缺口 session](../../../../test-sessions/2026-12-30-replenishment-coverage-scenarios.md)：4 项前端定向测试、静态检查与限制。
 - [2026-12-30 缺交期 SKU 明细 session](../../../../test-sessions/2026-12-30-replenishment-lead-time-detail.md)：5 项前端定向测试、两店只读浏览器明细与限制。
+- [2026-12-30 供应商交期来源与确认 session](../../../../test-sessions/2026-12-30-replenishment-lead-time-provenance.md)：27 项后端定向测试、8 项 UI 辅助测试、Dokploy 构建状态、两店只读 API/浏览器结果与限制。
 
 ## 测试方法
 

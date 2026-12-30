@@ -33,13 +33,19 @@
 - 未改变后端、API、数据库、预测模型、缺交期计算公式或采购草稿门禁；明细只是把现有计划中的受影响行暴露给审批人。新增 `needsLeadTimeReview` 及测试覆盖：记录为 0 的交期视为已知，不误报；已有库存覆盖的行不触发缺交期提醒。
 - 本地验证：`npx tsx --test src/lib/replenishment-scenario.test.ts` 5/5 通过；`npm run typecheck` 通过；目标 ESLint 0 error、5 条既有 `react-hooks/set-state-in-effect` warning。Demo/SKR 前端/后端运行版本均为 `ed982d65`（builtAt `2026-12-30T10:23:17Z` 左右，前端 `10:23:17.854Z`），authenticated 只读浏览器检查确认 SKR 42 天计划横幅显示 157 个 SKU / 5,898 件、明细可展开 157 行，表头为 Product / Supplier / Suggested units，并有 Shopfront 字段说明；Demo 42 天计划无缺交期横幅、两店无页面错误。详见 [lead-time detail session](../../../../test-sessions/2026-12-30-replenishment-lead-time-detail.md)；未执行本地/生产构建、业务写入、采购草稿或供应商主数据写入。
 
+2026-12-30 后续提交 `fece8e24b338e6167830acef2a0d51a0d15d7773`（测试 fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`）收紧供应商交期来源与确认：
+
+- 删除启动时按采购日期推导交期的逻辑，改为幂等、仅加列的 schema 迁移，增加 `supplier.lead_time_source` / `lead_time_updated_at`。只有明确人工维护的 `MANUAL` 交期可计入保护期；非人工/旧值仍返回原始 `leadTimeSource` 作为证据，但有效 `leadTimeDays` 为 null，并带 `LEAD_TIME_MISSING`、`LEAD_TIME_UNCONFIRMED` 警告。采购日期或导入时间不再伪装成交期。
+- 供应商编辑页对旧值/推导值要求操作者显式确认后才把该值作为人工交期发送；Shopfront 没有履约交期字段，账期天数或订单备注不能映射成交期。API 对显式提交的非空 `leadTimeDays` 视为人工输入，因此“确认”是 UI 守卫而非单独服务端令牌。
+- 验证：定向 Java 21 测试 27/27 通过（ForecastIntegration 4、WorkspaceController 16、SupplierServiceTenantScope 7）；`npx tsx --test src/lib/replenishment-scenario.test.ts src/lib/supplier-lead-time.test.ts` 8/8 通过；`npm run typecheck` 通过；目标 ESLint 0 error、保留既有 effect warning。首次 `fece8e24` Dokploy 构建因两处 fixture 未设置 `lead_time_source=MANUAL` 失败，测试-only 修正 `50b9a209` 后 Dokploy `1. Done`（镜像构建阶段执行完整 `mvn -B clean verify`）。Demo/SKR 前端/后端运行版本均为 `50b9a209...`；authenticated 只读 API/浏览器检查（42 天覆盖）：Demo 10 个推荐 SKU / 126 件全部缺确认交期，横幅和 10 行明细与 API 一致；SKR 874 个商品中 580 个 `DERIVED_PO_DUE_DATE`、294 个 null，447 个推荐 SKU / 19,285 件全部缺确认交期，横幅和 447 行明细与 API 一致。此前 SKR 594 / 33,448 依赖未确认/推导交期；排除后为 447 / 19,285。详见 [lead-time provenance session](../../../../test-sessions/2026-12-30-replenishment-lead-time-provenance.md)；未做供应商编辑、采购草稿或任何业务写入，真实补足率和缺货改善未验证。
+
 2026-11-04 已优化分群离线评测器显式模型路径，完整重跑 2,000 SKU、365 天、7/14/28 天及六模型，和既有分群报告逐字段一致。该优化只减少评测器开销，不改变预测策略。营业日评估已对 19 个 owner-confirmed 闭店日使用版本化日历；生产 forecast engine 仍不读取营业日历。详见[复跑 session](../../../../test-sessions/2026-11-04-forecast-evaluator-fast-path.md)和[分群报告](../../../../UAT_AI_FORECAST_SEGMENTED_2000SKU_2026-11-04.md)。
 
 ## 问题与下一步
 
 | 问题 ID | 优先级 | 问题 | 状态 | 负责人 | 关闭条件 / 下一步 |
 |---|---|---|---|---|---|
-| AI-F01 | P0 | 交期覆盖 0%，成本未可信 | OPEN | 采购/数据 owner 待指定 | 选择主要供应商试点 SKU，核实 supplierinfo.delay 或下单到关联入库完成时间、采购成本、单位/箱规。 |
+| AI-F01 | P0 | 已确认交期覆盖 0%，成本未可信 | OPEN | 采购/数据 owner 待指定 | 选择主要供应商试点 SKU，向供应商确认履约交期并按门店人工维护；只有 MANUAL 交期可计入保护期，不使用 Shopfront 账期、订单备注或不可靠的采购日期代理。 |
 | AI-F02 | P0 | 原生历史不足且库存质量存疑 | OPEN | 库存/数据 owner 待指定 | 累计至少 28 个连续原生业务日并核查覆盖/缺口；修正异常范围后才形成生产缺货标签。历史研究无需等待未来采集。 |
 | AI-F03 | P1 | 相对改善但绝对误差仍高 | OPEN | 算法 owner 待指定 | 按分群独立 holdout 达到预先定义的误差/Bias/安全/经营成本门槛，再提模型候选；不全店切换。 |
 | AI-F04 | P1 | 全量冷读延迟与缓存效果待度量 | OPEN | 后端 owner 待指定 | 在固定 runtime 区分冷/热缓存，记录目录量、数据时间、P95、超时和重复请求；不把延长 timeout 当加速。 |
