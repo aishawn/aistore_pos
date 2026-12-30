@@ -1,5 +1,6 @@
 package com.orithos.modules.ai.forecast;
 
+import com.orithos.modules.ai.replenishment.OpenOrderStockQuery;
 import com.orithos.modules.ai.report.TenantContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -94,9 +95,9 @@ public class ForecastRiskService {
 
     private Map<Long, Inventory> inventory(TenantContext tenant) {
         Map<Long, Inventory> result = new LinkedHashMap<>();
-        jdbc.query("""
+        jdbc.query("WITH " + OpenOrderStockQuery.CTE + """
                 SELECT p.id AS product_id, GREATEST(COALESCE(i.quantity, 0), 0) AS on_hand,
-                       GREATEST(COALESCE(i.quantity, 0), 0) + COALESCE(i.on_order, 0) AS available_stock,
+                       GREATEST(COALESCE(i.quantity, 0), 0) + COALESCE(open_orders.on_order, 0) AS available_stock,
                        CASE WHEN p.cost_percentage <> 0 THEN NULL ELSE
                            COALESCE(pc.landed_cost, pc.average_cost, pc.cost,
                                CASE WHEN p.shopfront_source_updated_at IS NULL OR p.case_cost IS NOT NULL
@@ -106,6 +107,7 @@ public class ForecastRiskService {
                 FROM product p
                 JOIN outlet o ON o.id = p.outlet_id AND o.vendor_id = ? AND o.deleted_at IS NULL
                 LEFT JOIN product_inventory i ON i.product_id = p.id AND i.outlet_id = p.outlet_id
+                LEFT JOIN open_orders ON open_orders.product_id = p.id AND open_orders.outlet_id = p.outlet_id
                 LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
                 LEFT JOIN supplier core ON core.id = p.core_supplier_id
                     AND core.outlet_id = p.outlet_id AND core.deleted_at IS NULL

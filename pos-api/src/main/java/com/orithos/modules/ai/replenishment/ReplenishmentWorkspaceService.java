@@ -150,7 +150,8 @@ public class ReplenishmentWorkspaceService {
         var salesZone = businessTimezone.zoneForVendor(tenant.vendorId());
         var salesToday = LocalDate.now(salesZone);
         List<Row> rows = jdbc.query(connection -> {
-            var statement = connection.prepareStatement(ReplenishmentSalesQuery.CTE + """
+            var statement = connection.prepareStatement(ReplenishmentSalesQuery.CTE
+                    + ", " + OpenOrderStockQuery.CTE + """
                 , barcode AS (
                     SELECT DISTINCT ON (product_id) product_id, code
                     FROM product_barcode
@@ -159,7 +160,7 @@ public class ReplenishmentWorkspaceService {
                 )
                 SELECT p.id, p.name, COALESCE(b.code, '') AS sku, p.case_quantity,
                        pi.quantity AS on_hand,
-                       COALESCE(pi.on_order, 0) AS on_order,
+                       COALESCE(open_orders.on_order, 0) AS on_order,
                        pi.updated_at AS inventory_updated_at,
                        COALESCE(s.sold_7d, 0) AS sold_7d,
                        COALESCE(s.recent_units, 0) AS recent_units,
@@ -181,6 +182,7 @@ public class ReplenishmentWorkspaceService {
                 LEFT JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id AND c.deleted_at IS NULL
                 LEFT JOIN family f ON f.id = p.family_id AND f.outlet_id = p.outlet_id AND f.deleted_at IS NULL
                 LEFT JOIN sales s ON s.product_id = p.id
+                LEFT JOIN open_orders ON open_orders.product_id = p.id AND open_orders.outlet_id = p.outlet_id
                 LEFT JOIN barcode b ON b.product_id = p.id
                 """ + ReplenishmentSalesQuery.SUPPLIER_JOINS + """
                 WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'

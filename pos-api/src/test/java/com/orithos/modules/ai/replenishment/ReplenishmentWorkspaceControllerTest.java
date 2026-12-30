@@ -53,6 +53,10 @@ class ReplenishmentWorkspaceControllerTest {
         assertTrue(sql.getValue().contains("BETWEEN period.today - 27 AND period.today"));
         assertTrue(sql.getValue().contains("BETWEEN period.today - 55 AND period.today - 28"));
         assertFalse(sql.getValue().contains("CASE WHEN pi.quantity < 0 THEN 0"));
+        assertTrue(sql.getValue().contains("open_orders AS ("));
+        assertTrue(sql.getValue().contains("LEFT JOIN open_orders ON open_orders.product_id = p.id"));
+        assertTrue(sql.getValue().contains("COALESCE(open_orders.on_order, 0) AS on_order"));
+        assertFalse(sql.getValue().contains("COALESCE(pi.on_order, 0) AS on_order"));
         var history = plan.salesHistory();
         var today = java.time.LocalDate.now(java.time.ZoneId.of("Australia/Melbourne"));
         assertEquals("ORITHOS_COMPLETED_POS_SALES", history.source());

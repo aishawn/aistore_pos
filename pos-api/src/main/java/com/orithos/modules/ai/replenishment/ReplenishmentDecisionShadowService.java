@@ -195,10 +195,10 @@ public class ReplenishmentDecisionShadowService {
     }
 
     private static String inventorySql() {
-        return """
+        return "WITH " + OpenOrderStockQuery.CTE + """
                 SELECT i.product_id, i.baseline_p50_total, i.candidate_p50_total,
                        CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS on_hand,
-                       COALESCE(pi.on_order, 0) AS on_order,
+                       COALESCE(open_orders.on_order, 0) AS on_order,
                        COALESCE(NULLIF(p.case_quantity, 0), 1) AS case_quantity,
                        chosen.lead_time_days,
                 """ + ReplenishmentSalesQuery.SELECTED_MINIMUM_ORDER + """
@@ -206,6 +206,7 @@ public class ReplenishmentDecisionShadowService {
                 JOIN ai_forecast_sku_shadow_run r ON r.id = i.run_id
                 JOIN product p ON p.id = i.product_id AND p.outlet_id = r.outlet_id
                 LEFT JOIN product_inventory pi ON pi.product_id = p.id AND pi.outlet_id = p.outlet_id
+                LEFT JOIN open_orders ON open_orders.product_id = p.id AND open_orders.outlet_id = p.outlet_id
                 """ + ReplenishmentSalesQuery.SUPPLIER_JOINS + """
                 WHERE i.run_id = ? AND r.outlet_id = ?
                   AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (

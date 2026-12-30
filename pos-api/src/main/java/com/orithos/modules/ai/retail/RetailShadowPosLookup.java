@@ -1,5 +1,6 @@
 package com.orithos.modules.ai.retail;
 
+import com.orithos.modules.ai.replenishment.OpenOrderStockQuery;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,15 +25,7 @@ public class RetailShadowPosLookup {
 
     private static final Logger log = LoggerFactory.getLogger(RetailShadowPosLookup.class);
 
-    private static final String SQL = """
-            WITH open_orders AS (
-                SELECT op.outlet_id, op.product_id,
-                       SUM(GREATEST(op.ordered_quantity - COALESCE(op.received_quantity, 0), 0)) AS on_order
-                FROM order_product op
-                JOIN purchase_order po ON po.id = op.order_id AND po.outlet_id = op.outlet_id
-                WHERE po.status IN ('OPEN', 'SENT', 'PARTIALLY_RECEIVED')
-                GROUP BY op.outlet_id, op.product_id
-            )
+    private static final String SQL = "WITH " + OpenOrderStockQuery.CTE + """
             SELECT m.source_product_id,
                    p.id AS pos_product_id,
                    CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS on_hand,

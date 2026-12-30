@@ -76,15 +76,9 @@ public class InventoryDailySnapshotService {
         // on_order is derived from the open purchase orders rather than copied from
         // product_inventory.on_order: that column is never maintained, which made every
         // snapshot report zero stock on the way and kept the AI re-suggesting ordered SKUs.
-        int recorded = jdbc.update("""
-                WITH open_orders AS (
-                    SELECT op.outlet_id, op.product_id,
-                           SUM(GREATEST(op.ordered_quantity - COALESCE(op.received_quantity, 0), 0)) AS on_order
-                    FROM order_product op
-                    JOIN purchase_order po ON po.id = op.order_id AND po.outlet_id = op.outlet_id
-                    WHERE po.status IN ('OPEN', 'SENT', 'PARTIALLY_RECEIVED')
-                    GROUP BY op.outlet_id, op.product_id
-                )
+        // The shared query also converts native case quantities to units while leaving
+        // Shopfront-imported lines in their stocking-unit quantities.
+        int recorded = jdbc.update("WITH " + OpenOrderStockQuery.CTE + """
                 INSERT INTO inventory_daily_snapshot
                     (outlet_id, product_id, business_date, quantity, on_order, captured_at)
                 SELECT p.outlet_id, p.id, ?, GREATEST(COALESCE(pi.quantity, 0), 0), COALESCE(open_orders.on_order, 0), CURRENT_TIMESTAMP
