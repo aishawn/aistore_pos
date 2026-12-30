@@ -1,5 +1,10 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## Replenishment recommendation update (2026-12-30)
+
+- Code commit `fc7ea89948d6139a28861250f9d71b4687160ba8` (task branch `main`) makes `/stock/replenishment` explanations order-trustworthy: protection target = review coverage + recorded supplier lead time (missing lead explicitly disclosed), P50 plus a P80 uncertainty buffer (heuristic, not a service-level guarantee), no silent negative-stock clamp, commercial-data review gates only when demand and a real shortfall exist, and a visible short reason/why panel in the UI. Targeted Java 21 tests 22/22 and UI typecheck PASS; focused ESLint 0 errors with 4 pre-existing effect warnings.
+- Demo and SKR public version probes reported matching frontend/backend runtime `fc7ea899...` at 15:30 Asia/Shanghai. Full backend verify, Next production build, authenticated SKR/SCA click-through, purchase-draft/business writes, and real fill-rate/stock-out validation were not run. See [session](docs/test-sessions/2026-12-30-replenishment-order-trust.md) and [forecasting progress](docs/project/features/ai/forecasting/progress.md).
+
 ## Current release status (2026-11-17)
 
 - GitHub `main` is at `a48ec4896d152b23ffd2ff69d63e3c8a78296c0b` after a documentation-only policy update; Demo and SKR frontend/backend runtime SHAs now match it. The stock-value code change is in parent `6f339fbddb6998896665eb123f6aff906770bb6b`, which was the runtime SHA during AI acceptance. Selected critical AI workflow checks passed 10/10 per store, SKR read-only verifier passed 7/7, and Demo metrics UI/API passed 9/9. The workflow reports themselves are marked `BLOCKED` only because they intentionally ran 10 of 414 catalog cases; the summarizer reports 20 PASS, 0 FAIL, 0 blocked cases. The documentation-only follow-up did not change application code.
