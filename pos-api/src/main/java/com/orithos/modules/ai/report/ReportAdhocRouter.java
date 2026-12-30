@@ -405,8 +405,7 @@ public final class ReportAdhocRouter {
      * than NL2SQL. In-progress periods and mixed metrics stay on their own paths.
      */
     private static boolean isRelativeRevenueComparison(String question) {
-        return question != null && SALES_COMPARISON.matcher(question).matches()
-                && !MIXED_METRICS.matcher(question).matches()
+        return question != null && !MIXED_METRICS.matcher(question).matches()
                 && RelativePeriodComparison.supports(question, LocalDate.now(AustraliaTime.ZONE));
     }
 

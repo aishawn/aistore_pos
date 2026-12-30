@@ -531,6 +531,7 @@ class ReportAdhocRouterTest {
                 "昨天和大前天营业额对比",
                 "上周和上上周营业额对比",
                 "昨天和前天的销售额差多少",
+                "昨天营业额和前天比怎么样？",
                 "Compare sales yesterday with the day before yesterday",
                 "Compare revenue last week versus the week before last"
         }) {

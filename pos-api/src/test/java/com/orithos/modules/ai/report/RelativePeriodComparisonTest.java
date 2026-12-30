@@ -26,6 +26,12 @@ class RelativePeriodComparisonTest {
         assertEquals(LocalDate.of(2026, 12, 28), days.second().from());
         assertEquals("前天", days.second().label());
 
+        // A bare 「比怎么样」 comparison has no 对比/比较 keyword but is still the
+        // same two-period revenue question and must not fall through to the LLM.
+        var colloquial = RelativePeriodComparison.resolve("昨天营业额和前天比怎么样？", TODAY).orElseThrow();
+        assertEquals(LocalDate.of(2026, 12, 29), colloquial.first().from());
+        assertEquals(LocalDate.of(2026, 12, 28), colloquial.second().from());
+
         var week = RelativePeriodComparison.resolve("上周和上上周营业额对比", TODAY).orElseThrow();
         assertEquals(LocalDate.of(2026, 12, 21), week.first().from());
         assertEquals(LocalDate.of(2026, 12, 27), week.first().to());
