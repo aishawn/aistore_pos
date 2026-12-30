@@ -50,7 +50,7 @@ public final class SystemKnowledge {
     public static Optional<Answer> answer(String question) {
         if (question == null || question.isBlank()) return Optional.empty();
         if (SALES_SCOPE.matcher(question).matches() && RETENTION_ASK.matcher(question).matches()) {
-            return answerFor(SALES_HISTORY_RETENTION, AssistantResponseLanguage.containsChinese(question));
+            return answerFor(SALES_HISTORY_RETENTION, AssistantResponseLanguage.isChinese(question));
         }
         return Optional.empty();
     }

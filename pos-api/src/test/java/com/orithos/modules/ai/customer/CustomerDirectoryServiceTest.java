@@ -66,7 +66,7 @@ class CustomerDirectoryServiceTest {
     }
 
     @Test
-    void recentBuyerQuestionReturnsPhoneAndEmailInChineseEvenWithEnglishPreference() {
+    void explicitEnglishPreferenceSwitchesAChineseContactQuestionToEnglishAndMasksContacts() {
         AssistantResponseLanguage.bind("en");
         CustomerProfile profile = profile("张三", Map.of(
                 CustomerField.PHONE, List.of("0412 000 001", "03 9000 0001"),
@@ -81,14 +81,16 @@ class CustomerDirectoryServiceTest {
                 "列出最近购买的客户手机号和邮箱", tenant).orElseThrow();
 
         assertNotNull(answer);
-        assertTrue(answer.text().contains("手机 / 电话"));
-        assertTrue(answer.text().contains("0412 000 001 / 03 9000 0001"));
-        assertTrue(answer.text().contains("zhang@example.com；billing@example.com"));
-        assertTrue(answer.text().contains("统计范围：全部历史（按最近购买日期倒序）"));
-        assertTrue(answer.text().contains("未关联客户的交易无法归属"));
-        assertTrue(answer.text().contains("1,000 笔已完成销售"));
-        assertFalse(answer.text().contains("不会列出"));
-        assertFalse(answer.text().contains("unable"));
+        assertTrue(answer.text().contains("Phone"));
+        assertTrue(answer.text().contains("041****001 / 039****001"));
+        assertTrue(answer.text().contains("z***g@example.com; b***g@example.com"));
+        assertTrue(answer.text().contains("Period: all history (newest first)"));
+        assertTrue(answer.text().contains("unlinked sales cannot be attributed"));
+        assertTrue(answer.text().contains("1,000 completed sales"));
+        assertTrue(answer.text().contains("masked for customer privacy"));
+        assertFalse(answer.text().contains("0412 000 001"));
+        assertFalse(answer.text().contains("zhang@example.com"));
+        assertFalse(answer.text().contains("统计范围"));
 
         ArgumentCaptor<CustomerDirectoryQuestion> queryCaptor =
                 ArgumentCaptor.forClass(CustomerDirectoryQuestion.class);
@@ -160,8 +162,11 @@ class CustomerDirectoryServiceTest {
 
         assertTrue(answer.text().contains("**1. 张三**"));
         assertTrue(answer.text().contains("- 客户编号：C001"));
-        assertTrue(answer.text().contains("- 手机 / 电话：0412 000 001"));
-        assertTrue(answer.text().contains("- 邮箱：zhang@example.com"));
+        assertTrue(answer.text().contains("- 手机 / 电话：041****001"));
+        assertTrue(answer.text().contains("- 邮箱：z***g@example.com"));
+        assertTrue(answer.text().contains("手机号和邮箱已脱敏显示"));
+        assertFalse(answer.text().contains("0412 000 001"));
+        assertFalse(answer.text().contains("zhang@example.com"));
         assertTrue(answer.text().contains("- 客户分组：VIP"));
         assertTrue(answer.text().contains("- 积分：12.5"));
         assertTrue(answer.text().contains("- 当前欠款：A$25.00"));
@@ -269,7 +274,9 @@ class CustomerDirectoryServiceTest {
         CustomerDirectoryService.Answer answer = service.tryAnswer("What is Alex's email?", tenant).orElseThrow();
 
         assertTrue(answer.text().contains("Found 1 customers matching"));
-        assertTrue(answer.text().contains("alex@example.com"));
+        assertTrue(answer.text().contains("a***x@example.com"));
+        assertTrue(answer.text().contains("masked for customer privacy"));
+        assertFalse(answer.text().contains("alex@example.com"));
     }
 
     private static CustomerProfile profile(String name, Map<CustomerField, Object> extra) {

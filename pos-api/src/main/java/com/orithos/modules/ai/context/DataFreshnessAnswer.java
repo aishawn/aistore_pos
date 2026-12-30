@@ -1,5 +1,7 @@
 package com.orithos.modules.ai.context;
 
+import com.orithos.modules.ai.AssistantResponseLanguage;
+
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -60,7 +62,7 @@ public final class DataFreshnessAnswer {
      * Callers must check {@link #isFreshnessQuestion(String)} first.
      */
     public static String answer(String question, Map<String, String> lastSlots) {
-        boolean chinese = containsChinese(question);
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
         String asOf = slot(lastSlots, "ctx_data_as_of");
         String source = slot(lastSlots, "ctx_data_source");
         String status = slot(lastSlots, "ctx_data_status");
@@ -159,7 +161,4 @@ public final class DataFreshnessAnswer {
         return value == null ? "" : value.trim();
     }
 
-    private static boolean containsChinese(String text) {
-        return text != null && text.codePoints().anyMatch(c -> Character.UnicodeScript.of(c) == Character.UnicodeScript.HAN);
-    }
 }

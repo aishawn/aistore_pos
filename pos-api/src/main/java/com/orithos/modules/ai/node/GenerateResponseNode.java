@@ -140,10 +140,6 @@ public class GenerateResponseNode implements NodeAction {
                 ? FALLBACK_RESPOND
                 : snapshot.promptContent(IntentConfigService.PROMPT_RESPOND, FALLBACK_RESPOND);
         String responseLanguage = state.value("response_language", String.class).orElse("auto");
-        // A Chinese question must receive a Chinese answer even when the browser
-        // carries an older saved "English" default. Keep the model instruction in
-        // sync with AssistantResponseLanguage used by deterministic answers.
-        if (AssistantResponseLanguage.containsChinese(question)) responseLanguage = "zh";
         String responseLength = state.value("response_length", String.class).orElse("standard");
         String system = configuredSystem + "\n" + responsePreferencePolicy(responseLanguage, responseLength)
                 + "\n" + RESPONSE_CURRENCY_POLICY;
@@ -233,7 +229,15 @@ public class GenerateResponseNode implements NodeAction {
      * numbers; it can only reformat the previous answer it is given.
      */
     private String rewriteAnswer(OverAllState state, String mode, String question, String previousAnswer) {
-        String system = AnswerRewriteSupport.systemPrompt();
+        String responseLength = state.value("response_length", String.class).orElse("standard");
+        String language = state.value("response_language", String.class).orElse("auto");
+        // An explicit "换成英文/中文" rewrite request controls this turn's language;
+        // otherwise the saved language preference still applies to the rewrite.
+        if (AnswerRewriteSupport.MODE_ENGLISH.equals(mode) || AnswerRewriteSupport.MODE_CHINESE.equals(mode)) {
+            language = null;
+        }
+        String system = AnswerRewriteSupport.systemPrompt() + "\n"
+                + responsePreferencePolicy(language, responseLength);
         String userPrompt = AnswerRewriteSupport.userPrompt(mode, question, previousAnswer);
         String raw;
         try {
@@ -268,17 +272,18 @@ public class GenerateResponseNode implements NodeAction {
     }
 
     static String responsePreferencePolicy(String languagePreference, String lengthPreference) {
-        String languagePolicy = switch (languagePreference == null ? "auto" : languagePreference.toLowerCase()) {
+        String languagePolicy = switch (languagePreference == null ? "" : languagePreference.toLowerCase()) {
             case "en" -> "Respond in English, even when the user writes in another language.";
             case "zh" -> "Respond in Simplified Chinese, even when the user writes in another language.";
-            default -> "Respond in the same language as the latest user message. If the user explicitly asks for a different response language, follow that request for this turn.";
+            case "auto" -> "Respond in the same language as the latest user message. If the user explicitly asks for a different response language, follow that request for this turn.";
+            default -> "";
         };
         String lengthPolicy = switch (lengthPreference == null ? "standard" : lengthPreference.toLowerCase()) {
             case "concise" -> "Answer concisely in one to three short sentences unless detail is needed for accuracy or safety.";
             case "detailed" -> "Give a detailed answer with useful steps and context, while avoiding repetition.";
             default -> "Answer with a balanced level of detail.";
         };
-        return languagePolicy + "\n" + lengthPolicy;
+        return languagePolicy.isBlank() ? lengthPolicy : languagePolicy + "\n" + lengthPolicy;
     }
 
     private static String deterministicFallback(String question, String intent) {

@@ -152,6 +152,11 @@ public class CustomerDirectoryService {
         } else {
             appendProfiles(out, columns, page.rows(), chinese);
         }
+        if (columns.contains(CustomerField.PHONE) || columns.contains(CustomerField.EMAIL)) {
+            out.append("\n");
+            out.append(chinese ? "\n为保护客户隐私，手机号和邮箱已脱敏显示。"
+                    : "\n\nPhone numbers and email addresses are masked for customer privacy.");
+        }
         return out.toString().trim();
     }
 
@@ -336,8 +341,8 @@ public class CustomerDirectoryService {
     private static String formatValue(CustomerField field, Object raw, boolean chinese) {
         if (raw == null) return null;
         return switch (field) {
-            case PHONE -> joinValues(raw, " / ");
-            case EMAIL -> joinValues(raw, chinese ? "；" : "; ");
+            case PHONE -> joinMaskedValues(raw, " / ", false);
+            case EMAIL -> joinMaskedValues(raw, chinese ? "；" : "; ", true);
             case ADDRESS -> formatAddresses((Addresses) raw, chinese);
             case BIRTHDAY -> raw instanceof LocalDate date ? date.format(DATE) : raw.toString();
             case ORDER_COUNT -> grouped(((Number) raw).longValue());
@@ -355,11 +360,18 @@ public class CustomerDirectoryService {
         };
     }
 
-    private static String joinValues(Object raw, String separator) {
-        if (!(raw instanceof Iterable<?> values)) return raw.toString();
+    private static String joinMaskedValues(Object raw, String separator, boolean email) {
+        if (!(raw instanceof Iterable<?> values)) {
+            String single = raw.toString().trim();
+            if (single.isEmpty()) return null;
+            return email ? CustomerPiiMask.email(single) : CustomerPiiMask.phone(single);
+        }
         List<String> nonBlank = new ArrayList<>();
         for (Object value : values) {
-            if (value != null && !value.toString().isBlank()) nonBlank.add(value.toString().trim());
+            if (value != null && !value.toString().isBlank()) {
+                String cleaned = value.toString().trim();
+                nonBlank.add(email ? CustomerPiiMask.email(cleaned) : CustomerPiiMask.phone(cleaned));
+            }
         }
         return nonBlank.isEmpty() ? null : String.join(separator, nonBlank);
     }

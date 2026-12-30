@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.answer;
 
 import com.orithos.common.BusinessException;
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.agent.ProductEntityQuestion;
 import com.orithos.modules.ai.context.UnsupportedQuestionScope;
 import com.orithos.modules.ai.forecast.StoreSalesForecastDtos;
@@ -150,7 +151,7 @@ public class DirectAnswerService {
 
     public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
         if (question == null || question.isBlank() || tenant == null) return Optional.empty();
-        boolean chinese = containsChinese(question);
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
         if (CapabilityDirectoryService.matches(question)) {
             return Optional.of(new Answer("qa", capabilityDirectory.answer(question, tenant),
                     "capability_directory", null, "capability_registry", null, null, null, "available"));
@@ -1023,10 +1024,6 @@ public class DirectAnswerService {
 
     private static String firstNonBlank(String first, String second) {
         return first != null && !first.isBlank() ? first : second;
-    }
-
-    private static boolean containsChinese(String value) {
-        return value != null && value.chars().anyMatch(ch -> Character.UnicodeScript.of(ch) == Character.UnicodeScript.HAN);
     }
 
     private static String whole(Double value) {

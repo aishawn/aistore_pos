@@ -78,8 +78,13 @@ public class ClassifyQueryNode implements NodeAction {
             Classify into one allowed intent. Reply JSON only.
             """;
     private static final Pattern EXPLICIT_STORE_QUALIFIER = Pattern.compile(
-            "(?i)\\b(?:at\\s+)?(?:the\\s+)?(skr|demo)\\s+(?:store|shop)\\b|"
-                    + "(skr|demo)\\s*(?:门店|店铺|店)");
+            "(?i)\\b(?:at\\s+)?(?:the\\s+)?(skr|demo|sca)\\s+(?:store|shop)\\b|"
+                    + "(?i)\\b(skr|demo|sca)\\s*(?:门店|店铺|店)");
+    private static final Pattern STORE_NAME_QUALIFIER = Pattern.compile(
+            "(?i)\\b(savvy\\s+cellars(?:\\s+altona)?|orithos\\s+demo|"
+                    + "cellarbrations(?:\\s+at)?\\s+st\\.?\\s*kilda\\s+road)\\b");
+    /** Short store codes are distinctive enough to count as a bare store mention. */
+    private static final Pattern STORE_CODE_MENTION = Pattern.compile("(?i)\\b(skr|sca)\\b");
     private static final Pattern CUSTOMER_COVERAGE_FOLLOW_UP = Pattern.compile(
             "(?is)^\\s*(?:为什么|为啥|为什么啊|为什么呀|为什么呢|怎么会|"
                     + "why(?:\\s+so|\\s+is\\s+that|\\s+is\\s+this)?|"
@@ -1944,9 +1949,8 @@ public class ClassifyQueryNode implements NodeAction {
 
     private static boolean isExplicitlyQualifiedForAnotherStore(String question, String storeContext,
                                                                 String trustedStoreSubdomain) {
-        var matcher = EXPLICIT_STORE_QUALIFIER.matcher(question == null ? "" : question);
-        if (!matcher.find()) return false;
-        String requestedStore = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+        String requestedStore = explicitStoreQualifier(question);
+        if (requestedStore == null) return false;
         if (trustedStoreSubdomain != null && !trustedStoreSubdomain.isBlank()) {
             return !requestedStore.equalsIgnoreCase(trustedStoreSubdomain.trim());
         }
@@ -1963,7 +1967,32 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     private static boolean hasExplicitStoreQualifier(String question) {
-        return EXPLICIT_STORE_QUALIFIER.matcher(question == null ? "" : question).find();
+        return explicitStoreQualifier(question) != null;
+    }
+
+    /**
+     * Returns the canonical store key ("skr", "demo" or "sca") a question names,
+     * or null when the question names no store. Bare "sca"/"skr" mentions are
+     * store references; a bare "demo" still needs "store/shop/门店" because the
+     * English word is common in ordinary questions.
+     */
+    static String explicitStoreQualifier(String question) {
+        String text = question == null ? "" : question;
+        var matcher = EXPLICIT_STORE_QUALIFIER.matcher(text);
+        if (matcher.find()) {
+            String code = matcher.group(1) != null ? matcher.group(1) : matcher.group(2);
+            return code.toLowerCase(Locale.ROOT);
+        }
+        matcher = STORE_NAME_QUALIFIER.matcher(text);
+        if (matcher.find()) {
+            String name = matcher.group(1).toLowerCase(Locale.ROOT);
+            if (name.contains("savvy")) return "sca";
+            if (name.contains("demo")) return "demo";
+            return "skr";
+        }
+        matcher = STORE_CODE_MENTION.matcher(text);
+        if (matcher.find()) return matcher.group(1).toLowerCase(Locale.ROOT);
+        return null;
     }
 
     /**

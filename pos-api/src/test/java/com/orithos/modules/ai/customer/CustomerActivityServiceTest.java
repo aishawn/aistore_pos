@@ -256,7 +256,8 @@ class CustomerActivityServiceTest {
         assertEquals("customer_filter_list", list.fastPathId());
         assertTrue(list.text().contains("当前欠款 > A$100.00"));
         assertTrue(list.text().contains("| 客户 | 当前欠款 | 电话 | 邮箱 |"));
-        assertTrue(list.text().contains("| 张三 | A$132.50 | 0412000001 | z@example.com |"));
+        assertTrue(list.text().contains("| 张三 | A$132.50 | 041****001 | *@example.com |"));
+        assertTrue(list.text().contains("电话和邮箱已脱敏显示"));
         assertTrue(list.text().contains("共 3 位，以下显示前 1 位"));
 
         ArgumentCaptor<CustomerFilterQuestion> captor = ArgumentCaptor.forClass(CustomerFilterQuestion.class);
@@ -288,7 +289,7 @@ class CustomerActivityServiceTest {
         CustomerActivityService.Answer inactive = service.tryAnswer(
                 "最近90天没购买的客户有哪些？", tenant).orElseThrow();
         assertTrue(inactive.text().contains("最近 90 天没有购买记录（含从未购买）"));
-        assertTrue(inactive.text().contains("| 王五 | 从未购买 | 0 | 0400000000 | 未登记 |"));
+        assertTrue(inactive.text().contains("| 王五 | 从未购买 | 0 | 040****000 | 未登记 |"));
 
         when(reader.findFilteredCustomers(any(), any(), eq(TODAY), eq(ZONE), eq(VENDOR), eq(OUTLET)))
                 .thenReturn(new FilteredCustomerPage(List.of(), 0));
@@ -335,7 +336,7 @@ class CustomerActivityServiceTest {
         assertEquals("customer_revision_history", answer.fastPathId());
         assertTrue(answer.text().contains("客户资料变更记录（按时间倒序），共 1 条"));
         assertTrue(answer.text().contains("| 时间 | 操作 | 字段 | 旧值 | 新值 | 修改人 |"));
-        assertTrue(answer.text().contains("| 2026-12-20 09:15 | UPDATE | phone | 0412000000 | 0412000001 | 李四 |"));
+        assertTrue(answer.text().contains("| 2026-12-20 09:15 | UPDATE | phone | 041****000 | 041****001 | 李四 |"));
     }
 
     @Test

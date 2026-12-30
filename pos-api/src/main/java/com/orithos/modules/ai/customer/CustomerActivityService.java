@@ -208,12 +208,14 @@ public class CustomerActivityService {
                 : "| Time | Action | Field | Old value | New value | Changed by |")
                 .append("\n| --- | --- | --- | --- | --- | --- |\n");
         for (RevisionLine line : lines) {
+            String oldValue = CustomerPiiMask.revisionValue(line.fieldName(), line.oldValue());
+            String newValue = CustomerPiiMask.revisionValue(line.fieldName(), line.newValue());
             out.append("| ").append(line.createdAt() == null ? (chinese ? "未登记" : "Not recorded")
                             : line.createdAt().format(DATE_TIME))
                     .append(" | ").append(cell(limitCell(line.action(), 60)))
                     .append(" | ").append(cell(limitCell(line.fieldName(), 80)))
-                    .append(" | ").append(cell(limitCell(line.oldValue(), 160)))
-                    .append(" | ").append(cell(limitCell(line.newValue(), 160)))
+                    .append(" | ").append(cell(limitCell(oldValue, 160)))
+                    .append(" | ").append(cell(limitCell(newValue, 160)))
                     .append(" | ").append(cell(line.userName() == null ? (chinese ? "未记录" : "Not recorded") : line.userName()))
                     .append(" |\n");
         }
@@ -336,6 +338,8 @@ public class CustomerActivityService {
                 ? "当前门店符合条件（" + label + "）的客户共 " + grouped(page.totalCount()) + " 位" + listed + "。\n\n"
                 : "There are " + grouped(page.totalCount()) + " customers in this store matching " + label + listed + ".\n\n");
         appendFilterTable(out, query.kind(), page.rows(), chinese);
+        out.append(chinese ? "\n\n为保护客户隐私，电话和邮箱已脱敏显示。"
+                : "\n\nPhone numbers and email addresses are masked for customer privacy.");
         return new Answer(out.toString().trim(), "customer_filter_list");
     }
 
@@ -379,8 +383,10 @@ public class CustomerActivityService {
                         ? (chinese ? "未分组" : "No group") : row.groupName());
                 case MARKETING_OPTED_IN -> cells.add(chinese ? "已订阅" : "Subscribed");
             }
-            cells.add(cell(row.phone() == null ? (chinese ? "未登记" : "Not recorded") : row.phone()));
-            cells.add(cell(row.email() == null ? (chinese ? "未登记" : "Not recorded") : row.email()));
+            cells.add(cell(row.phone() == null ? (chinese ? "未登记" : "Not recorded")
+                    : CustomerPiiMask.phone(row.phone())));
+            cells.add(cell(row.email() == null ? (chinese ? "未登记" : "Not recorded")
+                    : CustomerPiiMask.email(row.email())));
             out.append("| ").append(String.join(" | ", cells)).append(" |\n");
         }
     }

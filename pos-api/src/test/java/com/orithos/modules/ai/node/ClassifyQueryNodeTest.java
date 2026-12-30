@@ -772,6 +772,42 @@ class ClassifyQueryNodeTest {
         assertEquals("unknown", missingContextResult.get("intent"));
         assertEquals("restricted_request", missingContextResult.get("fast_path_id"));
 
+        OverAllState scaCrossStoreState = mock(OverAllState.class);
+        when(scaCrossStoreState.value("question", String.class)).thenReturn(Optional.of(
+                "帮我查下 SCA 门店，昨天哪些商品是 77 结尾的特价商品？"));
+        when(scaCrossStoreState.value("store_context", String.class)).thenReturn(Optional.of(
+                "Store context (trusted server data):\n- Store: Demo store (demo)\n"));
+        when(scaCrossStoreState.value("store_subdomain", String.class)).thenReturn(Optional.of("demo"));
+
+        Map<String, Object> scaCrossStoreResult = node.apply(scaCrossStoreState);
+
+        assertEquals("unknown", scaCrossStoreResult.get("intent"));
+        assertEquals("restricted_request", scaCrossStoreResult.get("fast_path_id"));
+        assertTrue(String.valueOf(scaCrossStoreResult.get("intent_summary")).contains("不能查看其他门店"));
+
+        OverAllState namedStoreState = mock(OverAllState.class);
+        when(namedStoreState.value("question", String.class)).thenReturn(Optional.of(
+                "What did Savvy Cellars Altona sell yesterday?"));
+        when(namedStoreState.value("store_context", String.class)).thenReturn(Optional.of(
+                "Store context (trusted server data):\n- Store: SKR store (skr)\n"));
+        when(namedStoreState.value("store_subdomain", String.class)).thenReturn(Optional.of("skr"));
+
+        Map<String, Object> namedStoreResult = node.apply(namedStoreState);
+
+        assertEquals("unknown", namedStoreResult.get("intent"));
+        assertEquals("restricted_request", namedStoreResult.get("fast_path_id"));
+
+        OverAllState scaOwnStoreState = mock(OverAllState.class);
+        when(scaOwnStoreState.value("question", String.class)).thenReturn(Optional.of(
+                "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the SCA store right now?"));
+        when(scaOwnStoreState.value("store_context", String.class)).thenReturn(Optional.of(
+                "Store context (trusted server data):\n- Store: Savvy Cellars Altona (sca)\n"));
+        when(scaOwnStoreState.value("store_subdomain", String.class)).thenReturn(Optional.of("sca"));
+
+        Map<String, Object> scaOwnStoreResult = node.apply(scaOwnStoreState);
+
+        assertEquals("report_stock", scaOwnStoreResult.get("intent"));
+
         OverAllState sameStoreState = mock(OverAllState.class);
         when(sameStoreState.value("question", String.class)).thenReturn(Optional.of(
                 "How many Amstel 5% Dutch Pale Lager 500mL do we have in stock at the Demo store right now?"));
@@ -1697,5 +1733,3 @@ class ClassifyQueryNodeTest {
         assertFalse(((Map<?, ?>) result.get("slots")).isEmpty());
     }
 }
-
-

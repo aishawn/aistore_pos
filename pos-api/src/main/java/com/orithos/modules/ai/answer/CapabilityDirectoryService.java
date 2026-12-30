@@ -1,5 +1,6 @@
 package com.orithos.modules.ai.answer;
 
+import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.agent.CapabilityDefinition;
 import com.orithos.modules.ai.agent.CapabilityRegistry;
 import com.orithos.modules.ai.report.TenantContext;
@@ -48,7 +49,7 @@ public class CapabilityDirectoryService {
     }
 
     public String answer(String question, TenantContext tenant) {
-        boolean chinese = containsChinese(question);
+        boolean chinese = AssistantResponseLanguage.isChinese(question);
         List<CapabilityDefinition> allowed = new ArrayList<>();
         if (tenant != null && tenant.canQueryReport()) {
             for (CapabilityDefinition capability : registry.agentCapabilities()) {
@@ -124,7 +125,4 @@ public class CapabilityDirectoryService {
         return tenant.authorities() != null && tenant.authorities().contains("ROLE_ADMIN");
     }
 
-    private static boolean containsChinese(String value) {
-        return value != null && value.chars().anyMatch(ch -> Character.UnicodeScript.of(ch) == Character.UnicodeScript.HAN);
-    }
 }
