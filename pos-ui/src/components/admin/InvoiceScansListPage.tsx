@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { FilePlus2, LoaderCircle, ReceiptText, Search } from "lucide-react";
+import { FilePlus2, LoaderCircle, ReceiptText, RefreshCw, Search } from "lucide-react";
 import {
   ApiError,
   apiFailureMessage,
@@ -143,8 +143,9 @@ export function InvoiceScansListPage({ embedded = false }: { embedded?: boolean 
                 type="button"
                 onClick={() => void load()}
                 disabled={loading}
-                className="inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)]"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
               >
+                {loading ? <LoaderCircle size={16} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={16} aria-hidden="true" />}
                 Refresh
               </button>
             </div>

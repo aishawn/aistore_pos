@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/products")
@@ -69,8 +70,31 @@ public class ProductController {
         q.setCatalogueConfirmedOnly(Boolean.TRUE.equals(q.getCatalogueOnly())
                 && mapper.outletHasConfirmedCatalogue(vendorId, outletId));
         var items = mapper.page(q);
+        attachPrices(items, outletId);
         attachWeeklyRevenue(items, outletId);
         return ApiResult.ok(PageResult.of(items, mapper.count(q), q.getPage(), q.getSize()));
+    }
+
+    /** Price tiers for the whole page so the catalogue can show Shopfront-style multi-buy prices. */
+    private void attachPrices(List<Product> items, Long outletId) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        List<Long> productIds = items.stream()
+                .map(Product::getId)
+                .filter(id -> id != null)
+                .toList();
+        if (productIds.isEmpty()) {
+            return;
+        }
+        Map<Long, List<ProductPrice>> pricesByProduct = mapper.findPricesForOutletIds(productIds, outletId)
+                .stream()
+                .collect(Collectors.groupingBy(ProductPrice::getProductId));
+        for (Product item : items) {
+            if (item.getId() != null) {
+                item.setPrices(pricesByProduct.getOrDefault(item.getId(), List.of()));
+            }
+        }
     }
 
     private void attachWeeklyRevenue(List<Product> items, Long outletId) {

@@ -152,6 +152,7 @@ export function AdminPageLayout({
   subtitle,
   count,
   countLabel = "Results",
+  countInTitle = false,
   actions,
   search,
   filters,
@@ -164,6 +165,8 @@ export function AdminPageLayout({
   subtitle?: string;
   count?: number;
   countLabel?: string;
+  /** Show the count inline next to the page title instead of a KPI card on the right. */
+  countInTitle?: boolean;
   actions?: React.ReactNode;
   search?: React.ReactNode;
   filters?: React.ReactNode;
@@ -176,12 +179,15 @@ export function AdminPageLayout({
     <div className={cn("h-full overflow-auto bg-[var(--oh-surface)] font-sans pb-[calc(6rem+env(safe-area-inset-bottom))] pr-[calc(6rem+env(safe-area-inset-right))] md:pb-6 md:pr-6 print:overflow-visible print:bg-white print:p-0", compact ? "p-4 md:p-5" : "p-5 md:p-6")}>
       <div className={cn("flex flex-wrap items-start justify-between gap-4 print:hidden", compact ? "mb-3" : "mb-5")}>
         <div>
-          <h1 className="oh-type-title text-[var(--oh-text)]">{title}</h1>
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+            <h1 className="oh-type-title text-[var(--oh-text)]">{title}</h1>
+            {count !== undefined && countInTitle && <span className="inline-flex items-baseline gap-1.5"><span className="oh-type-kpi leading-none text-[var(--oh-muted)]">{count}</span><span className="text-xs font-semibold uppercase tracking-wider text-[var(--oh-muted)]">{countLabel}</span></span>}
+          </div>
           {subtitle && <p className="oh-type-meta mt-0.5 text-[var(--oh-muted)]">{subtitle}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {actions}
-          {count !== undefined && (
+          {count !== undefined && !countInTitle && (
             <div className="ml-1 rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-2 text-center shadow-[var(--oh-shadow-card)]">
               <div className="oh-type-kpi leading-none text-[var(--oh-text)]">{count}</div>
               <div className="oh-type-meta font-semibold uppercase tracking-wider text-[var(--oh-muted)]">

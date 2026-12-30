@@ -211,7 +211,7 @@ public interface OrderMapper {
                      @Param("lineCount") int lineCount,
                      @Param("enteredAs") String enteredAs);
 
-    @Update("UPDATE purchase_order SET status='CANCELLED' WHERE id=#{id} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
+    @Update("UPDATE purchase_order SET status='CANCELLED' WHERE id=#{id} AND type='ORDER' AND status IN ('OPEN','SENT') AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
     int markCancelled(@Param("id") Long id, @Param("vendorId") Long vendorId);
 
     @Update("UPDATE purchase_order SET status='OPEN' WHERE id=#{id} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")

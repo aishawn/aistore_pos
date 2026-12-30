@@ -901,9 +901,6 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     <Container className={`relative flex h-full min-h-0 flex-col overflow-y-auto ${embedded ? "gap-3 p-3 md:p-4" : "gap-3 p-4 md:gap-4 md:p-6"}`}>
       <header className={`flex flex-wrap items-start justify-between gap-3 ${embedded ? "border-b border-[var(--oh-border)] pb-3" : ""}`}>
         <div className="min-w-0">
-          {!embedded && (
-            <h1 className="oh-type-title tracking-tight text-[var(--oh-text)]">Replenishment</h1>
-          )}
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--oh-muted)]">
             {!embedded && data?.company ? <span className="font-medium text-[var(--oh-text-secondary)]">{data.company}</span> : null}
             {alcoholOnly ? <span>Alcohol scope</span> : null}

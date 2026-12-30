@@ -242,6 +242,14 @@ public interface ProductMapper {
     List<ProductPrice> findPricesForOutlet(@Param("productId") Long productId,
                                            @Param("outletId") Long outletId);
 
+    @Select("<script>SELECT pp.id, pp.product_id AS productId, pp.quantity, pp.price, ps.name AS priceSetName "
+            + "FROM product_price pp LEFT JOIN price_set ps ON ps.id = pp.price_set_id "
+            + "WHERE pp.outlet_id = #{outletId} AND pp.product_id IN "
+            + "<foreach collection='productIds' item='pid' open='(' separator=',' close=')'>#{pid}</foreach> "
+            + "ORDER BY pp.product_id, pp.quantity, pp.id</script>")
+    List<ProductPrice> findPricesForOutletIds(@Param("productIds") List<Long> productIds,
+                                              @Param("outletId") Long outletId);
+
     @Select("SELECT id FROM product_price WHERE product_id = #{productId} "
             + "AND outlet_id = #{outletId} ORDER BY quantity LIMIT 1")
     Long findDefaultPriceIdForOutlet(@Param("productId") Long productId, @Param("outletId") Long outletId);

@@ -24,4 +24,12 @@ class ProductQuerySortNormalizeTest {
         assertEquals("asc", ProductQuery.normalizeSortDirection("ASC"));
         assertEquals("asc", ProductQuery.normalizeSortDirection("nope"));
     }
+
+    @Test
+    void collapsesWhitespaceInSearchText() {
+        ProductQuery query = new ProductQuery();
+        query.setName("  148   PINOT\tNOIR  ");
+        query.normalize();
+        assertEquals("148 PINOT NOIR", query.getName());
+    }
 }

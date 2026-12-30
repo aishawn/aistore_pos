@@ -69,7 +69,7 @@ function ActionLink({
   return (
     <Link
       href={href}
-      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-white px-3 text-sm font-medium text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
     >
       <Icon size={14} aria-hidden="true" />
       {label}
@@ -95,7 +95,6 @@ function SupplierDirectory() {
   const [debouncedQuery, setDebouncedQuery] = useState("");
   const loadedFilters = useRef("");
   const [loading, setLoading] = useState(true);
-  const [lastLoadedAt, setLastLoadedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [deletingId, setDeletingId] = useState<string | number | null>(null);
@@ -167,7 +166,6 @@ function SupplierDirectory() {
       }
       setItems(result.items);
       setTotal(result.total);
-      setLastLoadedAt(Date.now());
     } catch (cause) {
       if (revision === requestRevision.current) setError(cause instanceof Error ? cause.message : "Could not load Orithos suppliers.");
     } finally {
@@ -266,7 +264,7 @@ function SupplierDirectory() {
       <AdminPageLayout
         compact
         title="Suppliers"
-        subtitle={`Supplier contacts available to your Orithos staff account.${lastLoadedAt !== null ? ` Last refreshed ${new Date(lastLoadedAt).toLocaleTimeString()}.` : ""}`}
+        countInTitle
         count={connected === false || (loading && items.length === 0) ? undefined : total}
         countLabel="Results"
         actions={
@@ -355,7 +353,7 @@ function SupplierDirectory() {
                               type="button"
                               onClick={() => void deleteSupplier(supplier)}
                               disabled={deletingId === supplier.id}
-                              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 text-sm font-medium text-rose-800 transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+                              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-rose-800 transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
                             >
                               {deletingId === supplier.id ? <LoaderCircle size={14} className="animate-spin" /> : <Trash2 size={14} aria-hidden="true" />}
                               Delete
@@ -407,7 +405,7 @@ function SupplierDirectory() {
                           disabled={deletingId === supplier.id}
                           aria-label={`Delete ${supplier.name}`}
                           title="Delete supplier"
-                          className="inline-flex h-11 w-11 items-center justify-center rounded-lg border border-rose-200 text-rose-800 transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+                          className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-rose-800 transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
                         >
                           {deletingId === supplier.id ? <LoaderCircle size={15} className="animate-spin" /> : <Trash2 size={15} aria-hidden="true" />}
                         </button>

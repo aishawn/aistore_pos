@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ReceiptBatchEditor, receiptBatchPayload, receiptDateTypeLabel, type ReceiptBatchDraft, type ReceiptDateType } from "@/components/ReceiptBatchEditor";
 import { useRouter } from "next/navigation";
-import { FileText, PackageCheck } from "lucide-react";
+import { FileText, PackageCheck, X } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { AsyncState } from "@/components/admin/AsyncState";
 import { AdminSearchInput } from "@/components/admin/AdminPageLayout";
 import { OrderPdfPreviewModal } from "@/components/admin/OrderPdfPreviewModal";
@@ -322,7 +323,12 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
   const [sendBusy, setSendBusy] = useState(false);
   const [sendConfirmation, setSendConfirmation] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelConfirmation, setCancelConfirmation] = useState<string | null>(null);
   const [pdfOpen, setPdfOpen] = useState(false);
+  const { hasPermission } = useAuth();
   const { data: order, loading, error, reload } = useApi<OrderDetail>(
     orderId ? `/api/orders/${orderId}` : null,
   );
@@ -332,6 +338,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
   const quantityIsCases = (order?.enteredAs ?? "").toUpperCase() !== "SHOPFRONT";
   const invoiceScanId = order?.reference?.match(/\bInvoice scan #(\d+)/i)?.[1];
   const canReceiveOrder = !!order && order.type === "ORDER" && canReceivePurchaseOrder(order.status) && products.length > 0;
+  const canCancelOrder = !!order && order.type === "ORDER" && (order.status === "OPEN" || order.status === "SENT") && hasPermission("stock.purchases");
 
   function focusReceiveStock() {
     document.getElementById("receive-stock")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -362,6 +369,24 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
       setSendError(cause instanceof Error ? cause.message : "Could not record the sent time.");
     } finally {
       setSendBusy(false);
+    }
+  }
+
+  async function cancelOrder() {
+    if (!order || !canCancelOrder || cancelBusy) return;
+    setCancelBusy(true);
+    setCancelError(null);
+    setCancelConfirmation(null);
+    try {
+      await api.put<void>(`/api/orders/${order.id}/cancel`);
+      setCancelOpen(false);
+      setCancelConfirmation("Order cancelled.");
+      reload();
+    } catch (cause) {
+      setCancelError(cause instanceof Error ? cause.message : "Could not cancel the order.");
+      setCancelOpen(false);
+    } finally {
+      setCancelBusy(false);
     }
   }
 
@@ -438,6 +463,17 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
             <EditIcon size={16} />
             Edit order
           </button>
+          {canCancelOrder && (
+            <button
+              type="button"
+              onClick={() => { setCancelError(null); setCancelOpen(true); }}
+              disabled={cancelBusy}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 transition-colors hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-wait disabled:opacity-60"
+            >
+              <X size={16} aria-hidden />
+              {cancelBusy ? "Cancelling…" : "Cancel order"}
+            </button>
+          )}
         </div>
       </header>
       {pdfOpen && order && (
@@ -490,6 +526,8 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                 </section>
                 {sendConfirmation && <p role="status" className="text-sm text-emerald-700">{sendConfirmation}</p>}
                 {sendError && <p role="alert" className="text-sm text-rose-700">{sendError}</p>}
+                {cancelConfirmation && <p role="status" className="text-sm text-emerald-700">{cancelConfirmation}</p>}
+                {cancelError && <p role="alert" className="text-sm text-rose-700">{cancelError}</p>}
 
                 <OrderLineItemsSection key={order.id} products={products} quantityIsCases={quantityIsCases} />
                 {!!order.receivedBatches?.length && (
@@ -520,6 +558,24 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
           </AsyncState>
         </div>
       </main>
+
+      {cancelOpen && order && (
+        <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !cancelBusy) setCancelOpen(false); }}>
+          <section role="alertdialog" aria-modal="true" aria-labelledby="cancel-order-title" aria-describedby="cancel-order-description" className="w-full max-w-md rounded-xl border border-[var(--oh-border)] bg-white p-5 shadow-2xl">
+            <div className="flex items-start gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-rose-50 text-rose-700"><X size={19} aria-hidden="true" /></span>
+              <div className="min-w-0">
+                <h2 id="cancel-order-title" className="text-lg font-semibold text-[var(--oh-text)]">Cancel order {order.invoiceNumber || order.id}?</h2>
+                <p id="cancel-order-description" className="mt-2 text-sm leading-6 text-[var(--oh-text-secondary)]">This marks the order as cancelled. It stays in order history but can no longer be received or sent.</p>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-col-reverse gap-2 border-t border-[var(--oh-border)] pt-4 sm:flex-row sm:justify-end">
+              <button type="button" onClick={() => setCancelOpen(false)} disabled={cancelBusy} className="h-11 w-full rounded-lg border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50 sm:w-auto">Keep order</button>
+              <button type="button" onClick={() => void cancelOrder()} disabled={cancelBusy} className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-rose-700 px-4 text-sm font-semibold text-white hover:bg-rose-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-700 disabled:cursor-wait disabled:opacity-60 sm:w-auto">{cancelBusy ? "Cancelling…" : "Cancel order"}</button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

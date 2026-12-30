@@ -56,7 +56,7 @@
             </if>
             <if test="q.name != null and q.name != ''">
                 AND (
-                    p.name ILIKE CONCAT('%', #{q.name}, '%')
+                    regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ILIKE CONCAT('%', #{q.name}, '%')
                     OR EXISTS (
                         SELECT 1 FROM product_barcode pb
                         WHERE pb.product_id = p.id AND pb.code ILIKE CONCAT('%', #{q.name}, '%')
@@ -73,6 +73,12 @@
             </if>
             <if test="q.categoryId != null">
                 AND p.category_id = #{q.categoryId}
+            </if>
+            <if test="q.categoryIds != null and q.categoryIds != ''">
+                AND p.category_id IN
+                <foreach collection="q.categoryIdList" item="cid" open="(" separator="," close=")">
+                    #{cid}
+                </foreach>
             </if>
             <if test="q.brandIds != null and q.brandIds != ''">
                 AND p.brand_id IN
@@ -92,6 +98,12 @@
             <if test="q.familyId != null">
                 AND p.family_id = #{q.familyId}
             </if>
+            <if test="q.familyIds != null and q.familyIds != ''">
+                AND p.family_id IN
+                <foreach collection="q.familyIdList" item="fid" open="(" separator="," close=")">
+                    #{fid}
+                </foreach>
+            </if>
             <if test="q.statuses != null and q.statuses != ''">
                 AND p.status IN
                 <foreach collection="q.statusList" item="s" open="(" separator="," close=")">
@@ -104,9 +116,22 @@
             <if test="q.type != null and q.type != ''">
                 AND p.type = #{q.type}
             </if>
+            <if test="q.types != null and q.types != ''">
+                AND p.type IN
+                <foreach collection="q.typeList" item="ptype" open="(" separator="," close=")">
+                    #{ptype}
+                </foreach>
+            </if>
             <if test="q.tagId != null">
                 AND EXISTS (SELECT 1 FROM product_tag pt
                             WHERE pt.product_id = p.id AND pt.tag_id = #{q.tagId})
+            </if>
+            <if test="q.tagIds != null and q.tagIds != ''">
+                AND EXISTS (SELECT 1 FROM product_tag pt
+                            WHERE pt.product_id = p.id AND pt.tag_id IN
+                            <foreach collection="q.tagIdList" item="tgid" open="(" separator="," close=")">
+                                #{tgid}
+                            </foreach>)
             </if>
             <if test="q.taxRateIds != null and q.taxRateIds != ''">
                 AND p.tax_rate_id IN
@@ -129,6 +154,13 @@
             <if test="q.supplierId != null">
                 AND EXISTS (SELECT 1 FROM product_supplier ps
                             WHERE ps.product_id = p.id AND ps.supplier_id = #{q.supplierId})
+            </if>
+            <if test="q.supplierIds != null and q.supplierIds != ''">
+                AND EXISTS (SELECT 1 FROM product_supplier ps
+                            WHERE ps.product_id = p.id AND ps.supplier_id IN
+                            <foreach collection="q.supplierIdList" item="sid" open="(" separator="," close=")">
+                                #{sid}
+                            </foreach>)
             </if>
             <if test="q.excludeSupplierId != null">
                 AND NOT EXISTS (SELECT 1 FROM product_supplier ps

@@ -69,7 +69,10 @@ class ProductFilterOptionsMapperTest {
                 .getBoundSql(Map.of("q", query))
                 .getSql()
                 .toLowerCase();
-        assertTrue(sql.contains("p.name ilike"));
+        // Product names are whitespace-normalised before matching so a
+        // double space in the source name ("148  PINOT NOIR 750ML") cannot
+        // hide a product from a normal single-space search.
+        assertTrue(sql.contains("regexp_replace(p.name, '[[:space:]]+', ' ', 'g') ilike"));
         assertTrue(sql.contains("pb.code ilike"));
         assertTrue(sql.contains("psk.code ilike"));
         assertTrue(sql.contains("p.region ilike"));

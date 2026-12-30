@@ -12,19 +12,29 @@ import java.util.List;
 public class ProductQuery {
     private String name;
     private Long categoryId;
+    /** Comma-separated category ids for multi-select. */
+    private String categoryIds;
     private Long brandId;
     /** Comma-separated brand ids for multi-select (Shopfront brands: [ID]). */
     private String brandIds;
     private Long familyId;
+    /** Comma-separated family ids for multi-select. */
+    private String familyIds;
     /** When true, only products with no brand assigned. */
     private Boolean withoutBrand;
     /** Exclude products already assigned to this brand (show unassigned + other brands). */
     private Long excludeBrandId;
     private Long supplierId;
+    /** Comma-separated supplier ids for multi-select. */
+    private String supplierIds;
     /** Exclude products already linked to this supplier. */
     private Long excludeSupplierId;
     private Long tagId;
+    /** Comma-separated tag ids for multi-select. */
+    private String tagIds;
     private String type;
+    /** Comma-separated product types for multi-select. */
+    private String types;
     private Long taxRateId;
     /** Comma-separated retail tax rate ids for multi-select. */
     private String taxRateIds;
@@ -87,6 +97,31 @@ public class ProductQuery {
     }
 
     @Schema(hidden = true)
+    public List<Long> getCategoryIdList() {
+        return splitIdCsv(categoryIds);
+    }
+
+    @Schema(hidden = true)
+    public List<Long> getFamilyIdList() {
+        return splitIdCsv(familyIds);
+    }
+
+    @Schema(hidden = true)
+    public List<Long> getSupplierIdList() {
+        return splitIdCsv(supplierIds);
+    }
+
+    @Schema(hidden = true)
+    public List<Long> getTagIdList() {
+        return splitIdCsv(tagIds);
+    }
+
+    @Schema(hidden = true)
+    public List<String> getTypeList() {
+        return splitCsv(types);
+    }
+
+    @Schema(hidden = true)
     public List<Long> getTaxRateIdList() {
         return splitIdCsv(taxRateIds);
     }
@@ -99,6 +134,9 @@ public class ProductQuery {
     /** Trim search text; status keywords (e.g. "inactive") become a status filter. */
     public void normalize() {
         name = blankToNull(name);
+        if (name != null) {
+            name = name.replaceAll("\\s+", " ");
+        }
         if (name != null && (statuses == null || statuses.isBlank()) && blankToNull(status) == null) {
             String statusKeyword = matchStatusKeyword(name);
             if (statusKeyword != null) {

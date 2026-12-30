@@ -202,7 +202,7 @@ public class OrderController {
     @PutMapping("/{id}/cancel")
     public ApiResult<Void> cancel(@PathVariable Long id) {
         nativePosGate.requireEnabled();
-        if (mapper.markCancelled(id, requireVendor()) == 0) throw new BusinessException(40410, "Order not found.");
+        if (mapper.markCancelled(id, requireVendor()) == 0) throw new BusinessException(40910, "Order was not found or can no longer be cancelled.");
         return ApiResult.ok();
     }
 

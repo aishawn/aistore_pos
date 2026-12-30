@@ -22,6 +22,8 @@ export type NativeProductRow = {
   barcodes?: Array<{ code?: string | null }> | null;
   performance30d?: Array<number | string> | null;
   weeklyRevenue6m?: Array<number | string> | null;
+  /** Outlet price tiers (per-unit price by quantity break). */
+  prices?: Array<{ quantity?: number | string | null; price?: number | string | null }> | null;
 };
 
 export function mapNativeProduct(product: NativeProductRow): RetailProductRecord {
@@ -31,6 +33,7 @@ export function mapNativeProduct(product: NativeProductRow): RetailProductRecord
   // edit form must show 16.99 rather than a JavaScript float artefact.
   const price = priceKnown ? Math.round(Number(product.price) * 100) / 100 : 0;
   const cost = product.cost == null ? null : Number(product.cost);
+  const caseQtyKnown = product.caseQuantity != null && Number.isFinite(Number(product.caseQuantity)) && Number(product.caseQuantity) > 0;
   const sourceUpdatedAt = product.shopfrontSourceUpdatedAt?.trim() || null;
   const status = (product.status || "ACTIVE").toUpperCase();
   const currentCatalogProduct = status === "ACTIVE" || status === "NOT_PURCHASING";
@@ -39,6 +42,22 @@ export function mapNativeProduct(product: NativeProductRow): RetailProductRecord
     : product.costPercentage === true ? cost === null ? "missing" : "available"
       : product.caseCost == null || !Number.isFinite(Number(product.caseCost)) ? "missing" : "available";
   const qty = product.stockQuantity == null ? 0 : Number(product.stockQuantity);
+  const priceTiers = (product.prices ?? [])
+    .map((row) => {
+      const tierQty = Number(row.quantity);
+      const unitPrice = Number(row.price);
+      if (!Number.isFinite(tierQty) || tierQty <= 0 || !Number.isFinite(unitPrice)) return null;
+      return { quantity: tierQty, price: Math.round(tierQty * unitPrice * 100) / 100 };
+    })
+    .filter((tier): tier is { quantity: number; price: number } => tier !== null)
+    .sort((a, b) => a.quantity - b.quantity);
+  // Derive cases/items from stock and pack size so the inventory column reads
+  // like Shopfront ("3 Cases / 11 Items") even before a fresh Shopfront sync.
+  const deriveLevels = Number.isFinite(qty) && qty >= 0 && caseQtyKnown;
+  const derivedCases = deriveLevels ? Math.trunc(qty / Number(product.caseQuantity)) : null;
+  const derivedSingles = derivedCases != null
+    ? Math.round((qty - derivedCases * Number(product.caseQuantity)) * 1000) / 1000
+    : null;
   const categoryId = product.categoryId == null ? null : Number(product.categoryId);
   // Shopfront: NOT_PURCHASING remains sellable; NOT_SELLING / NOT_ACTIVE do not.
   const sellable = status === "ACTIVE" || status === "NOT_PURCHASING";
@@ -62,6 +81,9 @@ export function mapNativeProduct(product: NativeProductRow): RetailProductRecord
     shopfront_case_quantity: product.caseQuantity == null ? null : Number(product.caseQuantity),
     shopfront_price: price,
     shopfront_quantity: qty,
+    shopfront_price_tiers: priceTiers.length ? priceTiers : undefined,
+    shopfront_case_level: derivedCases,
+    shopfront_single_level: derivedSingles,
     shopfront_inventory_status: product.stockQuantity == null ? "missing" : "available",
     shopfront_data_status: product.stockQuantity == null ? "missing" : "available",
     shopfront_source_name: product.name,

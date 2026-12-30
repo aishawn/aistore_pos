@@ -939,10 +939,17 @@ export interface ProductCatalogueFilters {
   brandId?: number | null;
   /** Comma-separated brand ids (Shopfront multi-select). */
   brandIds?: string | null;
+  /** Comma-separated category ids (multi-select). */
+  categoryIds?: string | null;
   familyId?: number | null;
+  familyIds?: string | null;
   tagId?: number | null;
+  tagIds?: string | null;
   supplierId?: number | null;
+  supplierIds?: string | null;
   type?: string | null;
+  /** Comma-separated product types (multi-select). */
+  types?: string | null;
   taxRateId?: number | null;
   /** Comma-separated retail tax rate ids. */
   taxRateIds?: string | null;
@@ -995,7 +1002,8 @@ export async function searchOdooRecords<T>(
     const productStatuses = productFilters?.statuses ?? (options.sellCatalogue ? "ACTIVE,NOT_PURCHASING" : undefined);
     const page = await api.get<Page<NativeProductRow>>("/api/products", {
       name: options.query,
-      categoryId: options.categoryId ?? options.categoryIds?.[0],
+      ...(options.categoryId != null ? { categoryId: options.categoryId } : {}),
+      ...(!options.categoryId && options.categoryIds?.length ? { categoryIds: options.categoryIds.join(",") } : {}),
       page: pageNumber,
       size,
       ...(options.catalogueOnly ? { catalogueOnly: true } : {}),
@@ -1005,10 +1013,15 @@ export async function searchOdooRecords<T>(
       sortBy: "name",
       sortDirection: options.sortDirection === "desc" ? "desc" : "asc",
       ...(productFilters?.brandIds ? { brandIds: productFilters.brandIds } : productFilters?.brandId != null ? { brandId: productFilters.brandId } : {}),
+      ...(productFilters?.categoryIds ? { categoryIds: productFilters.categoryIds } : {}),
       ...(productFilters?.familyId != null ? { familyId: productFilters.familyId } : {}),
+      ...(productFilters?.familyIds ? { familyIds: productFilters.familyIds } : {}),
       ...(productFilters?.tagId != null ? { tagId: productFilters.tagId } : {}),
+      ...(productFilters?.tagIds ? { tagIds: productFilters.tagIds } : {}),
       ...(productFilters?.supplierId != null ? { supplierId: productFilters.supplierId } : {}),
+      ...(productFilters?.supplierIds ? { supplierIds: productFilters.supplierIds } : {}),
       ...(productFilters?.type ? { type: productFilters.type } : {}),
+      ...(productFilters?.types ? { types: productFilters.types } : {}),
       ...(productFilters?.taxRateIds ? { taxRateIds: productFilters.taxRateIds } : productFilters?.taxRateId != null ? { taxRateId: productFilters.taxRateId } : {}),
       ...(productFilters?.costTaxRateIds ? { costTaxRateIds: productFilters.costTaxRateIds } : productFilters?.costTaxRateId != null ? { costTaxRateId: productFilters.costTaxRateId } : {}),
       ...(productFilters?.viiGiftCard != null ? { viiGiftCard: productFilters.viiGiftCard } : {}),
