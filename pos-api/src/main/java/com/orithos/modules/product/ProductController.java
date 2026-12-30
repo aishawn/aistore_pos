@@ -69,8 +69,31 @@ public class ProductController {
         q.setCatalogueConfirmedOnly(Boolean.TRUE.equals(q.getCatalogueOnly())
                 && mapper.outletHasConfirmedCatalogue(vendorId, outletId));
         var items = mapper.page(q);
-        attachPerformance(items);
+        attachWeeklyRevenue(items, outletId);
         return ApiResult.ok(PageResult.of(items, mapper.count(q), q.getPage(), q.getSize()));
+    }
+
+    private void attachWeeklyRevenue(List<Product> items, Long outletId) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        List<Long> productIds = items.stream()
+                .map(Product::getId)
+                .filter(id -> id != null)
+                .toList();
+        if (productIds.isEmpty()) {
+            return;
+        }
+        Map<Long, List<BigDecimal>> seriesByProduct = activityService.weeklyRevenue6m(productIds, outletId);
+        for (Product item : items) {
+            if (item.getId() == null) {
+                continue;
+            }
+            List<BigDecimal> series = seriesByProduct.get(item.getId());
+            if (series != null) {
+                item.setWeeklyRevenue6m(series);
+            }
+        }
     }
 
     private void attachPerformance(List<Product> items) {

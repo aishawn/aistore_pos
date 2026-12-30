@@ -146,6 +146,7 @@ export interface OdooProductRecord {
   shopfront_price_tiers?: Array<{ quantity?: number; price?: number; priceEx?: number; price_ex?: number }>;
   shopfront_legacy_duplicate?: boolean;
   performance_30d?: number[] | null;
+  weeklyRevenue6m?: number[] | null;
   performance_source?: "Shopfront" | "Odoo";
   taxes_id: number[];
   price_included: number | null;

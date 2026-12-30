@@ -21,6 +21,7 @@ export type NativeProductRow = {
   trackInventory?: boolean | null;
   barcodes?: Array<{ code?: string | null }> | null;
   performance30d?: Array<number | string> | null;
+  weeklyRevenue6m?: Array<number | string> | null;
 };
 
 export function mapNativeProduct(product: NativeProductRow): RetailProductRecord {
@@ -42,6 +43,7 @@ export function mapNativeProduct(product: NativeProductRow): RetailProductRecord
   // Shopfront: NOT_PURCHASING remains sellable; NOT_SELLING / NOT_ACTIVE do not.
   const sellable = status === "ACTIVE" || status === "NOT_PURCHASING";
   const performance30d = product.performance30d?.map((point) => Number(point)).filter((point) => Number.isFinite(point)) ?? null;
+  const weeklyRevenue6m = product.weeklyRevenue6m?.map((point) => Number(point)).filter((point) => Number.isFinite(point)) ?? null;
   return {
     id: Number(product.id),
     name: product.name,
@@ -67,6 +69,7 @@ export function mapNativeProduct(product: NativeProductRow): RetailProductRecord
     shopfront_source_status: product.status || null,
     shopfront_track_inventory: product.trackInventory ?? true,
     performance_30d: performance30d,
+    weeklyRevenue6m,
     performance_source: performance30d ? "Odoo" : undefined,
     taxes_id: [],
     price_included: priceKnown ? price : null,

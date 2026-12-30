@@ -89,4 +89,7 @@ public class Product {
     @Schema(description = "Units sold per day for the last 30 store business days.",
             accessMode = Schema.AccessMode.READ_ONLY)
     private List<BigDecimal> performance30d;
+    @Schema(description = "Weekly revenue (AUD, GST-inclusive) over the last 6 months, oldest ISO week first and ending with the current week; same metric and window as the Shopfront product performance report.",
+            accessMode = Schema.AccessMode.READ_ONLY)
+    private List<BigDecimal> weeklyRevenue6m;
 }

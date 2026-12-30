@@ -105,11 +105,40 @@ public interface ProductActivityMapper {
                                            @Param("from") String from,
                                            @Param("to") String to);
 
+    @Select("""
+            <script>
+            SELECT si.product_id AS product_id,
+                   CAST(date_trunc('week', COALESCE(s.business_date, CAST(s.local_sold_at AS date), CAST(s.created_at AS date))) AS date) AS week_start,
+                   COALESCE(SUM(si.total_price), 0) AS revenue
+            FROM sale_item si
+            INNER JOIN sale s ON s.id = si.sale_id
+            WHERE s.status IN ('COMPLETED', 'INCOMPLETE')
+              AND s.outlet_id = #{outletId}
+              AND si.product_id IN
+              <foreach collection="productIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+              AND COALESCE(s.business_date, CAST(s.local_sold_at AS date), CAST(s.created_at AS date)) &gt;= CAST(#{from} AS date)
+              AND COALESCE(s.business_date, CAST(s.local_sold_at AS date), CAST(s.created_at AS date)) &lt; CAST(#{to} AS date)
+            GROUP BY si.product_id,
+                     CAST(date_trunc('week', COALESCE(s.business_date, CAST(s.local_sold_at AS date), CAST(s.created_at AS date))) AS date)
+            </script>
+            """)
+    List<WeeklyRevenue> weeklyRevenueByWeek(@Param("productIds") List<Long> productIds,
+                                            @Param("outletId") Long outletId,
+                                            @Param("from") String from,
+                                            @Param("to") String to);
+
     @Data
     class DailyQuantity {
         private Long productId;
         private LocalDate day;
         private BigDecimal quantity;
+    }
+
+    @Data
+    class WeeklyRevenue {
+        private Long productId;
+        private LocalDate weekStart;
+        private BigDecimal revenue;
     }
 
     @Data

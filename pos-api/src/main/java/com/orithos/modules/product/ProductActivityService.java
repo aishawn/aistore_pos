@@ -5,9 +5,11 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -95,6 +97,63 @@ public class ProductActivityService {
         List<BigDecimal> series = new ArrayList<>(PERFORMANCE_DAYS);
         BigDecimal zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
         for (int i = 0; i < PERFORMANCE_DAYS; i++) {
+            series.add(zero);
+        }
+        return series;
+    }
+
+    /**
+     * Weekly revenue (AUD, GST-inclusive) for the last 6 months, ordered oldest ISO week first
+     * and ending with the week containing today. Uses the same metric and window as the
+     * Shopfront product performance report: COMPLETED + INCOMPLETE sales, one outlet, ISO
+     * Monday-start weeks; the first week only counts days from the 6-month start date.
+     * Missing weeks are zero-filled.
+     */
+    public Map<Long, List<BigDecimal>> weeklyRevenue6m(List<Long> productIds, Long outletId) {
+        if (productIds == null || productIds.isEmpty() || outletId == null) {
+            return Map.of();
+        }
+        LocalDate today = AustraliaTime.today();
+        LocalDate start = today.minusMonths(6);
+        LocalDate toExclusive = today.plusDays(1);
+        LocalDate firstWeekStart = start.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalDate lastWeekStart = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        int bucketCount = (int) (ChronoUnit.DAYS.between(firstWeekStart, lastWeekStart) / 7) + 1;
+        List<ProductActivityMapper.WeeklyRevenue> rows =
+                mapper.weeklyRevenueByWeek(productIds, outletId, start.toString(), toExclusive.toString());
+
+        Map<Long, List<BigDecimal>> seriesByProduct = new HashMap<>();
+        for (Long productId : productIds) {
+            if (productId != null) {
+                seriesByProduct.put(productId, emptyRevenueSeries(bucketCount));
+            }
+        }
+        if (rows != null) {
+            for (ProductActivityMapper.WeeklyRevenue row : rows) {
+                if (row.getProductId() == null || row.getWeekStart() == null) {
+                    continue;
+                }
+                long index = ChronoUnit.DAYS.between(firstWeekStart, row.getWeekStart()) / 7;
+                if (index < 0 || index >= bucketCount) {
+                    continue;
+                }
+                BigDecimal revenue = row.getRevenue() == null
+                        ? BigDecimal.ZERO
+                        : row.getRevenue().setScale(2, RoundingMode.HALF_UP);
+                List<BigDecimal> series = seriesByProduct.get(row.getProductId());
+                if (series == null) {
+                    continue;
+                }
+                series.set((int) index, series.get((int) index).add(revenue).setScale(2, RoundingMode.HALF_UP));
+            }
+        }
+        return seriesByProduct;
+    }
+
+    private static List<BigDecimal> emptyRevenueSeries(int weeks) {
+        List<BigDecimal> series = new ArrayList<>(weeks);
+        BigDecimal zero = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        for (int i = 0; i < weeks; i++) {
             series.add(zero);
         }
         return series;
