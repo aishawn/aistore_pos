@@ -258,8 +258,12 @@ public class ReplenishmentWorkspaceService {
     private static ReplenishmentPlan snapshot(Evaluation evaluation, int limit) {
         List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> orderReady = new ArrayList<>();
         double toOrderUnits = 0d;
+        double demandShortfallUnits = 0d;
+        double candidateOrderUnits = 0d;
         int urgentStockout = 0;
         for (ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line : evaluation.lines()) {
+            demandShortfallUnits += Math.max(0d, line.demandShortfallQuantity());
+            candidateOrderUnits += Math.max(0d, line.candidateOrderQuantity());
             if ("READY".equals(line.recommendationStatus()) && line.suggestedQuantity() > 0) {
                 orderReady.add(line);
                 toOrderUnits += line.suggestedQuantity();
@@ -329,7 +333,9 @@ public class ReplenishmentWorkspaceService {
                 urgentStockout,
                 recentDemandGap,
                 Map.copyOf(issueCounts),
-                evaluation.inventoryMeta().history().status());
+                evaluation.inventoryMeta().history().status(),
+                demandShortfallUnits,
+                candidateOrderUnits);
     }
 
     private static String gapFor(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line) {
@@ -461,7 +467,9 @@ public class ReplenishmentWorkspaceService {
                 leadTimeDays, available);
         double demand = math.dailyDemand();
         boolean wouldOrder = demand > 0 && math.shortfallUnits() > 0;
-        double candidateQuantity = wouldOrder
+        boolean structuralOrder = wouldOrder && onHand >= 0 && !recentDemandGap;
+        double demandShortfallQuantity = structuralOrder ? math.shortfallUnits() : 0d;
+        double candidateQuantity = structuralOrder
                 ? ReplenishmentDecisionEngine.shortfallOrderQuantity(
                         math.shortfallUnits(), row.caseQuantity(), row.minimumOrder())
                 : 0d;
@@ -476,7 +484,8 @@ public class ReplenishmentWorkspaceService {
             dataIssues.add("INVENTORY_RECORD_REPAIR");
         }
         if (recentDemandGap) dataIssues.add("RECENT_DEMAND_GAP");
-        boolean needsCommercialData = wouldOrder && onHand >= 0 && !recentDemandGap;
+        boolean needsCommercialData = structuralOrder;
+        boolean coverageOnlyTarget = structuralOrder && leadTimeDays == null;
         if (needsCommercialData) {
             if (row.supplierId() == null) {
                 dataIssues.add(row.supplierLinkCount() > 1 ? "SUPPLIER_SELECTION_REQUIRED" : "SUPPLIER_MISSING");
@@ -577,7 +586,10 @@ public class ReplenishmentWorkspaceService {
                 estimate == null ? null : estimate.selectionMetric(),
                 forecastConfidence,
                 shortReason,
-                List.copyOf(warnings));
+                List.copyOf(warnings),
+                demandShortfallQuantity,
+                candidateQuantity,
+                coverageOnlyTarget);
     }
 
     private static String buildReason(OrderMath math, double onHand, double onOrder,

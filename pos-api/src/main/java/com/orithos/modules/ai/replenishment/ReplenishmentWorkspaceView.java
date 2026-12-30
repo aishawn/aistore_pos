@@ -135,7 +135,14 @@ public record ReplenishmentWorkspaceView(
             @Schema(description = "One-sentence explanation suitable for a list or order card.")
             String shortReason,
             @Schema(description = "Non-blocking assumptions or caveats, such as LEAD_TIME_MISSING.")
-            List<String> warnings
+            List<String> warnings,
+            @Schema(description = "Unrounded demand gap: target stock minus available stock, when ordering is structurally valid.",
+                    example = "36")
+            double demandShortfallQuantity,
+            @Schema(description = "Candidate order quantity after case/minimum-order rounding, before commercial data blockers.")
+            double candidateOrderQuantity,
+            @Schema(description = "Whether the target excludes lead-time days because no confirmed supplier lead time is recorded.")
+            boolean coverageOnlyTarget
     ) {
         public ReplenishmentWorkspaceProduct(
                 long id, String name, String sku, String unit, double soldUnits, double recentUnits,
@@ -149,7 +156,7 @@ public record ReplenishmentWorkspaceView(
                     onHand, forecastStock, daysOfStock, recommendationStatus, dataIssues, suggestedQuantity,
                     reason, reasonParts, method, unitCost, unitPrice, risk, attentionLevel, attentionReasons,
                     supplierId, supplierName, caseQuantity, onOrder, leadTimeDays, null,
-                    null, null, null, null, null, null, null);
+                    null, null, null, null, null, null, null, 0d, 0d, false);
         }
     }
 

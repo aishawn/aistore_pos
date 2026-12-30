@@ -21,6 +21,9 @@ export type ForecastDrawerProduct = {
   risk?: string | null;
   confidence?: string | null;
   suggestedQuantity: number;
+  demandShortfallQuantity?: number;
+  candidateOrderQuantity?: number;
+  coverageOnlyTarget?: boolean;
   leadTimeDays?: number | null;
   leadTimeSource?: string | null;
   caseQuantity?: number | null;
@@ -184,6 +187,9 @@ function ForecastDetailContent({
   const safetyBuffer = calc.safetyBufferUnits ?? 0;
   const targetUnits = calc.targetUnits ?? calc.forecastDemandUnits + safetyBuffer;
   const stillToCover = Math.max(0, targetUnits - stock);
+  const demandGap = product.demandShortfallQuantity ?? stillToCover;
+  const candidateOrder = product.candidateOrderQuantity ?? calc.suggestedQuantity;
+  const withheldByChecks = Math.max(0, candidateOrder - calc.suggestedQuantity);
   const isCase = calc.caseQuantity != null && calc.caseQuantity > 1;
   const reviewDays = calc.reviewDays ?? requestedCoverage;
   const leadDaysUsed = calc.leadTimeDays ?? product.leadTimeDays ?? 0;
@@ -274,21 +280,22 @@ function ForecastDetailContent({
         </article>
         <article className="rfd-evidence-card" aria-labelledby="rfd-calc-title">
           <p className="rfd-kicker">Decision arithmetic</p>
-          <h4 id="rfd-calc-title">How {qty} was calculated</h4>
+          <h4 id="rfd-calc-title">From coverage to {qty}</h4>
           <div className="rfd-calc-list">
             <div className="rfd-calc-row"><span>Central forecast · {amount(calc.dailyDemand, 2)}/day × {calc.coverageDays} protection days</span><b>{amount(calc.forecastDemandUnits, 1)} units</b></div>
             {safetyBuffer > 0 && <div className="rfd-calc-row"><span>P80 uncertainty buffer · upper vs central forecast</span><b>+ {amount(safetyBuffer, 1)} units</b></div>}
             <div className="rfd-calc-row"><span>Target stock · central forecast + P80 buffer</span><b>{amount(targetUnits, 1)} units</b></div>
             <div className="rfd-calc-row"><span>Stock already available · on hand {plainAmount(calc.onHand)} + on order {plainAmount(calc.onOrder)}</span><b>− {plainAmount(stock)} units</b></div>
-            <div className="rfd-calc-row"><span>Still to cover · {amount(targetUnits, 1)} − {plainAmount(stock)}</span><b>{amount(stillToCover, 1)} units</b></div>
-            <div className="rfd-calc-row"><span>Supplier rounding · {isCase ? `full cases of ${plainAmount(calc.caseQuantity ?? 1)}` : "whole units"}</span><b>{qty}</b></div>
+            <div className="rfd-calc-row"><span>Demand gap · {amount(targetUnits, 1)} target − {plainAmount(stock)} available</span><b>{amount(demandGap, 1)} units</b></div>
+            <div className="rfd-calc-row"><span>Candidate order · {isCase ? `full cases of ${plainAmount(calc.caseQuantity ?? 1)}` : "whole units"} and any supplier minimum</span><b>{amount(candidateOrder, 1)} units</b></div>
+            {withheldByChecks > 0 && <div className="rfd-calc-row"><span>Held back by data checks</span><b>− {amount(withheldByChecks, 1)} units</b></div>}
             <p className="rfd-evidence-sub rfd-cover-note">
               {leadTimeAssumed
                 ? `Lead time is not recorded, so the protection period uses the ${reviewDays}-day review coverage only and adds no lead-time days.`
                 : `Protection period = ${reviewDays}-day review coverage + ${leadDaysUsed}-day recorded lead time = ${calc.coverageDays} days.`}
             </p>
           </div>
-          <div className="rfd-calc-total"><span>Suggested order after {isCase ? "case" : "whole-unit"} rounding</span><b>{qty} units</b></div>
+          <div className="rfd-calc-total"><span>Suggested order · final after data checks</span><b>{qty} units</b></div>
         </article>
       </div>
 

@@ -14,6 +14,13 @@ export type ReplenishmentAuditEntry = {
   supplierName: string;
   rfqName: string;
   rfqUrl: string;
+  leadTimeAcknowledgment?: {
+    acknowledged: boolean;
+    lineCount: number;
+    units: number;
+    policy: string | null;
+    acknowledgedAt: string | null;
+  } | null;
   lines: Array<{
     productId: number;
     name: string;

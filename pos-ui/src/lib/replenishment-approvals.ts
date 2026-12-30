@@ -27,6 +27,13 @@ type ApprovalView = {
   method: string | null;
   planGeneratedAt: string | null;
   lines: ApprovalLine[];
+  leadTimeAcknowledgment?: {
+    acknowledged: boolean;
+    lineCount: number;
+    units: number;
+    policy: string | null;
+    acknowledgedAt: string | null;
+  } | null;
 };
 
 /** Adapt the persisted server approval to the existing presentation shape. */
@@ -41,6 +48,15 @@ export function approvalToAuditEntry(view: ApprovalView): ReplenishmentAuditEntr
     supplierName: view.supplierName ?? "Supplier",
     rfqName: view.invoiceNumber,
     rfqUrl: `/orders/${view.purchaseOrderId}/view`,
+    leadTimeAcknowledgment: view.leadTimeAcknowledgment
+      ? {
+          acknowledged: Boolean(view.leadTimeAcknowledgment.acknowledged),
+          lineCount: Number(view.leadTimeAcknowledgment.lineCount),
+          units: Number(view.leadTimeAcknowledgment.units),
+          policy: view.leadTimeAcknowledgment.policy ?? null,
+          acknowledgedAt: view.leadTimeAcknowledgment.acknowledgedAt ?? null,
+        }
+      : null,
     lines: view.lines.map((line) => ({
       productId: line.productId,
       name: line.name,

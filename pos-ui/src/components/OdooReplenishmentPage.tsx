@@ -73,6 +73,9 @@ type ReplenishmentProduct = {
   recommendationStatus?: "REVIEW_DATA" | "NO_DEMAND" | "READY";
   dataIssues?: string[];
   suggestedQuantity: number;
+  demandShortfallQuantity?: number;
+  candidateOrderQuantity?: number;
+  coverageOnlyTarget?: boolean;
   reason?: string;
   reasonParts?: string[];
   shortReason?: string;
@@ -124,6 +127,8 @@ type ReplenishmentData = {
     coverageDays: number;
     itemsNeedingOrder: number;
     toOrderUnits: number;
+    demandShortfallUnits?: number;
+    candidateOrderUnits?: number;
     urgentStockoutCount: number;
     dataGapCount: number;
     dataQualityStatus: string;
@@ -340,6 +345,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const [rfqSupplierId, setRfqSupplierId] = useState("");
   const [rfqSupplierError, setRfqSupplierError] = useState<string | null>(null);
   const [rfqLines, setRfqLines] = useState<DraftRfqLine[]>([]);
+  const [rfqLeadTimeAcknowledged, setRfqLeadTimeAcknowledged] = useState(false);
   const [rfqError, setRfqError] = useState<string | null>(null);
   const [createdRfq, setCreatedRfq] = useState<RetailDraftRfq | null>(null);
   const [auditEntries, setAuditEntries] = useState<ReplenishmentAuditEntry[]>([]);
@@ -597,6 +603,8 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const snapshot = data?.snapshot;
   const toOrderSkuCount = snapshot ? snapshot.itemsNeedingOrder : productHeadline.toOrderSkuCount;
   const toOrderUnits = snapshot ? snapshot.toOrderUnits : productHeadline.toOrderUnits;
+  const demandShortfallUnits = snapshot ? (snapshot.demandShortfallUnits ?? 0) : null;
+  const candidateOrderUnits = snapshot ? (snapshot.candidateOrderUnits ?? 0) : null;
   const negativeStockCount = snapshot?.reviewIssueCounts?.NEGATIVE_STOCK
     ?? data?.reviewIssueCounts?.NEGATIVE_STOCK
     ?? productHeadline.negativeStockCount;
@@ -707,6 +715,15 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const rfqSelectionTrimmed = selectedSuggested.length > MAX_RFQ_LINES;
   const selectedRfqLines = positivePurchaseLines(rfqLines);
   const draftEstimate = estimatePurchaseValue(selectedRfqLines);
+  const rfqLeadReview = { count: 0, units: 0 };
+  const rfqProductsById = new Map((data?.products ?? []).map((product) => [product.id, product]));
+  for (const line of selectedRfqLines) {
+    const product = rfqProductsById.get(line.productId);
+    if (!product || !needsLeadTimeReview(product)) continue;
+    rfqLeadReview.count += 1;
+    rfqLeadReview.units += line.quantity;
+  }
+  const rfqLeadTimeAcknowledgementRequired = rfqLeadReview.count > 0;
   const planCoverageDays = data?.coverageDays ?? coverageDays;
   const planReady = Boolean(data) && !loading && !refreshing && !error && data?.coverageDays === coverageDays;
   const draftRfqEnabled = data?.purchaseWorkflow?.draftEnabled === true;
@@ -771,6 +788,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       adjustmentReason: "",
     }));
     setRfqLines(lines);
+    setRfqLeadTimeAcknowledged(false);
     setRfqSupplierId("");
     setRfqError(null);
     setCreatedRfq(null);
@@ -820,6 +838,10 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       setRfqError("Explain each quantity change so the approval audit records your decision.");
       return;
     }
+    if (rfqLeadTimeAcknowledgementRequired && !rfqLeadTimeAcknowledged) {
+      setRfqError("Confirm that you understand the missing-lead-time assumption for this batch before creating the draft.");
+      return;
+    }
     rfqInFlight.current = true;
     setRfqSubmitting(true);
     setRfqError(null);
@@ -829,6 +851,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
         supplierId,
         coverageDays,
         method: data?.forecast?.modelSelection ?? "rules_v1_weighted_velocity",
+        acknowledgeMissingLeadTime: rfqLeadTimeAcknowledgementRequired && rfqLeadTimeAcknowledged,
         lines: selectedRfqLines.map((line) => ({ productId: line.productId, quantity: line.quantity, suggestedQuantity: line.suggestedQuantity, reason: approvalReason(line) })),
       });
       setCreatedRfq(result);
@@ -1107,6 +1130,9 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </h2>
             <p className="mt-0.5 text-xs text-[var(--oh-muted)]">
               {number.format(filteredItems.length)} lines
+              {listFilter === "all" && demandShortfallUnits != null && candidateOrderUnits != null && demandShortfallUnits > 0
+                ? ` · Gap ${number.format(demandShortfallUnits)} → candidate ${number.format(candidateOrderUnits)} across all lines before data checks`
+                : ""}
               {listFilter === "suggestions" && data?.businessMetrics?.suggestedOrderValue != null
                 ? ` · Est. order value ${data.businessMetrics.suggestedOrderValue.toLocaleString("en-AU", { style: "currency", currency: "AUD", minimumFractionDigits: 0, maximumFractionDigits: 0 })}`
                 : ""}
@@ -1314,6 +1340,8 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       <p className="mt-2 text-sm leading-5 text-[var(--oh-text-secondary)]">{product.shortReason ?? product.reason}</p>
                     )}
                     <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 rounded-md bg-[var(--oh-surface)] p-3 text-sm">
+                      <Metric label="Demand gap" value={product.demandShortfallQuantity == null ? "—" : number.format(product.demandShortfallQuantity)} />
+                      <Metric label="Candidate order" value={product.candidateOrderQuantity == null ? "—" : number.format(product.candidateOrderQuantity)} />
                       <Metric label="Sold · 7d" value={number.format(product.soldUnits)} />
                       <Metric label="On hand" value={number.format(product.onHand)} danger={product.onHand <= 0 && product.soldUnits > 0} />
                       {hasExtraColumns && (
@@ -1464,9 +1492,16 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{product.daysOfStock === null ? "—" : `${number.format(product.daysOfStock)} days`}</td>
                     )}
                     <td className="px-4 py-3 text-right">
-                      {product.suggestedQuantity > 0
-                        ? <span className="inline-flex min-w-16 justify-center rounded-full bg-[var(--oh-orange-light)] px-2.5 py-1 text-xs font-bold tabular-nums text-[var(--oh-orange-dark)]">{formatSuggestedPurchaseQuantity(product.suggestedQuantity, (product.caseQuantity ?? 0) > 1 ? product.caseQuantity : null, product.recommendationStatus)}</span>
-                        : <span className="text-xs text-[var(--oh-muted)]">{product.recommendationStatus === "REVIEW_DATA" ? "Review data" : "No order"}</span>}
+                      <div className="inline-flex flex-col items-end gap-1" title="Demand gap → candidate order after MOQ and pack rounding → suggested order after data checks">
+                        {product.suggestedQuantity > 0
+                          ? <span className="inline-flex min-w-16 justify-center rounded-full bg-[var(--oh-orange-light)] px-2.5 py-1 text-xs font-bold tabular-nums text-[var(--oh-orange-dark)]">{formatSuggestedPurchaseQuantity(product.suggestedQuantity, (product.caseQuantity ?? 0) > 1 ? product.caseQuantity : null, product.recommendationStatus)}</span>
+                          : <span className="text-xs text-[var(--oh-muted)]">{product.recommendationStatus === "REVIEW_DATA" ? "Review data" : "No order"}</span>}
+                        {(product.demandShortfallQuantity ?? 0) > 0 && (
+                          <span className="whitespace-nowrap text-[11px] leading-4 text-[var(--oh-muted)]">
+                            Gap {number.format(product.demandShortfallQuantity ?? 0)} · candidate {number.format(product.candidateOrderQuantity ?? 0)}
+                          </span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                   </Fragment>
@@ -1517,6 +1552,11 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       {formatStoreDateTime(entry.createdAt, storeTimezone)}
                       {" · "}{entry.lines.length} lines · {adopted} kept as suggested · {edited} edited · cover {entry.coverageDays}d
                     </p>
+                    {entry.leadTimeAcknowledgment?.acknowledged && (
+                      <p className="mt-1 text-xs font-medium text-amber-900">
+                        Lead-time assumption acknowledged · {entry.leadTimeAcknowledgment.lineCount} lines · {number.format(entry.leadTimeAcknowledgment.units)} units ordered without a confirmed lead time
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-3">
                     <Link href="/purchases" className="inline-flex items-center text-xs font-semibold text-[var(--oh-orange-dark)] hover:underline">Purchases</Link>
@@ -1640,7 +1680,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                   {rfqLines.map((line) => <div key={line.productId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(96px,120px)] items-center gap-3 px-3 py-2.5 sm:grid-cols-[minmax(0,1fr)_140px_140px]">
                     <div className="min-w-0"><p className="break-words text-sm font-medium text-[var(--oh-text)]">{line.name}</p><p className="text-xs text-[var(--oh-muted)]">Suggested {number.format(line.suggestedQuantity)} {line.unit}</p></div>
                     <label className="grid gap-1 text-[13px] font-medium text-[var(--oh-muted)] sm:col-auto">Order quantity
-                    <input type="number" min="0" max={MAX_RFQ_QUANTITY} step="0.01" value={line.quantity} onChange={(event) => { const value = Number(event.target.value); setRfqLines((current) => current.map((item) => item.productId === line.productId ? { ...item, quantity: Number.isFinite(value) ? value : 0 } : item)); }} disabled={rfqSubmitting} className="h-11 w-full min-w-0 rounded-md border border-[var(--oh-border)] px-2 text-sm font-semibold tabular-nums text-[var(--oh-text)] outline-none focus:border-[var(--oh-orange)] focus:ring-2 focus:ring-[#f3920030] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60" />
+                    <input type="number" min="0" max={MAX_RFQ_QUANTITY} step="0.01" value={line.quantity} onChange={(event) => { const value = Number(event.target.value); setRfqLines((current) => current.map((item) => item.productId === line.productId ? { ...item, quantity: Number.isFinite(value) ? value : 0 } : item)); setRfqLeadTimeAcknowledged(false); }} disabled={rfqSubmitting} className="h-11 w-full min-w-0 rounded-md border border-[var(--oh-border)] px-2 text-sm font-semibold tabular-nums text-[var(--oh-text)] outline-none focus:border-[var(--oh-orange)] focus:ring-2 focus:ring-[#f3920030] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60" />
                     </label>
                     <p className="hidden text-right text-sm text-[var(--oh-muted)] sm:block">{line.unit}</p>
                     {line.quantity !== line.suggestedQuantity && <label className="col-span-full grid gap-1 text-[13px] font-medium text-[var(--oh-muted)]">Reason for quantity change
@@ -1650,6 +1690,21 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                   {!rfqLines.length && <p className="px-4 py-8 text-center text-sm text-[var(--oh-muted)]">No products selected for this RFQ.</p>}
                 </div>
               </div>
+              {rfqLeadTimeAcknowledgementRequired && (
+                <label className="flex cursor-pointer items-start gap-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-3 text-sm text-amber-950">
+                  <input
+                    type="checkbox"
+                    checked={rfqLeadTimeAcknowledged}
+                    onChange={(event) => setRfqLeadTimeAcknowledged(event.target.checked)}
+                    disabled={rfqSubmitting}
+                    className="mt-0.5 h-4 w-4 shrink-0 rounded border-amber-700 text-[var(--oh-primary)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                  />
+                  <span>
+                    <strong>I understand {rfqLeadReview.count} SKU{rfqLeadReview.count === 1 ? "" : "s"} in this draft ({number.format(rfqLeadReview.units)} units) have no confirmed supplier lead time.</strong>
+                    <span className="mt-1 block text-xs leading-5">Their demand target uses the review coverage only and adds no lead-time days. Confirm lead times and delivery dates with the supplier before sending this RFQ.</span>
+                  </span>
+                </label>
+              )}
               {selectedRfqLines.length > 0 && (
                 <p className="text-sm text-[var(--oh-text-secondary)]">
                   {draftEstimate.missingCosts === selectedRfqLines.length
@@ -1665,7 +1720,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </div>
             <footer className="flex flex-col gap-2 border-t border-[var(--oh-border)] p-4 sm:flex-row sm:justify-end md:px-6">
               <button type="button" onClick={() => setRfqOpen(false)} disabled={rfqSubmitting} className="min-h-11 rounded-md border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-50">Cancel</button>
-              <button type="submit" disabled={rfqSubmitting || rfqLoadingSuppliers || !rfqSuppliers.length || !selectedRfqLines.length} className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60">{rfqSubmitting ? <LoaderCircle size={15} className="animate-spin" /> : <Check size={15} />} {rfqSubmitting ? "Creating draft…" : "Create draft RFQ"}</button>
+              <button type="submit" disabled={rfqSubmitting || rfqLoadingSuppliers || !rfqSuppliers.length || !selectedRfqLines.length || (rfqLeadTimeAcknowledgementRequired && !rfqLeadTimeAcknowledged)} className="inline-flex min-h-11 items-center justify-center gap-2 whitespace-nowrap rounded-md bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60">{rfqSubmitting ? <LoaderCircle size={15} className="animate-spin" /> : <Check size={15} />} {rfqSubmitting ? "Creating draft…" : "Create draft RFQ"}</button>
             </footer>
           </form>
         </section>

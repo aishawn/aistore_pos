@@ -45,6 +45,7 @@ public class ReplenishmentApprovalService {
     private static final int MAX_LINES = 100;
     private static final BigDecimal MAX_QUANTITY = new BigDecimal("100000");
     private static final int MAX_REASON = 1000;
+    public static final String LEAD_TIME_POLICY = "COVERAGE_ONLY_WHEN_LEAD_TIME_UNCONFIRMED";
     private static final DateTimeFormatter INVOICE_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
             .withZone(ZoneId.of("Australia/Melbourne"));
 
@@ -94,7 +95,8 @@ public class ReplenishmentApprovalService {
             throw new BusinessException(40010, "A draft RFQ can contain at most " + MAX_LINES + " lines.");
         }
         int coverageDays = request.coverageDays() == null ? 21 : Math.min(Math.max(request.coverageDays(), 1), 180);
-        String requestHash = requestHash(vendorId, outletId, request.supplierId(), coverageDays, request.lines());
+        String requestHash = requestHash(vendorId, outletId, request.supplierId(), coverageDays, request.lines(),
+                request.acknowledgeMissingLeadTime());
         ApprovalRow existing = findExisting(vendorId, requestId);
         if (existing != null) {
             if (!existing.requestHash().equals(requestHash)) {
@@ -117,6 +119,8 @@ public class ReplenishmentApprovalService {
         for (var product : plan.products()) byId.put(product.id(), product);
         List<ReplenishmentApprovalDtos.LineView> lines = new ArrayList<>();
         BigDecimal totalUnits = BigDecimal.ZERO;
+        int acknowledgedLeadTimeLines = 0;
+        BigDecimal acknowledgedLeadTimeUnits = BigDecimal.ZERO;
         java.util.Set<Long> seenProducts = new java.util.HashSet<>();
         for (ReplenishmentApprovalDtos.LineRequest raw : request.lines()) {
             if (raw == null || raw.productId() == null) {
@@ -144,14 +148,25 @@ public class ReplenishmentApprovalService {
                 throw new BusinessException(40010, "Explain each quantity change so the approval audit records the decision.");
             }
             BigDecimal unitCost = product.unitCost() == null ? null : BigDecimal.valueOf(product.unitCost());
+            if (product.coverageOnlyTarget()) {
+                acknowledgedLeadTimeLines++;
+                acknowledgedLeadTimeUnits = acknowledgedLeadTimeUnits.add(raw.quantity());
+            }
             lines.add(new ReplenishmentApprovalDtos.LineView(
                     product.id(), product.name(), product.sku(), suggested.stripTrailingZeros(),
                     raw.quantity().stripTrailingZeros(), unitCost, reason));
             totalUnits = totalUnits.add(raw.quantity());
         }
+        boolean leadTimeAcknowledgementRequired = acknowledgedLeadTimeLines > 0;
+        if (leadTimeAcknowledgementRequired && !request.acknowledgeMissingLeadTime()) {
+            throw new BusinessException(40900,
+                    "Confirm that missing or unconfirmed supplier lead times are excluded from the order target before creating this draft RFQ.");
+        }
+        boolean leadTimeAcknowledged = leadTimeAcknowledgementRequired && request.acknowledgeMissingLeadTime();
 
         LocalDate businessDate = businessTimezone.today(vendorId);
-        String invoiceNumber = "REPL-" + INVOICE_TIME.format(Instant.now()) + "-"
+        Instant now = Instant.now();
+        String invoiceNumber = "REPL-" + INVOICE_TIME.format(now) + "-"
                 + String.format("%04x", ThreadLocalRandom.current().nextInt(0x10000));
         CreateOrderRequest orderRequest = new CreateOrderRequest();
         orderRequest.setFromId(request.supplierId());
@@ -162,7 +177,12 @@ public class ReplenishmentApprovalService {
         orderRequest.setNotes("Replenishment draft RFQ approved by " + approvedByName(actor));
         orderRequest.setInternalNotes("Server-approved replenishment draft; forecast "
                 + (plan.forecast().modelVersion() == null ? "" : plan.forecast().modelVersion())
-                + "; plan " + plan.generatedAt());
+                + "; plan " + plan.generatedAt()
+                + (leadTimeAcknowledged
+                ? "; missing lead time acknowledged for " + acknowledgedLeadTimeLines
+                        + " line(s), " + acknowledgedLeadTimeUnits.stripTrailingZeros().toPlainString()
+                        + " units (coverage-only target)"
+                : ""));
         List<ReceiveLineRequest> orderLines = new ArrayList<>();
         for (ReplenishmentApprovalDtos.LineView line : lines) {
             ReceiveLineRequest orderLine = new ReceiveLineRequest();
@@ -182,12 +202,16 @@ public class ReplenishmentApprovalService {
                   (vendor_id, outlet_id, request_id, request_hash, approved_by, approved_by_name,
                    coverage_days, forecast_version, model_selection, plan_generated_at, supplier_id,
                    supplier_name, purchase_order_id, purchase_order_name, included_lines, total_units,
-                   lines_json)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   lines_json, lead_time_acknowledged, lead_time_policy, lead_time_acknowledged_at,
+                   lead_time_acknowledged_lines, lead_time_acknowledged_units)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """, vendorId, outletId, requestId, requestHash, actor.id(), approvedByName(actor),
                 coverageDays, plan.forecast().modelVersion(), plan.forecast().modelSelection(), plan.generatedAt(),
                 request.supplierId(), supplierName, created.getId(), created.getInvoiceNumber(),
-                lines.size(), totalUnits, linesJson);
+                lines.size(), totalUnits, linesJson, leadTimeAcknowledged,
+                leadTimeAcknowledged ? LEAD_TIME_POLICY : null,
+                leadTimeAcknowledged ? java.sql.Timestamp.from(now) : null,
+                acknowledgedLeadTimeLines, acknowledgedLeadTimeUnits);
         Long approvalId = jdbc.queryForObject(
                 "SELECT id FROM ai_replenishment_approval WHERE vendor_id = ? AND request_id = ?",
                 Long.class, vendorId, requestId);
@@ -205,7 +229,9 @@ public class ReplenishmentApprovalService {
         List<ApprovalRow> rows = jdbc.query("""
                 SELECT id, request_hash, approved_by_name, coverage_days, forecast_version, model_selection,
                        plan_generated_at, supplier_id, supplier_name, purchase_order_id, purchase_order_name,
-                       included_lines, total_units, lines_json, created_at
+                       included_lines, total_units, lines_json, lead_time_acknowledged, lead_time_policy,
+                       lead_time_acknowledged_at, lead_time_acknowledged_lines, lead_time_acknowledged_units,
+                       created_at
                 FROM ai_replenishment_approval
                 WHERE vendor_id = ? AND outlet_id = ?
                 ORDER BY created_at DESC, id DESC
@@ -216,6 +242,10 @@ public class ReplenishmentApprovalService {
                 rs.getString("plan_generated_at"), rs.getLong("supplier_id"), rs.getString("supplier_name"),
                 rs.getLong("purchase_order_id"), rs.getString("purchase_order_name"),
                 rs.getInt("included_lines"), rs.getBigDecimal("total_units"), rs.getString("lines_json"),
+                rs.getBoolean("lead_time_acknowledged"), rs.getString("lead_time_policy"),
+                rs.getTimestamp("lead_time_acknowledged_at") == null ? null
+                        : rs.getTimestamp("lead_time_acknowledged_at").toInstant().toString(),
+                rs.getInt("lead_time_acknowledged_lines"), rs.getBigDecimal("lead_time_acknowledged_units"),
                 rs.getTimestamp("created_at").toInstant().toString()),
                 tenant.vendorId(), tenant.requireOutletId(), limit);
         List<ReplenishmentApprovalDtos.ApprovalView> result = new ArrayList<>();
@@ -227,7 +257,9 @@ public class ReplenishmentApprovalService {
         List<ApprovalRow> matches = jdbc.query("""
                 SELECT id, request_hash, approved_by_name, coverage_days, forecast_version, model_selection,
                        plan_generated_at, supplier_id, supplier_name, purchase_order_id, purchase_order_name,
-                       included_lines, total_units, lines_json, created_at
+                       included_lines, total_units, lines_json, lead_time_acknowledged, lead_time_policy,
+                       lead_time_acknowledged_at, lead_time_acknowledged_lines, lead_time_acknowledged_units,
+                       created_at
                 FROM ai_replenishment_approval WHERE vendor_id = ? AND request_id = ?
                 """, (rs, rowNum) -> row(
                 rs.getLong("id"), rs.getString("request_hash"), rs.getString("approved_by_name"),
@@ -235,6 +267,10 @@ public class ReplenishmentApprovalService {
                 rs.getString("plan_generated_at"), rs.getLong("supplier_id"), rs.getString("supplier_name"),
                 rs.getLong("purchase_order_id"), rs.getString("purchase_order_name"),
                 rs.getInt("included_lines"), rs.getBigDecimal("total_units"), rs.getString("lines_json"),
+                rs.getBoolean("lead_time_acknowledged"), rs.getString("lead_time_policy"),
+                rs.getTimestamp("lead_time_acknowledged_at") == null ? null
+                        : rs.getTimestamp("lead_time_acknowledged_at").toInstant().toString(),
+                rs.getInt("lead_time_acknowledged_lines"), rs.getBigDecimal("lead_time_acknowledged_units"),
                 rs.getTimestamp("created_at").toInstant().toString()),
                 vendorId, requestId);
         return matches.isEmpty() ? null : matches.getFirst();
@@ -258,16 +294,23 @@ public class ReplenishmentApprovalService {
         return new ReplenishmentApprovalDtos.ApprovalView(
                 row.id(), row.purchaseOrderId(), row.purchaseOrderName(), row.supplierId(), row.supplierName(),
                 row.includedLines(), row.totalUnits(), null, row.approvedByName(), row.createdAt(),
-                row.coverageDays(), row.forecastVersion(), row.modelSelection(), row.planGeneratedAt(), lines);
+                row.coverageDays(), row.forecastVersion(), row.modelSelection(), row.planGeneratedAt(), lines,
+                new ReplenishmentApprovalDtos.LeadTimeAcknowledgment(
+                        row.leadTimeAcknowledged(), row.leadTimeAcknowledgedLines(), row.leadTimeAcknowledgedUnits(),
+                        row.leadTimePolicy(), row.leadTimeAcknowledgedAt()));
     }
 
     private ApprovalRow row(long id, String requestHash, String approvedByName, int coverageDays,
                             String forecastVersion, String modelSelection, String planGeneratedAt,
                             long supplierId, String supplierName, long purchaseOrderId, String purchaseOrderName,
-                            int includedLines, BigDecimal totalUnits, String linesJson, String createdAt) {
+                            int includedLines, BigDecimal totalUnits, String linesJson,
+                            boolean leadTimeAcknowledged, String leadTimePolicy, String leadTimeAcknowledgedAt,
+                            int leadTimeAcknowledgedLines, BigDecimal leadTimeAcknowledgedUnits,
+                            String createdAt) {
         return new ApprovalRow(id, requestHash, approvedByName, coverageDays, forecastVersion, modelSelection,
                 planGeneratedAt, supplierId, supplierName, purchaseOrderId, purchaseOrderName, includedLines,
-                totalUnits, linesJson, createdAt);
+                totalUnits, linesJson, leadTimeAcknowledged, leadTimePolicy, leadTimeAcknowledgedAt,
+                leadTimeAcknowledgedLines, leadTimeAcknowledgedUnits, createdAt);
     }
 
     private String json(Object value) {
@@ -289,14 +332,18 @@ public class ReplenishmentApprovalService {
         return trimmed.isEmpty() ? null : trimmed;
     }
 
-    private static String requestHash(long vendorId, long outletId, long supplierId, int coverageDays,
-                                      List<ReplenishmentApprovalDtos.LineRequest> lines) {
+    static String requestHash(long vendorId, long outletId, long supplierId, int coverageDays,
+                              List<ReplenishmentApprovalDtos.LineRequest> lines,
+                              boolean acknowledgeMissingLeadTime) {
         StringBuilder canonical = new StringBuilder(vendorId + "|" + outletId + "|" + supplierId + "|" + coverageDays);
         for (var line : lines) {
             canonical.append("\n").append(line.productId()).append("|")
                     .append(line.quantity() == null ? "" : line.quantity().stripTrailingZeros().toPlainString()).append("|")
                     .append(trimToNull(line.reason()) == null ? "" : trimToNull(line.reason()));
         }
+        // Old hashes are intentionally unchanged when no acknowledgement is requested,
+        // so an idempotent retry of a pre-existing approval still replays cleanly.
+        if (acknowledgeMissingLeadTime) canonical.append("\nack=").append(LEAD_TIME_POLICY);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(canonical.toString().getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
@@ -308,5 +355,8 @@ public class ReplenishmentApprovalService {
     private record ApprovalRow(long id, String requestHash, String approvedByName, int coverageDays,
                                String forecastVersion, String modelSelection, String planGeneratedAt,
                                long supplierId, String supplierName, long purchaseOrderId, String purchaseOrderName,
-                               int includedLines, BigDecimal totalUnits, String linesJson, String createdAt) { }
+                               int includedLines, BigDecimal totalUnits, String linesJson,
+                               boolean leadTimeAcknowledged, String leadTimePolicy, String leadTimeAcknowledgedAt,
+                               int leadTimeAcknowledgedLines, BigDecimal leadTimeAcknowledgedUnits,
+                               String createdAt) { }
 }

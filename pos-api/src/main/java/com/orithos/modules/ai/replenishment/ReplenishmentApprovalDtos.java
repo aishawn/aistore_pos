@@ -19,7 +19,20 @@ public final class ReplenishmentApprovalDtos {
     public record CreateRequest(
             Long supplierId,
             Integer coverageDays,
-            List<LineRequest> lines) { }
+            List<LineRequest> lines,
+            boolean acknowledgeMissingLeadTime) {
+        public CreateRequest(Long supplierId, Integer coverageDays, List<LineRequest> lines) {
+            this(supplierId, coverageDays, lines, false);
+        }
+    }
+
+    /** Batch-level acknowledgement for lines whose target omits a supplier lead-time buffer. */
+    public record LeadTimeAcknowledgment(
+            boolean acknowledged,
+            int lineCount,
+            BigDecimal units,
+            String policy,
+            String acknowledgedAt) { }
 
     /** One reviewed line, persisted as JSON for the server-side approval history. */
     public record LineView(
@@ -46,7 +59,8 @@ public final class ReplenishmentApprovalDtos {
             String forecastVersion,
             String method,
             String planGeneratedAt,
-            List<LineView> lines) { }
+            List<LineView> lines,
+            LeadTimeAcknowledgment leadTimeAcknowledgment) { }
 
     /** Shape matches the existing draft-RFQ response so the page can switch over unchanged. */
     public record CreateResponse(

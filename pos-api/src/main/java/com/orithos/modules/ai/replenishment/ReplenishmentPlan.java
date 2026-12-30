@@ -42,7 +42,9 @@ public record ReplenishmentPlan(
         int urgentStockoutCount,
         int recentDemandGapCount,
         Map<String, Integer> reviewIssueCounts,
-        String inventoryStatus
+        String inventoryStatus,
+        double demandShortfallUnits,
+        double candidateOrderUnits
 ) {
     public ReplenishmentPlan(int coverageDays, int itemsNeedingOrder, List<ReplenishmentSuggestion> top) {
         this(coverageDays, itemsNeedingOrder, top, "VALID", List.of(), null, 0, 0, 0,
@@ -86,7 +88,21 @@ public record ReplenishmentPlan(
                              Instant salesDataAsOf, Instant inventoryDataAsOf) {
         this(coverageDays, itemsNeedingOrder, top, dataQualityStatus, dataGaps, dataAsOf, dataGapCount,
                 inventoryGapCount, supplierGapCount, costGapCount, periodFrom, periodTo, timeZone,
-                salesDataAsOf, inventoryDataAsOf, sumSuggested(top), 0, 0, Map.of(), null);
+                salesDataAsOf, inventoryDataAsOf, sumSuggested(top), 0, 0, Map.of(), null, 0d, 0d);
+    }
+
+    /** Backwards-compatible shape before demand-gap and candidate-order counters were exposed. */
+    public ReplenishmentPlan(int coverageDays, int itemsNeedingOrder, List<ReplenishmentSuggestion> top,
+                             String dataQualityStatus, List<String> dataGaps, Instant dataAsOf,
+                             int dataGapCount, int inventoryGapCount, int supplierGapCount, int costGapCount,
+                             LocalDate periodFrom, LocalDate periodTo, String timeZone,
+                             Instant salesDataAsOf, Instant inventoryDataAsOf, double toOrderUnits,
+                             int urgentStockoutCount, int recentDemandGapCount,
+                             Map<String, Integer> reviewIssueCounts, String inventoryStatus) {
+        this(coverageDays, itemsNeedingOrder, top, dataQualityStatus, dataGaps, dataAsOf, dataGapCount,
+                inventoryGapCount, supplierGapCount, costGapCount, periodFrom, periodTo, timeZone,
+                salesDataAsOf, inventoryDataAsOf, toOrderUnits, urgentStockoutCount, recentDemandGapCount,
+                reviewIssueCounts, inventoryStatus, 0d, 0d);
     }
 
     public ReplenishmentPlan {
@@ -102,6 +118,8 @@ public record ReplenishmentPlan(
         urgentStockoutCount = Math.max(0, urgentStockoutCount);
         recentDemandGapCount = Math.max(0, recentDemandGapCount);
         reviewIssueCounts = reviewIssueCounts == null ? Map.of() : Map.copyOf(reviewIssueCounts);
+        demandShortfallUnits = Double.isFinite(demandShortfallUnits) ? Math.max(0d, demandShortfallUnits) : 0d;
+        candidateOrderUnits = Double.isFinite(candidateOrderUnits) ? Math.max(0d, candidateOrderUnits) : 0d;
     }
 
     private static double sumSuggested(List<ReplenishmentSuggestion> top) {

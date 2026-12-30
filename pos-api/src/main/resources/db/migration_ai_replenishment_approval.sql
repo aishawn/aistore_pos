@@ -27,3 +27,16 @@ CREATE TABLE IF NOT EXISTS ai_replenishment_approval (
 
 CREATE INDEX IF NOT EXISTS idx_ai_replenishment_approval_scope
   ON ai_replenishment_approval (vendor_id, outlet_id, created_at DESC);
+
+-- The reviewer explicitly acknowledged missing/unconfirmed supplier lead times
+-- for this batch. Older approvals retain false/zero defaults.
+ALTER TABLE ai_replenishment_approval
+  ADD COLUMN IF NOT EXISTS lead_time_acknowledged BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE ai_replenishment_approval
+  ADD COLUMN IF NOT EXISTS lead_time_policy VARCHAR(64) NULL;
+ALTER TABLE ai_replenishment_approval
+  ADD COLUMN IF NOT EXISTS lead_time_acknowledged_at TIMESTAMPTZ NULL;
+ALTER TABLE ai_replenishment_approval
+  ADD COLUMN IF NOT EXISTS lead_time_acknowledged_lines INT NOT NULL DEFAULT 0;
+ALTER TABLE ai_replenishment_approval
+  ADD COLUMN IF NOT EXISTS lead_time_acknowledged_units NUMERIC(18, 3) NOT NULL DEFAULT 0;

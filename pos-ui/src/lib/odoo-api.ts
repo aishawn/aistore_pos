@@ -1479,6 +1479,7 @@ export async function createOdooDraftRfq(input: {
   supplierId: number;
   coverageDays: number;
   method: string;
+  acknowledgeMissingLeadTime?: boolean;
   lines: Array<{ productId: number; quantity: number; suggestedQuantity: number; reason: string }>;
 }): Promise<OdooDraftRfq> {
   const lines = positivePurchaseLines(input.lines);
@@ -1491,6 +1492,7 @@ export async function createOdooDraftRfq(input: {
     {
       supplierId: input.supplierId,
       coverageDays: input.coverageDays,
+      ...(input.acknowledgeMissingLeadTime ? { acknowledgeMissingLeadTime: true } : {}),
       lines: lines.map((line) => ({
         productId: line.productId,
         quantity: line.quantity,

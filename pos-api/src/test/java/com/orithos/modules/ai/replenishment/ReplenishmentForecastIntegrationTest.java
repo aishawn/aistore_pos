@@ -161,6 +161,12 @@ class ReplenishmentForecastIntegrationTest {
         assertEquals(2, detail.calculation().leadTimeDays());
         assertFalse(detail.calculation().leadTimeAssumed());
         assertEquals("CASE", detail.calculation().roundedBy());
+        var product = plan.products().getFirst();
+        assertEquals(36d, product.demandShortfallQuantity(), 0.0001d);
+        assertEquals(36d, product.candidateOrderQuantity(), 0.0001d);
+        assertFalse(product.coverageOnlyTarget());
+        assertEquals(36d, plan.snapshot().demandShortfallUnits(), 0.0001d);
+        assertEquals(36d, plan.snapshot().candidateOrderUnits(), 0.0001d);
         assertEquals(56, detail.history().points().size());
         assertFalse(detail.history().points().getLast().isComplete());
         assertEquals(2, detail.basis().stockoutDaysLast28());
