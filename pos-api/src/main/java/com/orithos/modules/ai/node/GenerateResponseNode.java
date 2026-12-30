@@ -6,6 +6,7 @@ import com.orithos.modules.ai.AiProperties;
 import com.orithos.modules.ai.PosAssistantTools;
 import com.orithos.modules.ai.AssistantResponseLanguage;
 import com.orithos.modules.ai.configstore.IntentConfigService;
+import com.orithos.modules.ai.context.AnswerRewriteSupport;
 import com.orithos.modules.ai.gateway.AiGateway;
 import com.orithos.modules.ai.gateway.AiTask;
 import com.orithos.modules.ai.gateway.AiTenantContext;
@@ -122,6 +123,18 @@ public class GenerateResponseNode implements NodeAction {
             return Map.of("answer", deterministicFallback(question, intent));
         }
 
+        // A format / language / length-only follow-up rewrites the previous answer
+        // and never re-runs a report or a classifier. The previous answer is
+        // carried in the slots map saved with the last turn.
+        String rewriteMode = stringOf(slotsMap(state).get("answer_rewrite_mode"));
+        if (!rewriteMode.isBlank()) {
+            String previousAnswer = stringOf(slotsMap(state).get("ctx_previous_answer"));
+            if (previousAnswer.isBlank()) {
+                return Map.of("answer", rewriteUnavailableFallback(question));
+            }
+            return Map.of("answer", rewriteAnswer(state, rewriteMode, question, previousAnswer));
+        }
+
         var snapshot = configService == null ? null : configService.getSnapshot();
         String configuredSystem = snapshot == null
                 ? FALLBACK_RESPOND
@@ -189,6 +202,69 @@ public class GenerateResponseNode implements NodeAction {
         return isChinese(question)
                 ? "AI 回复服务暂时不可用，请稍后重试。这次没有得到回答，我没有用猜测的数据或其他指标来替代。"
                 : "The AI response service is temporarily unavailable. Please try again shortly; I have not substituted guessed data or another metric for the answer.";
+    }
+
+    static String rewriteUnavailableFallback(String question) {
+        return isChinese(question)
+                ? "AI 改写服务暂时不可用，请稍后重试；上一轮回答仍然有效。"
+                : "The AI rewrite service is temporarily unavailable. Please try again shortly; the previous answer is unchanged.";
+    }
+
+    private static Map<String, Object> slotsMap(OverAllState state) {
+        Object raw = state.value("slots").orElse(null);
+        if (!(raw instanceof Map<?, ?> m)) {
+            return Map.of();
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : m.entrySet()) {
+            if (e.getKey() != null && e.getValue() != null) {
+                out.put(e.getKey().toString(), e.getValue());
+            }
+        }
+        return out;
+    }
+
+    private static String stringOf(Object value) {
+        return value == null ? "" : value.toString();
+    }
+
+    /**
+     * Rewrite-only model call. No tools are passed so the model cannot fetch new
+     * numbers; it can only reformat the previous answer it is given.
+     */
+    private String rewriteAnswer(OverAllState state, String mode, String question, String previousAnswer) {
+        String system = AnswerRewriteSupport.systemPrompt();
+        String userPrompt = AnswerRewriteSupport.userPrompt(mode, question, previousAnswer);
+        String raw;
+        try {
+            if (aiGateway != null) {
+                long vendor = state.value("vendor_id", Number.class).map(Number::longValue).orElse(0L);
+                long user = state.value("user_id", Number.class).map(Number::longValue).orElse(0L);
+                long outlet = state.value("outlet_id", Number.class).map(Number::longValue).orElse(0L);
+                if (vendor <= 0 || user <= 0 || outlet <= 0) throw new IllegalStateException("AI tenant scope unavailable");
+                String correlation = state.value(com.orithos.config.CorrelationIdContext.STATE_KEY, String.class).orElse("unknown");
+                var completion = aiGateway.completeWithTools(new AiTenantContext(vendor, outlet, user, correlation),
+                        AiTask.RESPONSE, new PromptVersion(IntentConfigService.PROMPT_RESPOND, "runtime", ""),
+                        userPrompt, system, new Object[0]);
+                raw = completion.value();
+            } else {
+                raw = chatClient.prompt()
+                        .system(system)
+                        .user(userPrompt)
+                        .options(OpenAiChatOptions.builder()
+                                .model(primaryModel)
+                                .temperature(properties.temperature())
+                                .maxTokens(properties.maxTokens())
+                                .build())
+                        .call()
+                        .content();
+            }
+        } catch (RuntimeException failure) {
+            log.warn("AI rewrite provider unavailable; keeping the previous answer");
+            return rewriteUnavailableFallback(question);
+        }
+        String cleaned = AnswerRewriteSupport.cleanAnswer(raw);
+        return cleaned.isBlank() ? rewriteUnavailableFallback(question) : cleaned;
     }
 
     static String responsePreferencePolicy(String languagePreference, String lengthPreference) {

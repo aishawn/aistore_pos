@@ -1567,6 +1567,135 @@ class ClassifyQueryNodeTest {
         assertFalse(String.valueOf(result.get("intent_summary")).isBlank());
         verifyNoInteractions(chatClient, config, sanitizer, properties);
     }
+
+    @Test
+    void answerFormatFollowUpSchedulesARewriteOfThePreviousAnswer() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("不要报表，用一句话说"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "ctx_answer", "昨天销售额 A$3,982.76，交易 112 笔。",
+                "from", "2026-12-29", "to", "2026-12-29")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("answer_rewrite", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertEquals("report_sales", result.get("continuity_intent"));
+        Map<?, ?> slots = (Map<?, ?>) result.get("slots");
+        assertEquals("one_sentence", slots.get("answer_rewrite_mode"));
+        assertEquals("昨天销售额 A$3,982.76，交易 112 笔。", slots.get("ctx_previous_answer"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
+    void answerFormatFollowUpWithoutPreviousAnswerExplainsDeterministically() {
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                mock(ChatClient.class), mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("把上面的结果做成表格"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of("from", "2026-12-29")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("answer_rewrite_unavailable", result.get("fast_path_id"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("没有可以改写的上一轮回答"));
+    }
+
+    @Test
+    void freshnessQuestionAnswersFromTheCapturedProvenance() {
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                mock(ChatClient.class), mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天的数据什么时候更新的"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "ctx_data_as_of", "2026-12-30T00:52:00Z",
+                "ctx_data_source", "orithos_ledger",
+                "ctx_data_status", "available",
+                "ctx_period_from", "2026-12-29",
+                "ctx_period_to", "2026-12-29",
+                "ctx_time_zone", "Australia/Melbourne")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("data_freshness", result.get("fast_path_id"));
+        assertEquals("report_sales", result.get("continuity_intent"));
+        String answer = String.valueOf(result.get("intent_summary"));
+        assertTrue(answer.contains("数据截至 2026-12-30 11:52"));
+        assertTrue(answer.contains("不是实时刷新承诺"));
+    }
+
+    @Test
+    void stockFollowUpByProductIdIsAnsweredFromTheCatalogue() {
+        NativeAiReportQueryService reports = mock(NativeAiReportQueryService.class);
+        TenantContext tenant = new TenantContext(55L, 55L, 1L, List.of(55L), Set.of(TenantContext.PERM_QUERY));
+        AssistantTenantContext.set(tenant);
+        when(reports.lookupProduct(eq(tenant), anyString())).thenReturn(
+                new NativeAiReportQueryService.ProductSearchResult(List.of(Map.of(
+                        "id", "5084", "name", "Premium Lager 375mL",
+                        "list_price", new java.math.BigDecimal("8.50"),
+                        "quantity", new java.math.BigDecimal("0"))), null));
+        ChatClient chatClient = mock(ChatClient.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class), reports, null);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("5084还有库存吗"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_adhoc"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of("from", "2026-12-30", "to", "2026-12-30")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("product_stock_follow_up", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("Premium Lager 375mL"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("0 件"));
+        verifyNoInteractions(chatClient);
+    }
+
+    @Test
+    void relativePeriodAnswerCompletesTheCapabilityThatRequestedTheClarification() {
+        com.orithos.modules.ai.agent.QueryAgentService queryAgentService =
+                mock(com.orithos.modules.ai.agent.QueryAgentService.class);
+        when(queryAgentService.isActive(any())).thenReturn(true);
+        when(queryAgentService.isShadow()).thenReturn(false);
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                mock(ChatClient.class), mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class), null, null, null, null, null, null, null, queryAgentService);
+        long now = System.currentTimeMillis();
+        com.orithos.modules.ai.agent.QueryAgentPendingState pending =
+                new com.orithos.modules.ai.agent.QueryAgentPendingState(
+                        1, "report_top_product", "time", Map.of("limit", "10"), now, now + 600_000L);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("最近7天呢"));
+        when(state.value("vendor_id", Number.class)).thenReturn(Optional.<Number>of(55L));
+        when(state.value("user_id", Number.class)).thenReturn(Optional.<Number>of(1L));
+        when(state.value("outlet_id", Number.class)).thenReturn(Optional.<Number>of(55L));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of("focus_product_id", "5084")));
+        when(state.value("query_agent_pending", com.orithos.modules.ai.agent.QueryAgentPendingState.class))
+                .thenReturn(Optional.of(pending));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("period_follow_up", result.get("fast_path_id"));
+        assertEquals("report_top_product", result.get("continuity_intent"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertFalse(((Map<?, ?>) result.get("slots")).isEmpty());
+    }
 }
 
 

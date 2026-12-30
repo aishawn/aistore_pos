@@ -266,6 +266,7 @@ public class PosAssistantGraphService {
             String answer = stringValue(data, "answer");
             String intent = stringValue(data, "intent");
             slots = withAnswerContext(intent, withProductFocus(intent, slots, table), table);
+            slots = withAnswerProvenance(slots, answer, data);
             String fastPathId = stringValue(data, "fast_path_id");
             String source = stringValue(data, "route_source");
             boolean llmFallback = Boolean.parseBoolean(stringValue(data, "llm_fallback"));
@@ -522,6 +523,43 @@ public class PosAssistantGraphService {
         Map<String, String> merged = new LinkedHashMap<>(slots == null ? Map.of() : slots);
         merged.putAll(captured);
         return Collections.unmodifiableMap(merged);
+    }
+
+    /**
+     * Carry the previous answer and its data provenance with the conversation
+     * state so the next turn can rewrite the answer (format/language/length)
+     * or answer questions about how fresh the data is without re-querying.
+     */
+    static Map<String, String> withAnswerProvenance(
+            Map<String, String> slots, String answer, Map<String, Object> data) {
+        Map<String, String> source = slots == null ? Map.of() : slots;
+        Map<String, String> out = new LinkedHashMap<>(source);
+        boolean added = false;
+        if (answer != null && !answer.isBlank()) {
+            out.put("ctx_answer", answer.length() > 6000 ? answer.substring(0, 6000) : answer);
+            added = true;
+        }
+        added |= copyProvenance(out, "ctx_data_as_of", data, "report_data_as_of");
+        added |= copyProvenance(out, "ctx_data_source", data, "report_data_source");
+        added |= copyProvenance(out, "ctx_data_status", data, "report_data_status");
+        added |= copyProvenance(out, "ctx_period_from", data, "report_period_from");
+        added |= copyProvenance(out, "ctx_period_to", data, "report_period_to");
+        added |= copyProvenance(out, "ctx_time_zone", data, "report_time_zone");
+        return added ? Collections.unmodifiableMap(out) : source;
+    }
+
+    private static boolean copyProvenance(
+            Map<String, String> out, String target, Map<String, Object> data, String key) {
+        Object value = data == null ? null : data.get(key);
+        if (value == null) {
+            return false;
+        }
+        String text = value.toString();
+        if (text.isBlank()) {
+            return false;
+        }
+        out.put(target, text);
+        return true;
     }
 
     static Map<String, String> withProductFocus(

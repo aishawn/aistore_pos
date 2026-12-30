@@ -292,4 +292,21 @@ class GenerateResponseNodeTest {
         assertEquals(answer, node.apply(state).get("answer"));
         verifyNoInteractions(chatClient, config, properties, tools);
     }
+
+    @Test
+    void answerRewriteModeNeverReRunsTheReportAndFallsBackHonestlyWithoutAProvider() {
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("把上面的结果做成表格"));
+        when(state.value("intent", String.class)).thenReturn(Optional.of("qa"));
+        when(state.value("intent_summary", String.class)).thenReturn(Optional.of(""));
+        when(state.value("route_source", String.class)).thenReturn(Optional.of("deterministic"));
+        when(state.value("slots")).thenReturn(Optional.of(Map.of(
+                "answer_rewrite_mode", "table",
+                "ctx_previous_answer", "昨天销售额 A$3,982.76，交易 112 笔。")));
+        GenerateResponseNode node = new GenerateResponseNode(null, null, null, null);
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("AI 改写服务暂时不可用，请稍后重试；上一轮回答仍然有效。", result.get("answer"));
+    }
 }

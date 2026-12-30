@@ -24,6 +24,9 @@ import com.orithos.modules.ai.configstore.IntentSanitizeService.SanitizedIntent;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.context.ReportAnswerContext;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
+import com.orithos.modules.ai.context.AnswerRewriteSupport;
+import com.orithos.modules.ai.context.DataFreshnessAnswer;
+import com.orithos.modules.ai.context.ProductFollowUpAnswer;
 import com.orithos.modules.ai.context.KnownDataGapGuard;
 import com.orithos.modules.ai.context.UnsupportedQuestionScope;
 import com.orithos.modules.ai.customer.CustomerDirectoryService;
@@ -454,11 +457,72 @@ public class ClassifyQueryNode implements NodeAction {
             QueryAgentOutcome continuation = queryAgentService.evaluate(
                     question, lastIntent, pendingState.legacySlots(), tenantContext(state),
                     requestStartedNanos, lastIntent);
+            // A terse period answer ("最近7天呢") must complete the capability that
+            // asked for clarification. The planner sometimes drifts to a capability
+            // mentioned earlier in the conversation (for example today's sales
+            // instead of the pending top-product ranking), so a switch away from
+            // the pending capability is ignored here.
+            if (continuation != null
+                    && continuation.status() == QueryAgentOutcome.Status.PLAN
+                    && !continuation.intent().equals(pendingState.capability())) {
+                log.info("Pending clarification continuation switched capability; keeping pending capability={}",
+                        pendingState.capability());
+                continuation = null;
+            }
+            if (continuation != null
+                    && continuation.status() == QueryAgentOutcome.Status.CLARIFY
+                    && "time".equals(pendingState.missing())
+                    && FollowUpSupport.isRelativeFollowUp(question)
+                    && FollowUpSupport.isReportIntent(pendingState.capability())) {
+                continuation = null;
+            }
             Map<String, Object> continuationResult = queryAgentResult(continuation, question);
             if (continuationResult != null) {
                 log.info("Pending clarification follow-up handled before workflow routing outcome={}",
                         continuation.status());
                 return continuationResult;
+            }
+            if ("time".equals(pendingState.missing())
+                    && FollowUpSupport.isRelativeFollowUp(question)
+                    && FollowUpSupport.isReportIntent(pendingState.capability())) {
+                Map<String, String> slots = FollowUpSupport.mergeFollowUpSlots(
+                        question, pendingState.capability(), pendingState.slots(), lastSlots);
+                log.info("Pending period clarification continued deterministically intent={}",
+                        pendingState.capability());
+                Map<String, Object> continued = shortcutResult(
+                        pendingState.capability(), "Follow-up report", slots, "", "", "", "");
+                continued.put("fast_path_id", "period_follow_up");
+                continued.put("continuity_intent", pendingState.capability());
+                return continued;
+            }
+        }
+        // -- Data freshness: answer from the provenance captured with the previous answer --
+        if (DataFreshnessAnswer.isFreshnessQuestion(question)) {
+            Map<String, String> carried = lastSlots == null
+                    ? new LinkedHashMap<>() : new LinkedHashMap<>(lastSlots);
+            String freshness = DataFreshnessAnswer.answer(question, carried);
+            if (!freshness.isBlank()) {
+                Map<String, Object> answered = shortcutResult("qa", freshness, carried, "", "", "", "");
+                answered.put("fast_path_id", "data_freshness");
+                if (lastIntent != null && !lastIntent.isBlank()) {
+                    answered.put("continuity_intent", lastIntent);
+                }
+                return answered;
+            }
+        }
+        // -- Object-level follow-ups about a concrete product (price, stock, comparison) --
+        if (reportQueryService != null && !WorkflowRouteRouter.hasWriteIntent(question)
+                && lastSlots != null && !lastSlots.isEmpty()) {
+            ProductFollowUpAnswer.Outcome objectOutcome = new ProductFollowUpAnswer(reportQueryService)
+                    .tryAnswer(question, lastSlots, AssistantTenantContext.get(), isChinese(question));
+            if (objectOutcome != null) {
+                Map<String, Object> answered = shortcutResult("qa", objectOutcome.answer(),
+                        objectOutcome.slots(), "", "", "", "");
+                answered.put("fast_path_id", objectOutcome.fastPathId());
+                if (lastIntent != null && !lastIntent.isBlank()) {
+                    answered.put("continuity_intent", lastIntent);
+                }
+                return answered;
             }
         }
         Optional<String> reportFollowUp = ReportAnswerContext.tryAnswer(
@@ -474,6 +538,28 @@ public class ClassifyQueryNode implements NodeAction {
                 answered.put("continuity_intent", lastIntent);
             }
             return answered;
+        }
+        // -- Answer-only follow-ups: format / language / length rewrites of the previous answer --
+        String rewriteMode = AnswerRewriteSupport.rewriteMode(question);
+        if (rewriteMode != null) {
+            Map<String, String> carried = lastSlots == null
+                    ? new LinkedHashMap<>() : new LinkedHashMap<>(lastSlots);
+            String previousAnswer = carried.get("ctx_answer");
+            if (previousAnswer == null || previousAnswer.isBlank()) {
+                Map<String, Object> unavailable = shortcutResult("qa",
+                        AnswerRewriteSupport.unavailableMessage(isChinese(question)), Map.of(), "", "", "", "");
+                unavailable.put("fast_path_id", "answer_rewrite_unavailable");
+                return unavailable;
+            }
+            carried.put("answer_rewrite_mode", rewriteMode);
+            carried.put("ctx_previous_answer", previousAnswer.length() > 6000
+                    ? previousAnswer.substring(0, 6000) : previousAnswer);
+            Map<String, Object> rewrite = shortcutResult("qa", "", carried, "", "", "", "");
+            rewrite.put("fast_path_id", "answer_rewrite");
+            if (lastIntent != null && !lastIntent.isBlank()) {
+                rewrite.put("continuity_intent", lastIntent);
+            }
+            return rewrite;
         }
         // A bare "为什么？" after a customer-directory answer or the
         // customer-insight refusal is asking why the customer view is limited.
