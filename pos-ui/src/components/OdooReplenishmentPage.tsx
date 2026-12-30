@@ -966,29 +966,29 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       )}
 
       {data && leadTimeGap.count > 0 && (
-        <div role="status" className="flex shrink-0 flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+        <div role="status" className="flex shrink-0 flex-col gap-3 rounded-md border border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)] px-4 py-3 text-sm text-[var(--oh-tile-orange-text)]">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-start gap-2">
               <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
               <p>
                 <strong>Supplier lead time is missing for {number.format(leadTimeGap.count)} recommended SKU{leadTimeGap.count === 1 ? "" : "s"} ({number.format(leadTimeGap.units)} units).</strong>{" "}
-                Shopfront's supplier record has no fulfilment lead-time field, so missing values stay blank rather than being guessed. These lines use only the {data.coverageDays}-day coverage period; no extra lead-time days are added. Confirm the lead time before approving the order.
+                Shopfront&apos;s supplier record has no fulfilment lead-time field, so missing values stay blank rather than being guessed. These lines use only the {data.coverageDays}-day coverage period; no extra lead-time days are added. Confirm the lead time before approving the order.
               </p>
             </div>
             <Link
               href={leadTimeGap.singleSupplierId != null ? `/suppliers/${leadTimeGap.singleSupplierId}/edit` : "/suppliers"}
-              className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
+              className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-[var(--oh-tile-orange-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-tile-orange-text)] hover:bg-[var(--oh-surface-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
             >
               {leadTimeGap.singleSupplierId != null ? "Set supplier lead time" : "Review supplier lead times"}
             </Link>
           </div>
-          <details className="w-full border-t border-amber-200 pt-2">
-            <summary className="w-fit cursor-pointer rounded px-1 py-1 font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800">
+          <details className="w-full border-t border-[var(--oh-tile-orange-border)] pt-2">
+            <summary className="w-fit cursor-pointer rounded px-1 py-1 font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
               View affected SKUs ({number.format(leadTimeGap.count)})
             </summary>
-            <div className="mt-2 max-h-72 overflow-auto rounded-md border border-amber-200 bg-white">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="sticky top-0 bg-amber-100 text-amber-950">
+            <div className="mt-2 max-h-72 overflow-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+              <table aria-label="Recommended SKUs missing supplier lead time" className="w-full border-collapse text-left text-xs">
+                <thead className="sticky top-0 bg-[var(--oh-surface-muted)] text-[var(--oh-text)]">
                   <tr>
                     <th scope="col" className="px-3 py-2 font-semibold">Product</th>
                     <th scope="col" className="px-3 py-2 font-semibold">Supplier</th>
@@ -997,15 +997,15 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                 </thead>
                 <tbody>
                   {leadTimeGap.products.map((product) => (
-                    <tr key={product.id} className="border-t border-amber-100 align-top">
+                    <tr key={product.id} className="border-t border-[var(--oh-border)] align-top">
                       <td className="px-3 py-2">
                         <div className="font-medium text-[var(--oh-text)]">{friendlyProductName(product.name)}</div>
-                        <div className="mt-0.5 font-mono text-[11px] text-[var(--oh-text-muted)]">{truncateSku(product.sku)}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[var(--oh-text-secondary)]">{truncateSku(product.sku)}</div>
                       </td>
-                      <td className="px-3 py-2 text-amber-950">
+                      <td className="px-3 py-2 text-[var(--oh-text)]">
                         {product.supplierName || (product.supplierId != null ? `Supplier #${product.supplierId}` : "No primary supplier")}
                       </td>
-                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-amber-950">
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-[var(--oh-text)]">
                         {number.format(product.suggestedQuantity)}
                       </td>
                     </tr>
