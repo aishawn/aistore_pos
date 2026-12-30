@@ -282,6 +282,40 @@ public class ClassifyQueryNode implements NodeAction {
                     "This custom report is not available yet.",
                     Map.of(), "", "", "", "");
         }
+        String earlyLastIntent = optionalString(state, "last_intent");
+        Map<String, String> earlyLastSlots = optionalStringMap(state, "last_slots");
+        // -- Data freshness: answer from the provenance captured with the previous answer --
+        // Runs before the customer-directory / generic comparison guards so a wording like
+        // "When was this data updated?" is never mistaken for a customer search or a metric compare.
+        if (DataFreshnessAnswer.isFreshnessQuestion(question)) {
+            Map<String, String> carried = earlyLastSlots == null
+                    ? new LinkedHashMap<>() : new LinkedHashMap<>(earlyLastSlots);
+            String freshness = DataFreshnessAnswer.answer(question, carried);
+            if (!freshness.isBlank()) {
+                Map<String, Object> answered = shortcutResult("qa", freshness, carried, "", "", "", "");
+                answered.put("fast_path_id", "data_freshness");
+                if (earlyLastIntent != null && !earlyLastIntent.isBlank()) {
+                    answered.put("continuity_intent", earlyLastIntent);
+                }
+                return answered;
+            }
+        }
+        // -- Object-level follow-ups about a concrete product (price, stock, comparison) --
+        // Runs before the generic unsupported-comparison guard so "Which is more expensive,
+        // 1330 or 5084?" is answered from both products' shelf prices instead of a clarification.
+        if (reportQueryService != null && !WorkflowRouteRouter.hasWriteIntent(question)) {
+            ProductFollowUpAnswer.Outcome objectOutcome = new ProductFollowUpAnswer(reportQueryService)
+                    .tryAnswer(question, earlyLastSlots, AssistantTenantContext.get(), isChinese(question));
+            if (objectOutcome != null) {
+                Map<String, Object> answered = shortcutResult("qa", objectOutcome.answer(),
+                        objectOutcome.slots(), "", "", "", "");
+                answered.put("fast_path_id", objectOutcome.fastPathId());
+                if (earlyLastIntent != null && !earlyLastIntent.isBlank()) {
+                    answered.put("continuity_intent", earlyLastIntent);
+                }
+                return answered;
+            }
+        }
         // A comparison between different units/categories must not be routed to one side's
         // report or to a wine/sommelier workflow. Answer with the concrete limit instead.
         if (ReportAdhocRouter.isUnsupportedComparison(question)) {
@@ -494,34 +528,6 @@ public class ClassifyQueryNode implements NodeAction {
                 continued.put("fast_path_id", "period_follow_up");
                 continued.put("continuity_intent", pendingState.capability());
                 return continued;
-            }
-        }
-        // -- Data freshness: answer from the provenance captured with the previous answer --
-        if (DataFreshnessAnswer.isFreshnessQuestion(question)) {
-            Map<String, String> carried = lastSlots == null
-                    ? new LinkedHashMap<>() : new LinkedHashMap<>(lastSlots);
-            String freshness = DataFreshnessAnswer.answer(question, carried);
-            if (!freshness.isBlank()) {
-                Map<String, Object> answered = shortcutResult("qa", freshness, carried, "", "", "", "");
-                answered.put("fast_path_id", "data_freshness");
-                if (lastIntent != null && !lastIntent.isBlank()) {
-                    answered.put("continuity_intent", lastIntent);
-                }
-                return answered;
-            }
-        }
-        // -- Object-level follow-ups about a concrete product (price, stock, comparison) --
-        if (reportQueryService != null && !WorkflowRouteRouter.hasWriteIntent(question)) {
-            ProductFollowUpAnswer.Outcome objectOutcome = new ProductFollowUpAnswer(reportQueryService)
-                    .tryAnswer(question, lastSlots, AssistantTenantContext.get(), isChinese(question));
-            if (objectOutcome != null) {
-                Map<String, Object> answered = shortcutResult("qa", objectOutcome.answer(),
-                        objectOutcome.slots(), "", "", "", "");
-                answered.put("fast_path_id", objectOutcome.fastPathId());
-                if (lastIntent != null && !lastIntent.isBlank()) {
-                    answered.put("continuity_intent", lastIntent);
-                }
-                return answered;
             }
         }
         Optional<String> reportFollowUp = ReportAnswerContext.tryAnswer(
