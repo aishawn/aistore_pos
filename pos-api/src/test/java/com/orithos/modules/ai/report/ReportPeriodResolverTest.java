@@ -482,4 +482,22 @@ class ReportPeriodResolverTest {
         ReportPeriodResolver.Window nextDecember = fixed.resolve(Map.of(), "next December sales");
         assertEquals(LocalDate.of(2026, 12, 1), nextDecember.from().toLocalDate());
     }
+
+    @Test
+    void namedWeekdaysWithLastWeekPrefixStayInThePreviousIsoWeek() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-30T03:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        ReportPeriodResolver.Window lastTuesday = fixed.resolve(Map.of(), "上周二卖得怎么样");
+        assertEquals(LocalDate.of(2026, 12, 22), lastTuesday.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 23), lastTuesday.toExclusive().toLocalDate());
+
+        ReportPeriodResolver.Window mondayBefore = fixed.resolve(Map.of(), "上上周一呢");
+        assertEquals(LocalDate.of(2026, 12, 14), mondayBefore.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 15), mondayBefore.toExclusive().toLocalDate());
+
+        ReportPeriodResolver.Window sunday = fixed.resolve(Map.of(), "上周日卖了多少件");
+        assertEquals(LocalDate.of(2026, 12, 27), sunday.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 28), sunday.toExclusive().toLocalDate());
+    }
 }

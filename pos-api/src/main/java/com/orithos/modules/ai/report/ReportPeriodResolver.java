@@ -155,11 +155,25 @@ public class ReportPeriodResolver {
             return null;
         }
         String q = question.toLowerCase(Locale.ROOT);
+        // A follow-up asking for "the same day last week" keeps the carried
+        // period computed by FollowUpSupport instead of expanding to the whole
+        // of last week.
+        if (contains(q, "上周同一天", "上周同一日", "上周同期", "上周同样的日子", "上周同天",
+                "same day last week", "same weekday last week")) {
+            return null;
+        }
         // Must run before "上周" / "last week": "上周五" contains "上周".
         // The same applies to every named weekday, not only Friday.
         DayOfWeek namedWeekday = lastNamedWeekday(q);
         if (namedWeekday != null) {
-            LocalDate d = today.with(TemporalAdjusters.previous(namedWeekday));
+            LocalDate d;
+            if (containsPreviousPreviousWeekNamedWeekday(q)) {
+                d = today.minusWeeks(2).with(DayOfWeek.MONDAY).plusDays(namedWeekday.getValue() - 1L);
+            } else if (containsPreviousWeekNamedWeekday(q)) {
+                d = today.minusWeeks(1).with(DayOfWeek.MONDAY).plusDays(namedWeekday.getValue() - 1L);
+            } else {
+                d = today.with(TemporalAdjusters.previous(namedWeekday));
+            }
             return new Window(d.atStartOfDay(), d.plusDays(1).atStartOfDay(), 1);
         }
         if (contains(q, "上上个月", "上上月", "上上一个月", "month before last")) {
@@ -272,6 +286,36 @@ public class ReportPeriodResolver {
             }
         }
         return null;
+    }
+
+    private static final String[][] CHINESE_WEEKDAY_NAMES = {
+            {"一"}, {"二"}, {"三"}, {"四"}, {"五"}, {"六"}, {"日", "天"}
+    };
+
+    private static boolean containsPreviousWeekNamedWeekday(String q) {
+        for (String[] row : CHINESE_WEEKDAY_NAMES) {
+            for (String day : row) {
+                if (q.contains("上周" + day) || q.contains("上星期" + day)
+                        || q.contains("上个星期" + day) || q.contains("上礼拜" + day)
+                        || q.contains("上个礼拜" + day)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean containsPreviousPreviousWeekNamedWeekday(String q) {
+        for (String[] row : CHINESE_WEEKDAY_NAMES) {
+            for (String day : row) {
+                if (q.contains("上上周" + day) || q.contains("上上星期" + day)
+                        || q.contains("上上个星期" + day) || q.contains("上上礼拜" + day)
+                        || q.contains("上上个礼拜" + day)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**

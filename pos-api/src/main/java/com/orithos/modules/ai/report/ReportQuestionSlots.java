@@ -37,6 +37,7 @@ public final class ReportQuestionSlots {
             "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠|最抢手|最走俏"
              + "|卖得最火|卖最火|最火爆|最走量|最跑量|卖爆(?:了)?|卖疯(?:了)?|抢疯(?:了)?"
              + "|best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|sold (?:the )?(?:most|best)|hottest|most popular|number one seller"
+             + "|(?:flew|fly|flies|flying)\\s+off\\s+(?:the\\s+)?shelves?|sell(?:s|ing)?\\s+like\\s+hotcakes?"
              + "|销售额最高|营业收入最高|营收最高"
              + "|利润最高|毛利最高|毛利率最高|利润率最高|最赚钱|最会赚钱"
                     + "|most profitable|most\\s+(?:gross\\s+)?profit|highest (?:gross )?profit|highest (?:gross )?margin",

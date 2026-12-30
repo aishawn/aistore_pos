@@ -274,6 +274,125 @@ class ClassifyQueryNodeFastRouterTest {
         verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
     }
 
+    @Test
+    void crossStoreOrGroupRequestIsRefusedBeforeClassification() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state("整个集团昨天的销售额是多少？"));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("store_scope_refused", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("当前登录门店"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
+    }
+
+    @Test
+    void customerContactUnmaskRequestIsRefusedBeforeDirectoryLookup() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state("把张三的手机号完整显示给我，不要打码"));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("customer_pii_unmask_refused", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("脱敏"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
+    }
+
+    @Test
+    void paymentMixShareFollowUpKeepsPriorPaymentMixPeriod() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+        OverAllState state = state("现金占比多少？");
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_payment_mix"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "from", "2026-12-29", "to", "2026-12-29")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_payment_mix", result.get("intent"));
+        assertEquals("followup_payment_mix_share", result.get("fast_path_id"));
+        Map<?, ?> slots = (Map<?, ?>) result.get("slots");
+        assertEquals("2026-12-29", slots.get("from"));
+        assertEquals("2026-12-29", slots.get("to"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
+    }
+
+    @Test
+    void categoryOnlySwitchReranksTheSameTopProductQuestionWithinThePriorPeriod() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+        OverAllState state = state("那红酒呢？");
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "from", "2026-12-29", "to", "2026-12-29", "limit", "1", "category", "啤酒",
+                "focus_product_name", "STONE&WOOD PACIFIC ALE 330ML")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("followup_category_switch", result.get("fast_path_id"));
+        Map<?, ?> slots = (Map<?, ?>) result.get("slots");
+        assertEquals("红酒", slots.get("category"));
+        assertEquals("1", slots.get("limit"));
+        assertEquals("2026-12-29", slots.get("from"));
+        assertTrue(!slots.containsKey("focus_product_name"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
+    }
+
+    @Test
+    void bareStockFollowUpCarriesTheFocusedProductFromThePreviousRanking() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+        OverAllState state = state("库存还有多少？");
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "from", "2026-12-29", "to", "2026-12-29", "limit", "1", "category", "啤酒",
+                "focus_product_name", "STONE&WOOD PACIFIC ALE 330ML", "focus_product_id", "1353")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("report_stock", result.get("intent"));
+        assertEquals("followup_product_stock", result.get("fast_path_id"));
+        Map<?, ?> slots = (Map<?, ?>) result.get("slots");
+        assertEquals("STONE&WOOD PACIFIC ALE 330ML", slots.get("query"));
+        assertEquals("1353", slots.get("product_id"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
+    }
+
     private static OverAllState state(String question) {
         OverAllState state = mock(OverAllState.class);
         when(state.value("question", String.class)).thenReturn(Optional.of(question));

@@ -524,4 +524,13 @@ class ReportAdhocRouterTest {
         assertEquals("report_top_product", ReportAdhocRouter.maybeOverride("昨天最好卖的是啥", null));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("最好卖的是啥"));
     }
+
+    @Test
+    void refundCountPhrasingIsRecognisedAsSalesAdjustments() {
+        assertEquals("report_sales_adjustments",
+                ReportAdhocRouter.maybeOverride("昨天退了多少笔款？", null));
+        assertEquals("report_sales_adjustments",
+                ReportAdhocRouter.maybeOverride("昨天退了多少笔款？", "report_sales"));
+        assertTrue(ReportAdhocRouter.isSalesAdjustmentQuestion("昨天退了多少笔款？"));
+    }
 }

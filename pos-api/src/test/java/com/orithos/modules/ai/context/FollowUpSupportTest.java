@@ -270,4 +270,50 @@ class FollowUpSupportTest {
         assertTrue(FollowUpSupport.productReferenceSlots(
                 "这个商品卖了多少件？", "navigate", Map.of()).isEmpty());
     }
+
+    @Test
+    void weekdayAndSameDayFollowUpsRewriteOnlyThePeriod() {
+        Map<String, String> previous = Map.of(
+                "from", "2026-12-29", "to", "2026-12-29", "days", "1",
+                "category", "啤酒", "limit", "1");
+        assertTrue(FollowUpSupport.isWeekdayFollowUp("上周二呢？"));
+        assertTrue(FollowUpSupport.isRelativeFollowUp("上周二呢？"));
+        Map<String, String> lastTuesday = FollowUpSupport.mergeFollowUpSlots(
+                "上周二呢？", "report_sales", Map.of(), previous);
+        assertEquals("2026-12-22", lastTuesday.get("from"));
+        assertEquals("2026-12-22", lastTuesday.get("to"));
+        assertFalse(lastTuesday.containsKey("days"));
+        assertEquals("啤酒", lastTuesday.get("category"));
+
+        assertTrue(FollowUpSupport.isSameDayLastWeekFollowUp("上周同一天呢？"));
+        assertTrue(FollowUpSupport.isRelativeFollowUp("上周同一天呢？"));
+        Map<String, String> sameDay = FollowUpSupport.mergeFollowUpSlots(
+                "上周同一天呢？", "report_sales", Map.of(), previous);
+        assertEquals("2026-12-22", sameDay.get("from"));
+        assertEquals("2026-12-22", sameDay.get("to"));
+        assertFalse(sameDay.containsKey("days"));
+    }
+
+    @Test
+    void categorySwitchAndBareStockFollowUpsAreRecognised() {
+        assertTrue(FollowUpSupport.isCategorySwitchFollowUp("那红酒呢？"));
+        assertTrue(FollowUpSupport.isCategorySwitchFollowUp("What about wine?"));
+        assertFalse(FollowUpSupport.isCategorySwitchFollowUp("那红酒昨天卖了多少？"));
+
+        assertTrue(FollowUpSupport.isBareProductStockFollowUp("库存还有多少？"));
+        assertEquals("STONE&WOOD PACIFIC ALE 330ML",
+                FollowUpSupport.bareProductStockSlots("report_top_product", Map.of(
+                        "focus_product_name", "STONE&WOOD PACIFIC ALE 330ML",
+                        "focus_product_id", "1353")).get("query"));
+    }
+
+    @Test
+    void paymentMixShareFollowUpOnlyAppliesWithoutANewPeriod() {
+        assertTrue(FollowUpSupport.isPaymentMixShareFollowUp("现金占比多少？"));
+        assertTrue(FollowUpSupport.isPaymentMixShareFollowUp("刷卡多还是现金多？"));
+        assertFalse(FollowUpSupport.isPaymentMixShareFollowUp("按支付方式拆分"));
+        assertFalse(FollowUpSupport.isPaymentMixShareFollowUp("昨天哪种支付方式最多"));
+        assertFalse(FollowUpSupport.isPaymentMixShareFollowUp("昨天刷卡占多少"));
+        assertFalse(FollowUpSupport.isPaymentMixShareFollowUp("这周现金占比多少"));
+    }
 }

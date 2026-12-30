@@ -83,6 +83,10 @@ public final class FollowUpSupport {
                     + "|(?:\\d+|[〇零一二两三四五六七八九十百]+)\\s*(?:名|个|款|位))"
                     + "\\s*(?:就行|就好|即可|吧|呢|only|please)?[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
+    /** "现金占比多少？" / "现金还是刷卡多" — a payment-mix refinement without a period. */
+    private static final Pattern PAYMENT_MIX_SHARE_FOLLOW_UP = Pattern.compile(
+            "(?is)(?=.*(?:现金|cash|刷卡|card|信用卡|借记卡|eftpos|付款方式|支付方式|怎么付|怎么支付))"
+                    + "(?=.*(?:占比|占多少|比例|多少|最多|主要|为主|哪个多|哪种多|还是|多吗|多不多|如何|怎么样|哪些|排名|排行))");
     private static final String METRIC_FOLLOW_UP_PREFIX =
             "(?:(?:and|also|plus|so|then)\\s+|(?:what|how)\\s+about\\s+|"
                     + "what(?:\\s+(?:was|is)|'s)\\s+|how\\s+much\\s+(?:was|is)\\s+)?(?:the\\s+)?";
@@ -193,6 +197,20 @@ public final class FollowUpSupport {
     /** "Just show me the top three" changes only the ranking limit from the prior report. */
     public static boolean isLimitOnlyFollowUp(String question) {
         return question != null && LIMIT_ONLY_FOLLOW_UP.matcher(question.trim()).matches();
+    }
+
+    /**
+     * True for a payment-mix refinement that carries no period of its own, such
+     * as "现金占比多少？" after "昨天哪个支付方式最多？". A question with its own
+     * period ("今天现金占比多少") is resolved normally instead.
+     */
+    public static boolean isPaymentMixShareFollowUp(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        String value = question.trim();
+        return PAYMENT_MIX_SHARE_FOLLOW_UP.matcher(value).find()
+                && !PERIOD_HINT.matcher(value).find();
     }
 
     /**

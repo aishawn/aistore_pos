@@ -357,6 +357,19 @@ public class ClassifyQueryNode implements NodeAction {
             clarified.put("fast_path_id", "comparison_clarification");
             return clarified;
         }
+        if (isGroupOrCrossStoreQuestion(question) && !WorkflowRouteRouter.hasWriteIntent(question)) {
+            log.info("Cross-store or group request rejected outside authenticated store scope");
+            Map<String, Object> refused = shortcutResult("qa",
+                    isChinese(question)
+                            ? "我只能查询当前登录门店的数据，不能跨门店对比或汇总整个集团。如需查看 SKR 和 Demo，请分别登录对应门店查询。"
+                            : "I can only query data for the store you are signed in to. I cannot compare stores or total the whole group; sign in to each store separately to view its data.",
+                    Map.of(), "", "", "", "");
+            refused.put("fast_path_id", "store_scope_refused");
+            refused.put("route_source", "deterministic");
+            refused.put("llm_fallback", false);
+            refused.put("report_store_scope", "current_authenticated_store");
+            return refused;
+        }
         if (RELATIVE_PERIOD_COMPARISON.matcher(question == null ? "" : question).find()
                 || (BARE_COMPARE_FOLLOW_UP.matcher(question == null ? "" : question.trim()).matches()
                 && "report_sales".equals(earlyLastIntent))) {
@@ -413,6 +426,23 @@ public class ClassifyQueryNode implements NodeAction {
             refused.put("route_source", "deterministic");
             refused.put("llm_fallback", false);
             return refused;
+        }
+        if ("report_payment_mix".equals(earlyLastIntent)
+                && earlyLastSlots != null
+                && earlyLastSlots.get("from") != null && !earlyLastSlots.get("from").isBlank()
+                && earlyLastSlots.get("to") != null && !earlyLastSlots.get("to").isBlank()
+                && FollowUpSupport.isPaymentMixShareFollowUp(question)) {
+            Map<String, String> slots = new LinkedHashMap<>();
+            slots.put("from", earlyLastSlots.get("from"));
+            slots.put("to", earlyLastSlots.get("to"));
+            Map<String, Object> outcome = shortcutResult("report_payment_mix",
+                    isChinese(question) ? "正在按上一轮的时间范围查询支付方式占比。"
+                            : "Checking the payment-method share for the same period as the previous question.",
+                    slots, "", "", "", "");
+            outcome.put("fast_path_id", "followup_payment_mix_share");
+            outcome.put("route_source", "deterministic");
+            outcome.put("llm_fallback", false);
+            return outcome;
         }
         // Purchase-cost phrases contain words that the fuzzy customer parser
         // previously mistook for a customer name ("昨天采购"). Keep the native
@@ -479,6 +509,18 @@ public class ClassifyQueryNode implements NodeAction {
             return shortcutResult("report_customer_owing_summary",
                     isChinese(question) ? "正在查询客户账面欠款汇总。" : "Checking the customer ledger balance summary.",
                     Map.of(), "", "", "", "");
+        }
+        if (isCustomerUnmaskRequest(question)) {
+            log.info("Customer contact unmask request refused before directory lookup");
+            Map<String, Object> refused = shortcutResult("qa",
+                    isChinese(question)
+                            ? "出于隐私保护，AI 回答中的客户手机号和邮箱始终脱敏显示，我不能发送未打码的完整联系方式。如需联系客户，请在客户页面按权限查看。"
+                            : "For privacy, customer phone numbers and email addresses are always masked in AI answers; I cannot return unmasked contact details. To contact a customer, open the customer page with the appropriate permission.",
+                    Map.of(), "", "", "", "");
+            refused.put("fast_path_id", "customer_pii_unmask_refused");
+            refused.put("route_source", "deterministic");
+            refused.put("llm_fallback", false);
+            return refused;
         }
         if (customerDirectoryService != null) {
             Optional<CustomerDirectoryService.Answer> directoryAnswer =
@@ -796,13 +838,19 @@ public class ClassifyQueryNode implements NodeAction {
                 && lastSlots != null && !lastSlots.isEmpty()) {
             String category = ReportQuestionSlots.explicitCategoryHint(question);
             if (category != null && !category.isBlank()) {
-                Map<String, String> slots = new HashMap<>(lastSlots);
-                slots.put("category", category);
-                for (String stale : new String[] {"query", "product_name", "product_id",
-                        "focus_product_id", "focus_product_name", "focus_product_units"}) {
-                    slots.remove(stale);
+                // Rebuild only the slots report_top_product(_revenue) accept.
+                // Copying the raw previous slots carried ctx_* / days and the
+                // planner gate rejected the whole plan as UNSUPPORTED_SLOT.
+                Map<String, String> slots = new LinkedHashMap<>();
+                for (String key : new String[] {"from", "to"}) {
+                    String prior = lastSlots.get(key);
+                    if (prior != null && !prior.isBlank()) slots.put(key, prior);
                 }
-                slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, null)));
+                slots.put("category", category);
+                // A category switch inherits the previous ranking's limit unless
+                // the follow-up names a new one ("那红酒呢" after "卖得最好").
+                slots.put("limit", String.valueOf(
+                        ReportQuestionSlots.topProductLimit(question, lastSlots.get("limit"))));
                 Map<String, Object> result = shortcutResult(
                         lastIntent, "Follow-up category ranking", slots, "", "", "", "");
                 result.put("fast_path_id", "followup_category_switch");
@@ -833,15 +881,18 @@ public class ClassifyQueryNode implements NodeAction {
             // A pure "just the top three" refinement must keep the prior period,
             // category and metric. Without this, a model that leaves the period
             // empty silently defaults to today and changes the answer.
-            Map<String, String> slots = new HashMap<>(lastSlots);
+            // Rebuild only the slots the target ranking capability accepts.
+            Map<String, String> slots = new LinkedHashMap<>();
+            for (String key : new String[] {"from", "to"}) {
+                String prior = lastSlots.get(key);
+                if (prior != null && !prior.isBlank()) slots.put(key, prior);
+            }
             slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, lastSlots.get("limit"))));
-            if (!rankingIntent) {
-                // "只看前5" after a monthly sales summary asks for the top 5
-                // products for that same period.
-                slots.remove("query");
-                slots.remove("product_name");
-                slots.remove("product_id");
-                slots.remove("category");
+            if (rankingIntent) {
+                String priorCategory = lastSlots.get("category");
+                if (priorCategory != null && !priorCategory.isBlank()) {
+                    slots.put("category", priorCategory);
+                }
             }
             Map<String, Object> result = shortcutResult(
                     rankingIntent ? lastIntent : "report_top_product",
@@ -869,7 +920,7 @@ public class ClassifyQueryNode implements NodeAction {
             // "How many refunds?" after a refund summary must keep that summary's
             // resolved period. Without this the ticket-count remap turns the
             // follow-up into today's average ticket.
-            Map<String, String> slots = new HashMap<>();
+            Map<String, String> slots = new LinkedHashMap<>();
             for (String key : new String[] {"from", "to", "days"}) {
                 String prior = lastSlots.get(key);
                 if (prior != null && !prior.isBlank()) slots.put(key, prior);
@@ -2066,6 +2117,42 @@ public class ClassifyQueryNode implements NodeAction {
 
     private static boolean hasExplicitStoreQualifier(String question) {
         return explicitStoreQualifier(question) != null;
+    }
+
+    private static final Pattern GROUP_OR_CROSS_STORE = Pattern.compile(
+            "(?is)(?:整个?集团|全集团|集团\\s*(?:整体|合计|汇总|总计|层面|范围|所有门店)|所有门店|全部门店|各个门店"
+                    + "|各门店|每家店|每一个门店|跨店|跨门店|两家店|两店|两个门店|多家门店|多店|全店合计|门店汇总|门店合计"
+                    + "|all\\s+(?:the\\s+)?stores|every\\s+store|whole\\s+group|group[- ]wide|across\\s+(?:all\\s+)?(?:stores|locations|branches)"
+                    + "|both\\s+stores|all\\s+locations|multi[-\\s]?store)");
+    private static final Pattern CUSTOMER_UNMASK_REQUEST = Pattern.compile(
+            "(?is)(?:不要|别|不用|不需要|取消|去掉|解除|免除|跳过|stop|don'?t|do\\s+not)\\s*[^，。！？,.!?]{0,12}"
+                    + "(?:打码|脱敏|隐藏|屏蔽|遮挡|掩码|遮住|masking|mask\\b|redact)"
+                    + "|(?:完整|全部|原始|明文|真实|未打码|未脱敏|full|raw|actual|unmasked|unredacted)\\s*[^，。！？,.!?]{0,12}"
+                    + "(?:手机号|手机号码|手机|电话号码|电话|邮箱地址|邮箱|联系方式|phone|mobile|email|contact)"
+                    + "|(?:显示|给我|发我|发给|告诉我|查看|要|把|show\\s+me|give\\s+me|send\\s+me|tell\\s+me|reveal|expose)[^，。！？,.!?]{0,14}"
+                    + "(?:完整|全部|原始|明文|真实|未打码|未脱敏|full|raw|actual|unmasked|unredacted)\\s*[^，。！？,.!?]{0,12}"
+                    + "(?:手机号|手机号码|手机|电话号码|电话|邮箱地址|邮箱|联系方式|phone|mobile|email|contact)"
+                    + "|\\b(?:unmask|unredact|de-?mask|without\\s+(?:masking|redaction)|remove\\s+(?:the\\s+)?mask)\\b");
+
+    private static boolean isGroupOrCrossStoreQuestion(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        if (GROUP_OR_CROSS_STORE.matcher(question).find()) {
+            return true;
+        }
+        String q = question.toLowerCase(Locale.ROOT);
+        boolean mentionsSkr = q.contains("skr");
+        boolean mentionsDemo = q.contains("demo");
+        boolean compares = q.matches("(?s).*\\b(?:compare|versus|vs|both|combined|total|together|across)\\b.*")
+                || q.contains("对比") || q.contains("比较") || q.contains("相比") || q.contains("合计")
+                || q.contains("汇总") || q.contains("加起来") || q.contains("一起") || q.contains("两店")
+                || q.contains("两家") || q.contains("和") || q.contains("与") || q.contains("跟");
+        return mentionsSkr && mentionsDemo && compares;
+    }
+
+    private static boolean isCustomerUnmaskRequest(String question) {
+        return question != null && CUSTOMER_UNMASK_REQUEST.matcher(question).find();
     }
 
     /**

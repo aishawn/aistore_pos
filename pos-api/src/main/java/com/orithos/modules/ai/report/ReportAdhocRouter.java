@@ -146,6 +146,8 @@ public final class ReportAdhocRouter {
     private static final Pattern SALES_ADJUSTMENTS = Pattern.compile(
             "(?is).*(?:退款|退货|折扣|优惠|refund|discount|refunds|discounts).*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|情况|多不多|有没有|是否有|多吗|amount|total|count|how\\s+much|how\\s+many|any|report).*"
                     + "|.*(?:多少|几笔|多少笔|金额|总额|合计|占比|汇总|多不多|有没有|是否有|多吗|how\\s+much|how\\s+many|total|any).*(?:退款|退货|折扣|优惠|refund|discount|refunds|discounts).*"
+                    // Colloquial "退了多少笔款" splits refund into 退…款.
+                    + "|.*(?:退货?|退单)[^，。？！,.!?]{0,8}(?:(?:多少|几)\\s*笔|\\d+\\s*笔).*"
     );
     private static final Pattern PAYMENT_MIX = Pattern.compile(
             "(?is).*(?:支付方式|付款方式|支付渠道|收款方式|payment\\s+methods?|tender\\s+types?|payment\\s+types?).*(?:多少|金额|占比|最常用|最常用的是|用得最多|最多|哪个多|哪种多|主要|汇总|拆分|构成|分布|营业额|销售额|消费|收入|收款|revenue|sales|breakdown|mix|split|how\\s+much|total|by|most\\s+(?:common|used|popular)).*"
