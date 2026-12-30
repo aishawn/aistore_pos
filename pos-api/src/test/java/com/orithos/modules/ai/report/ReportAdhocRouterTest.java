@@ -526,6 +526,25 @@ class ReportAdhocRouterTest {
     }
 
     @Test
+    void completedRelativePeriodRevenueComparisonsUseTheNativeComparisonReport() {
+        for (String question : new String[]{
+                "昨天和大前天营业额对比",
+                "上周和上上周营业额对比",
+                "昨天和前天的销售额差多少",
+                "Compare sales yesterday with the day before yesterday",
+                "Compare revenue last week versus the week before last"
+        }) {
+            assertFalse(ReportAdhocRouter.shouldUseNl2Sql(question), question);
+            assertEquals("report_sales", ReportAdhocRouter.maybeOverride(question, "report_adhoc"), question);
+            assertEquals("report_sales", ReportAdhocRouter.maybeOverride(question, null), question);
+        }
+        // In-progress periods and mixed metrics stay off the completed-period comparison template.
+        assertTrue(ReportAdhocRouter.shouldUseNl2Sql("Compare sales last week with this week"));
+        assertTrue(ReportAdhocRouter.shouldUseNl2Sql("本周和上周营业额对比"));
+        assertTrue(ReportAdhocRouter.shouldUseNl2Sql("昨天和前天销量对比"));
+    }
+
+    @Test
     void refundCountPhrasingIsRecognisedAsSalesAdjustments() {
         assertEquals("report_sales_adjustments",
                 ReportAdhocRouter.maybeOverride("昨天退了多少笔款？", null));

@@ -324,6 +324,94 @@ class ReportRespondNodeTest {
     }
 
     @Test
+    void relativeEnglishComparisonNamesBothPeriodsAndDelta() {
+        OverAllState state = state("", List.of(Map.ofEntries(
+                Map.entry("comparison", true),
+                Map.entry("firstDate", "2026-12-29"), Map.entry("secondDate", "2026-12-27"),
+                Map.entry("firstFrom", "2026-12-29"), Map.entry("firstTo", "2026-12-29"),
+                Map.entry("secondFrom", "2026-12-27"), Map.entry("secondTo", "2026-12-27"),
+                Map.entry("firstLabel", "昨天"), Map.entry("secondLabel", "大前天"),
+                Map.entry("firstEnglishLabel", "yesterday"), Map.entry("secondEnglishLabel", "the day before yesterday"),
+                Map.entry("first", Map.of("sales", 15001.00, "grossProfit", 3000.00,
+                        "costAvailable", true, "transactions", 771)),
+                Map.entry("second", Map.of("sales", 13050.00, "grossProfit", 2600.00,
+                        "costAvailable", true, "transactions", 680)))),
+                "2026-12-29", "2026-12-27");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of(
+                "Compare sales yesterday with the day before yesterday"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("en"));
+
+        assertEquals("Sales for yesterday (2026-12-29) were AUD 15001.00; sales for the day before yesterday (2026-12-27) were AUD 13050.00; yesterday was AUD 1951.00 more than the day before yesterday (+15.0%); gross profit was AUD 3000.00 and AUD 2600.00 (ex-GST sales less cost). Source: Orithos POS report.",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
+    void relativeChineseComparisonNamesBothPeriodsRefundsAndDelta() {
+        OverAllState state = state("", List.of(Map.ofEntries(
+                Map.entry("comparison", true),
+                Map.entry("firstDate", "2026-12-29"), Map.entry("secondDate", "2026-12-28"),
+                Map.entry("firstFrom", "2026-12-29"), Map.entry("firstTo", "2026-12-29"),
+                Map.entry("secondFrom", "2026-12-28"), Map.entry("secondTo", "2026-12-28"),
+                Map.entry("firstLabel", "昨天"), Map.entry("secondLabel", "前天"),
+                Map.entry("firstEnglishLabel", "yesterday"), Map.entry("secondEnglishLabel", "the day before yesterday"),
+                Map.entry("first", Map.of("sales", 100.00, "grossProfit", 20.00, "costAvailable", true,
+                        "transactions", 2, "refunds", 9.48, "refundTransactions", 2, "grossSales", 109.48)),
+                Map.entry("second", Map.of("sales", 120.00, "grossProfit", 30.00, "costAvailable", true,
+                        "transactions", 3)))),
+                "2026-12-29", "2026-12-28");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天和前天营业额对比"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("zh"));
+
+        assertEquals("昨天（2026-12-29）营业额 AUD 100.00；前天（2026-12-28）营业额 AUD 120.00；昨天较前天减少 AUD 20.00（-16.7%）；退款拆分：昨天（2026-12-29）退款 AUD 9.48（2 笔，退款前销售额 AUD 109.48）；毛利分别为 AUD 20.00 和 AUD 30.00（税前营业额减成本）。数据来源：Orithos POS 报表。",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
+    void relativeMultiDayComparisonShowsDateRangeAndUnchangedDelta() {
+        OverAllState state = state("", List.of(Map.ofEntries(
+                Map.entry("comparison", true),
+                Map.entry("firstDate", "2026-12-21"), Map.entry("secondDate", "2026-12-14"),
+                Map.entry("firstFrom", "2026-12-21"), Map.entry("firstTo", "2026-12-27"),
+                Map.entry("secondFrom", "2026-12-14"), Map.entry("secondTo", "2026-12-20"),
+                Map.entry("firstLabel", "上周"), Map.entry("secondLabel", "上上周"),
+                Map.entry("firstEnglishLabel", "last week"), Map.entry("secondEnglishLabel", "the week before last"),
+                Map.entry("first", Map.of("sales", 500.00, "costAvailable", false, "transactions", 5)),
+                Map.entry("second", Map.of("sales", 500.00, "costAvailable", false, "transactions", 4)))),
+                "2026-12-21", "2026-12-20");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("上周和上上周营业额对比"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("zh"));
+
+        assertEquals("上周（2026-12-21 至 2026-12-27）营业额 AUD 500.00；上上周（2026-12-14 至 2026-12-20）营业额 AUD 500.00；上周与上上周持平。毛利对比暂不可用，因为至少一个日期的销售成本数据不完整。数据来源：Orithos POS 报表。",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
+    void relativeComparisonWithoutPriorSalesOmitsPercent() {
+        OverAllState state = state("", List.of(Map.ofEntries(
+                Map.entry("comparison", true),
+                Map.entry("firstDate", "2026-12-29"), Map.entry("secondDate", "2026-12-28"),
+                Map.entry("firstFrom", "2026-12-29"), Map.entry("firstTo", "2026-12-29"),
+                Map.entry("secondFrom", "2026-12-28"), Map.entry("secondTo", "2026-12-28"),
+                Map.entry("firstLabel", "昨天"), Map.entry("secondLabel", "前天"),
+                Map.entry("firstEnglishLabel", "yesterday"), Map.entry("secondEnglishLabel", "the day before yesterday"),
+                Map.entry("first", Map.of("sales", 50.00, "grossProfit", 10.00,
+                        "costAvailable", true, "transactions", 1)),
+                Map.entry("second", Map.of("sales", 0.00, "grossProfit", 0.00,
+                        "costAvailable", true, "transactions", 0)))),
+                "2026-12-29", "2026-12-28");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of(
+                "Compare sales yesterday with the day before yesterday"));
+        when(state.value("response_language", String.class)).thenReturn(Optional.of("en"));
+
+        assertEquals("Sales for yesterday (2026-12-29) were AUD 50.00; sales for the day before yesterday (2026-12-28) were AUD 0.00; yesterday was AUD 50.00 more than the day before yesterday; gross profit was AUD 10.00 and AUD 0.00 (ex-GST sales less cost). Source: Orithos POS report.",
+                node.apply(state).get("answer"));
+    }
+
+    @Test
     void quantitySummaryUsesUnitsInsteadOfAud() {
         OverAllState state = state("", List.of(
                 Map.of("date", "2026-10-19", "qty", 2.25),

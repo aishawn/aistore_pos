@@ -668,8 +668,9 @@ public class ReportRespondNode implements NodeAction {
     private String formatSalesComparison(Map<String, Object> row, boolean chinese) {
         Map<String, Object> first = (Map<String, Object>) row.get("first");
         Map<String, Object> second = (Map<String, Object>) row.get("second");
-        String firstDate = String.valueOf(row.get("firstDate"));
-        String secondDate = String.valueOf(row.get("secondDate"));
+        boolean relative = row.get("firstLabel") != null && row.get("secondLabel") != null;
+        String firstDate = displayComparisonPeriod(row, "first", "firstDate", chinese, relative);
+        String secondDate = displayComparisonPeriod(row, "second", "secondDate", chinese, relative);
         BigDecimal firstSales = ReportQueryService.toDecimal(first.get("sales"));
         BigDecimal secondSales = ReportQueryService.toDecimal(second.get("sales"));
         BigDecimal firstRefunds = ReportQueryService.toDecimal(first.get("refunds"));
@@ -682,10 +683,19 @@ public class ReportRespondNode implements NodeAction {
                     : "No completed sales were found on " + firstDate + " or " + secondDate
                         + ". Source: Orithos POS report.";
         }
-        String comparison = chinese
-                ? firstDate + "营业额 AUD " + money(firstSales) + "；" + secondDate + "营业额 AUD " + money(secondSales)
-                : "Sales on " + firstDate + " were AUD " + money(firstSales)
-                    + "; sales on " + secondDate + " were AUD " + money(secondSales);
+        String comparison;
+        if (relative) {
+            comparison = chinese
+                    ? firstDate + "营业额 AUD " + money(firstSales) + "；" + secondDate + "营业额 AUD " + money(secondSales)
+                    : "Sales for " + firstDate + " were AUD " + money(firstSales)
+                        + "; sales for " + secondDate + " were AUD " + money(secondSales);
+            comparison += relativeSalesDelta(row, firstSales, secondSales, chinese);
+        } else {
+            comparison = chinese
+                    ? firstDate + "营业额 AUD " + money(firstSales) + "；" + secondDate + "营业额 AUD " + money(secondSales)
+                    : "Sales on " + firstDate + " were AUD " + money(firstSales)
+                        + "; sales on " + secondDate + " were AUD " + money(secondSales);
+        }
         comparison += comparisonRefundDisclosure(first, second, firstDate, secondDate, chinese);
         boolean costComplete = Boolean.TRUE.equals(first.get("costAvailable"))
                 && Boolean.TRUE.equals(second.get("costAvailable"))
@@ -714,6 +724,58 @@ public class ReportRespondNode implements NodeAction {
                 : "; gross profit was AUD " + money(ReportQueryService.toDecimal(first.get("grossProfit")))
                     + " and AUD " + money(ReportQueryService.toDecimal(second.get("grossProfit")))
                     + " (ex-GST sales less cost). Source: Orithos POS report.");
+    }
+
+    /**
+     * Relative-period rows carry a human label (昨天 / last week) and inclusive
+     * dates; explicit two-date rows keep their bare ISO date display so existing
+     * answers are unchanged.
+     */
+    private String displayComparisonPeriod(Map<String, Object> row, String prefix, String fallbackKey,
+                                           boolean chinese, boolean relative) {
+        if (!relative) return String.valueOf(row.get(fallbackKey));
+        String from = row.get(prefix + "From") == null
+                ? String.valueOf(row.get(fallbackKey)) : String.valueOf(row.get(prefix + "From"));
+        String to = row.get(prefix + "To") == null ? from : String.valueOf(row.get(prefix + "To"));
+        String range = from.equals(to) ? from : (chinese ? from + " 至 " + to : from + " to " + to);
+        String label = comparisonLabel(row, prefix, chinese);
+        return chinese ? label + "（" + range + "）" : label + " (" + range + ")";
+    }
+
+    private String comparisonLabel(Map<String, Object> row, String prefix, boolean chinese) {
+        Object label = chinese ? row.get(prefix + "Label") : row.get(prefix + "EnglishLabel");
+        if (label == null || String.valueOf(label).isBlank() || "null".equals(String.valueOf(label))) {
+            label = row.get(prefix + "Label");
+        }
+        if (label == null || String.valueOf(label).isBlank() || "null".equals(String.valueOf(label))) {
+            label = row.get(prefix + "Date");
+        }
+        return String.valueOf(label);
+    }
+
+    private String relativeSalesDelta(Map<String, Object> row, BigDecimal firstSales, BigDecimal secondSales,
+                                      boolean chinese) {
+        String firstLabel = comparisonLabel(row, "first", chinese);
+        String secondLabel = comparisonLabel(row, "second", chinese);
+        BigDecimal delta = firstSales.subtract(secondSales);
+        if (delta.signum() == 0) {
+            return chinese ? "；" + firstLabel + "与" + secondLabel + "持平"
+                    : "; " + firstLabel + " was unchanged from " + secondLabel;
+        }
+        boolean increase = delta.signum() > 0;
+        String percent = "";
+        if (secondSales.signum() != 0) {
+            BigDecimal pct = delta.abs().multiply(BigDecimal.valueOf(100))
+                    .divide(secondSales.abs(), 1, RoundingMode.HALF_UP);
+            percent = "（" + (increase ? "+" : "-") + pct.toPlainString() + "%）";
+        }
+        String amount = "AUD " + money(delta.abs());
+        if (chinese) {
+            return "；" + firstLabel + "较" + secondLabel + (increase ? "增加 " : "减少 ") + amount
+                    + (percent.isEmpty() ? "" : percent);
+        }
+        return "; " + firstLabel + " was " + amount + (increase ? " more than " : " less than ") + secondLabel
+                + (percent.isEmpty() ? "" : " " + percent.replace('（', '(').replace('）', ')'));
     }
 
     private String comparisonRefundDisclosure(Map<String, Object> first, Map<String, Object> second,

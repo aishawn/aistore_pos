@@ -1284,6 +1284,14 @@ class ClassifyQueryNodeTest {
         assertDeterministicResult(node,
                 "Compare sales and units on 14 Oct with 15 Oct", "report_adhoc", "");
 
+        // Completed relative-period revenue comparisons now route to the native comparison report.
+        assertDeterministicResult(node, "昨天和大前天营业额对比", "report_sales", "");
+        assertDeterministicResult(node, "上周和上上周营业额对比", "report_sales", "");
+        assertDeterministicResult(node, "Compare sales yesterday with the day before yesterday", "report_sales", "");
+        // In-progress periods and mixed metrics keep the guided clarification.
+        assertDeterministicResult(node, "本周和上周营业额对比", "qa", "");
+        assertDeterministicResult(node, "昨天和前天销量对比", "qa", "");
+
         verifyNoInteractions(chatClient, config, sanitizer, properties);
     }
 

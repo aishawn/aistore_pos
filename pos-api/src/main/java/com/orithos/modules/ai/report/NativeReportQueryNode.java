@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.Duration;
@@ -46,12 +47,25 @@ public class NativeReportQueryNode implements NodeAction {
         ZoneId timezone = reportQueryService.zoneForVendor(tenant == null ? null : tenant.vendorId());
         if (timezone == null) timezone = com.orithos.common.AustraliaTime.ZONE;
         var comparisonDates = ExplicitReportDates.parsePair(question, timezone);
-        ReportPeriodResolver.Window window = comparisonDates.map(dates -> {
-            var first = dates.get(0).isBefore(dates.get(1)) ? dates.get(0) : dates.get(1);
-            var last = dates.get(0).isAfter(dates.get(1)) ? dates.get(0) : dates.get(1);
-            return new ReportPeriodResolver.Window(first.atStartOfDay(), last.plusDays(1).atStartOfDay(),
+        RelativePeriodComparison.Plan relativeComparison = "report_sales".equals(intent)
+                ? RelativePeriodComparison.resolve(question, periodResolver.today(timezone)).orElse(null)
+                : null;
+        ReportPeriodResolver.Window window;
+        if (relativeComparison != null) {
+            LocalDate first = relativeComparison.first().from().isBefore(relativeComparison.second().from())
+                    ? relativeComparison.first().from() : relativeComparison.second().from();
+            LocalDate last = relativeComparison.first().to().isAfter(relativeComparison.second().to())
+                    ? relativeComparison.first().to() : relativeComparison.second().to();
+            window = new ReportPeriodResolver.Window(first.atStartOfDay(), last.plusDays(1).atStartOfDay(),
                     (int) (last.toEpochDay() - first.toEpochDay() + 1));
-        }).orElseGet(() -> windowFromState(state));
+        } else {
+            window = comparisonDates.map(dates -> {
+                var first = dates.get(0).isBefore(dates.get(1)) ? dates.get(0) : dates.get(1);
+                var last = dates.get(0).isAfter(dates.get(1)) ? dates.get(0) : dates.get(1);
+                return new ReportPeriodResolver.Window(first.atStartOfDay(), last.plusDays(1).atStartOfDay(),
+                        (int) (last.toEpochDay() - first.toEpochDay() + 1));
+            }).orElseGet(() -> windowFromState(state));
+        }
         if ("report_adhoc".equals(intent)) {
             Map<String, Object> refused = new HashMap<>();
             refused.put("sql_path", "unsupported");
@@ -67,7 +81,7 @@ public class NativeReportQueryNode implements NodeAction {
         NativeAiReportQueryService.Result result;
         boolean hasCategory = ReportGraphState.slots(state).containsKey("category");
         boolean asksProfit = question != null && question.matches("(?is).*(利润|毛利|profit|margin).*");
-        if ("report_sales".equals(intent) && comparisonDates.isPresent()) {
+        if ("report_sales".equals(intent) && (comparisonDates.isPresent() || relativeComparison != null)) {
             if (hasCategory) {
                 result = new NativeAiReportQueryService.Result(List.of(), "NATIVE_REPORT_UNSUPPORTED");
             } else if (tenant.requireOutletId() == null || !tenant.canQueryReport()) {
@@ -75,35 +89,35 @@ public class NativeReportQueryNode implements NodeAction {
                         ? "NO_OUTLET" : "NO_PERMISSION");
             } else {
                 try {
-                    var dates = comparisonDates.get();
-                    Map<String, Object> first = reportQueryService.nativeOverview(tenant.vendorId(),
-                            tenant.requireOutletId(), dates.get(0), dates.get(0));
-                    Map<String, Object> second = reportQueryService.nativeOverview(tenant.vendorId(),
-                            tenant.requireOutletId(), dates.get(1), dates.get(1));
-                    Map<String, Object> row = new HashMap<>();
-                    row.put("comparison", true);
-                    row.put("firstDate", dates.get(0).toString());
-                    row.put("secondDate", dates.get(1).toString());
-                    row.put("first", salesMetrics(first, tenant.canQueryCost()));
-                    row.put("second", salesMetrics(second, tenant.canQueryCost()));
-                    Object firstTransactions = ((Map<?, ?>) row.get("first")).get("transactions");
-                    Object secondTransactions = ((Map<?, ?>) row.get("second")).get("transactions");
-                    row.put("transactions", firstTransactions instanceof Number firstCount
-                            && secondTransactions instanceof Number secondCount
-                            ? ReportQueryService.toDecimal(firstCount).add(ReportQueryService.toDecimal(secondCount))
-                            : null);
-                    Object firstRefundTransactions = ((Map<?, ?>) row.get("first")).get("refundTransactions");
-                    Object secondRefundTransactions = ((Map<?, ?>) row.get("second")).get("refundTransactions");
-                    row.put("refundTransactions", firstRefundTransactions instanceof Number firstCount
-                            && secondRefundTransactions instanceof Number secondCount
-                            ? ReportQueryService.toDecimal(firstCount).add(ReportQueryService.toDecimal(secondCount))
-                            : null);
-                    String firstSource = normalizedDataSource(first);
-                    String secondSource = normalizedDataSource(second);
-                    row.put("dataSource", firstSource != null && firstSource.equals(secondSource)
-                            ? firstSource : null);
-                    row.put("reportDataStatus", comparisonStatus(first, second));
-                    row.put("dataAsOf", latestDataAsOf(first, second));
+                    Map<String, Object> first;
+                    Map<String, Object> second;
+                    Map<String, Object> row;
+                    if (relativeComparison != null) {
+                        RelativePeriodComparison.Period firstPeriod = relativeComparison.first();
+                        RelativePeriodComparison.Period secondPeriod = relativeComparison.second();
+                        first = reportQueryService.nativeOverview(tenant.vendorId(),
+                                tenant.requireOutletId(), firstPeriod.from(), firstPeriod.to());
+                        second = reportQueryService.nativeOverview(tenant.vendorId(),
+                                tenant.requireOutletId(), secondPeriod.from(), secondPeriod.to());
+                        row = comparisonRow(first, second, tenant.canQueryCost(),
+                                firstPeriod.from().toString(), secondPeriod.from().toString());
+                        row.put("firstLabel", firstPeriod.label());
+                        row.put("secondLabel", secondPeriod.label());
+                        row.put("firstEnglishLabel", firstPeriod.englishLabel());
+                        row.put("secondEnglishLabel", secondPeriod.englishLabel());
+                        row.put("firstFrom", firstPeriod.from().toString());
+                        row.put("firstTo", firstPeriod.to().toString());
+                        row.put("secondFrom", secondPeriod.from().toString());
+                        row.put("secondTo", secondPeriod.to().toString());
+                    } else {
+                        var dates = comparisonDates.get();
+                        first = reportQueryService.nativeOverview(tenant.vendorId(),
+                                tenant.requireOutletId(), dates.get(0), dates.get(0));
+                        second = reportQueryService.nativeOverview(tenant.vendorId(),
+                                tenant.requireOutletId(), dates.get(1), dates.get(1));
+                        row = comparisonRow(first, second, tenant.canQueryCost(),
+                                dates.get(0).toString(), dates.get(1).toString());
+                    }
                     result = new NativeAiReportQueryService.Result(List.of(row), null);
                 } catch (RuntimeException e) {
                     result = new NativeAiReportQueryService.Result(List.of(), "NATIVE_REPORT_UNAVAILABLE");
@@ -268,6 +282,38 @@ public class NativeReportQueryNode implements NodeAction {
     private static String normalizedDataSource(Map<String, Object> row) {
         Object rawSource = row.get("dataSource");
         return rawSource instanceof String source && !source.isBlank() ? source.trim() : null;
+    }
+
+    private static Map<String, Object> comparisonRow(Map<String, Object> first, Map<String, Object> second,
+                                                     boolean canQueryCost,
+                                                     String firstDate, String secondDate) {
+        Map<String, Object> row = new HashMap<>();
+        row.put("comparison", true);
+        row.put("firstDate", firstDate);
+        row.put("secondDate", secondDate);
+        Map<String, Object> firstMetrics = salesMetrics(first, canQueryCost);
+        Map<String, Object> secondMetrics = salesMetrics(second, canQueryCost);
+        row.put("first", firstMetrics);
+        row.put("second", secondMetrics);
+        Object firstTransactions = firstMetrics.get("transactions");
+        Object secondTransactions = secondMetrics.get("transactions");
+        row.put("transactions", firstTransactions instanceof Number firstCount
+                && secondTransactions instanceof Number secondCount
+                ? ReportQueryService.toDecimal(firstCount).add(ReportQueryService.toDecimal(secondCount))
+                : null);
+        Object firstRefundTransactions = firstMetrics.get("refundTransactions");
+        Object secondRefundTransactions = secondMetrics.get("refundTransactions");
+        row.put("refundTransactions", firstRefundTransactions instanceof Number firstCount
+                && secondRefundTransactions instanceof Number secondCount
+                ? ReportQueryService.toDecimal(firstCount).add(ReportQueryService.toDecimal(secondCount))
+                : null);
+        String firstSource = normalizedDataSource(first);
+        String secondSource = normalizedDataSource(second);
+        row.put("dataSource", firstSource != null && firstSource.equals(secondSource)
+                ? firstSource : null);
+        row.put("reportDataStatus", comparisonStatus(first, second));
+        row.put("dataAsOf", latestDataAsOf(first, second));
+        return row;
     }
 
     private static String comparisonStatus(Map<String, Object> first, Map<String, Object> second) {

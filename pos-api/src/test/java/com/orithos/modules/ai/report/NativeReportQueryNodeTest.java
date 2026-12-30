@@ -4,9 +4,11 @@ import com.alibaba.cloud.ai.graph.OverAllState;
 import com.orithos.modules.report.ReportQueryService;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Set;
 import java.util.List;
 import java.util.Map;
@@ -391,6 +393,49 @@ class NativeReportQueryNodeTest {
         assertEquals("available", result.get("report_data_status"));
         assertEquals("2026-10-14", result.get("report_period_from"));
         assertEquals("2026-10-15", result.get("report_period_to"));
+        verify(queryService, never()).query(any(), anyString(), any(), any());
+    }
+
+    @Test
+    void relativePeriodComparisonQueriesBothCompletedPeriodsFromTheSharedOverview() {
+        NativeAiReportQueryService queryService = mock(NativeAiReportQueryService.class);
+        ReportQueryService reportQuery = mock(ReportQueryService.class);
+        ZoneId melbourne = ZoneId.of("Australia/Melbourne");
+        when(reportQuery.zoneForVendor(55L)).thenReturn(melbourne);
+        Clock fixed = Clock.fixed(Instant.parse("2026-12-30T02:00:00Z"), melbourne);
+        NativeReportQueryNode node = new NativeReportQueryNode(queryService, new ReportPeriodResolver(fixed), reportQuery);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value(anyString())).thenReturn(Optional.empty());
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("上周和上上周营业额对比"));
+        when(state.value("vendor_id")).thenReturn(Optional.of(55L));
+        when(state.value("outlet_id")).thenReturn(Optional.of(87L));
+        when(state.value("can_report_query")).thenReturn(Optional.of(true));
+        when(state.value("can_report_cost")).thenReturn(Optional.of(true));
+        when(state.value("slots")).thenReturn(Optional.of(Map.of()));
+        when(reportQuery.nativeOverview(55L, 87L, LocalDate.parse("2026-12-21"), LocalDate.parse("2026-12-27")))
+                .thenReturn(Map.of("revenue", 500.0, "grossProfit", 100.0, "costAvailable", true,
+                        "transactions", 2, "dataAsOf", "2026-12-27T12:00:00Z", "dataSource", "orithos_ledger",
+                        "reportDataStatus", "available"));
+        when(reportQuery.nativeOverview(55L, 87L, LocalDate.parse("2026-12-14"), LocalDate.parse("2026-12-20")))
+                .thenReturn(Map.of("revenue", 450.0, "grossProfit", 90.0, "costAvailable", true,
+                        "transactions", 3, "dataAsOf", "2026-12-20T12:00:00Z", "dataSource", "orithos_ledger",
+                        "reportDataStatus", "available"));
+
+        Map<String, Object> result = node.apply(state);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> row = (Map<String, Object>) ((List<?>) result.get("report_rows")).get(0);
+
+        assertEquals(true, row.get("comparison"));
+        assertEquals("上周", row.get("firstLabel"));
+        assertEquals("上上周", row.get("secondLabel"));
+        assertEquals("last week", row.get("firstEnglishLabel"));
+        assertEquals("the week before last", row.get("secondEnglishLabel"));
+        assertEquals("2026-12-21", row.get("firstFrom"));
+        assertEquals("2026-12-27", row.get("firstTo"));
+        assertEquals("2026-12-14", row.get("secondFrom"));
+        assertEquals("2026-12-20", row.get("secondTo"));
+        assertEquals("available", result.get("report_data_status"));
         verify(queryService, never()).query(any(), anyString(), any(), any());
     }
 

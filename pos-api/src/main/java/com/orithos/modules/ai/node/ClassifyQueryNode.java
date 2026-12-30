@@ -39,7 +39,9 @@ import com.orithos.modules.ai.gateway.AiTenantContext;
 import com.orithos.modules.ai.gateway.PromptVersion;
 import com.orithos.modules.ai.pricing.PricingChatBrief;
 import com.orithos.modules.ai.replenishment.ReplenishmentChatBrief;
+import com.orithos.common.AustraliaTime;
 import com.orithos.modules.ai.report.NativeAiReportQueryService;
+import com.orithos.modules.ai.report.RelativePeriodComparison;
 import com.orithos.modules.ai.report.ReportAdhocRouter;
 import com.orithos.modules.ai.report.ReportQuestionSlots;
 import com.orithos.modules.ai.report.ReportTemplateRegistry;
@@ -54,6 +56,7 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -399,17 +402,24 @@ public class ClassifyQueryNode implements NodeAction {
         if (RELATIVE_PERIOD_COMPARISON.matcher(question == null ? "" : question).find()
                 || (BARE_COMPARE_FOLLOW_UP.matcher(question == null ? "" : question.trim()).matches()
                 && "report_sales".equals(earlyLastIntent))) {
-            log.info("Relative-period comparison clarified before report/workflow routing");
-            Map<String, Object> clarified = shortcutResult(
-                    "qa",
-                    isChinese(question)
-                            ? "目前只能比较两个明确日期的营业额，例如“比较 2026-12-21 和 2026-12-22 的营业额”。"
-                                    + "“昨天和大前天”“上周和上上周”这类相对时间段的对比暂不支持，请给出两个具体日期后再问。"
-                            : "I can compare revenue for two explicit dates, for example \"compare revenue on 2026-12-21 and 2026-12-22\". "
-                                    + "Relative-period comparisons such as \"yesterday versus the day before\" or \"last week versus the week before\" are not supported yet. Please give two specific dates.",
-                    Map.of(), "", "", "", "");
-            clarified.put("fast_path_id", "relative_period_comparison_clarification");
-            return clarified;
+            if (RelativePeriodComparison.supports(question, LocalDate.now(AustraliaTime.ZONE))) {
+                log.info("Relative-period revenue comparison routed to the native comparison report");
+            } else {
+                log.info("Relative-period comparison clarified before report/workflow routing");
+                Map<String, Object> clarified = shortcutResult(
+                        "qa",
+                        isChinese(question)
+                                ? "目前可以比较两个完整周期或两个具体日期的营业额，例如“昨天和前天营业额对比”“上周和上上周营业额对比”"
+                                        + "或“比较 2026-12-21 和 2026-12-22 的营业额”。今天、本周这类尚未结束的周期暂不对比，"
+                                        + "请改用已结束的周期或给出两个具体日期后再问。"
+                                : "I can compare revenue for two completed relative periods or two explicit dates, for example "
+                                        + "\"compare sales yesterday with the day before yesterday\", \"compare sales last week with the week before last\", "
+                                        + "or \"compare revenue on 2026-12-21 and 2026-12-22\". In-progress periods such as today or this week are not compared yet; "
+                                        + "please use completed periods or two specific dates.",
+                        Map.of(), "", "", "", "");
+                clarified.put("fast_path_id", "relative_period_comparison_clarification");
+                return clarified;
+            }
         }
         if (ReportAdhocRouter.needsReferenceClarification(question)) {
             log.info("Cross-result pronoun follow-up clarified before report routing");

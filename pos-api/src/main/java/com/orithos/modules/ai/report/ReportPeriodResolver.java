@@ -86,6 +86,12 @@ public class ReportPeriodResolver {
                     + "(?!\\s+[0-9]{1,2}(?:st|nd|rd|th)?\\b)",
             Pattern.CASE_INSENSITIVE);
 
+    /** The current business date in the given store timezone, from this resolver's clock. */
+    public LocalDate today(ZoneId timezone) {
+        ZoneId zone = timezone == null ? AustraliaTime.ZONE : timezone;
+        return LocalDate.now(clock.withZone(zone));
+    }
+
     public Window resolve(Map<String, String> slots, String question) {
         return resolve(slots, question, 1);
     }

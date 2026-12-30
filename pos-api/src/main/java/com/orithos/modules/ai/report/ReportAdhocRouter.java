@@ -1,7 +1,9 @@
 package com.orithos.modules.ai.report;
 
+import com.orithos.common.AustraliaTime;
 import com.orithos.modules.ai.agent.QueryAgentPlanValidator;
 
+import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -391,7 +393,21 @@ public final class ReportAdhocRouter {
                 && ExplicitReportDates.parsePair(question).isPresent()) {
             return false;
         }
+        if (isRelativeRevenueComparison(question)) {
+            return false;
+        }
         return ADHOC.matcher(q).find();
+    }
+
+    /**
+     * Completed relative-period revenue comparisons (yesterday vs the day before,
+     * last week vs the week before last) use the native comparison report rather
+     * than NL2SQL. In-progress periods and mixed metrics stay on their own paths.
+     */
+    private static boolean isRelativeRevenueComparison(String question) {
+        return question != null && SALES_COMPARISON.matcher(question).matches()
+                && !MIXED_METRICS.matcher(question).matches()
+                && RelativePeriodComparison.supports(question, LocalDate.now(AustraliaTime.ZONE));
     }
 
     /**
@@ -559,6 +575,9 @@ public final class ReportAdhocRouter {
         }
         if (SALES_COMPARISON.matcher(q).matches() && !MIXED_METRICS.matcher(q).matches()
                 && ExplicitReportDates.parsePair(question).isPresent() && canOverride(intent)) {
+            return "report_sales";
+        }
+        if (isRelativeRevenueComparison(question) && canOverride(intent)) {
             return "report_sales";
         }
         if (TICKET_COUNT.matcher(q).find() && SALES_METRIC.matcher(q).find()
