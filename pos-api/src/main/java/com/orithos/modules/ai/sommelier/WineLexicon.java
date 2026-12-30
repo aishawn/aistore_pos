@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -18,6 +19,23 @@ public final class WineLexicon {
     private static final Pattern WEIGHT_PACKAGE = Pattern.compile(
             "(?i)(?:\\b\\d+(?:[.,]\\d+)?\\s*(?:mg|g(?:m)?|grams?|kg|kilograms?|oz|ounces?|lbs?|pounds?)\\b|\\d+(?:[.,]\\d+)?\\s*(?:毫克|克|千克|公斤))"
     );
+    private static final Pattern VINTAGE_PATTERN = Pattern.compile("(19|20)\\d{2}");
+    private static final Pattern P_GRIGIO = Pattern.compile("\\bp\\s+grigio\\b");
+    private static final Pattern P_GRIS = Pattern.compile("\\bp\\s+gris\\b");
+    private static final Pattern P_GRI = Pattern.compile("\\bp\\s+gri\\w*");
+    private static final Pattern P_NOIR = Pattern.compile("\\bp\\s+noir\\b");
+    private static final Pattern P_BLANC = Pattern.compile("\\bp\\s+blanc\\b");
+    private static final Pattern S_BLANC = Pattern.compile("\\bs\\s+blanc\\b");
+    private static final Pattern CAB_SAUV = Pattern.compile("\\bcab\\s+sau?\\w*");
+    private static final Pattern CAB_MERL = Pattern.compile("\\bcab\\s+merl\\w*");
+    private static final Pattern S_B = Pattern.compile("\\bs\\s+b\\b");
+    private static final Pattern SHIRAZ_CAB = Pattern.compile("\\bshiraz\\s+cab\\w*");
+    /**
+     * Every key passed to containsAny/containsToken is a fixed vocabulary term, so
+     * caching its normalized form is bounded and removes repeated diacritic and
+     * abbreviation work from the per-product classification path.
+     */
+    private static final Map<String, String> NORMALIZED_TERMS = new ConcurrentHashMap<>();
     private static final String[] FOOD_CATEGORY_TERMS = {
             "food", "grocery", "groceries", "biscuit", "bakery", "snack", "confection", "sweet",
             "chocolate", "candy", "chip", "crisp", "nut", "dairy", "milk", "cheese", "deli",
@@ -432,28 +450,51 @@ public final class WineLexicon {
         return new Varietal(key, wineType, label, dryness, body, fruitiness, oak, tannin, aroma, palate, food, finish);
     }
 
+    /**
+     * Classification flags for one catalogue row. Computing them together avoids
+     * normalizing and scanning the same product name several times per row while
+     * keeping {@link #looksLikeWine}, {@link #isKnownNonWine} and
+     * {@link #isWeightPackaged} behaviour identical for single-row callers.
+     */
+    public record WineSignals(boolean weightPackaged, boolean knownNonWine, boolean looksLikeWine) {}
+
+    public static WineSignals wineSignals(String name, String categoryName, String familyName) {
+        String rawName = nullToEmpty(name);
+        String rawCategory = nullToEmpty(categoryName);
+        String rawFamily = nullToEmpty(familyName);
+        String normalizedName = normalize(rawName);
+        String categoryBlob = blob(rawCategory, rawFamily);
+        boolean weightPackaged = WEIGHT_PACKAGE.matcher(rawName + " " + rawCategory + " " + rawFamily).find();
+        Varietal hit = matchNormalizedVarietal(normalizedName);
+        boolean nameNonWine = containsToken(normalizedName, NON_WINE_TERMS);
+        boolean categoryFood = containsToken(categoryBlob, FOOD_CATEGORY_TERMS);
+        boolean knownNonWine = nameNonWine || categoryFood
+                || (hit == null && containsToken(categoryBlob, NON_WINE_TERMS));
+        boolean looksWine;
+        if (knownNonWine || weightPackaged) {
+            looksWine = false;
+        } else if (hit != null) {
+            looksWine = true;
+        } else {
+            String blob = blob(rawName, rawCategory, rawFamily);
+            if (containsAny(blob, "wine", "cava", "lambrusco")) {
+                looksWine = true;
+            } else if (containsAny(blob, "beer", "ale", "lager", "ipa", "stout", "cider", "vodka", "rum",
+                    "whisky", "whiskey", "gin", "tequila", "brandy")) {
+                looksWine = false;
+            } else {
+                looksWine = containsAny(blob, "sparkling", "champagne", "prosecco", "rose", "rosé");
+            }
+        }
+        return new WineSignals(weightPackaged, knownNonWine, looksWine);
+    }
+
     public static boolean looksLikeWine(String name, String categoryName, String familyName) {
-        if (isKnownNonWine(name, categoryName, familyName) || isWeightPackaged(name, categoryName, familyName)) return false;
-        if (matchVarietal(normalize(nullToEmpty(name))) != null) {
-            return true;
-        }
-        String blob = blob(name, categoryName, familyName);
-        if (containsAny(blob, "wine", "cava", "lambrusco")) {
-            return true;
-        }
-        if (containsAny(blob, "beer", "ale", "lager", "ipa", "stout", "cider", "vodka", "rum",
-                "whisky", "whiskey", "gin", "tequila", "brandy")) {
-            return false;
-        }
-        return containsAny(blob, "sparkling", "champagne", "prosecco", "rose", "rosé");
+        return wineSignals(name, categoryName, familyName).looksLikeWine();
     }
 
     public static boolean isKnownNonWine(String name, String categoryName, String familyName) {
-        String normalizedName = normalize(nullToEmpty(name));
-        if (containsToken(normalizedName, NON_WINE_TERMS)) return true;
-        if (containsToken(blob(categoryName, familyName), FOOD_CATEGORY_TERMS)) return true;
-        if (matchVarietal(normalizedName) != null) return false;
-        return containsToken(blob(categoryName, familyName), NON_WINE_TERMS);
+        return wineSignals(name, categoryName, familyName).knownNonWine();
     }
 
     public static boolean isWeightPackaged(String name, String categoryName, String familyName) {
@@ -470,15 +511,15 @@ public final class WineLexicon {
 
     public static WineProfile infer(String name, String categoryName, String familyName, String description) {
         String blob = blob(name, categoryName, familyName, description);
-        Varietal hit = matchVarietal(blob);
+        Varietal hit = matchNormalizedVarietal(blob);
         String type = hasExplicitRoseStyle(name, categoryName, familyName)
                 ? "rose"
-                : (hit != null ? hit.wineType : inferType(blob));
+                : (hit != null ? hit.wineType : inferTypeNormalized(blob));
         if (hit != null) {
             return new WineProfile(
                     type,
                     hit.label,
-                    inferRegion(blob),
+                    inferRegionNormalized(blob),
                     inferVintage(name),
                     hit.dryness,
                     hit.body,
@@ -492,11 +533,14 @@ public final class WineLexicon {
                     true
             );
         }
-        return defaultForType(type, inferRegion(blob), inferVintage(name));
+        return defaultForType(type, inferRegionNormalized(blob), inferVintage(name));
     }
 
     public static String inferType(String blob) {
-        String b = normalize(blob);
+        return inferTypeNormalized(normalize(blob));
+    }
+
+    private static String inferTypeNormalized(String b) {
         if (containsToken(b, "champagne")) return "champagne";
         if (containsAny(b, "prosecco", "sparkling", "cava", "brut", "cremant", "sekt", "pet nat")) {
             return "sparkling";
@@ -540,7 +584,10 @@ public final class WineLexicon {
     }
 
     private static Varietal matchVarietal(String blob) {
-        String b = normalize(blob);
+        return matchNormalizedVarietal(normalize(blob));
+    }
+
+    private static Varietal matchNormalizedVarietal(String b) {
         if (b.isEmpty()) return null;
         String padded = " " + b + " ";
         Varietal best = null;
@@ -564,7 +611,10 @@ public final class WineLexicon {
     }
 
     private static String inferRegion(String blob) {
-        String b = normalize(blob);
+        return inferRegionNormalized(normalize(blob));
+    }
+
+    private static String inferRegionNormalized(String b) {
         if (containsAny(b, "barossa")) return "Barossa";
         if (containsAny(b, "mclaren", "mclaren vale")) return "McLaren Vale";
         if (containsAny(b, "hunter")) return "Hunter Valley";
@@ -584,7 +634,7 @@ public final class WineLexicon {
 
     private static String inferVintage(String name) {
         if (name == null) return null;
-        var m = Pattern.compile("(19|20)\\d{2}").matcher(name);
+        var m = VINTAGE_PATTERN.matcher(name);
         return m.find() ? m.group() : null;
     }
 
@@ -612,13 +662,22 @@ public final class WineLexicon {
     static String normalize(String s) {
         if (s == null) return "";
         String lower = s.toLowerCase(Locale.ROOT);
-        for (String[] pair : DIACRITICS) {
-            if (lower.indexOf(pair[0]) >= 0) {
-                lower = lower.replace(pair[0], pair[1]);
+        if (!isAscii(lower)) {
+            for (String[] pair : DIACRITICS) {
+                if (lower.indexOf(pair[0]) >= 0) {
+                    lower = lower.replace(pair[0], pair[1]);
+                }
             }
         }
         String spaced = NON_LETTER.matcher(lower).replaceAll(" ").trim();
         return expandAbbreviations(spaced);
+    }
+
+    private static boolean isAscii(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 127) return false;
+        }
+        return true;
     }
 
     /**
@@ -633,17 +692,21 @@ public final class WineLexicon {
     static String expandAbbreviations(String spaced) {
         if (spaced.isEmpty()) return spaced;
         String expanded = spaced;
-        expanded = expanded.replaceAll("\\bp\\s+grigio\\b", "pinot grigio");
-        expanded = expanded.replaceAll("\\bp\\s+gris\\b", "pinot gris");
-        expanded = expanded.replaceAll("\\bp\\s+gri\\w*", "pinot grigio");
-        expanded = expanded.replaceAll("\\bp\\s+noir\\b", "pinot noir");
-        expanded = expanded.replaceAll("\\bp\\s+blanc\\b", "pinot blanc");
-        expanded = expanded.replaceAll("\\bs\\s+blanc\\b", "sauvignon blanc");
-        expanded = expanded.replaceAll("\\bcab\\s+sau?\\w*", "cabernet sauvignon");
-        expanded = expanded.replaceAll("\\bcab\\s+merl\\w*", "cabernet merlot");
-        expanded = expanded.replaceAll("\\bs\\s+blanc\\b", "sauvignon blanc");
-        expanded = expanded.replaceAll("\\bs\\s+b\\b", "sauvignon blanc");
-        expanded = expanded.replaceAll("\\bshiraz\\s+cab\\w*", "shiraz cabernet");
+        // The multi-word rewrites can only match when one of these tokens is present;
+        // skipping the regex passes for ordinary product names is the common case.
+        String padded = " " + spaced + " ";
+        if (padded.contains(" p ") || padded.contains(" s ") || padded.contains(" cab ") || padded.contains(" shiraz ")) {
+            expanded = P_GRIGIO.matcher(expanded).replaceAll("pinot grigio");
+            expanded = P_GRIS.matcher(expanded).replaceAll("pinot gris");
+            expanded = P_GRI.matcher(expanded).replaceAll("pinot grigio");
+            expanded = P_NOIR.matcher(expanded).replaceAll("pinot noir");
+            expanded = P_BLANC.matcher(expanded).replaceAll("pinot blanc");
+            expanded = S_BLANC.matcher(expanded).replaceAll("sauvignon blanc");
+            expanded = CAB_SAUV.matcher(expanded).replaceAll("cabernet sauvignon");
+            expanded = CAB_MERL.matcher(expanded).replaceAll("cabernet merlot");
+            expanded = S_B.matcher(expanded).replaceAll("sauvignon blanc");
+            expanded = SHIRAZ_CAB.matcher(expanded).replaceAll("shiraz cabernet");
+        }
         String[] tokens = expanded.split(" ", -1);
         boolean changed = false;
         for (int i = 0; i < tokens.length; i++) {
@@ -695,7 +758,7 @@ public final class WineLexicon {
 
     private static boolean containsAny(String blob, String... keys) {
         for (String k : keys) {
-            if (blob.contains(normalize(k))) return true;
+            if (blob.contains(normalizedTerm(k))) return true;
         }
         return false;
     }
@@ -703,9 +766,17 @@ public final class WineLexicon {
     private static boolean containsToken(String blob, String... keys) {
         String padded = " " + blob + " ";
         for (String key : keys) {
-            if (padded.contains(" " + normalize(key) + " ")) return true;
+            if (padded.contains(" " + normalizedTerm(key) + " ")) return true;
         }
         return false;
+    }
+
+    private static String normalizedTerm(String key) {
+        String cached = NORMALIZED_TERMS.get(key);
+        if (cached != null) return cached;
+        String normalized = normalize(key);
+        String existing = NORMALIZED_TERMS.putIfAbsent(key, normalized);
+        return existing == null ? normalized : existing;
     }
 
     /**

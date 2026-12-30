@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
 public final class UnsupportedQuestionScope {
     public enum Kind {
         FORECAST, BRAND_RANKING, BOTTOM_RANKING, MAX_STOCK,
-        CATEGORY_PROFIT, NET_PROFIT, SUPPLIER_RANKING, HOURLY_BREAKDOWN
+        STOCK_THRESHOLD_FILTER, CATEGORY_PROFIT, NET_PROFIT, SUPPLIER_RANKING, HOURLY_BREAKDOWN
     }
 
     private static final Pattern FORECAST_ZH = Pattern.compile(
@@ -66,6 +66,22 @@ public final class UnsupportedQuestionScope {
                     + "|.*\\b(?:hourly|by\\s+hour|per\\s+hour|each\\s+hour|hour[- ]by[- ]hour)\\b.{0,24}"
                     + "\\b(?:sales|revenue|turnover|takings|units?|sold|breakdown).*"
                     + "|.*\\b(?:sales|revenue|turnover|takings)\\b.{0,24}\\b(?:hourly|by\\s+hour|per\\s+hour|hour[- ]by[- ]hour).*");
+    /**
+     * Numeric stock thresholds ("库存低于10", "stock under 10") ask for a
+     * filtered product list that no native report owns. Only store totals and
+     * a named product's stock are supported; replenishment advice is a
+     * different question and must not be returned for a threshold filter.
+     */
+    private static final Pattern STOCK_THRESHOLD_FILTER = Pattern.compile(
+            "(?is).*(?:库存|存货|stock|inventory)(?:数量|件数|余额|水平)?[^\\d。！？?!]{0,8}"
+                    + "(?:低于|少于|小于|不超过|不到|不足|超过|高于|多于|大于"
+                    + "|\\bbelow\\b|\\bunder\\b|\\bover\\b|\\babove\\b|\\bless\\s+than\\b|\\bfewer\\s+than\\b"
+                    + "|\\bmore\\s+than\\b|\\bgreater\\s+than\\b)"
+                    + "[^\\d。！？?!]{0,6}(?:\\d+|十|百|千).*"
+                    + "|.*(?:低于|少于|小于|不超过|不到|不足|超过|高于|多于|大于"
+                    + "|\\bbelow\\b|\\bunder\\b|\\bover\\b|\\babove\\b|\\bless\\s+than\\b|\\bfewer\\s+than\\b"
+                    + "|\\bmore\\s+than\\b|\\bgreater\\s+than\\b)[^\\d。！？?!]{0,6}(?:\\d+|十|百|千)"
+                    + "[^。！？?!]{0,16}(?:库存|存货|stock|inventory).*");
 
     private UnsupportedQuestionScope() {}
 
@@ -76,6 +92,7 @@ public final class UnsupportedQuestionScope {
         if (NET_PROFIT.matcher(question).find()) return Kind.NET_PROFIT;
         if (SUPPLIER_RANKING.matcher(question).find()) return Kind.SUPPLIER_RANKING;
         if (HOURLY_BREAKDOWN.matcher(question).find()) return Kind.HOURLY_BREAKDOWN;
+        if (STOCK_THRESHOLD_FILTER.matcher(question).find()) return Kind.STOCK_THRESHOLD_FILTER;
         if (BRAND_RANKING.matcher(question).find()) return Kind.BRAND_RANKING;
         if (BOTTOM_RANKING.matcher(question).find()) return Kind.BOTTOM_RANKING;
         if (MAX_STOCK.matcher(question).find() && !STOCK_VALUE_TERMS.matcher(question).matches()) {
@@ -110,6 +127,9 @@ public final class UnsupportedQuestionScope {
             case HOURLY_BREAKDOWN -> chinese
                     ? "销售报表目前只支持按营业日或期间汇总，不能拆分到小时或时段。全店当天合计不等于每小时销售额，我不会把它冒充当小时数据。"
                     : "Sales reports support business-day or period totals only, not hourly or time-of-day breakdowns. A full-day total is not hourly sales, and I will not present it as one.";
+            case STOCK_THRESHOLD_FILTER -> chinese
+                    ? "目前库存问答只支持全店库存汇总或指定商品的库存，不支持按库存数量阈值筛选商品清单（例如“库存低于10件”）。请在库存列表页按库存筛选或排序查看；补货建议不是该清单，我不会把它当作答案。"
+                    : "Stock questions currently support the store-wide summary or a named product's stock, not a filtered product list by stock threshold (for example, stock under 10). Use the Stock list page to filter or sort by stock; replenishment suggestions are not that list and will not be presented as one.";
         };
     }
 }

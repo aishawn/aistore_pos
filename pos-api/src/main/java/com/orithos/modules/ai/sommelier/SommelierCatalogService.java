@@ -11,6 +11,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
@@ -29,6 +30,7 @@ public class SommelierCatalogService {
     private record CachedCatalog(long loadedAt, List<WineCandidate> wines) {}
 
     private final Map<Long, CachedCatalog> catalogCache = new ConcurrentHashMap<>();
+    private final Map<Long, CompletableFuture<List<WineCandidate>>> loadsInFlight = new ConcurrentHashMap<>();
     private final SommelierProductMapper mapper;
     private final ObjectMapper objectMapper;
 
@@ -41,19 +43,46 @@ public class SommelierCatalogService {
 
     public List<WineCandidate> listWines(Long outletId) {
         long key = outletId == null ? -1L : outletId;
-        long now = System.currentTimeMillis();
-        CachedCatalog cached = catalogCache.get(key);
-        if (cached != null && now - cached.loadedAt() < CATALOG_CACHE_TTL_MS) {
-            return cached.wines();
+        CachedCatalog cached = freshCatalog(key);
+        if (cached != null) return cached.wines();
+
+        // Coalesce concurrent full-catalogue reads for the same outlet. Building the
+        // candidate list is CPU-heavy and takes longer than the cache TTL, so
+        // without single-flight every concurrent question repeats the same work and
+        // can exceed the gateway timeout.
+        CompletableFuture<List<WineCandidate>> leader = new CompletableFuture<>();
+        CompletableFuture<List<WineCandidate>> running = loadsInFlight.putIfAbsent(key, leader);
+        if (running != null) {
+            return running.join();
         }
-        List<WineCandidate> wines = toCandidates(mapper.listCatalog(outletId), true);
-        catalogCache.put(key, new CachedCatalog(now, wines));
-        return wines;
+        try {
+            cached = freshCatalog(key);
+            if (cached != null) {
+                leader.complete(cached.wines());
+                return cached.wines();
+            }
+            List<WineCandidate> wines = toCandidates(mapper.listCatalog(outletId), true);
+            catalogCache.put(key, new CachedCatalog(System.currentTimeMillis(), wines));
+            leader.complete(wines);
+            return wines;
+        } catch (RuntimeException | Error failure) {
+            leader.completeExceptionally(failure);
+            throw failure;
+        } finally {
+            loadsInFlight.remove(key, leader);
+        }
+    }
+
+    private CachedCatalog freshCatalog(long key) {
+        CachedCatalog cached = catalogCache.get(key);
+        if (cached == null) return null;
+        return System.currentTimeMillis() - cached.loadedAt() < CATALOG_CACHE_TTL_MS ? cached : null;
     }
 
     /** Test hook: drop the short-lived catalogue snapshot. */
     void clearCatalogCache() {
         catalogCache.clear();
+        loadsInFlight.clear();
     }
 
     public List<WineCandidate> listWines(TenantContext tenant) {
@@ -85,12 +114,11 @@ public class SommelierCatalogService {
         List<WineCandidate> out = new ArrayList<>(rows.size());
         for (CatalogRow row : rows) {
             if (row == null || row.getId() == null) continue;
-            boolean weightPackaged = WineLexicon.isWeightPackaged(row.getName(), row.getCategoryName(), row.getFamilyName());
-            if (wineOnly && weightPackaged) continue;
-            boolean knownNonWine = WineLexicon.isKnownNonWine(row.getName(), row.getCategoryName(), row.getFamilyName());
-            boolean looksWine = !knownNonWine
-                    && (WineLexicon.looksLikeWine(row.getName(), row.getCategoryName(), row.getFamilyName())
-                    || row.getStoredWineType() != null);
+            WineLexicon.WineSignals signals = WineLexicon.wineSignals(
+                    row.getName(), row.getCategoryName(), row.getFamilyName());
+            if (wineOnly && signals.weightPackaged()) continue;
+            boolean looksWine = !signals.knownNonWine()
+                    && (signals.looksLikeWine() || row.getStoredWineType() != null);
             if (wineOnly && !looksWine) continue;
             out.add(toCandidate(row, looksWine));
         }

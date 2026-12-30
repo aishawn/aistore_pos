@@ -93,4 +93,22 @@ class UnsupportedQuestionScopeTest {
             assertNull(UnsupportedQuestionScope.classify(question), question);
         }
     }
+
+    @Test
+    void numericStockThresholdFiltersAreRefusedInsteadOfReturningReplenishmentAdvice() {
+        for (String question : new String[] {
+                "库存低于10的有哪些？",
+                "哪些商品库存少于5件？",
+                "库存超过100的商品有哪些",
+                "Which products have stock under 10?",
+                "List products with less than 10 units in stock"
+        }) {
+            assertEquals(UnsupportedQuestionScope.Kind.STOCK_THRESHOLD_FILTER,
+                    UnsupportedQuestionScope.classify(question), question);
+        }
+        assertTrue(UnsupportedQuestionScope.message(
+                UnsupportedQuestionScope.Kind.STOCK_THRESHOLD_FILTER, true).contains("库存列表"));
+        assertTrue(UnsupportedQuestionScope.message(
+                UnsupportedQuestionScope.Kind.STOCK_THRESHOLD_FILTER, false).contains("Stock list"));
+    }
 }

@@ -9,6 +9,12 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -206,5 +212,39 @@ class SommelierCatalogServiceTest {
         TenantContext tenant = new TenantContext(55L, 7L, 87L, List.of(87L), Set.of());
 
         assertTrue(service.listWines(tenant).isEmpty());
+    }
+
+    @Test
+    void concurrentListWinesCallsShareOneCatalogueLoad() throws Exception {
+        SommelierProductMapper mapper = mock(SommelierProductMapper.class);
+        SommelierProductMapper.CatalogRow row = new SommelierProductMapper.CatalogRow();
+        row.setId(8L);
+        row.setName("Barossa Shiraz 2022");
+        row.setCategoryName("Wine");
+        CountDownLatch loadStarted = new CountDownLatch(1);
+        CountDownLatch releaseLoad = new CountDownLatch(1);
+        AtomicInteger loads = new AtomicInteger();
+        when(mapper.listCatalog(1L)).thenAnswer(invocation -> {
+            loads.incrementAndGet();
+            loadStarted.countDown();
+            releaseLoad.await(5, TimeUnit.SECONDS);
+            return List.of(row);
+        });
+        SommelierCatalogService service = new SommelierCatalogService(mapper, new ObjectMapper());
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<List<WineCandidate>> first = pool.submit(() -> service.listWines(1L));
+            assertTrue(loadStarted.await(5, TimeUnit.SECONDS));
+            Future<List<WineCandidate>> second = pool.submit(() -> service.listWines(1L));
+            Thread.sleep(100);
+            releaseLoad.countDown();
+
+            assertEquals(1, first.get(5, TimeUnit.SECONDS).size());
+            assertEquals(1, second.get(5, TimeUnit.SECONDS).size());
+            assertEquals(1, loads.get());
+        } finally {
+            releaseLoad.countDown();
+            pool.shutdownNow();
+        }
     }
 }
