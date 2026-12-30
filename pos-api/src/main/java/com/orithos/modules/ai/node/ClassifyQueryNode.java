@@ -987,6 +987,32 @@ public class ClassifyQueryNode implements NodeAction {
             return clarified;
         }
 
+        // Product-level replenishment explanation: when the question asks why a product
+        // needs restocking, answer from that product's own plan line (stock, demand,
+        // cover days, target, lead time) instead of the store-wide top list. Runs before
+        // the replenishment navigation override so the follow-up keeps the focus product.
+        if (replenishmentChatBrief != null
+                && WorkflowRouteRouter.looksLikeReplenishmentQuestion(question)
+                && ReplenishmentChatBrief.isExplanationQuestion(question)) {
+            ReplenishmentChatBrief brief = replenishmentChatBrief.getIfAvailable();
+            if (brief != null) {
+                ReplenishmentChatBrief.Explanation explanation =
+                        brief.explain(question, earlyLastSlots, AssistantTenantContext.get(), isChinese(question));
+                if (explanation != null) {
+                    Map<String, Object> answered = shortcutResult("qa", explanation.text(),
+                            explanation.slots(), "", "", "", "");
+                    answered.put("fast_path_id", explanation.fastPathId());
+                    if (earlyLastIntent != null && !earlyLastIntent.isBlank()) {
+                        answered.put("continuity_intent", earlyLastIntent);
+                    }
+                    answered.put("route_source", "deterministic");
+                    answered.put("llm_fallback", false);
+                    log.info("Replenishment explanation fast-path id={}", explanation.fastPathId());
+                    return answered;
+                }
+            }
+        }
+
         // Explicit workflow requests are deterministic navigation intents. Resolve
         // them before generic report refusals and the classifier so a temporary
         // provider outage cannot block safe replenishment, pricing, sommelier or

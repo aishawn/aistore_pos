@@ -14,7 +14,13 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Builds a short in-chat restock summary so navigate intents return catalogue-aware
@@ -26,10 +32,380 @@ public class ReplenishmentChatBrief {
 
     private static final Logger log = LoggerFactory.getLogger(ReplenishmentChatBrief.class);
 
+    private static final Pattern WHY_WORDS = Pattern.compile(
+            "(?is)为什么|为何|原因|什么原因|啥原因|解释|怎么算|怎么估|怎么计算|凭什么|怎么回事|依据"
+                    + "|\\bwhy\\b|\\breason\\b|\\bexplain\\b|\\brationale\\b|\\bbasis\\b"
+                    + "|\\bhow\\s+(?:is|was|are|were)\\b[^?]*\\b(?:calculated|estimated|derived|suggested|computed)\\b");
+
+    private static final Pattern QUESTION_NUMBER = Pattern.compile("(?<![\\d.])(?:#|商品\\s*#?|编号\\s*#?|product\\s*#?|sku\\s*#?)?(\\d{1,9})(?![\\d.])");
+
+    private static final Pattern QUESTION_NUMBER_AFTER = Pattern.compile(
+            "(?is)^(?:年|月|日|号|號|点|分|秒|天|周|期|件|瓶|罐|个|箱|盒|包|袋|桶|支|条|款|种|张|把|台|份|只|双|套|组|克|公斤|千克|升|毫升|斤|%|"
+                    + "items?|pieces?|bottles?|cans?|packs?|boxes?|units?|skus?|days?|weeks?|months?|years?|hours?|mins?|g\\b|kg\\b|ml\\b|l\\b)");
+
     private final ReplenishmentWorkspaceService replenishmentService;
 
     public ReplenishmentChatBrief(ReplenishmentWorkspaceService replenishmentService) {
         this.replenishmentService = replenishmentService;
+    }
+
+    /** Deterministic product-level explanation of a replenishment suggestion. */
+    public record Explanation(String fastPathId, String text, Map<String, String> slots) {
+    }
+
+    /**
+     * True when a replenishment question asks for the reason behind a suggestion
+     * (for example "昨天卖得最好的啤酒为什么需要补货？"). Callers combine this with
+     * the replenishment intent check so only restock questions take the explanation path.
+     */
+    public static boolean isExplanationQuestion(String question) {
+        return question != null && WHY_WORDS.matcher(question).find();
+    }
+
+    /**
+     * Explains one product's replenishment suggestion from the same store plan the
+     * replenishment page uses: on hand, on order, recent demand, cover days, target,
+     * suggested quantity, risk and supplier lead time. When no product can be
+     * identified the answer says a specific product is required instead of silently
+     * returning the store-wide top list. Never navigates or writes.
+     */
+    public Explanation explain(String question, Map<String, String> lastSlots, TenantContext tenant, boolean chinese) {
+        long startedAt = System.nanoTime();
+        Map<String, String> slots = lastSlots == null ? new LinkedHashMap<>() : new LinkedHashMap<>(lastSlots);
+        if (tenant == null) {
+            logFailureOutcome("tenant_unavailable", startedAt);
+            return new Explanation("replenishment_explanation", unavailableMessage(question), slots);
+        }
+        String focusId = firstNonBlank(lastSlots, "focus_product_id", "product_id");
+        String focusName = firstNonBlank(lastSlots, "focus_product_name", "product_name");
+        Long questionId = questionProductId(question);
+        int coverageDays = asksForNextWeek(question) ? 7 : 21;
+        boolean alcoholOnly = isAlcoholScoped(question);
+        try {
+            ReplenishmentWorkspaceView view = replenishmentService.plan(
+                    tenant, coverageDays, false, false, alcoholOnly, (Long) null);
+            if (view == null) {
+                logFailureOutcome("service_unavailable", startedAt);
+                return new Explanation("replenishment_explanation", unavailableMessage(question), slots);
+            }
+            List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> lines =
+                    view.products() == null ? List.of() : view.products();
+            ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct target =
+                    pickProduct(lines, focusId, focusName, questionId, question);
+            if (target == null) {
+                boolean hasReference = !focusId.isBlank() || !focusName.isBlank() || questionId != null;
+                logOutcome(hasReference ? "not_in_plan" : "no_product", 0, startedAt);
+                if (!hasReference) {
+                    return new Explanation("replenishment_explanation_clarify",
+                            chinese
+                                    ? "目前只能按具体商品解释补货原因。请告诉我商品名称或编号（例如“#5084 为什么需要补货”），或问“哪些商品需要补货”查看全店清单。"
+                                    : "I can explain replenishment reasons for a specific product. Tell me the product name or ID (for example \"Why does #5084 need restocking?\"), or ask \"Which products need restocking?\" for the store-wide list.",
+                            slots);
+                }
+                String name = !focusName.isBlank() ? focusName
+                        : questionId != null ? "#" + questionId : "#" + focusId;
+                String idSuffix = !focusName.isBlank() && questionId != null ? " #" + questionId
+                        : !focusName.isBlank() && !focusId.isBlank() ? " #" + focusId : "";
+                String reason = chinese
+                        ? "「" + name + "」" + idSuffix + " 当前不在补货建议清单中：可能是库存已覆盖 "
+                                + view.coverageDays() + " 天目标、近期没有可验证销量，或数据不完整而未生成可下单数量。"
+                                + "可以问“哪些商品需要补货”查看当前全店清单。"
+                        : "\"" + name + "\"" + (idSuffix.isBlank() ? "" : " (" + idSuffix.trim() + ")")
+                                + " is not in the current replenishment list: stock may already cover the "
+                                + view.coverageDays() + "-day target, there may be no verifiable recent demand, "
+                                + "or incomplete data prevented an order-ready quantity. Ask \"Which products need restocking?\" for the current store-wide list.";
+                return new Explanation("replenishment_explanation_not_listed", reason, slots);
+            }
+            Map<String, String> outSlots = new LinkedHashMap<>(slots);
+            outSlots.put("focus_product_id", String.valueOf(target.id()));
+            outSlots.put("focus_product_name", target.name() == null ? "" : target.name());
+            String text = targetExplanation(target, view, chinese, alcoholOnly);
+            logOutcome("success", 0, startedAt);
+            return new Explanation("replenishment_explanation", text, outSlots);
+        } catch (AccessDeniedException e) {
+            logFailureOutcome("permission", startedAt);
+            return new Explanation("replenishment_explanation", unavailableMessage(question, "permission"), slots);
+        } catch (DataAccessException e) {
+            Throwable root = e;
+            while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+            String sqlState = root instanceof java.sql.SQLException sql ? sql.getSQLState() : null;
+            String category = failureCategory(sqlState);
+            log.warn("AI replenishment explanation query failed correlationId={} category={} exceptionType={} sqlState={} elapsedMs={}",
+                    CorrelationIdContext.current(), category, exceptionType(e), sqlState, elapsedMs(startedAt));
+            return new Explanation("replenishment_explanation", unavailableMessage(question, category), slots);
+        } catch (Exception e) {
+            log.warn("AI replenishment explanation failed correlationId={} category=service exceptionType={} elapsedMs={}",
+                    CorrelationIdContext.current(), exceptionType(e), elapsedMs(startedAt));
+            return new Explanation("replenishment_explanation", unavailableMessage(question), slots);
+        }
+    }
+
+    private static ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct pickProduct(
+            List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> lines,
+            String focusId, String focusName, Long questionId, String question) {
+        if (focusId != null && focusId.matches("\\d+")) {
+            long id = Long.parseLong(focusId);
+            for (var line : lines) {
+                if (line != null && line.id() == id) return line;
+            }
+        }
+        if (focusName != null && !focusName.isBlank()) {
+            var match = findByName(lines, focusName);
+            if (match != null) return match;
+        }
+        if (questionId != null) {
+            for (var line : lines) {
+                if (line != null && line.id() == questionId) return line;
+            }
+        }
+        if (question == null) return null;
+        String q = question.toLowerCase(Locale.ROOT);
+        ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct best = null;
+        int bestLength = 0;
+        for (var line : lines) {
+            if (line == null || line.name() == null) continue;
+            String name = line.name().trim().toLowerCase(Locale.ROOT);
+            if (name.length() < 2) continue;
+            if (q.contains(name) && name.length() > bestLength) {
+                best = line;
+                bestLength = name.length();
+            }
+        }
+        return best;
+    }
+
+    private static ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct findByName(
+            List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> lines, String name) {
+        String wanted = name.trim().toLowerCase(Locale.ROOT);
+        if (wanted.isEmpty()) return null;
+        for (var line : lines) {
+            if (line != null && line.name() != null && line.name().trim().toLowerCase(Locale.ROOT).equals(wanted)) {
+                return line;
+            }
+        }
+        for (var line : lines) {
+            if (line == null || line.name() == null) continue;
+            String candidate = line.name().trim().toLowerCase(Locale.ROOT);
+            if (candidate.length() >= 3 && (candidate.contains(wanted) || wanted.contains(candidate))) {
+                return line;
+            }
+        }
+        return null;
+    }
+
+    private static Long questionProductId(String question) {
+        if (question == null) return null;
+        Matcher matcher = QUESTION_NUMBER.matcher(question);
+        while (matcher.find()) {
+            String id = matcher.group(1);
+            if (id.length() < 2) continue;
+            int start = matcher.start(1);
+            int end = matcher.end(1);
+            String before = question.substring(Math.max(0, start - 6), start).toLowerCase(Locale.ROOT);
+            if (before.matches(".*(?:top|前|第|共|约|超过|大约|近|rank|no\\.|number|\\d)\\s*$")) continue;
+            String after = question.substring(end, Math.min(question.length(), end + 4));
+            if (QUESTION_NUMBER_AFTER.matcher(after).find()) continue;
+            if (id.length() == 4 && (id.startsWith("19") || id.startsWith("20")) && after.matches("^[年/-].*")) continue;
+            return Long.parseLong(id);
+        }
+        return null;
+    }
+
+    private static String firstNonBlank(Map<String, String> slots, String... keys) {
+        if (slots == null) return "";
+        for (String key : keys) {
+            String value = slots.get(key);
+            if (value != null && !value.isBlank()) return value.trim();
+        }
+        return "";
+    }
+
+    private String targetExplanation(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line,
+                                     ReplenishmentWorkspaceView view, boolean chinese, boolean alcoholOnly) {
+        ReplenishmentPlan plan = view.snapshot() == null
+                ? new ReplenishmentPlan(view.coverageDays(), 0, List.of()) : view.snapshot();
+        String note = sourceNote(plan, chinese, alcoholOnly);
+        String status = line.recommendationStatus() == null ? "" : line.recommendationStatus();
+        List<String> issues = line.dataIssues() == null ? List.of() : line.dataIssues();
+        String cover = coverPhrase(line, chinese);
+        String lead = leadTimePhrase(line, chinese);
+        String risk = riskLabel(line.risk(), chinese);
+        String method = methodLabel(line.method(), chinese);
+        String caseNote = casePhrase(line, chinese);
+        String moneyNote = chinese
+                ? "补货数量按近期销售速度、当前库存和覆盖目标估算，不是用营业额直接推算的。"
+                : "Restock quantities are estimated from recent sales pace, current stock and the coverage target; they are not calculated from revenue.";
+        StringBuilder sb = new StringBuilder();
+        if (chinese) {
+            sb.append("「").append(line.name()).append("」#").append(line.id());
+            boolean review = "REVIEW_DATA".equals(status);
+            if (review) {
+                sb.append("目前暂停生成可下单的补货量，需要先核对数据：\n");
+            } else {
+                sb.append("需要补货，原因如下：\n");
+            }
+            sb.append("• 在手库存 ").append(qty(line.onHand())).append(" 件")
+                    .append("，在途 ").append(qty(line.onOrder())).append(" 件")
+                    .append("，可用于补货计算的库存 ").append(qty(line.forecastStock())).append(" 件。\n");
+            sb.append("• 有效日均需求 ").append(qty(line.unitsPerDay())).append(" 件")
+                    .append("（最近 28 天销量 ").append(qty(line.recentUnits())).append(" 件，此前 28 天 ")
+                    .append(qty(line.previousUnits())).append(" 件）；").append(cover).append("\n");
+            if (review) {
+                sb.append("• 商品状态：数据待核对（").append(issueLabels(issues, true)).append("）。\n");
+                if (issues.contains("NEGATIVE_STOCK")) {
+                    sb.append("• 负库存属于数据异常，不按缺货处理，也不参与补货数量计算；请先盘点核对库存记录。\n");
+                }
+                sb.append("• 补货覆盖目标 ").append(view.coverageDays()).append(" 天；核对完成后会重新纳入可下单数量。\n");
+            } else {
+                sb.append("• 补货覆盖目标 ").append(view.coverageDays()).append(" 天：按").append(method)
+                        .append("估算有效需求，按覆盖天数和供应商交期计算目标库存；扣除可用库存后缺口 ")
+                        .append(qty(line.demandShortfallQuantity())).append(" 件，")
+                        .append(caseNote).append("，建议补货 ").append(qty(line.suggestedQuantity())).append(" 件。\n");
+                sb.append("• 缺货风险：").append(risk).append("。").append(lead).append("\n");
+            }
+            sb.append(note).append(moneyNote);
+        } else {
+            sb.append("\"").append(line.name()).append("\" #").append(line.id());
+            boolean review = "REVIEW_DATA".equals(status);
+            if (review) {
+                sb.append(" cannot receive an order-ready replenishment quantity yet; data review is required first:\n");
+            } else {
+                sb.append(" needs restocking:\n");
+            }
+            sb.append("• On hand ").append(qty(line.onHand())).append(" units, on order ")
+                    .append(qty(line.onOrder())).append(" units, available for replenishment calculations ")
+                    .append(qty(line.forecastStock())).append(" units.\n");
+            sb.append("• Effective demand ").append(qty(line.unitsPerDay())).append(" units/day (last 28 days ")
+                    .append(qty(line.recentUnits())).append(" units, prior 28 days ")
+                    .append(qty(line.previousUnits())).append(" units); ").append(cover).append("\n");
+            if (review) {
+                sb.append("• Product status: data review required (").append(issueLabels(issues, false)).append(").\n");
+                if (issues.contains("NEGATIVE_STOCK")) {
+                    sb.append("• Negative stock is a data anomaly, not a shortage, and is not used for replenishment quantities; reconcile the stock record first.\n");
+                }
+                sb.append("• Coverage target ").append(view.coverageDays())
+                        .append(" days; the item returns to order-ready quantities after review.\n");
+            } else {
+                sb.append("• Coverage target ").append(view.coverageDays()).append(" days: using ")
+                        .append(method).append(" demand over the coverage window plus recorded supplier lead time, the target stock exceeds available stock by ")
+                        .append(qty(line.demandShortfallQuantity())).append(" units; ").append(caseNote)
+                        .append(", giving a suggested order of ").append(qty(line.suggestedQuantity())).append(" units.\n");
+                sb.append("• Stockout risk: ").append(risk).append(". ").append(lead).append("\n");
+            }
+            sb.append(note).append(moneyNote);
+        }
+        return sb.toString();
+    }
+
+    private static String coverPhrase(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line, boolean chinese) {
+        if (line.unitsPerDay() <= 0) {
+            return chinese ? "当前没有可验证的近期需求，无法估算可覆盖天数。" : "no verifiable recent demand, so stock cover days cannot be estimated.";
+        }
+        if (line.onHand() <= 0) {
+            return chinese ? "当前在手库存为 0，已经缺货。" : "on-hand stock is 0 (out of stock).";
+        }
+        double days = line.daysOfStock() != null ? line.daysOfStock() : Math.max(0d, line.onHand()) / line.unitsPerDay();
+        return chinese ? "在手库存约可覆盖 " + formatDays(days) + " 天。" : "on-hand stock covers about " + formatDays(days) + " days.";
+    }
+
+    private static String leadTimePhrase(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line, boolean chinese) {
+        boolean recorded = line.leadTimeDays() != null && line.leadTimeDays() > 0;
+        if (chinese) {
+            String supplier = line.supplierName() == null || line.supplierName().isBlank()
+                    ? "已关联供应商" : "供应商 " + line.supplierName() + " ";
+            return recorded
+                    ? supplier + "记录交期约 " + line.leadTimeDays() + " 天（不是确认到货日期）。"
+                    : supplier + "交期未记录，到货时间未知。";
+        }
+        String supplier = line.supplierName() == null || line.supplierName().isBlank()
+                ? "the linked supplier" : "supplier " + line.supplierName();
+        return recorded
+                ? supplier + " records a lead time of about " + line.leadTimeDays() + " days (not a confirmed arrival date)."
+                : supplier + " has no recorded lead time, so arrival timing is unknown.";
+    }
+
+    private static String casePhrase(ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line, boolean chinese) {
+        Double pack = line.caseQuantity();
+        double suggested = line.suggestedQuantity();
+        if (pack == null || !Double.isFinite(pack) || pack <= 1) {
+            return chinese ? "按整件取整" : "rounded to whole units";
+        }
+        double cases = suggested / pack;
+        if (Math.abs(cases - Math.rint(cases)) < 0.000001) {
+            long count = (long) Math.rint(cases);
+            return chinese
+                    ? "按箱规 " + count + " 箱（每箱 " + formatQty(pack) + " 件）取整"
+                    : "rounded to " + count + (count == 1 ? " case of " : " cases of ") + formatQty(pack) + " units";
+        }
+        return chinese ? "箱规每箱 " + formatQty(pack) + " 件" : "case size " + formatQty(pack) + " units";
+    }
+
+    private static String methodLabel(String method, boolean chinese) {
+        boolean rules = method == null || method.isBlank() || "rules_v1_weighted_velocity".equals(method);
+        if (chinese) {
+            return rules ? "规则法近期销量（最近 28 天与此前 28 天加权，无可用 AI 预测）" : "AI 预测模型（" + method + "）";
+        }
+        return rules ? "rules-based weighted recent demand (no usable AI forecast)"
+                : "AI forecast model (" + method + ")";
+    }
+
+    private static String riskLabel(String risk, boolean chinese) {
+        String value = risk == null ? "" : risk.trim().toUpperCase(Locale.ROOT);
+        if (chinese) {
+            return switch (value) {
+                case "HIGH" -> "高";
+                case "MEDIUM" -> "中";
+                case "LOW" -> "低";
+                default -> "未知";
+            };
+        }
+        return switch (value) {
+            case "HIGH" -> "high";
+            case "MEDIUM" -> "medium";
+            case "LOW" -> "low";
+            default -> "unknown";
+        };
+    }
+
+    private static String issueLabels(List<String> issues, boolean chinese) {
+        if (issues == null || issues.isEmpty()) return chinese ? "原因未记录" : "reason not recorded";
+        List<String> labels = new ArrayList<>();
+        for (String issue : issues) {
+            labels.add(issueLabel(issue, chinese));
+        }
+        return String.join(chinese ? "；" : "; ", labels);
+    }
+
+    private static String issueLabel(String issue, boolean chinese) {
+        if (issue == null) return "";
+        if (chinese) {
+            return switch (issue) {
+                case "NEGATIVE_STOCK" -> "负库存需要核对";
+                case "INVENTORY_RECORD_REPAIR" -> "库存记录待修复";
+                case "RECENT_DEMAND_GAP" -> "近 28 天无销量但此前有销量，需确认是否缺货或停售";
+                case "SUPPLIER_MISSING" -> "未关联供应商";
+                case "SUPPLIER_SELECTION_REQUIRED" -> "有多个供应商，需选择主供应商";
+                case "REVIEW_COST_PRICE" -> "缺少有效采购成本";
+                case "REVIEW_SELLING_PRICE" -> "缺少有效销售价格";
+                case "PRICE_BELOW_COST" -> "售价低于不含税到货成本";
+                default -> issue;
+            };
+        }
+        return switch (issue) {
+            case "NEGATIVE_STOCK" -> "negative stock needs reconciliation";
+            case "INVENTORY_RECORD_REPAIR" -> "inventory record needs repair";
+            case "RECENT_DEMAND_GAP" -> "no recent 28-day demand after earlier sales; confirm stockout or discontinued";
+            case "SUPPLIER_MISSING" -> "no supplier linked";
+            case "SUPPLIER_SELECTION_REQUIRED" -> "multiple suppliers; choose a primary supplier";
+            case "REVIEW_COST_PRICE" -> "no positive recorded purchase cost";
+            case "REVIEW_SELLING_PRICE" -> "no positive selling price";
+            case "PRICE_BELOW_COST" -> "selling price below GST-exclusive landed cost";
+            default -> issue;
+        };
+    }
+
+    private static String qty(double value) {
+        return formatQty(value);
     }
 
     public String brief(String question, TenantContext tenant) {

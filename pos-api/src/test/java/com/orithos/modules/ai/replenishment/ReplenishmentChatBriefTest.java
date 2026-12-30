@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -16,6 +17,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.security.access.AccessDeniedException;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -404,5 +406,166 @@ class ReplenishmentChatBriefTest {
         assertFalse(ordinary.contains("not calculated from revenue"));
         String ordinaryChinese = brief.brief("哪些商品需要补货？", tenant);
         assertFalse(ordinaryChinese.contains("不是用营业额直接推算的"));
+    }
+
+    @Test
+    void explanationUsesTheFocusProductLineFromTheSameReplenishmentPlan() {
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        ReplenishmentWorkspaceView view = workspace(21, 1, List.of(
+                line(5084, "VB Cans", "READY", 10d, 4d, 14d, 2d, 56d, 40d, 30d, 46d,
+                        6d, 5, "CUB", 5d, "HIGH", List.of()),
+                line(7001, "Shiraz", "READY", 5d, 0d, 5d, 1d, 14d, 12d, 12d, 16d,
+                        12d, 3, "Accolade", 5d, "MEDIUM", List.of())));
+        when(client.plan(tenant, 21, false, false, false, null)).thenReturn(view);
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        ReplenishmentChatBrief.Explanation explanation = brief.explain(
+                "它昨天卖得最好，为什么需要补货？",
+                Map.of("focus_product_id", "5084", "focus_product_name", "VB Cans"),
+                tenant, true);
+
+        assertEquals("replenishment_explanation", explanation.fastPathId());
+        String text = explanation.text();
+        assertTrue(text.contains("VB Cans"));
+        assertTrue(text.contains("#5084"));
+        assertTrue(text.contains("需要补货，原因如下"));
+        assertTrue(text.contains("在手库存 10 件"));
+        assertTrue(text.contains("在途 4 件"));
+        assertTrue(text.contains("可用于补货计算的库存 14 件"));
+        assertTrue(text.contains("有效日均需求 2 件"));
+        assertTrue(text.contains("最近 28 天销量 56 件"));
+        assertTrue(text.contains("在手库存约可覆盖 5.0 天"));
+        assertTrue(text.contains("覆盖目标 21 天"));
+        assertTrue(text.contains("规则法近期销量"));
+        assertTrue(text.contains("缺口 46 件"));
+        assertTrue(text.contains("按箱规 5 箱（每箱 6 件）取整"));
+        assertTrue(text.contains("建议补货 30 件"));
+        assertTrue(text.contains("缺货风险：高"));
+        assertTrue(text.contains("供应商 CUB 记录交期约 5 天"));
+        assertTrue(text.contains("不是用营业额直接推算的"));
+        assertTrue(text.contains("VB Cans"));
+        verify(client).plan(tenant, 21, false, false, false, null);
+        assertEquals("5084", explanation.slots().get("focus_product_id"));
+        assertEquals("VB Cans", explanation.slots().get("focus_product_name"));
+    }
+
+    @Test
+    void explanationAnswersEnglishWhyQuestionByProductNameWithoutFocusSlots() {
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        ReplenishmentWorkspaceView view = workspace(21, 1, List.of(
+                line(5084, "VB Cans", "READY", 10d, 4d, 14d, 2d, 56d, 40d, 30d, 46d,
+                        6d, 5, "CUB", 5d, "HIGH", List.of())));
+        when(client.plan(tenant, 21, false, false, false, null)).thenReturn(view);
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        ReplenishmentChatBrief.Explanation explanation = brief.explain(
+                "Why does VB Cans need restocking?", Map.of(), tenant, false);
+
+        assertEquals("replenishment_explanation", explanation.fastPathId());
+        String text = explanation.text();
+        assertTrue(text.contains("\"VB Cans\" #5084 needs restocking"));
+        assertTrue(text.contains("On hand 10 units, on order 4 units"));
+        assertTrue(text.contains("suggested order of 30 units"));
+        assertTrue(text.contains("Stockout risk: high"));
+        assertTrue(text.contains("supplier CUB records a lead time of about 5 days"));
+        assertTrue(text.contains("not calculated from revenue"));
+    }
+
+    @Test
+    void explanationWithoutAnyProductReferenceAsksForAProductInsteadOfListingTheStore() {
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        ReplenishmentWorkspaceView view = workspace(21, 1, List.of(
+                line(5084, "VB Cans", "READY", 10d, 0d, 10d, 2d, 56d, 40d, 30d, 46d,
+                        null, 5, "CUB", 5d, "HIGH", List.of())));
+        when(client.plan(tenant, 21, false, false, false, null)).thenReturn(view);
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        ReplenishmentChatBrief.Explanation explanation = brief.explain("为什么需要补货？", Map.of(), tenant, true);
+
+        assertEquals("replenishment_explanation_clarify", explanation.fastPathId());
+        assertTrue(explanation.text().contains("具体商品"));
+        assertTrue(explanation.text().contains("哪些商品需要补货"));
+        assertFalse(explanation.text().contains("VB Cans"));
+    }
+
+    @Test
+    void explanationForAProductNotInTheCurrentPlanSaysItIsNotListed() {
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        ReplenishmentWorkspaceView view = workspace(21, 1, List.of(
+                line(5084, "VB Cans", "READY", 10d, 0d, 10d, 2d, 56d, 40d, 30d, 46d,
+                        null, 5, "CUB", 5d, "HIGH", List.of())));
+        when(client.plan(tenant, 21, false, false, false, null)).thenReturn(view);
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        ReplenishmentChatBrief.Explanation explanation = brief.explain(
+                "为什么 #999 需要补货？", Map.of("focus_product_id", "999"), tenant, true);
+
+        assertEquals("replenishment_explanation_not_listed", explanation.fastPathId());
+        assertTrue(explanation.text().contains("#999"));
+        assertTrue(explanation.text().contains("不在补货建议清单"));
+        assertFalse(explanation.text().contains("VB Cans"));
+    }
+
+    @Test
+    void explanationForReviewDataDisclosesDataBlockersAndDoesNotSuggestAnOrder() {
+        ReplenishmentWorkspaceService client = mock(ReplenishmentWorkspaceService.class);
+        TenantContext tenant = new TenantContext(1L, 1L, 1L, List.of(1L), Set.of("ROLE_ADMIN"));
+        ReplenishmentWorkspaceView view = workspace(21, 1, List.of(
+                line(5084, "VB Cans", "REVIEW_DATA", -3d, 0d, -3d, 2d, 56d, 40d, 0d, 0d,
+                        6d, 5, "CUB", 0d, "HIGH", List.of("NEGATIVE_STOCK", "SUPPLIER_MISSING"))));
+        when(client.plan(tenant, 21, false, false, false, null)).thenReturn(view);
+        ReplenishmentChatBrief brief = new ReplenishmentChatBrief(client);
+
+        ReplenishmentChatBrief.Explanation explanation = brief.explain(
+                "为什么 VB Cans 需要补货？", Map.of("focus_product_id", "5084"), tenant, true);
+
+        assertEquals("replenishment_explanation", explanation.fastPathId());
+        String text = explanation.text();
+        assertTrue(text.contains("需要先核对数据"));
+        assertTrue(text.contains("负库存需要核对"));
+        assertTrue(text.contains("未关联供应商"));
+        assertTrue(text.contains("不按缺货处理"));
+        assertTrue(text.contains("核对完成后会重新纳入可下单数量"));
+        assertFalse(text.contains("建议补货"));
+    }
+
+    @Test
+    void explanationQuestionDetectionOnlyMatchesWhyQuestions() {
+        assertTrue(ReplenishmentChatBrief.isExplanationQuestion("昨天卖得最好的啤酒为什么需要补货？"));
+        assertTrue(ReplenishmentChatBrief.isExplanationQuestion("Why does VB Cans need restocking?"));
+        assertTrue(ReplenishmentChatBrief.isExplanationQuestion("How is the restock quantity calculated?"));
+        assertFalse(ReplenishmentChatBrief.isExplanationQuestion("哪些商品需要补货？"));
+        assertFalse(ReplenishmentChatBrief.isExplanationQuestion("What should I restock?"));
+    }
+
+    private static ReplenishmentWorkspaceView workspace(int coverageDays, int itemsNeedingOrder,
+                                                        List<ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct> products) {
+        ReplenishmentPlan snapshot = new ReplenishmentPlan(
+                coverageDays, itemsNeedingOrder, List.of(), "VALID", List.of(), Instant.parse("2026-12-30T01:00:00Z"),
+                0, 0, 0, 0, LocalDate.of(2026, 11, 4), LocalDate.of(2026, 12, 29), "Australia/Melbourne",
+                Instant.parse("2026-12-30T01:00:00Z"), Instant.parse("2026-12-30T00:30:00Z"),
+                30d, 0, 0, Map.of(), "OK", 46d, 30d);
+        return new ReplenishmentWorkspaceView(
+                "Cellarbrations at St Kilda Road", 56, coverageDays, coverageDays, products,
+                false, 0, false, null, 0, Map.of(), "2026-12-30T01:00:00Z",
+                null, null, null, null, null, snapshot);
+    }
+
+    private static ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line(
+            long id, String name, String status, double onHand, double onOrder, double forecastStock,
+            double unitsPerDay, double recentUnits, double previousUnits, double suggestedQuantity,
+            double demandShortfallQuantity, Double caseQuantity, Integer leadTimeDays, String supplierName,
+            Double daysOfStock, String risk, List<String> issues) {
+        return new ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct(
+                id, name, "SKU-1", "Units", 0d, recentUnits, previousUnits, unitsPerDay, null, "steady",
+                onHand, forecastStock, daysOfStock, status, issues, suggestedQuantity,
+                "reason", List.of(), "rules_v1_weighted_velocity", 8.5d, 15.0d, risk, "LOW",
+                List.of(), 9L, supplierName, caseQuantity, onOrder, leadTimeDays, "MANUAL",
+                "VALID", "HIGH", null, null, "HIGH", "short", List.of(),
+                demandShortfallQuantity, suggestedQuantity, leadTimeDays == null);
     }
 }

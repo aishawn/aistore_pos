@@ -1331,6 +1331,82 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void restockWhyFollowUpExplainsTheFocusedProductInsteadOfOpeningTheWorkflow() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ReplenishmentChatBrief> replenishmentProvider = mock(ObjectProvider.class);
+        ReplenishmentChatBrief brief = mock(ReplenishmentChatBrief.class);
+        when(replenishmentProvider.getIfAvailable()).thenReturn(brief);
+        String question = "昨天卖得最好的啤酒为什么需要补货？";
+        Map<String, String> focusSlots = Map.of(
+                "focus_product_id", "5084",
+                "focus_product_name", "VB Cans");
+        Map<String, String> answeredSlots = Map.of(
+                "focus_product_id", "5084",
+                "focus_product_name", "VB Cans");
+        when(brief.explain(eq(question), any(), any(), eq(true)))
+                .thenReturn(new ReplenishmentChatBrief.Explanation(
+                        "replenishment_explanation",
+                        "「VB Cans」#5084 需要补货，原因如下：\n• 在手库存 10 件，建议补货 30 件。",
+                        answeredSlots));
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, config, sanitizer, properties, null, null, replenishmentProvider, null);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of(question));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_top_product"));
+        when(state.value("last_slots")).thenReturn(Optional.of(focusSlots));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("replenishment_explanation", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertEquals("report_top_product", result.get("continuity_intent"));
+        assertFalse(Boolean.parseBoolean(String.valueOf(result.get("llm_fallback"))));
+        assertEquals("", result.get("ui_route"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("VB Cans"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("建议补货 30 件"));
+        assertEquals("VB Cans", result.get("slots") instanceof Map<?, ?> slots ? slots.get("focus_product_name") : null);
+        verify(brief).explain(eq(question), any(), any(), eq(true));
+        verify(brief, never()).brief(anyString(), any());
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
+    void restockWhyQuestionWithoutFocusStillUsesTheExplanationPath() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<ReplenishmentChatBrief> replenishmentProvider = mock(ObjectProvider.class);
+        ReplenishmentChatBrief brief = mock(ReplenishmentChatBrief.class);
+        when(replenishmentProvider.getIfAvailable()).thenReturn(brief);
+        String question = "为什么需要补货？";
+        when(brief.explain(eq(question), any(), any(), eq(true)))
+                .thenReturn(new ReplenishmentChatBrief.Explanation(
+                        "replenishment_explanation_clarify",
+                        "请告诉我商品名称或编号（例如“#5084 为什么需要补货”）。",
+                        Map.of()));
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, config, sanitizer, properties, null, null, replenishmentProvider, null);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of(question));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("replenishment_explanation_clarify", result.get("fast_path_id"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("商品名称"));
+        assertEquals("", result.get("ui_route"));
+        verify(brief, never()).brief(anyString(), any());
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void colloquialShortageAndExclusionQuestionsUseTheSharedRestockBrief() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);
