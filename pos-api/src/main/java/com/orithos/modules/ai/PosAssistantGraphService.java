@@ -5,6 +5,7 @@ import com.alibaba.cloud.ai.graph.NodeOutput;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.state.StateSnapshot;
 import com.orithos.config.CorrelationIdContext;
+import com.orithos.modules.ai.context.AnswerLengthPreference;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.context.ReportAnswerContext;
@@ -265,11 +266,15 @@ public class PosAssistantGraphService {
             ReportTable table = tableFrom(data);
             String answer = stringValue(data, "answer");
             String intent = stringValue(data, "intent");
-            slots = withAnswerContext(intent, withProductFocus(intent, slots, table), table);
-            slots = withAnswerProvenance(slots, answer, data);
             String fastPathId = stringValue(data, "fast_path_id");
             String source = stringValue(data, "route_source");
             boolean llmFallback = Boolean.parseBoolean(stringValue(data, "llm_fallback"));
+            if (!llmFallback && "deterministic".equalsIgnoreCase(source)) {
+                answer = AnswerLengthPreference.apply(answer, responseLength,
+                        AssistantResponseLanguage.isChinese(responseLanguage, question), data);
+            }
+            slots = withAnswerContext(intent, withProductFocus(intent, slots, table), table);
+            slots = withAnswerProvenance(slots, answer, data);
             Long reportId = snapshotService.save(tenant, intent, snapshotQuestion, answer, table, slots);
             String dataAsOf = stringValue(data, "report_data_as_of");
             String dataSource = stringValue(data, "report_data_source");
