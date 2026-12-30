@@ -135,8 +135,14 @@ public class DirectAnswerService {
             String periodFrom,
             String periodTo,
             String timeZone,
-            String dataStatus
+            String dataStatus,
+            Map<String, String> slots
     ) {
+        public Answer(String intent, String answer, String fastPathId, String dataAsOf, String dataSource,
+                      String periodFrom, String periodTo, String timeZone, String dataStatus) {
+            this(intent, answer, fastPathId, dataAsOf, dataSource, periodFrom, periodTo, timeZone, dataStatus,
+                    Map.of());
+        }
     }
 
     public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
@@ -241,7 +247,8 @@ public class DirectAnswerService {
             if (!barcode.isBlank()) answer.append("\n- Barcode: ").append(barcode);
         }
         return new Answer("qa", answer.toString(), "product_identity", null,
-                "orithos_native_catalogue", null, null, null, "available");
+                "orithos_native_catalogue", null, null, null, "available",
+                Map.of("focus_product_id", id, "focus_product_name", name));
     }
 
     /** Prefers an exact id / barcode / name match; returns null when the term is ambiguous. */

@@ -436,6 +436,8 @@ class DirectAnswerServiceTest {
         assertTrue(zh.answer().contains("售价：A$6.99"), zh.answer());
         assertTrue(zh.answer().contains("当前库存：12 件"), zh.answer());
         assertTrue(zh.answer().contains("条码：9300682047500"), zh.answer());
+        assertEquals("1330", zh.slots().get("focus_product_id"));
+        assertEquals("MARS MALTESERS PCH 140GM", zh.slots().get("focus_product_name"));
         verify(reports).lookupProduct(TENANT, "1330");
 
         // Comparison questions are not single-product lookups and stay on the model-with-tools path.

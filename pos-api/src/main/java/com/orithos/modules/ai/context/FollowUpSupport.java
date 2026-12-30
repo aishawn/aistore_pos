@@ -35,7 +35,7 @@ public final class FollowUpSupport {
     /** A concrete back-reference to the item returned by the previous ranking. */
     private static final Pattern PRODUCT_REFERENCE = Pattern.compile(
             "(?is)这个商品|该商品|这款商品|这个产品|该产品|这款酒|这瓶酒|这个货|那款酒|那款商品"
-                    + "|\\b(?:this|that|the same)\\s+(?:item|product|sku)\\b|(?<!其)它");
+                    + "|\\b(?:this|that|the same)\\s+(?:item|product|sku)\\b|\\b(?:it|its)\\b|(?<!其)它");
     private static final Pattern PERIOD_HINT = Pattern.compile(
             "(?is)今天|今日|昨天|昨日|前天|本周|这周|上周|上星期|本月|这个月|上月|上个月|去年|今年|明年"
                     + "|最近|过去|\\d+\\s*天|\\d{4}\\s*[-/.年]|\\b(?:today|yesterday|tomorrow|this|last|next)\\s+(?:week|month|year)\\b"
@@ -148,7 +148,8 @@ public final class FollowUpSupport {
             return null;
         }
         String q = question.toLowerCase(Locale.ROOT);
-        if (q.matches("(?is).*(?:库存|存货|还有多少|还剩多少|剩多少|还剩|in stock|stock left|stock level|on hand|how many .*left).*")
+        if (q.matches("(?is).*(?:库存|存货|还有多少|还剩多少|剩多少|还剩|in stock|stock left|stock level|on hand"
+                + "|how much (?:stock|inventory)|how many .*(?:stock|left|on hand|in stock)).*")
                 && !q.matches("(?is).*(?:卖了多少|卖了多少钱|销量|销售|sold|sales|revenue).*")) {
             return "report_stock";
         }

@@ -1070,7 +1070,8 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     private static Map<String, Object> directAnswerResult(DirectAnswerService.Answer answer) {
-        Map<String, Object> out = shortcutResult(answer.intent(), answer.answer(), Map.of(), "", "", "", "");
+        Map<String, String> slots = answer.slots() == null ? Map.of() : answer.slots();
+        Map<String, Object> out = shortcutResult(answer.intent(), answer.answer(), slots, "", "", "", "");
         out.put("fast_path_id", answer.fastPathId());
         out.put("route_source", "deterministic");
         out.put("llm_fallback", false);

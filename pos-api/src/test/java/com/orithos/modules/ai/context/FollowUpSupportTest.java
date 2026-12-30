@@ -202,6 +202,13 @@ class FollowUpSupportTest {
         assertEquals("report_qty", FollowUpSupport.productReferenceIntent("How many units did this product sell yesterday?"));
         assertEquals("report_stock", FollowUpSupport.productReferenceIntent("它还有多少库存？"));
         assertEquals("report_stock", FollowUpSupport.productReferenceIntent("它还剩多少？"));
+        assertEquals("report_stock", FollowUpSupport.productReferenceIntent("How much stock does it have?"));
+        assertEquals("report_stock", FollowUpSupport.productReferenceIntent("What is its stock level?"));
+        Map<String, String> englishStockFollowUp = FollowUpSupport.productReferenceSlots(
+                "How much stock does it have?", "qa",
+                Map.of("focus_product_id", "1330", "focus_product_name", "MARS MALTESERS PCH 140GM"));
+        assertEquals("MARS MALTESERS PCH 140GM", englishStockFollowUp.get("product_name"));
+        assertEquals("1330", englishStockFollowUp.get("product_id"));
         assertNull(FollowUpSupport.productReferenceIntent("有多少人买这个商品昨天？"));
         assertNull(FollowUpSupport.productReferenceIntent("昨天哪个商品卖得最好？"));
     }
