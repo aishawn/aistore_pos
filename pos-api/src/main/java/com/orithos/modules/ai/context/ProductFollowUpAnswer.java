@@ -63,6 +63,79 @@ public final class ProductFollowUpAnswer {
             "(?is)^(?:年|月|日|号|號|点|點|分|秒|天|周|期|件|瓶|罐|个|個|箱|盒|包|袋|桶|支|条|款|种|張|张|把|台|份|只|双|套|组|克|公斤|千克|升|毫升|斤|%|"
                     + "items?|pieces?|bottles?|cans?|packs?|boxes?|units?|skus?|days?|weeks?|months?|years?|hours?|mins?|g\\b|kg\\b|ml\\b|l\\b|元|块)");
 
+    private static final String THRESHOLD_OPERATOR =
+            "不超过|不高于|不多于|不低于|不少于|至少|低于|少于|小于|不到|不足|超过|高于|多于|大于"
+                    + "|\\bat\\s+most\\b|\\bat\\s+least\\b|\\bno\\s+more\\s+than\\b|\\bno\\s+less\\s+than\\b"
+                    + "|\\bless\\s+than\\b|\\bfewer\\s+than\\b|\\bmore\\s+than\\b|\\bgreater\\s+than\\b"
+                    + "|\\bbelow\\b|\\bunder\\b|\\bover\\b|\\babove\\b";
+
+    /**
+     * A numeric stock threshold ("库存低于20", "stock under 10"). A single
+     * product's threshold comparison is answered from that product's stock;
+     * list wording ("哪些商品", "which products") stays on the unsupported
+     * scope-filter path so the store is never asked to rank a filtered list.
+     */
+    private static final Pattern STOCK_THRESHOLD = Pattern.compile(
+            "(?is)(?:库存|存货|stock|inventory)(?:数量|件数|余额|水平)?[^\\d。！？?!]{0,10}?(" + THRESHOLD_OPERATOR + ")"
+                    + "[^\\d。！？?!]{0,6}?(\\d+(?:\\.\\d+)?)"
+                    + "|(" + THRESHOLD_OPERATOR + ")[^\\d。！？?!]{0,6}?(\\d+(?:\\.\\d+)?)"
+                    + "[^。！？?!]{0,16}?(?:库存|存货|stock|inventory)");
+
+    private static final Pattern THRESHOLD_LIST_WORDS = Pattern.compile(
+            "(?is)哪些|哪几|哪款|哪个|清单|列表|列出|列一下|列出来|排行|排名|有多少|有几个|几款|几种|多少款|多少种|的商品|的产品|的货品"
+                    + "|\\bwhich\\b|\\blist\\b|\\bhow\\s+many\\b|\\btop\\b|\\brank(?:ing)?\\b|\\bproducts\\b|\\bitems\\b|\\bskus?\\b");
+
+    private enum ThresholdOperator {
+        LT("低于", "below"), LE("不超过", "at most"), GT("超过", "above"), GE("不低于", "at least");
+
+        private final String zh;
+        private final String en;
+
+        ThresholdOperator(String zh, String en) {
+            this.zh = zh;
+            this.en = en;
+        }
+
+        private boolean satisfied(BigDecimal qty, BigDecimal value) {
+            int cmp = qty.compareTo(value);
+            return switch (this) {
+                case LT -> cmp < 0;
+                case LE -> cmp <= 0;
+                case GT -> cmp > 0;
+                case GE -> cmp >= 0;
+            };
+        }
+
+        private String zhVerdict(BigDecimal qty, BigDecimal value) {
+            boolean ok = satisfied(qty, value);
+            String verdict = switch (this) {
+                case LT -> ok ? "低于" : "不低于";
+                case LE -> ok ? "不超过" : "超过";
+                case GT -> ok ? "超过" : "不超过";
+                case GE -> ok ? "不低于" : "低于";
+            };
+            return verdict + " " + plain(value) + " 件";
+        }
+
+        private String enVerdict(BigDecimal qty, BigDecimal value) {
+            boolean ok = satisfied(qty, value);
+            String verdict = switch (this) {
+                case LT -> ok ? "below" : "not below";
+                case LE -> ok ? "at most" : "more than";
+                case GT -> ok ? "above" : "not above";
+                case GE -> ok ? "at least" : "less than";
+            };
+            return verdict + " " + plain(value) + " units";
+        }
+
+        private static String plain(BigDecimal value) {
+            return value.stripTrailingZeros().toPlainString();
+        }
+    }
+
+    private record StockThreshold(ThresholdOperator operator, BigDecimal value, int numberStart, int numberEnd) {
+    }
+
     /**
      * Filter/ranking wording means the user is asking for a set of products (for example
      * "库存低于10的商品" or "top 3 by stock"), never for the single product whose id
@@ -105,6 +178,11 @@ public final class ProductFollowUpAnswer {
         boolean stock = STOCK_WORDS.matcher(lower).find();
         boolean compare = COMPARE_WORDS.matcher(lower).find();
         boolean sales = SALES_WORDS.matcher(lower).find();
+        StockThreshold threshold = stockThreshold(q);
+        if (threshold != null) {
+            if (THRESHOLD_LIST_WORDS.matcher(q).find()) return null;
+            return thresholdFollowUp(threshold, pronoun, q, lastSlots, tenant, chinese);
+        }
         List<String> ids = numericIds(q);
         if (SET_OR_FILTER_WORDS.matcher(q).find()) return null;
         if (pronoun && METRIC_OR_PERIOD_WORDS.matcher(q).find()) return null;
@@ -140,6 +218,87 @@ public final class ProductFollowUpAnswer {
             return single(focus[0], focus[1], fastPathId, lastSlots, tenant, chinese);
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------ single product stock threshold
+
+    private Outcome thresholdFollowUp(StockThreshold threshold, boolean pronoun, String question,
+                                      Map<String, String> lastSlots, TenantContext tenant, boolean chinese) {
+        String masked = question.substring(0, threshold.numberStart()) + " " + question.substring(threshold.numberEnd());
+        List<String> productIds = numericIds(masked);
+        if (productIds.size() > 1) return null;
+        if (!productIds.isEmpty()) {
+            if (pronoun) return null;
+            return stockThresholdAnswer(productIds.getFirst(), null, threshold, lastSlots, tenant, chinese);
+        }
+        String[] focus = focus(lastSlots);
+        if (focus == null) {
+            return pronoun ? clarification(chinese, lastSlots) : null;
+        }
+        return stockThresholdAnswer(focus[0], focus[1], threshold, lastSlots, tenant, chinese);
+    }
+
+    private Outcome stockThresholdAnswer(String id, String name, StockThreshold threshold,
+                                         Map<String, String> lastSlots, TenantContext tenant, boolean chinese) {
+        Resolved resolved = resolve(tenant, id == null ? "" : id, name == null ? "" : name, chinese);
+        if (resolved.error() != null) {
+            return outcome("product_lookup_failed", resolved.error(), lastSlots, null);
+        }
+        Product p = resolved.product();
+        String answer;
+        if (chinese) {
+            StringBuilder sb = new StringBuilder();
+            sb.append("#").append(p.id()).append("「").append(p.name()).append("」");
+            if (p.qty() == null) {
+                sb.append("的库存未记录，无法判断是否").append(threshold.operator().zh)
+                        .append(" ").append(ThresholdOperator.plain(threshold.value())).append(" 件。\n");
+            } else {
+                sb.append("当前记录的库存是 ").append(qtyValue(p.qty(), true)).append("，")
+                        .append(threshold.operator().zhVerdict(p.qty(), threshold.value())).append("。\n");
+            }
+            sb.append("数据来源：").append(SOURCE).append("；库存为查询时的记录值，可能不是实时。");
+            answer = sb.toString();
+        } else {
+            StringBuilder sb = new StringBuilder();
+            sb.append("Product #").append(p.id()).append(" \"").append(p.name()).append("\" ");
+            if (p.qty() == null) {
+                sb.append("has no recorded on-hand quantity, so I cannot tell whether it is ")
+                        .append(threshold.operator().en).append(" ").append(ThresholdOperator.plain(threshold.value()))
+                        .append(" units.\n");
+            } else {
+                sb.append("has ").append(qtyValue(p.qty(), false)).append(" on hand as recorded, which is ")
+                        .append(threshold.operator().enVerdict(p.qty(), threshold.value())).append(".\n");
+            }
+            sb.append("Source: ").append(SOURCE_EN)
+                    .append("; on-hand quantities are recorded values and may not be real-time.");
+            answer = sb.toString();
+        }
+        return outcome("product_stock_threshold_follow_up", answer, lastSlots, p);
+    }
+
+    private static StockThreshold stockThreshold(String question) {
+        Matcher matcher = STOCK_THRESHOLD.matcher(question);
+        if (!matcher.find()) return null;
+        String opText = matcher.group(1) != null ? matcher.group(1) : matcher.group(3);
+        int numberGroup = matcher.group(2) != null ? 2 : 4;
+        BigDecimal value;
+        try {
+            value = new BigDecimal(matcher.group(numberGroup));
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
+        return new StockThreshold(parseOperator(opText), value, matcher.start(numberGroup), matcher.end(numberGroup));
+    }
+
+    private static ThresholdOperator parseOperator(String raw) {
+        String op = raw.trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        return switch (op) {
+            case "低于", "少于", "小于", "不到", "不足", "below", "under", "less than", "fewer than" ->
+                    ThresholdOperator.LT;
+            case "不超过", "不高于", "不多于", "at most", "no more than" -> ThresholdOperator.LE;
+            case "不低于", "不少于", "至少", "at least", "no less than" -> ThresholdOperator.GE;
+            default -> ThresholdOperator.GT;
+        };
     }
 
     // ------------------------------------------------------------------ single product

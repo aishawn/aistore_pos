@@ -1702,6 +1702,35 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void singleProductStockThresholdFollowUpIsAnsweredInsteadOfGenericScopeRefusal() {
+        NativeAiReportQueryService reports = mock(NativeAiReportQueryService.class);
+        TenantContext tenant = new TenantContext(55L, 55L, 1L, List.of(55L), Set.of(TenantContext.PERM_QUERY));
+        AssistantTenantContext.set(tenant);
+        when(reports.lookupProduct(eq(tenant), anyString())).thenReturn(
+                new NativeAiReportQueryService.ProductSearchResult(List.of(Map.of(
+                        "id", "1330", "name", "Test Pale Lager 375mL",
+                        "list_price", new java.math.BigDecimal("6.99"),
+                        "quantity", new java.math.BigDecimal("12"))), null));
+        ChatClient chatClient = mock(ChatClient.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                chatClient, mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class), reports, null);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("它的库存低于20吗"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_adhoc"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "focus_product_id", "1330", "focus_product_name", "Test Pale Lager 375mL")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("product_stock_threshold_follow_up", result.get("fast_path_id"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("当前记录的库存是 12 件"));
+        assertTrue(String.valueOf(result.get("intent_summary")).contains("低于 20 件"));
+        verifyNoInteractions(chatClient);
+    }
+
+    @Test
     void relativePeriodAnswerCompletesTheCapabilityThatRequestedTheClarification() {
         com.orithos.modules.ai.agent.QueryAgentService queryAgentService =
                 mock(com.orithos.modules.ai.agent.QueryAgentService.class);

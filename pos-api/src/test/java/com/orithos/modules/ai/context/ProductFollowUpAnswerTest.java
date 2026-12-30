@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -96,10 +97,64 @@ class ProductFollowUpAnswerTest {
     void doesNotHijackFilteredProductListsOrMetricQuestions() {
         ProductFollowUpAnswer answer = new ProductFollowUpAnswer(catalogue());
         assertNull(answer.tryAnswer("库存低于10的商品有哪些", Map.of("focus_product_id", "1330"), TENANT, true));
+        assertNull(answer.tryAnswer("库存低于10的商品", Map.of("focus_product_id", "1330"), TENANT, true));
+        assertNull(answer.tryAnswer("Which products have stock under 10?",
+                Map.of("focus_product_id", "1330"), TENANT, false));
+        assertNull(answer.tryAnswer("How many products have stock under 10?",
+                Map.of("focus_product_id", "1330"), TENANT, false));
         assertNull(answer.tryAnswer("top 3 products by stock", Map.of("focus_product_id", "1330"), TENANT, false));
         assertNull(answer.tryAnswer("How much is this month's profit?",
                 Map.of("focus_product_id", "1330"), TENANT, false));
         assertNull(answer.tryAnswer("这个月利润多少钱", Map.of("focus_product_id", "1330"), TENANT, true));
+    }
+
+    @Test
+    void answersSingleProductStockThresholdForFocusedProduct() {
+        ProductFollowUpAnswer answer = new ProductFollowUpAnswer(catalogue());
+        ProductFollowUpAnswer.Outcome low = answer.tryAnswer(
+                "它的库存低于20吗",
+                Map.of("focus_product_id", "1330", "focus_product_name", "Test Pale Lager 375mL"), TENANT, true);
+        assertNotNull(low);
+        assertEquals("product_stock_threshold_follow_up", low.fastPathId());
+        assertTrue(low.answer().contains("Test Pale Lager 375mL"));
+        assertTrue(low.answer().contains("当前记录的库存是 12 件"));
+        assertTrue(low.answer().contains("低于 20 件"));
+        assertTrue(low.answer().contains("可能不是实时"));
+        ProductFollowUpAnswer.Outcome notLow = answer.tryAnswer(
+                "它的库存低于10吗", Map.of("focus_product_id", "1330"), TENANT, true);
+        assertNotNull(notLow);
+        assertTrue(notLow.answer().contains("不低于 10 件"));
+        ProductFollowUpAnswer.Outcome atMost = answer.tryAnswer(
+                "它的库存不超过12吗", Map.of("focus_product_id", "1330"), TENANT, true);
+        assertNotNull(atMost);
+        assertTrue(atMost.answer().contains("不超过 12 件"));
+    }
+
+    @Test
+    void answersSingleProductStockThresholdForExplicitIdAndEnglish() {
+        ProductFollowUpAnswer answer = new ProductFollowUpAnswer(catalogue());
+        ProductFollowUpAnswer.Outcome zh = answer.tryAnswer("5084的库存低于20吗", Map.of(), TENANT, true);
+        assertNotNull(zh);
+        assertEquals("product_stock_threshold_follow_up", zh.fastPathId());
+        assertTrue(zh.answer().contains("Premium Lager 375mL"));
+        assertTrue(zh.answer().contains("0 件"));
+        assertTrue(zh.answer().contains("低于 20 件"));
+
+        ProductFollowUpAnswer.Outcome en = answer.tryAnswer(
+                "Is its stock below 20?", Map.of("focus_product_id", "1330"), TENANT, false);
+        assertNotNull(en);
+        assertEquals("product_stock_threshold_follow_up", en.fastPathId());
+        assertTrue(en.answer().contains("12 on hand"));
+        assertTrue(en.answer().contains("below 20 units"));
+        assertFalse(en.answer().contains("not below"));
+        assertTrue(en.answer().contains("recorded values"));
+
+        ProductFollowUpAnswer.Outcome missing = answer.tryAnswer("Is its stock below 20?", Map.of(), TENANT, false);
+        assertNotNull(missing);
+        assertEquals("product_reference_clarification", missing.fastPathId());
+
+        ProductFollowUpAnswer.Outcome unfocused = answer.tryAnswer("库存低于20吗", Map.of(), TENANT, true);
+        assertNull(unfocused);
     }
 
     @Test
