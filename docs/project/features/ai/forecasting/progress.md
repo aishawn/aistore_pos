@@ -1,0 +1,50 @@
+# 销量预测与补货：进展与问题
+
+更新日期：2026-12-30。负责人待分配，优先级 P0 为发布/数据安全阻断，P1 为功能质量，P2 为效果增强。
+
+## 已完成
+
+只读销售/库存采集、每日快照、Python 多候选模型、逐商品选模、滚动/分群回测、风险与建议、紧急风险筛选均有实现。只读快照与模拟成本不能作为真实缺货或经营收益。
+
+验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
+
+2026-12-30 提交 `fc7ea89948d6139a28861250f9d71b4687160ba8` 修改 `/api/replenishment/plan` 与 `/stock/replenishment`：
+
+- 修正保护期为“复核天数 + 已记录交期”，缺失交期显式标记 `LEAD_TIME_MISSING` 且不加交期天数；AI 预测目标加入保护期 P80−P50 不确定缓冲，规则回退不加虚构缓冲。
+- 负库存不再在 SQL 中归零；只在真正有需求且有缺口时检查供应商/成本/售价，无需求或库存覆盖的行不进入 REVIEW；售价税前去成本检查使用现有 GST 口径（`price / 1.1 < landed_cost`）。
+- 建议返回 `shortReason`、`reasonParts`、`warnings` 和更完整的算式字段；卡片/表格显示简略原因及警告，详情抽屉先显示“Why this recommendation”。采购草稿阻断给出具体库存/快照缺口。
+- 本地验证：后端定向 3 个测试类 22/22 通过（Java 21.0.12.1、Maven 3.9.6；fixture 与 mock JDBC，不写库）；前端 `npm run typecheck` 通过，针对 3 个文件的 ESLint 0 error、4 条原有 `react-hooks/set-state-in-effect` warning。详见 [2026-12-30 session](../../../../test-sessions/2026-12-30-replenishment-order-trust.md)。未运行完整 `mvn -B clean verify`、未做真实门店登录点击验收或业务写入；部署身份以推送后 `/api/public/version` 记录为准。
+
+2026-12-30 后续提交 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f` 修正在途库存来源与单位：
+
+- 工作区、每日快照、预测风险、决策 shadow 和零售 shadow 共用 `OpenOrderStockQuery.CTE`；不再读取未维护的 `product_inventory.on_order`，只汇总未完成供应商采购单（`OPEN` / `SENT` / `PARTIALLY_RECEIVED`、`type='ORDER'`、剩余量不小于 0）。
+- 原生采购行按行箱规从箱换算为单品单位（无效箱规回退 1）；Shopfront 导入行按单品单位直接汇总；排除退货/转库等其他单据类型。修正后补货缺口扣减的在途量与采购实际一致。
+- 验证：后端 9 个定向测试类 54/54 通过（OpenOrderStockQuery 2、WorkspaceController 15、ForecastIntegration 4、DecisionEngine 3、InventoryDailySnapshotService 2、ForecastRiskService 5、DecisionShadowController 1、RetailShadowService 11、RetailShadowMapper 11；fixture/mock JDBC，不写库）；`git diff --check` 通过；Demo/SKR 前端/后端运行版本为 `edda40e1`（包含 `5ae0ccd3`），authenticated 只读 plan/report/brief/页面 KPI 核对一致（Demo 6 个 READY SKU/42 件、SKR 359/17,269 件），SKR 计划内商品的在途值与采购单无差异。唯一未收齐的 OPEN 行商品不在计划内，正数在途场景未在线上命中。详见 [2026-12-30 on-order session](../../../../test-sessions/2026-12-30-replenishment-on-order.md)。未执行直接 PostgreSQL SQL、完整 `mvn -B clean verify`、authenticated 浏览器点击验收或业务写入。
+
+2026-12-30 后续提交 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5` 在 `/stock/replenishment` 增加覆盖情景对比和交期缺口提示：
+
+- 选择 7/14/28/42 天复核覆盖时，页面按同一门店、范围与筛选模式额外读取 21 天计划作为参照，比较 READY 建议件数、SKU 新增/移除/增减，以及按已记录单位成本估算的成本差；缺成本行单独计数，不编造成本。辅助请求失败只影响对比面板，不阻塞主计划。
+- 缺失/无效交期的正数建议 SKU 会在计划顶部显示 SKU 数、件数和供应商入口；单供应商直达编辑页，多供应商进入供应商列表，并明确说明没有额外加交期天数。
+- 验证：`npx tsx --test src/lib/replenishment-scenario.test.ts` 4/4 通过，`npm run typecheck` 通过，目标 ESLint 0 error、5 条 effect warning（其中 1 条位于新增情景请求 effect）；未改变后端、API、数据库或采购草稿门禁。Demo/SKR 前端/后端运行版本均为 `c778e39f`，authenticated 只读浏览器检查确认两家门店的 42 天情景面板及 SKR 缺失交期横幅（157 SKU / 5,880 件）可见；只读核对 Demo 42 天 10 SKU / 126 件 对 21 天 6 / 42 件（已记录成本估算 +AUD 537.59），SKR 594 / 33,448 对 360 / 17,301（+AUD 90,048.72）。详见 [coverage scenario session](../../../../test-sessions/2026-12-30-replenishment-coverage-scenarios.md)；未做本地/生产构建、业务写入或采购草稿。
+
+2026-11-04 已优化分群离线评测器显式模型路径，完整重跑 2,000 SKU、365 天、7/14/28 天及六模型，和既有分群报告逐字段一致。该优化只减少评测器开销，不改变预测策略。营业日评估已对 19 个 owner-confirmed 闭店日使用版本化日历；生产 forecast engine 仍不读取营业日历。详见[复跑 session](../../../../test-sessions/2026-11-04-forecast-evaluator-fast-path.md)和[分群报告](../../../../UAT_AI_FORECAST_SEGMENTED_2000SKU_2026-11-04.md)。
+
+## 问题与下一步
+
+| 问题 ID | 优先级 | 问题 | 状态 | 负责人 | 关闭条件 / 下一步 |
+|---|---|---|---|---|---|
+| AI-F01 | P0 | 交期覆盖 0%，成本未可信 | OPEN | 采购/数据 owner 待指定 | 选择主要供应商试点 SKU，核实 supplierinfo.delay 或下单到关联入库完成时间、采购成本、单位/箱规。 |
+| AI-F02 | P0 | 原生历史不足且库存质量存疑 | OPEN | 库存/数据 owner 待指定 | 累计至少 28 个连续原生业务日并核查覆盖/缺口；修正异常范围后才形成生产缺货标签。历史研究无需等待未来采集。 |
+| AI-F03 | P1 | 相对改善但绝对误差仍高 | OPEN | 算法 owner 待指定 | 按分群独立 holdout 达到预先定义的误差/Bias/安全/经营成本门槛，再提模型候选；不全店切换。 |
+| AI-F04 | P1 | 全量冷读延迟与缓存效果待度量 | OPEN | 后端 owner 待指定 | 在固定 runtime 区分冷/热缓存，记录目录量、数据时间、P95、超时和重复请求；不把延长 timeout 当加速。 |
+| AI-F05 | P1 | P80 缓冲是逐日预测区间宽度的启发式目标，未做覆盖率/缺货成本校准 | OPEN | 算法 owner 待指定 | 用固定门店/商品样本回测净需求、缺货删失和采购成本，Calibrate target service level 后再决定是否调权；当前不能对外宣称 80% 服务水平保证。 |
+| AI-F06 | P1 | 浅层读取建议的线上点击与真实 SKR/SCA 数据验收仍待做 | OPEN | QA/数据 owner 待指定 | 部署后在两个真实门店只读打开补货页与详情，核对 shortReason、缺口、保护期、警告与库存覆盖行；不创建采购草稿、不写业务数据。 |
+| AI-F07 | P1 | 在途库存修复尚未在真实 SKR/SCA 上核对 | OPEN | 后端/数据 owner 待指定 | 部署后在两个门店只读核对在途量、已订未收采购单与箱规/单品换算；覆盖原生采购和 Shopfront 导入行，确认不重复下单。 |
+
+## 验证闭环
+
+问题状态默认为 OPEN。先确定输入与复现证据，再冻结修复 SHA，补负向回归并做适用环境验收；缺 runtime/真实数据时只关闭源码或 fixture 子问题。当前事实依据见[validation](validation.md)。
+
+## 迭代策略
+
+先修数据与安全，再改功能正确性，最后按固定对照比较体验、延迟、成本和经营结果。每次更新本页及[测试索引](../../../../TEST_REPORT_INDEX.md)；需要架构取舍时新增 ADR。禁止为了改变状态文字而重写历史证据。
