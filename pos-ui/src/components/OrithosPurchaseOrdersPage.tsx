@@ -10,6 +10,7 @@ import { useApi, useApiList } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { Modal } from "@/components/admin/Modal";
 import { CreatePurchaseOrderModal } from "@/components/admin/CreatePurchaseOrderModal";
+import { OrderPdfPreviewModal } from "@/components/admin/OrderPdfPreviewModal";
 import { ListPagination } from "@/components/admin/Pagination";
 import {
   DEFAULT_ORDER_FILTERS,
@@ -20,7 +21,7 @@ import {
   type OrderFilters,
 } from "@/components/admin/OrdersFilterPanel";
 import { useAuth } from "@/lib/auth";
-import { formatPurchaseQuantity } from "@/lib/purchase-quantity";
+import { formatOrderPurchaseQuantity } from "@/lib/purchase-quantity";
 import { canReceivePurchaseOrder } from "@/lib/purchase-order-events";
 
 const PURCHASE_ORDER_FILTERS_KEY = "orithos.purchases.filters.v1";
@@ -127,13 +128,17 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
   }, [draftFilters, appliedFilters, page]);
   const [createOpen, setCreateOpen] = useState(false);
   const [receivingOrderId, setReceivingOrderId] = useState<string | number | null>(null);
+  const [pdfOrderId, setPdfOrderId] = useState<string | number | null>(null);
+  const [pdfTitle, setPdfTitle] = useState("");
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [batchesByLine, setBatchesByLine] = useState<Record<string, ReceiptBatchDraft[]>>({});
   const [receiveBusy, setReceiveBusy] = useState(false);
   const [receiveError, setReceiveError] = useState<string | null>(null);
   const receiptKey = useRef<string | null>(null);
   const receivingOrder = useApi<ReceiptOrder>(receivingOrderId == null ? null : `/api/orders/${receivingOrderId}`);
-  const receivingLines = (receivingOrder.data?.products ?? []).filter((line) => Number(line.orderedQuantity ?? 0) > Number(line.receivedQuantity ?? 0));
+  // Match Shopfront: every line on a receivable order is shown, even when the
+  // imported source quantities already show ordered == received.
+  const receivingLines = receivingOrder.data?.products ?? [];
   const result = useApiList<Order>("/api/orders", {
     page,
     size: 40,
@@ -173,11 +178,6 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
     }
     if (!lines.length) {
       setReceiveError("Enter a quantity for at least one line.");
-      return;
-    }
-    const outstandingByLine = new Map(receivingLines.map((line) => [Number(line.id), Number(line.orderedQuantity ?? 0) - Number(line.receivedQuantity ?? 0)]));
-    if (lines.some((line) => !outstandingByLine.has(line.orderProductId) || line.quantity > (outstandingByLine.get(line.orderProductId) ?? 0))) {
-      setReceiveError("A received quantity cannot exceed the outstanding quantity.");
       return;
     }
     receiptKey.current ??= crypto.randomUUID();
@@ -360,7 +360,18 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
                           <Eye size={15} aria-hidden />
                           View
                         </Link>
-                        {canReceive && canReceivePurchaseOrder(order.status, order.outstandingLineCount) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPdfOrderId(order.id);
+                            setPdfTitle(`Order ${order.invoiceNumber || order.id} · PDF preview`);
+                          }}
+                          className="inline-flex min-h-9 items-center gap-1.5 font-semibold text-[var(--oh-primary)] hover:underline"
+                        >
+                          <FileText size={15} aria-hidden />
+                          PDF
+                        </button>
+                        {canReceive && canReceivePurchaseOrder(order.status) && (
                           <button
                             type="button"
                             onClick={() => {
@@ -397,6 +408,14 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
         className="shrink-0"
       />
       {createOpen && <CreatePurchaseOrderModal onClose={() => setCreateOpen(false)} onCreated={(order) => router.push(`/orders/${order.id}/view`)} />}
+      {pdfOrderId != null && (
+        <OrderPdfPreviewModal
+          key={String(pdfOrderId)}
+          orderId={pdfOrderId}
+          title={pdfTitle}
+          onClose={() => setPdfOrderId(null)}
+        />
+      )}
       {receivingOrderId != null && (
         <Modal
           title={`Receive ${receivingOrder.data?.invoiceNumber || "purchase order"}`}
@@ -406,13 +425,16 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           {receivingOrder.loading && <p role="status" className="text-sm text-[var(--oh-muted)]">Loading order lines…</p>}
           {receivingOrder.error && <p role="alert" className="text-sm text-rose-700">{receivingOrder.error}</p>}
           {receivingOrder.data && <div className="space-y-3">
+            <p className="text-xs text-[var(--oh-muted)]">Enter the quantity received in cases. Receiving more than the ordered quantity records the extra stock.</p>
             {receivingLines.map((line) => {
-              const outstanding = Number(line.orderedQuantity ?? 0) - Number(line.receivedQuantity ?? 0);
+              const ordered = Number(line.orderedQuantity ?? 0);
+              const received = Number(line.receivedQuantity ?? 0);
+              const quantityIsCases = (receivingOrder.data?.enteredAs || "").toUpperCase() !== "SHOPFRONT";
               const batches = batchesByLine[line.id] ?? [];
               return <div key={line.id} className="space-y-2 border-b border-[var(--oh-border)] pb-3">
                 <label className="grid grid-cols-[minmax(0,1fr)_120px] items-center gap-3 text-sm">
-                <span className="min-w-0"><span className="block truncate font-medium">{line.productName || `Product ${line.productId}`}</span><span className="text-xs text-[var(--oh-muted)]">Outstanding {formatPurchaseQuantity(outstanding, line.caseQuantity)}</span></span>
-                <input type="number" min="0" max={outstanding} step="0.0001" inputMode="decimal" aria-label={`Receive items for ${line.productName || line.productId}`} value={quantities[line.id] ?? ""} onChange={(event) => { receiptKey.current = null; setQuantities((current) => ({ ...current, [line.id]: event.target.value })); }} className="h-11 w-full rounded-md border border-[var(--oh-border)] px-3 text-right tabular-nums" />
+                <span className="min-w-0"><span className="block truncate font-medium">{line.productName || `Product ${line.productId}`}</span><span className="text-xs text-[var(--oh-muted)]">Ordered {formatOrderPurchaseQuantity(ordered, line.caseQuantity, quantityIsCases)} · Received {formatOrderPurchaseQuantity(received, line.caseQuantity, quantityIsCases)}</span></span>
+                <input type="number" min="0" step="0.0001" inputMode="decimal" aria-label={`Receive items for ${line.productName || line.productId}`} value={quantities[line.id] ?? ""} onChange={(event) => { receiptKey.current = null; setQuantities((current) => ({ ...current, [line.id]: event.target.value })); }} className="h-11 w-full rounded-md border border-[var(--oh-border)] px-3 text-right tabular-nums" />
                 </label>
                 <ReceiptBatchEditor batches={batches} disabled={receiveBusy} onChange={(next) => {
                   receiptKey.current = null;
@@ -423,7 +445,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           </div>}
           {receivingOrder.data && receivingLines.length === 0 && (
             <p role="status" className="rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface)] px-3 py-4 text-sm text-[var(--oh-muted)]">
-              Nothing left to receive for this order. All ordered quantities are already recorded as received.
+              This order has no line items to receive.
             </p>
           )}
           {receiveError && <p role="alert" className="mt-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-800">{receiveError}</p>}

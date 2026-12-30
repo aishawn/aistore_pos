@@ -1,13 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ReceiptBatchEditor, receiptBatchPayload, receiptDateTypeLabel, type ReceiptBatchDraft, type ReceiptDateType } from "@/components/ReceiptBatchEditor";
 import { useRouter } from "next/navigation";
-import { PackageCheck } from "lucide-react";
+import { FileText, PackageCheck } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { AsyncState } from "@/components/admin/AsyncState";
+import { OrderPdfPreviewModal } from "@/components/admin/OrderPdfPreviewModal";
 import { ArrowLeftIcon, EditIcon } from "@/components/icons";
 import { formatAuDate } from "@/lib/au";
 import {
@@ -16,7 +17,7 @@ import {
   purchaseQuantityParts,
   type PurchaseQuantityParts,
 } from "@/lib/purchase-quantity";
-import { canRecordPurchaseOrderSent, formatPurchaseOrderSentAt } from "@/lib/purchase-order-events";
+import { canReceivePurchaseOrder, canRecordPurchaseOrderSent, formatPurchaseOrderSentAt } from "@/lib/purchase-order-events";
 
 interface OrderProduct {
   id: string;
@@ -125,13 +126,16 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
   const [error, setError] = useState<string | null>(null);
   const idempotencyKey = useRef<string | null>(null);
   const quantityIsCases = (order.enteredAs ?? "").toUpperCase() !== "SHOPFRONT";
-  const outstanding = (order.products ?? []).filter((line) => Number(line.orderedQuantity ?? 0) > Number(line.receivedQuantity ?? 0));
-  if (order.type !== "ORDER" || !["OPEN", "SENT", "PARTIALLY_RECEIVED"].includes(order.status) || !outstanding.length) return null;
+  // Match Shopfront: show every line on a receivable order, not only the ones
+  // with an outstanding balance. Source-imported lines may already show the
+  // supplier's received quantities and still need to be received into stock.
+  const lines = order.products ?? [];
+  if (order.type !== "ORDER" || !canReceivePurchaseOrder(order.status) || !lines.length) return null;
 
   async function receive() {
-    let lines;
+    let requestedLines: { orderProductId: number; quantity: number; batches: ReturnType<typeof receiptBatchPayload> }[];
     try {
-      lines = outstanding.map((line) => {
+      requestedLines = lines.map((line) => {
         const quantity = Number(quantities[line.id] ?? 0);
         return { orderProductId: Number(line.id), quantity, batches: receiptBatchPayload(batchesByLine[line.id] ?? [], quantity) };
       }).filter((line) => Number.isFinite(line.quantity) && line.quantity > 0);
@@ -139,7 +143,7 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
       setError(cause instanceof Error ? cause.message : "Invalid batch quantities.");
       return;
     }
-    if (!lines.length) {
+    if (!requestedLines.length) {
       setError("Enter a quantity for at least one line.");
       return;
     }
@@ -147,7 +151,7 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
     setBusy(true);
     setError(null);
     try {
-      const result = await api.post<{ status: string }>(`/api/orders/${order.id}/receipts`, { lines }, {
+      const result = await api.post<{ status: string }>(`/api/orders/${order.id}/receipts`, { lines: requestedLines }, {
         headers: { "Idempotency-Key": idempotencyKey.current },
       });
       idempotencyKey.current = null;
@@ -162,20 +166,25 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
   }
 
   return (
-    <section aria-labelledby="receive-stock-heading" className="overflow-hidden rounded-lg border border-[var(--oh-border)] bg-white">
+    <section id="receive-stock" aria-labelledby="receive-stock-heading" className="scroll-mt-4 overflow-hidden rounded-lg border border-[var(--oh-border)] bg-white">
       <div className="flex items-center gap-2 border-b border-[var(--oh-border)] px-4 py-3">
         <PackageCheck size={17} className="text-[var(--oh-primary)]" />
-        <h2 id="receive-stock-heading" className="text-sm font-semibold">Receive stock</h2>
+        <h2 id="receive-stock-heading" tabIndex={-1} className="text-sm font-semibold focus:outline-none">Receive stock</h2>
       </div>
       <div className="space-y-3 p-4">
-        <div className="grid grid-cols-[1fr_100px] gap-3 text-xs font-semibold text-[var(--oh-muted)]"><span>Product · outstanding</span><span>Receive quantity</span></div>
-        {outstanding.map((line) => {
-          const remaining = Number(line.orderedQuantity ?? 0) - Number(line.receivedQuantity ?? 0);
+        <p className="text-xs leading-5 text-[var(--oh-muted)]">Enter received quantities in cases. Receiving more than the ordered quantity records the extra stock.</p>
+        <div className="grid grid-cols-[1fr_120px] gap-3 text-xs font-semibold text-[var(--oh-muted)]"><span>Product · ordered / received</span><span className="text-right">Receive (cases)</span></div>
+        {lines.map((line) => {
+          const ordered = Number(line.orderedQuantity ?? 0);
+          const received = Number(line.receivedQuantity ?? 0);
           const productLabel = orderProductLabel(line);
           return <div key={line.id} className="space-y-2">
-            <label className="grid grid-cols-[1fr_100px] items-center gap-3 text-sm">
-            <span className="min-w-0 truncate" title={productLabel}>{productLabel} · {formatOrderPurchaseQuantity(remaining, line.caseQuantity, quantityIsCases)}</span>
-            <input type="number" min="0" max={remaining} step="0.0001" inputMode="decimal" aria-label={`Receive quantity for ${productLabel}`} value={quantities[line.id] ?? ""} onChange={(event) => {
+            <label className="grid grid-cols-[1fr_120px] items-center gap-3 text-sm">
+            <span className="min-w-0" title={productLabel}>
+              <span className="block truncate font-medium">{productLabel}</span>
+              <span className="block text-xs text-[var(--oh-muted)]">Ordered {formatOrderPurchaseQuantity(ordered, line.caseQuantity, quantityIsCases)} · Received {formatOrderPurchaseQuantity(received, line.caseQuantity, quantityIsCases)}</span>
+            </span>
+            <input type="number" min="0" step="0.0001" inputMode="decimal" aria-label={`Receive quantity for ${productLabel}`} value={quantities[line.id] ?? ""} onChange={(event) => {
               idempotencyKey.current = null;
               setQuantities((current) => ({ ...current, [line.id]: event.target.value }));
             }} className="h-10 w-full rounded-md border border-[var(--oh-border)] px-2 text-right tabular-nums" />
@@ -201,6 +210,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
   const [sendBusy, setSendBusy] = useState(false);
   const [sendConfirmation, setSendConfirmation] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const { data: order, loading, error, reload } = useApi<OrderDetail>(
     orderId ? `/api/orders/${orderId}` : null,
   );
@@ -209,6 +219,23 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
   const lineCount = order?.lineCount ?? products.length;
   const quantityIsCases = (order?.enteredAs ?? "").toUpperCase() !== "SHOPFRONT";
   const invoiceScanId = order?.reference?.match(/\bInvoice scan #(\d+)/i)?.[1];
+  const canReceiveOrder = !!order && order.type === "ORDER" && canReceivePurchaseOrder(order.status) && products.length > 0;
+
+  function focusReceiveStock() {
+    document.getElementById("receive-stock")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const heading = document.getElementById("receive-stock-heading");
+    if (heading instanceof HTMLElement) heading.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    if (!order || !canReceiveOrder || window.location.hash !== "#receive-stock") return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById("receive-stock")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      const heading = document.getElementById("receive-stock-heading");
+      if (heading instanceof HTMLElement) heading.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [order, canReceiveOrder]);
 
   async function recordPurchaseOrderSent() {
     if (!order || !canRecordPurchaseOrderSent(order.type, order.status) || sendBusy) return;
@@ -262,7 +289,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                 onClick={() => void recordPurchaseOrderSent()}
                 disabled={sendBusy}
                 aria-busy={sendBusy}
-                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60"
               >
                 {sendBusy ? "Recording…" : "Record sent"}
               </button>
@@ -270,6 +297,26 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                 Use after sending to the supplier; this records time in Orithos only.
               </span>
             </div>
+          )}
+          {canReceiveOrder && (
+            <button
+              type="button"
+              onClick={focusReceiveStock}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            >
+              <PackageCheck size={16} aria-hidden />
+              Receive stock
+            </button>
+          )}
+          {order && (
+            <button
+              type="button"
+              onClick={() => setPdfOpen(true)}
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+            >
+              <FileText size={16} aria-hidden />
+              Preview PDF
+            </button>
           )}
           <button
             type="button"
@@ -281,6 +328,14 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
           </button>
         </div>
       </header>
+      {pdfOpen && order && (
+        <OrderPdfPreviewModal
+          key={order.id}
+          orderId={order.id}
+          title={`Order ${order.invoiceNumber || order.id} · PDF preview`}
+          onClose={() => setPdfOpen(false)}
+        />
+      )}
 
       <main aria-busy={loading} className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         <div className="mx-auto w-full max-w-[1440px] space-y-4 sm:space-y-5">

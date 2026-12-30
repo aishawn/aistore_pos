@@ -11,13 +11,16 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 @Service
@@ -119,15 +122,14 @@ public class OrderService {
             if (productMapper.findByIdAndOutlet(line.getProductId(), vendorId, order.getOutletId()) == null) {
                 throw new BusinessException("Purchase order product is outside this outlet.");
             }
-            BigDecimal ordered = nz(line.getOrderedQuantity());
             BigDecimal received = nz(line.getReceivedQuantity());
-            BigDecimal outstanding = ordered.subtract(received);
-            if (outstanding.signum() <= 0 || requested.quantity().compareTo(outstanding) > 0) {
-                throw new BusinessException("Received quantity exceeds the outstanding quantity.");
-            }
             BigDecimal packSize = line.getCaseQuantity() == null ? BigDecimal.ONE : line.getCaseQuantity();
             if (packSize.signum() <= 0) throw new BusinessException("Purchase order case quantity is invalid.");
             BigDecimal inventoryQuantity = requested.quantity().multiply(packSize);
+            // Shopfront order lines store stocking units, while native Orithos lines store cases.
+            // A receipt is entered in cases in both formats, so convert before incrementing received_quantity.
+            boolean shopfrontLine = "SHOPFRONT".equalsIgnoreCase(order.getEnteredAs());
+            BigDecimal receivedIncrement = shopfrontLine ? requested.quantity().multiply(packSize) : requested.quantity();
             List<PurchaseReceiptRequest.Batch> batches = validatedReceiptBatches(requested);
 
             PurchaseReceiptLine receiptLine = new PurchaseReceiptLine();
@@ -161,7 +163,7 @@ public class OrderService {
             if (orderMapper.insertInventoryMovement(movement) != 1) {
                 throw new IllegalStateException("Inventory movement could not be recorded.");
             }
-            if (orderMapper.updateReceivedQuantity(line.getId(), orderId, received.add(requested.quantity())) != 1) {
+            if (orderMapper.updateReceivedQuantity(line.getId(), orderId, received.add(receivedIncrement)) != 1) {
                 throw new IllegalStateException("Purchase order line could not be updated.");
             }
             costLedger.recordReceiptLine(vendorId, order.getOutletId(), line.getProductId(), orderId,
@@ -715,8 +717,124 @@ public class OrderService {
         changes.setOutletId(current.getOutletId());
         changes.setType(current.getType());
         validateOrderParties(changes, vendorId);
+        String invoiceNumber = trimToNull(changes.getInvoiceNumber());
+        if (invoiceNumber == null) throw new BusinessException("Order number is required.");
+        changes.setInvoiceNumber(invoiceNumber);
+        if (orderMapper.countByInvoiceNumberExcluding(invoiceNumber, id, vendorId) > 0) {
+            throw new BusinessException("Order number already exists.");
+        }
+        if (changes.getOrderDate() == null) throw new BusinessException("Order date is required.");
+        if (changes.getDueDate() != null && changes.getDueDate().isBefore(changes.getOrderDate())) {
+            throw new BusinessException("Due date cannot be before the order date.");
+        }
+        List<OrderProduct> requestedLines = changes.getProducts();
+        if (requestedLines != null && !isOrderLineEditable(current)) {
+            throw new BusinessException("Order lines cannot be edited in this order's current state.");
+        }
         if (orderMapper.update(changes) == 0) throw new BusinessException(40410, "Order not found.");
+        if (requestedLines != null) {
+            saveEditableOrderLines(id, current, changes, requestedLines, vendorId);
+        }
         return orderMapper.findByIdForVendor(id, vendorId);
+    }
+
+    public static boolean isOrderLineEditable(Order order) {
+        return "ORDER".equals(order.getType())
+                && Set.of("OPEN", "SENT", "PARTIALLY_RECEIVED").contains(order.getStatus());
+    }
+
+    /**
+     * Replaces the editable order lines with the submitted set while preserving received
+     * quantities. Native Orithos lines store cases; Shopfront lines store stocking units,
+     * so the submitted quantity is kept in the order's own unit (cost stays per case).
+     */
+    private void saveEditableOrderLines(Long orderId, Order current, Order changes,
+                                        List<OrderProduct> requestedLines, Long vendorId) {
+        boolean shopfront = "SHOPFRONT".equalsIgnoreCase(current.getEnteredAs());
+        List<OrderProduct> existing = orderMapper.findProductsByOrderId(orderId);
+        Map<Long, OrderProduct> existingById = new HashMap<>();
+        for (OrderProduct line : existing) existingById.put(line.getId(), line);
+        Set<Long> seen = new HashSet<>();
+        BigDecimal total = BigDecimal.ZERO;
+        int count = 0;
+        for (OrderProduct input : requestedLines) {
+            if (input == null) continue;
+            OrderProduct line;
+            if (input.getId() != null) {
+                line = existingById.get(input.getId());
+                if (line == null) throw new BusinessException("Purchase order line not found.");
+                if (!seen.add(input.getId())) throw new BusinessException("Duplicate purchase order line.");
+            } else {
+                if (input.getProductId() == null) continue;
+                line = new OrderProduct();
+                line.setOrderId(orderId);
+                line.setOutletId(current.getOutletId());
+                line.setReceivedQuantity(BigDecimal.ZERO);
+                line.setFees(BigDecimal.ZERO);
+                line.setFreight(BigDecimal.ZERO);
+                line.setPaymentFees(BigDecimal.ZERO);
+                line.setRebate(BigDecimal.ZERO);
+            }
+            if (input.getProductId() == null) throw new BusinessException("Product is required on every order line.");
+            BigDecimal pack = input.getCaseQuantity();
+            if (pack == null || pack.signum() <= 0) {
+                pack = line.getId() != null && line.getCaseQuantity() != null && line.getCaseQuantity().signum() > 0
+                        ? line.getCaseQuantity() : BigDecimal.ONE;
+            }
+            if (pack.scale() > 4) throw new BusinessException("Case quantity must have at most 4 decimal places.");
+            BigDecimal quantity = input.getOrderedQuantity();
+            if (quantity == null || quantity.signum() <= 0) {
+                throw new BusinessException("Ordered quantity must be greater than zero.");
+            }
+            if (quantity.scale() > 4) throw new BusinessException("Ordered quantity must have at most 4 decimal places.");
+            BigDecimal unitCost = input.getBaseCost() != null ? input.getBaseCost() : input.getOrderedCost();
+            if (unitCost == null) unitCost = line.getBaseCost() == null ? BigDecimal.ZERO : line.getBaseCost();
+            if (unitCost.signum() < 0) throw new BusinessException("Unit cost cannot be negative.");
+            if (unitCost.scale() > 4) throw new BusinessException("Unit cost must have at most 4 decimal places.");
+            BigDecimal received = nz(line.getReceivedQuantity());
+            if (line.getId() != null) {
+                if (!input.getProductId().equals(line.getProductId()) && received.signum() > 0) {
+                    throw new BusinessException("Product cannot be changed after stock has been received on this line.");
+                }
+                if (line.getCaseQuantity() != null && line.getCaseQuantity().compareTo(pack) != 0 && received.signum() > 0) {
+                    throw new BusinessException("Case quantity cannot be changed after stock has been received on this line.");
+                }
+            }
+            BigDecimal orderedStored = quantity;
+            if (received.compareTo(orderedStored) > 0) {
+                throw new BusinessException("Ordered quantity cannot be less than the quantity already received.");
+            }
+            if (productMapper.findByIdAndOutlet(input.getProductId(), vendorId, current.getOutletId()) == null) {
+                throw new BusinessException("Product not found in this outlet.");
+            }
+            line.setProductId(input.getProductId());
+            line.setSupplierId(changes.getFromId());
+            line.setSupplierCode(trimToNull(input.getSupplierCode()));
+            line.setCaseQuantity(pack);
+            line.setOrderedQuantity(orderedStored);
+            line.setBaseCost(unitCost);
+            line.setOrderedCost(unitCost);
+            if (line.getId() == null) {
+                orderMapper.insertProduct(line);
+            } else if (orderMapper.updateOrderProduct(line) != 1) {
+                throw new BusinessException("Purchase order line could not be updated.");
+            }
+            BigDecimal cases = shopfront ? quantity.divide(pack, 10, RoundingMode.HALF_UP) : quantity;
+            total = total.add(unitCost.multiply(cases).setScale(2, RoundingMode.HALF_UP));
+            count++;
+        }
+        for (OrderProduct line : existing) {
+            if (seen.contains(line.getId())) continue;
+            if (nz(line.getReceivedQuantity()).signum() > 0) {
+                throw new BusinessException("Order lines with received stock cannot be removed.");
+            }
+            orderMapper.deleteOrderProduct(line.getId(), orderId);
+        }
+        BigDecimal roundedTotal = total.setScale(2, RoundingMode.HALF_UP);
+        BigDecimal expected = changes.getExpectedTotal() == null
+                ? roundedTotal : changes.getExpectedTotal().setScale(2, RoundingMode.HALF_UP);
+        if (expected.signum() < 0) throw new BusinessException("Expected total cannot be negative.");
+        orderMapper.updateTotals(orderId, roundedTotal, expected, count, current.getEnteredAs());
     }
 
     private void validateOrderParties(Order order, Long vendorId) {

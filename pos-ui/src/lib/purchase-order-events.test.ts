@@ -9,13 +9,14 @@ test("only open purchase orders can be recorded as sent", () => {
   assert.equal(canRecordPurchaseOrderSent("ORDER", "PARTIALLY_RECEIVED"), false);
 });
 
-test("only receivable purchase-order lines expose receiving", () => {
-  assert.equal(canReceivePurchaseOrder("SENT", 1), true);
-  assert.equal(canReceivePurchaseOrder("OPEN", 2), true);
-  assert.equal(canReceivePurchaseOrder("PARTIALLY_RECEIVED", 1), true);
-  assert.equal(canReceivePurchaseOrder("SENT", 0), false);
-  assert.equal(canReceivePurchaseOrder("RECEIVED", 3), false);
-  assert.equal(canReceivePurchaseOrder("SENT", null), false);
+test("open, sent and partially received orders expose receiving", () => {
+  assert.equal(canReceivePurchaseOrder("SENT"), true);
+  assert.equal(canReceivePurchaseOrder("OPEN"), true);
+  assert.equal(canReceivePurchaseOrder("PARTIALLY_RECEIVED"), true);
+  assert.equal(canReceivePurchaseOrder("RECEIVED"), false);
+  assert.equal(canReceivePurchaseOrder("CANCELLED"), false);
+  assert.equal(canReceivePurchaseOrder(null), false);
+  assert.equal(canReceivePurchaseOrder(undefined), false);
 });
 
 test("formats the UTC send timestamp in the Melbourne store timezone", () => {

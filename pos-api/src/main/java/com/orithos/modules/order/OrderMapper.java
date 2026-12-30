@@ -143,6 +143,12 @@ public interface OrderMapper {
     @Select("SELECT COUNT(*) FROM purchase_order po WHERE invoice_number = #{invoiceNumber} AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
     long countByInvoiceNumber(@Param("invoiceNumber") String invoiceNumber, @Param("vendorId") Long vendorId);
 
+    @Select("SELECT COUNT(*) FROM purchase_order po WHERE invoice_number = #{invoiceNumber} AND id <> #{orderId} "
+            + "AND outlet_id IN (SELECT id FROM outlet WHERE vendor_id=#{vendorId} AND deleted_at IS NULL)")
+    long countByInvoiceNumberExcluding(@Param("invoiceNumber") String invoiceNumber,
+                                       @Param("orderId") Long orderId,
+                                       @Param("vendorId") Long vendorId);
+
     @Options(useGeneratedKeys = true, keyProperty = "id")
     @Insert("INSERT INTO purchase_order (type, status, from_id, to_id, order_date, due_date, "
             + "entered_as, invoice_number, reference, notes, internal_notes, include_freight, "
@@ -161,6 +167,15 @@ public interface OrderMapper {
             + "#{caseQuantity}, #{orderedQuantity}, #{receivedQuantity}, #{baseCost}, #{orderedCost}, "
             + "#{fees}, #{freight}, #{paymentFees}, #{rebate})")
     int insertProduct(OrderProduct p);
+
+    @Update("UPDATE order_product SET product_id=#{productId}, supplier_id=#{supplierId}, supplier_code=#{supplierCode}, "
+            + "case_quantity=#{caseQuantity}, ordered_quantity=#{orderedQuantity}, base_cost=#{baseCost}, ordered_cost=#{orderedCost}, "
+            + "fees=#{fees}, freight=#{freight}, payment_fees=#{paymentFees}, rebate=#{rebate} "
+            + "WHERE id=#{id} AND order_id=#{orderId} AND outlet_id=#{outletId}")
+    int updateOrderProduct(OrderProduct p);
+
+    @Delete("DELETE FROM order_product WHERE id=#{lineId} AND order_id=#{orderId} AND COALESCE(received_quantity, 0) = 0")
+    int deleteOrderProduct(@Param("lineId") Long lineId, @Param("orderId") Long orderId);
 
     @Update("UPDATE purchase_order SET type=#{type}, from_id=#{fromId}, to_id=#{toId}, "
             + "order_date=#{orderDate}, due_date=#{dueDate}, entered_as=#{enteredAs}, "

@@ -8,7 +8,10 @@ import com.orithos.modules.ai.invoice.InvoiceScanService;
 import com.orithos.posapi.PosApiWebhookService;
 import com.orithos.security.CurrentUser;
 import com.orithos.common.BusinessException;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -91,6 +94,28 @@ public class OrderController {
             }
         }
         return ApiResult.ok(order);
+    }
+
+    @GetMapping("/{id}/pdf")
+    public ResponseEntity<byte[]> pdf(@PathVariable Long id,
+                                      @RequestParam(defaultValue = "inline") String disposition) {
+        Long vendorId = requireVendor();
+        Order order = mapper.findByIdForVendor(id, vendorId);
+        if (order == null) throw new BusinessException(40410, "Order not found.");
+        List<OrderProduct> lines = mapper.findProductsByOrderId(id);
+        boolean shopfront = "SHOPFRONT".equalsIgnoreCase(order.getEnteredAs());
+        lines.forEach(line -> OrderLineAmounts.apply(line, shopfront));
+        order.setProducts(lines);
+        byte[] pdf = OrderPdfRenderer.render(order);
+        boolean download = "attachment".equalsIgnoreCase(disposition);
+        ContentDisposition contentDisposition = (download ? ContentDisposition.attachment() : ContentDisposition.inline())
+                .filename("order-" + id + ".pdf")
+                .build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, contentDisposition.toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(pdf);
     }
 
     @PostMapping

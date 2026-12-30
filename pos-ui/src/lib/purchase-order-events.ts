@@ -2,10 +2,13 @@ export function canRecordPurchaseOrderSent(type: string, status: string): boolea
   return type === "ORDER" && status === "OPEN";
 }
 
-/** Receiving is meaningful only when an open order still has an outstanding line. */
-export function canReceivePurchaseOrder(status?: string | null, outstandingLineCount?: number | null): boolean {
-  return ["OPEN", "SENT", "PARTIALLY_RECEIVED"].includes((status ?? "").toUpperCase())
-    && Number(outstandingLineCount ?? 0) > 0;
+/**
+ * Receiving follows the order status, like Shopfront: any open, sent or partially
+ * received purchase order can be received against, even when Shopfront-imported
+ * lines already show the source's "received" quantities.
+ */
+export function canReceivePurchaseOrder(status?: string | null): boolean {
+  return ["OPEN", "SENT", "PARTIALLY_RECEIVED"].includes((status ?? "").toUpperCase());
 }
 
 /** The POS API serializes the database's UTC LocalDateTime without an offset. */

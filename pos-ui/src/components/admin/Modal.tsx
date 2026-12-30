@@ -11,12 +11,14 @@ export function Modal({
   children,
   footer,
   closeOnOverlayClick = false,
+  maxWidthClassName = "max-w-[520px]",
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
   closeOnOverlayClick?: boolean;
+  maxWidthClassName?: string;
 }) {
   const titleId = useId();
   useDialogFocus(true, onClose);
@@ -32,7 +34,7 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="my-auto flex max-h-[calc(100dvh-2rem)] w-full max-w-[520px] flex-col overflow-hidden rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-2xl"
+        className={`my-auto flex max-h-[calc(100dvh-2rem)] w-full ${maxWidthClassName} flex-col overflow-hidden rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-2xl`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3 sm:items-center sm:px-6 sm:py-4">

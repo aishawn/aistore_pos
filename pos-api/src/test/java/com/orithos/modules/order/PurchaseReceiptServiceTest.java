@@ -161,7 +161,7 @@ class PurchaseReceiptServiceTest {
     }
 
     @Test
-    void rejectsOverReceiptBeforeChangingStock() {
+    void allowsOverReceiptAndCompletesTheOrder() {
         when(orders.lockReceiptIdempotencyKey(5L, "receive-1")).thenReturn(1);
         when(orders.lockPurchaseOrderForVendor(12L, 5L)).thenReturn(order("SENT"));
         when(orders.findReceiptByKey(5L, "receive-1")).thenReturn(null);
@@ -171,10 +171,58 @@ class PurchaseReceiptServiceTest {
         });
         when(orders.lockOrderProduct(71L, 12L)).thenReturn(line(new BigDecimal("8")));
         when(products.findByIdAndOutlet(81L, 5L, 3L)).thenReturn(new Product());
+        when(orders.insertReceiptLine(any())).thenAnswer(invocation -> {
+            ((PurchaseReceiptLine) invocation.getArgument(0)).setId(55L);
+            return 1;
+        });
+        when(products.adjustInventory(81L, 3L, new BigDecimal("24"))).thenReturn(1);
+        when(orders.insertInventoryMovement(any())).thenReturn(1);
+        when(orders.updateReceivedQuantity(71L, 12L, new BigDecimal("12"))).thenReturn(1);
+        when(orders.findProductsByOrderId(12L)).thenReturn(List.of(line(new BigDecimal("12"))));
+        when(orders.updateReceiptStatus(12L, 5L, "RECEIVED", 9L)).thenReturn(1);
+        when(orders.updateReceiptEventStatus(44L, 5L, "RECEIVED")).thenReturn(1);
 
-        assertThrows(BusinessException.class, () -> service.receivePurchaseOrder(12L, "receive-1", request));
-        verify(products, never()).adjustInventory(any(), any(), any());
-        verify(orders, never()).insertInventoryMovement(any());
+        PurchaseReceiptResult result = service.receivePurchaseOrder(12L, "receive-1", request);
+
+        assertEquals("RECEIVED", result.status());
+        verify(orders).updateReceivedQuantity(71L, 12L, new BigDecimal("12"));
+        verify(products).adjustInventory(81L, 3L, new BigDecimal("24"));
+        verify(orders).insertInventoryMovement(any());
+    }
+
+    @Test
+    void shopfrontReceiptAddsStockingUnitsToReceivedQuantity() {
+        Order order = order("SENT");
+        order.setEnteredAs("SHOPFRONT");
+        OrderProduct line = line(new BigDecimal("0"));
+        line.setOrderedQuantity(new BigDecimal("30"));
+        when(orders.lockReceiptIdempotencyKey(5L, "receive-1")).thenReturn(1);
+        when(orders.lockPurchaseOrderForVendor(12L, 5L)).thenReturn(order);
+        when(orders.findReceiptByKey(5L, "receive-1")).thenReturn(null);
+        when(orders.insertReceipt(any())).thenAnswer(invocation -> {
+            ((PurchaseReceipt) invocation.getArgument(0)).setId(44L);
+            return 1;
+        });
+        when(orders.lockOrderProduct(71L, 12L)).thenReturn(line);
+        when(products.findByIdAndOutlet(81L, 5L, 3L)).thenReturn(new Product());
+        when(orders.insertReceiptLine(any())).thenAnswer(invocation -> {
+            ((PurchaseReceiptLine) invocation.getArgument(0)).setId(55L);
+            return 1;
+        });
+        when(products.adjustInventory(81L, 3L, new BigDecimal("24"))).thenReturn(1);
+        when(orders.insertInventoryMovement(any())).thenReturn(1);
+        when(orders.updateReceivedQuantity(71L, 12L, new BigDecimal("24"))).thenReturn(1);
+        OrderProduct updatedLine = line(new BigDecimal("24"));
+        updatedLine.setOrderedQuantity(new BigDecimal("30"));
+        when(orders.findProductsByOrderId(12L)).thenReturn(List.of(updatedLine));
+        when(orders.updateReceiptStatus(12L, 5L, "PARTIALLY_RECEIVED", 9L)).thenReturn(1);
+        when(orders.updateReceiptEventStatus(44L, 5L, "PARTIALLY_RECEIVED")).thenReturn(1);
+
+        PurchaseReceiptResult result = service.receivePurchaseOrder(12L, "receive-1", request);
+
+        assertEquals("PARTIALLY_RECEIVED", result.status());
+        verify(orders).updateReceivedQuantity(71L, 12L, new BigDecimal("24"));
+        verify(products).adjustInventory(81L, 3L, new BigDecimal("24"));
     }
 
     @Test
