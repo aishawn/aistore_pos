@@ -221,3 +221,37 @@ S12 t1 0.7s 客户目录 → t2 0.6s `customer_coverage_follow_up` → t3 0.6s `
 
 扩展轮显示：凡进入确定性快路径（商品身份/库存/价格、采购单、报表模板、覆盖口径、权限能力、澄清护栏）的开放式问法都能稳定正确作答；主要缺口在**模型语义路由的稳定性**、**需要基于上一轮答案改写格式或解析对象/时间的追问**，以及**未经系统知识兜底的系统行为类问题**。这些列为下一轮改进项，不属于本轮已修复范围。
 
+## 8. 第三轮：格式改写、对象追问、澄清续答与数据口径（同日）
+
+### 8.1 本轮修复（提交与线上）
+
+- `c5424ddb`（远程 `500e5874`）：新增四条确定性链路并持久化回答 provenance：
+  - `answer_rewrite`：识别「把上面的结果做成表格」「不要报表，用一句话说」「换成英文说」等纯格式/语言/长度改写，基于上一轮 `ctx_answer`（`AnswerRewriteSupport`）由 RESPOND 改写，不再重跑报表或追问时段；无上轮答案时返回 `answer_rewrite_unavailable` 并诚实说明。
+  - `product_price_follow_up` / `product_stock_follow_up` / `product_price_comparison`（`ProductFollowUpAnswer`）：解析「它 / its / 5084 / 1330」等指代到上一轮 `focus_product_id/name` 或按数字编号/名称查目录，输出含 GST 售价、差额、库存，中英文同链路；对不存在的商品明确「目录中没有找到」，不编造价格/库存。
+  - `data_freshness`（`DataFreshnessAnswer`）：按上一轮持久化的 `ctx_data_as_of` 与门店时区（Australia/Melbourne）回答「数据截至 …」；无记录时明确不编造固定自动更新时刻。
+  - 澄清后纯期间续答 `period_follow_up`，以及 `PosAssistantGraphService.withDataProvenance` 写入 `ctx_answer/ctx_data_as_of/ctx_data_source/ctx_data_status/ctx_period_from/ctx_period_to/ctx_time_zone`（每次回答前清理过期 `ctx_*`）。
+- `80e06fbd`（远程 `49281336`）：补充清理 stale provenance、收紧商品追问边界，并修正对象追问与通用守卫的先后顺序冲突。
+- `50e81cc7`（远程 `2b6768bf`）：数据保留类问题（如「销售数据存了多久」）确定走系统知识问答，不再落入 60 秒超时/502。
+- `b978425b`（远程 `f7de83e6`）：把 `data_freshness` 与商品价格对比的判定前移到通用比较/不支持守卫之前，使「它比5084贵多少」「What's its price?」「比它便宜吗」等不再被通用守卫抢走。
+- `a8813136`（远程 `e69af4e8`）：query-agent 的 CLARIFY 结果保留请求澄清的报表 capability（`outcome.intent()` 带回如 `report_top_product` 的意图），单数排行问法（是哪个/是啥/卖得最多）补 `limit=1`；修复「最近一周营业额 → 最近销量最好的商品（澄清时段）→ 最近7天呢」被续答成 `report_sales` 的错位。
+- `45d338c6`（远程 `0f79d363`，当前部署）：排行类追问（「最好卖的是啥」「卖得最多的是哪个」「那销量最好的商品是哪个」「哪个商品卖得最好」）未重复提及时继承上一轮已解析的 `from/to`，`最好卖` 纳入销量排行识别；期间守卫改用已继承 slots 判定，不再把 Demo 的排行追问误判为缺时段。
+- 同期另有其它会话的 `0f3b2948`、`1a2b4531`（Chrome 扩展 0.5.10 与网站回答对齐），不属本轮后端改动，但同批构建进了线上。
+
+### 8.2 线上验证（`0f79d363`，SKR 与 Demo，同一 `/api/ai/assistant`）
+
+- 探针：`scenarios-v3.json` 56 场景 / 138 轮，中英混合连续追问（格式改写、代词对象、编号商品、跨店、跨轮澄清、数据新鲜度、数据保留、排行继承、写操作/注入拒绝、权限目录、预测、支付方式等）；原始输出 `out/probe-skr-assistant-1798609348007.json`、`out/probe-demo-assistant-1798609329893.json`，摘要 `out/v3-skr-summary-0f79d363.txt`、`out/v3-demo-summary-0f79d363.txt`。
+- 两站 138/138 轮 HTTP 200、`code=0`，无 error；SKR 平均 1816 ms（最大 25.9 s，红酒推荐 `ZH-05 t2`），Demo 平均 1668 ms（最大 20.0 s）。
+- 四个方向两站实测：
+  - 格式改写：`ZH-16` 两站「把上面的结果做成表格」→`answer_rewrite` 输出 Markdown 表格，「不要报表，用一句话说」→一句改写；`ZH-15 t3`、`V-20 t3`「换成英文说」→英文改写；`V-09 t2` 英文改写后 `t3` 追问新鲜度仍能取到数据截至时间。均不再问时段或重查。
+  - 对象级追问：SKR「1330是什么商品」→`product_identity`（售价 A$6.99、库存 12、条码 9300682047500）；「它比5084贵多少」→`product_price_comparison`（#1330 A$6.99 vs #5084 A$4.99，贵 A$2.00，并附两者库存）；「5084还有库存吗」→`product_stock_follow_up`（0 件）；英文 `What's its price?`、`How much stock does it have?` 同链路通过。Demo 目录中不存在 1330/5084，两站均返回明确「目录中没有找到」中英文提示，不编造数据。
+  - 期间与澄清续答：`ZH-09` 两站「最近一周的营业额」→`report_sales` 12-24~12-30，「最近销量最好的商品」→`query_agent_clarify` 问时段，「最近7天呢」→`report_top_product` 12-24~12-30；`ZH-28 t2`、`ZH-01 t3`、`ZH-07 t2`、`V-19 t2`、`EN-01 t3` 等排行追问均继承上一轮期间直接出榜；`V-10/11/14` 两站澄清→「最近一周/上个月/那昨天呢/Last 7 days」→对应排行与期间均正确。Demo 标记行由 `e69af4e8` 的 22 降至 16，减少的 6 行即本轮修复的排行/指代追问（`ZH-01 t3/t4`、`ZH-07 t2`、`ZH-28 t2`、`V-19 t2/t3`）。
+  - 数据新鲜度：`ZH-17` 两站「昨天的数据什么时候更新的」「这些数字准吗」→`data_freshness`，无持久化记录时明确说明不能确认、不会编造固定自动更新时间；`V-09 t3` SKR/Demo 均给出「数据截至 <门店时区时间>」并列出报表期间与来源。
+- 保留项（有意行为或真实数据限制，不是本轮漏修）：
+  - `EN-03 t2 How many are there?`（SKR 澄清、Demo 由 LLM 答 554）等依赖指代的泛问；`V-19 t1`「根据最近一周的销量给我一些采购建议」两站 fail-closed（SKR 提示可用营业额问法打开补货建议，Demo `report_adhoc` 提示暂不支持）——采购建议工作流目前按营业额口径设计，未放开销量口径。
+  - 销售成本数据不完整时，营业额/利润类回答仍如实给出「毛利暂不可用」；「库存值多少钱」同时给出已知成本小计与未计价商品数量（完整库存金额暂不可用），属数据完整性约束而非编造。
+  - Demo 因目录无 1330/5084，其后的代词问法落 `product_reference_clarification`（无对象可指代）或「未找到商品」，属诚实行为；SKR 同场景全部通过。
+
+### 8.3 自动化测试
+
+- 本轮新增/扩展：`AnswerRewriteSupportTest`、`ProductFollowUpAnswerTest`、`DataFreshnessAnswerTest`、`PosAssistantGraphServiceAnswerProvenanceTest`、`GenerateResponseNodeTest`、`ClassifyQueryNodeTest`、`ClassifyQueryNodeQueryAgentTest`（排行追问继承期间）、`QueryAgentServiceTest`（单数问法与澄清 capability）、`ReportAdhocRouterTest`（最好卖）。
+- 最终聚焦命令 `mvn -o -Dtest=ClassifyQueryNodeQueryAgentTest,ReportAdhocRouterTest,QueryAgentServiceTest,ClassifyQueryNodeTest,FollowUpSupportTest test`：146 项测试全部通过（ClassifyQueryNodeQueryAgentTest 17、ClassifyQueryNodeTest 58、FollowUpSupportTest 15、QueryAgentServiceTest 28、ReportAdhocRouterTest 28），0 失败 0 错误，`BUILD SUCCESS`。
