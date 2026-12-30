@@ -502,4 +502,15 @@ class QueryAgentServiceTest {
                 "without a prior resolved period the ranking still asks for one");
         assertEquals("report_top_product", noPeriod.intent());
     }
+
+    @Test
+    void rankingFollowUpWordingIsDetectedAsSingularWithoutAPeriod() {
+        assertTrue(QueryAgentService.isTopRankingIntent("report_top_product"));
+        assertTrue(QueryAgentService.isSingularTopQuestion("卖得最多的是哪个"));
+        assertTrue(QueryAgentService.isSingularTopQuestion("那销量最好的商品是哪个"));
+        assertTrue(QueryAgentService.isSingularTopQuestion("最好卖的是啥"));
+        assertTrue(QueryAgentService.isSingularTopQuestion("哪个商品卖得最好"));
+        assertTrue(QueryAgentService.isSingularTopQuestion("Which product sold the most?"));
+        assertFalse(QueryAgentService.isSingularTopQuestion("卖得最多的是哪些"));
+    }
 }

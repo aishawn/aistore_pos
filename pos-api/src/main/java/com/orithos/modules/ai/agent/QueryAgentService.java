@@ -39,10 +39,23 @@ public class QueryAgentService {
                     + "(?:top|best|best[- ]selling|number[- ]?one|no\\.?\\s*1|hottest|most\\s+popular)\\s+"
                     + "(?:product|item|sku|seller)\\b(?!s)"
                     + "|\\b(?:best[- ]?seller|top seller|number one seller|the top product)\\b"
-                    + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢|火|旺|火爆|走量|跑量)|卖爆|卖疯|抢疯|销冠|銷冠|冠军|冠軍)).*");
+                    + "|(?:哪款|哪一款|哪个|哪一个).{0,24}(?:最(?:好|多|受|热|熱|抢|搶|畅|暢|火|旺|火爆|走量|跑量)|卖爆|卖疯|抢疯|销冠|銷冠|冠军|冠軍)"
+                    + "|.*(?:卖[得的]?最(?:多|好|火)|销(?:量|售)最(?:高|好|多)|最好卖|最热卖|最畅销)"
+                    + ".{0,16}(?:的)?(?:商品|产品|货|款)?是(?:哪个|哪一个|哪款|哪一款|啥|什么)"
+                    + "|.*\\b(?:which|what)\\s+(?:product|item|sku|one)\\b[^?.!]{0,50}"
+                    + "\\b(?:sold|sells|sell|was|is)\\b[^?.!]{0,20}\\b(?:most|best|highest)\\b"
+                    + ").*");
     private static final java.util.Set<String> TOP_RANKING_CAPABILITIES =
             java.util.Set.of("report_top_product", "report_top_product_revenue",
                     "report_top_product_profit", "report_top_product_margin");
+
+    public static boolean isTopRankingIntent(String intent) {
+        return intent != null && TOP_RANKING_CAPABILITIES.contains(intent);
+    }
+
+    public static boolean isSingularTopQuestion(String question) {
+        return question != null && SINGULAR_TOP_QUESTION.matcher(question.trim()).matches();
+    }
 
     private final QueryAgentProperties properties;
     private final QueryAgentPlanner planner;

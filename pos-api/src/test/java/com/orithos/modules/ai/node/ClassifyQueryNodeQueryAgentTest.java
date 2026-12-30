@@ -376,6 +376,34 @@ class ClassifyQueryNodeQueryAgentTest {
         assertEquals("llm", result.get("route_source"));
     }
 
+    @Test
+    void rankingFollowUpReusesTheResolvedPeriodInsteadOfAskingForItAgain() {
+        Harness h = new Harness();
+        String question = "卖得最多的是哪个";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("report_top_product")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product", "Product ranking", Map.of(), "", "", "", ""));
+        when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(question), eq("report_top_product"), any(),
+                any(AiTenantContext.class), anyLong(), eq("report_qty")))
+                .thenReturn(QueryAgentOutcome.notApplicable());
+        OverAllState state = state(question);
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_qty"));
+        when(state.value("last_slots")).thenReturn(Optional.of(Map.of(
+                "from", "2026-12-29", "to", "2026-12-29", "days", "1")));
+
+        Map<String, Object> result = h.node.apply(state);
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        Map<?, ?> slots = (Map<?, ?>) result.get("slots");
+        assertEquals("2026-12-29", slots.get("from"));
+        assertEquals("2026-12-29", slots.get("to"));
+        assertEquals("1", slots.get("limit"));
+    }
+
     private static class Harness {
         final ChatClient chatClient = mock(ChatClient.class);
         final IntentConfigService config = mock(IntentConfigService.class);

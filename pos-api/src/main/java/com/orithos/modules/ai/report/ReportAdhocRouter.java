@@ -99,7 +99,7 @@ public final class ReportAdhocRouter {
                     + "什么(?:货|商品|产品)(?:卖[得的]最好|卖[得的]最多|销量最高)|"
                     + "(?:热销|畅销).{0,12}(?:前|top)\\s*\\d+|"
                     + "最畅销|最热卖|最受欢迎|最抢手|最走俏|销量冠军|销售冠军|销冠|"
-                    + "(?:卖[得的]最好|卖[得的]最多|销量最高|销量最好|卖最多|卖最好|卖得好|sell(?:s|ing)? most|sold most|best[- ]?sell(?:er|ing)?)|"
+                    + "(?:卖[得的]最好|卖[得的]最多|销量最高|销量最好|最好卖|卖最多|卖最好|卖得好|sell(?:s|ing)? most|sold most|best[- ]?sell(?:er|ing)?)|"
                     + "(?:销量|售出)(?:前|top\\s*)(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:名|款|个|件)?|"
                     + "best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|hottest|most popular|number one seller|top sellers?|best sellers?|"
                     + "top\\s*\\d+\\s*(?:products?|items?|sellers?|goods?)?|"

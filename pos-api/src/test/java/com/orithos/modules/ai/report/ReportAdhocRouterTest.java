@@ -516,4 +516,12 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.topRankingCapability("哪个品类销量最好"));
         assertEquals("", ReportAdhocRouter.topRankingCapability("昨天销量多少"));
     }
+
+    @Test
+    void bestSellingWordingIsRecognisedAsAUnitsRankingFollowUp() {
+        assertEquals("report_top_product", ReportAdhocRouter.topRankingCapability("最好卖的是啥"));
+        assertEquals("report_top_product", ReportAdhocRouter.topRankingCapability("那最好卖的是什么"));
+        assertEquals("report_top_product", ReportAdhocRouter.maybeOverride("昨天最好卖的是啥", null));
+        assertFalse(ReportAdhocRouter.shouldUseNl2Sql("最好卖的是啥"));
+    }
 }

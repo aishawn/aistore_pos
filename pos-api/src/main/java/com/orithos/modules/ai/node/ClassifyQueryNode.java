@@ -1096,9 +1096,31 @@ public class ClassifyQueryNode implements NodeAction {
         if (ReportAdhocRouter.mentionsDailySalesWording(question) && hasSalesScopeSlot(slots)) {
             return scopedDailySalesRefusal(question, slots);
         }
+        // A ranking follow-up ("卖得最多的是哪个", "最好卖的是啥", "哪个商品卖得最好")
+        // is asked in the period already resolved for the previous answer. Reuse that
+        // resolved period instead of asking for a time window again.
+        if (QueryAgentService.isTopRankingIntent(intent)
+                && !QueryAgentPlanValidator.vagueRecentPeriod(question)
+                && !FollowUpSupport.hasPeriodHint(question)
+                && lastSlots != null
+                && (slots.get("from") == null || slots.get("from").isBlank())
+                && (slots.get("to") == null || slots.get("to").isBlank())) {
+            String priorFrom = lastSlots.get("from");
+            String priorTo = lastSlots.get("to");
+            if (priorFrom != null && !priorFrom.isBlank() && priorTo != null && !priorTo.isBlank()) {
+                Map<String, String> inherited = new HashMap<>(slots);
+                inherited.put("from", priorFrom);
+                inherited.put("to", priorTo);
+                inherited.remove("days");
+                if (QueryAgentService.isSingularTopQuestion(question)) {
+                    inherited.putIfAbsent("limit", "1");
+                }
+                slots = inherited;
+            }
+        }
         if (PERIOD_BOUND_REPORTS.contains(intent)
                 && (QueryAgentPlanValidator.vagueRecentPeriod(question)
-                || !QueryAgentPlanValidator.mentionsPeriod(question, Map.of()))) {
+                || !QueryAgentPlanValidator.mentionsPeriod(question, slots))) {
             // The planner may return NOT_APPLICABLE, leaving the legacy semantic
             // classification as the visible route. These period reports must
             // still not silently default to today — and "最近"/"recently"
