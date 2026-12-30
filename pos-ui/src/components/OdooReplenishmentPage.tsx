@@ -172,6 +172,7 @@ const number = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 });
 const currency = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
 const MAX_RFQ_LINES = 100;
 const MAX_RFQ_QUANTITY = 100_000;
+const LOAD_BATCH_SIZE = 50;
 const REPLENISHMENT_CACHE_PREFIX = "orithos-replenishment-cache-v4:";
 const REPLENISHMENT_CACHE_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 const EXTRA_COLUMNS = ["forecast", "trend", "onOrder", "cover"] as const;
@@ -327,7 +328,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const deleteView = (id: string) => persistViews(views.filter((view) => view.id !== id));
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [loading, setLoading] = useState(true);
-  const [pagination, setPagination] = useState({ key: "", page: 1 });
+  const [visiblePage, setVisiblePage] = useState({ key: "", count: LOAD_BATCH_SIZE });
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [needsConnection, setNeedsConnection] = useState(false);
@@ -365,6 +366,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const rfqSupplierRef = useRef<HTMLSelectElement>(null);
   const methodCloseRef = useRef<HTMLButtonElement>(null);
   const helpButtonRef = useRef<HTMLButtonElement>(null);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
 
   useDialogFocus(rfqOpen, () => {
     if (!rfqSubmitting) setRfqOpen(false);
@@ -674,9 +676,28 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   }, [data, listFilter, query, supplierFilter, coverageDays]);
 
   const pageKey = `${data?.generatedAt ?? ""}|${listFilter}|${supplierFilter}|${query}`;
-  const pageCount = Math.max(1, Math.ceil(filteredItems.length / 100));
-  const currentPage = pagination.key === pageKey ? Math.min(pagination.page, pageCount) : 1;
-  const pageItems = useMemo(() => filteredItems.slice((currentPage - 1) * 100, currentPage * 100), [filteredItems, currentPage]);
+  const visibleCount = visiblePage.key === pageKey
+    ? Math.min(visiblePage.count, filteredItems.length)
+    : Math.min(LOAD_BATCH_SIZE, filteredItems.length);
+  const visibleItems = useMemo(() => filteredItems.slice(0, visibleCount), [filteredItems, visibleCount]);
+  const hasMoreItems = visibleCount < filteredItems.length;
+  const loadMoreItems = useCallback(() => {
+    setVisiblePage((current) => {
+      const count = current.key === pageKey ? current.count : LOAD_BATCH_SIZE;
+      if (count >= filteredItems.length) return current;
+      return { key: pageKey, count: Math.min(count + LOAD_BATCH_SIZE, filteredItems.length) };
+    });
+  }, [filteredItems.length, pageKey]);
+
+  useEffect(() => {
+    const node = loadMoreRef.current;
+    if (!node || !hasMoreItems || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMoreItems();
+    }, { rootMargin: "400px 0px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreItems, loadMoreItems]);
 
   const selectedSuggested = useMemo(
     () => orderReadyItems.filter((product) => selectedIds.has(product.id)),
@@ -693,8 +714,8 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const canCreateRfq = draftRfqEnabled && planReady && selectedSupplierId != null;
 
   const visibleSelectableIds = useMemo(
-    () => pageItems.filter(isRfqReady).map((product) => product.id),
-    [pageItems],
+    () => visibleItems.filter(isRfqReady).map((product) => product.id),
+    [visibleItems],
   );
   const allVisibleSelected = visibleSelectableIds.length > 0 && visibleSelectableIds.every((id) => selectedIds.has(id));
   const someVisibleSelected = visibleSelectableIds.some((id) => selectedIds.has(id));
@@ -852,42 +873,59 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   );
 
   return (
-    <Container className={`relative flex h-full min-h-0 flex-col overflow-y-auto ${embedded ? "gap-3 p-3 md:p-4" : "gap-4 p-4 md:gap-5 md:p-6"}`}>
+    <Container className={`relative flex h-full min-h-0 flex-col overflow-y-auto ${embedded ? "gap-3 p-3 md:p-4" : "gap-3 p-4 md:gap-4 md:p-6"}`}>
       <header className={`flex flex-wrap items-start justify-between gap-3 ${embedded ? "border-b border-[var(--oh-border)] pb-3" : ""}`}>
         <div className="min-w-0">
-          {!embedded && <p className="text-xs font-semibold uppercase tracking-[.12em] text-[var(--oh-muted)]">Stock planning · {data?.company}</p>}
           {!embedded && (
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight text-[var(--oh-text)]">Replenishment</h1>
-            </div>
+            <h1 className="oh-type-title tracking-tight text-[var(--oh-text)]">Replenishment</h1>
           )}
-          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--oh-muted)]">
-            {alcoholOnly ? <span>Alcohol scope · recognized product, category and family keywords; unclassified products excluded</span> : null}
-            <span>{planCoverageDays}-day coverage</span>
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[var(--oh-muted)]">
+            {!embedded && data?.company ? <span className="font-medium text-[var(--oh-text-secondary)]">{data.company}</span> : null}
+            {alcoholOnly ? <span>Alcohol scope</span> : null}
+            <span>{planCoverageDays}-day cover</span>
             {data?.generatedAt ? <span>· Updated {formatStoreDateTime(data.generatedAt, storeTimezone)}</span> : null}
             <button
               type="button"
               onClick={() => setStockDataOpen(true)}
               aria-haspopup="dialog"
-              className={`rounded-full px-2 py-0.5 text-[11px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${data?.inventoryHistory?.status === "FRESH" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}
+              className={`rounded-full px-2 py-0.5 text-[13px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${data?.inventoryHistory?.status === "FRESH" ? "bg-[var(--oh-tile-green-bg)] text-[var(--oh-tile-green-text)]" : "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]"}`}
             >
               Stock data {data?.inventoryHistory?.status === "FRESH" ? "current" : "check"}{inventoryQualityGaps ? " · review" : ""}
             </button>
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${draftRfqEnabled ? "bg-sky-50 text-sky-800" : "bg-amber-50 text-amber-900"}`}>{draftRfqEnabled ? "Draft RFQ" : "Ordering paused"}</span>
-            <button
-              ref={helpButtonRef}
-              type="button"
-              onClick={() => setMethodOpen(true)}
-              aria-label="How this estimate works"
-              className="grid h-11 w-11 place-items-center rounded-md text-[var(--oh-muted)] outline-none hover:bg-[var(--oh-paper)] hover:text-[var(--oh-text)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
-            >
-              <CircleHelp size={16} aria-hidden="true" />
-            </button>
+            <span className={`rounded-full px-2 py-0.5 text-[13px] font-semibold ${draftRfqEnabled ? "bg-[var(--oh-tile-blue-bg)] text-[var(--oh-tile-blue-text)]" : "bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]"}`}>{draftRfqEnabled ? "Draft RFQ" : "Ordering paused"}</span>
           </p>
-          {data?.forecast && (
-            <details className="mt-1 text-xs text-[var(--oh-muted)]">
-              <summary className="cursor-pointer font-medium text-[var(--oh-text-secondary)] hover:text-[var(--oh-text)]">Forecast inputs & assumptions</summary>
-              <div className="mt-2 space-y-1 leading-5">
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={exceptionOnly}
+            onClick={() => setExceptionOnly((value) => !value)}
+            className={`inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${exceptionOnly ? "border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)] text-[var(--oh-tile-orange-text)]" : "border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] text-[var(--oh-text)] hover:bg-[var(--oh-surface)]"}`}
+          >
+            <AlertCircle size={16} aria-hidden="true" />
+            {exceptionOnly ? "Exceptions only" : "Show exceptions"}
+          </button>
+          <label htmlFor="coverage-days" className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] pl-3 pr-2 text-sm font-medium text-[var(--oh-muted)]">
+            <CalendarRange size={16} aria-hidden="true" />
+            <span>Coverage</span>
+            <select id="coverage-days" value={coverageDays} onChange={(event) => setCoverageDays(Number(event.target.value))} aria-label="Coverage target" className="h-full min-w-24 border-0 bg-transparent pl-1 pr-2 text-sm font-semibold text-[var(--oh-text)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)]">
+              {coverageOptions.map((days) => <option key={days} value={days}>{days} days</option>)}
+            </select>
+          </label>
+          <button type="button" onClick={() => void load(true)} disabled={loading || refreshing} className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-medium text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] disabled:opacity-60">{refreshing ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />} Refresh</button>
+        </div>
+      </header>
+
+      {data && (
+        <details className="rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-1 text-sm shadow-[var(--oh-shadow-card)]">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-medium text-[var(--oh-text-secondary)] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+            <CircleHelp size={16} aria-hidden="true" />
+            <span>Plan details</span>
+            <span className="text-[13px] font-normal text-[var(--oh-muted)]">Forecast inputs, stockout loss &amp; method</span>
+          </summary>
+          <div className="space-y-3 border-t border-[var(--oh-border)] py-3 text-[13px] text-[var(--oh-muted)]">
+            {data.forecast && (
+              <div className="space-y-1 leading-5">
                 <p>Forecast {data.forecast.status.toLowerCase()} · model {data.forecast.modelVersion ?? data.forecast.modelSelection ?? "unknown"}.</p>
                 <p role="status">
                   Sales: {data.salesHistory?.source === "ORITHOS_COMPLETED_POS_SALES" ? "Orithos completed POS sales" : data.forecast.sourceVersion?.startsWith("odoo_pos_order_line_local_complete_days") ? "POS order lines" : "source unavailable"} · {data.salesHistory?.startDate ?? "—"} to before {data.salesHistory?.endDateExclusive ?? "—"} · {data.historyDays} {data.salesHistory?.completeDaysOnly ? "complete days" : "days, including today (possibly incomplete)"} · {data.salesHistory?.timezone ?? "—"}
@@ -909,30 +947,21 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                   <p>Assumptions: holding {number.format(data.forecast.costPolicy.annualHoldingRate * 100)}% / yr · slow-stock {number.format(data.forecast.costPolicy.annualObsolescenceRate * 100)}% / yr · service {number.format(data.forecast.costPolicy.serviceLevel * 100)}%.</p>
                 )}
               </div>
-            </details>
-          )}
-          <StockoutLossSummary />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={exceptionOnly}
-            onClick={() => setExceptionOnly((value) => !value)}
-            className={`inline-flex h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${exceptionOnly ? "border-amber-300 bg-amber-50 text-amber-900" : "border-[var(--oh-border)] bg-white text-[var(--oh-text)] hover:bg-[var(--oh-paper)]"}`}
-          >
-            <AlertCircle size={16} aria-hidden="true" />
-            {exceptionOnly ? "Exceptions only" : "Show exceptions"}
-          </button>
-          <label htmlFor="coverage-days" className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-white pl-3 pr-2 text-sm font-medium text-[var(--oh-muted)]">
-            <CalendarRange size={16} aria-hidden="true" />
-            <span>Coverage</span>
-            <select id="coverage-days" value={coverageDays} onChange={(event) => setCoverageDays(Number(event.target.value))} aria-label="Coverage target" className="h-full min-w-24 border-0 bg-transparent pl-1 pr-2 text-sm font-semibold text-[var(--oh-text)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)]">
-              {coverageOptions.map((days) => <option key={days} value={days}>{days} days</option>)}
-            </select>
-          </label>
-          <button type="button" onClick={() => void load(true)} disabled={loading || refreshing} className="inline-flex h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-white px-3 text-sm font-medium text-[var(--oh-text)] outline-none hover:bg-[var(--oh-paper)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] disabled:opacity-60">{refreshing ? <LoaderCircle size={16} className="animate-spin" /> : <RefreshCw size={16} />} Refresh</button>
-        </div>
-      </header>
+            )}
+            <StockoutLossSummary />
+            <div className="flex justify-end">
+              <button
+                ref={helpButtonRef}
+                type="button"
+                onClick={() => setMethodOpen(true)}
+                className="inline-flex min-h-11 items-center gap-2 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-[13px] font-semibold text-[var(--oh-text-secondary)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+              >
+                <CircleHelp size={16} aria-hidden="true" /> How this estimate works
+              </button>
+            </div>
+          </div>
+        </details>
+      )}
 
       {data && (loading || refreshing) && <p role="status" aria-live="polite" className="inline-flex items-center gap-2 text-sm text-[var(--oh-muted)]"><LoaderCircle size={16} className="animate-spin" /> Updating replenishment…</p>}
 
@@ -968,29 +997,34 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       )}
 
       {data && leadTimeGap.count > 0 && (
-        <div role="status" className="flex shrink-0 flex-col gap-3 rounded-md border border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)] px-4 py-3 text-sm text-[var(--oh-tile-orange-text)]">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-2">
+        <section aria-label="Unconfirmed supplier lead times" className="rounded-lg border border-[var(--oh-tile-orange-border)] bg-[var(--oh-tile-orange-bg)] text-sm text-[var(--oh-tile-orange-text)]">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2.5">
+            <p role="status" className="flex min-w-0 items-start gap-2">
               <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-              <p>
-                <strong>Supplier lead time is not confirmed for {number.format(leadTimeGap.count)} recommended SKU{leadTimeGap.count === 1 ? "" : "s"} ({number.format(leadTimeGap.units)} units).</strong>{" "}
-                Shopfront&apos;s supplier record has no fulfilment lead-time field, and PO-date or legacy estimates are
-                excluded until your team confirms them. These lines use only the {data.coverageDays}-day coverage
-                period; no extra lead-time days are added. Confirm the lead time before approving the order.
-              </p>
-            </div>
+              <span>
+                <strong>{number.format(leadTimeGap.count)} SKUs need a confirmed lead time</strong>
+                <span className="block text-[13px] sm:inline sm:pl-1">
+                  · {number.format(leadTimeGap.units)} units · using {data.coverageDays}-day cover only
+                </span>
+              </span>
+            </p>
             <Link
               href={leadTimeGap.singleSupplierId != null ? `/suppliers/${leadTimeGap.singleSupplierId}/edit` : "/suppliers"}
-              className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-[var(--oh-tile-orange-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-tile-orange-text)] hover:bg-[var(--oh-surface-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-[var(--oh-tile-orange-border)] bg-[var(--oh-surface-elevated)] px-3 text-[13px] font-semibold text-[var(--oh-tile-orange-text)] hover:bg-[var(--oh-surface-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
             >
-              {leadTimeGap.singleSupplierId != null ? "Set supplier lead time" : "Review supplier lead times"}
+              {leadTimeGap.singleSupplierId != null ? "Set lead time" : "Review lead times"}
             </Link>
           </div>
-          <details className="w-full border-t border-[var(--oh-tile-orange-border)] pt-2">
-            <summary className="w-fit cursor-pointer rounded px-1 py-1 font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
-              View affected SKUs ({number.format(leadTimeGap.count)})
+          <details className="border-t border-[var(--oh-tile-orange-border)]">
+            <summary className="cursor-pointer px-4 py-1.5 text-[13px] font-medium outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]">
+              Why this matters &amp; affected SKUs ({number.format(leadTimeGap.count)})
             </summary>
-            <div className="mt-2 max-h-72 overflow-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
+            <div className="px-4 pb-3">
+              <p className="text-[13px] leading-5">
+                Shopfront does not record supplier lead times, and PO-date or legacy estimates are excluded until your team confirms them.
+                These lines use only the {data.coverageDays}-day cover; no extra lead-time days are added. Confirm the lead time before approving the order.
+              </p>
+              <div className="mt-2 max-h-72 overflow-auto rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)]">
               <table aria-label="Recommended SKUs without a confirmed supplier lead time" className="w-full border-collapse text-left text-xs">
                 <thead className="sticky top-0 bg-[var(--oh-surface-muted)] text-[var(--oh-text)]">
                   <tr>
@@ -1016,9 +1050,10 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                   ))}
                 </tbody>
               </table>
+              </div>
             </div>
           </details>
-        </div>
+        </section>
       )}
 
       {data && coverageDays !== SCENARIO_BASELINE_DAYS && (
@@ -1033,47 +1068,38 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       )}
 
       {data && (
-        <section aria-label="Replenishment at a glance" className="grid shrink-0 gap-3 sm:grid-cols-3">
+        <section aria-label="Replenishment summary" className="grid gap-px overflow-hidden rounded-lg border border-[var(--oh-border)] bg-[var(--oh-border)] shadow-[var(--oh-shadow-card)] sm:grid-cols-3">
           <button
             type="button"
             onClick={() => setListFilter("urgent")}
             aria-pressed={listFilter === "urgent"}
-            className={`flex items-center gap-3 rounded-xl border bg-white px-4 py-4 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "urgent" ? "border-red-300 ring-2 ring-red-100" : "border-[var(--oh-border)]"}`}
+            className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)] ${listFilter === "urgent" ? "bg-[var(--oh-orange-light)]" : "bg-[var(--oh-surface-elevated)] hover:bg-[var(--oh-surface)]"}`}
           >
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-red-50 text-red-700"><AlertCircle size={18} aria-hidden="true" /></span>
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Urgent stockouts</span>
-              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(urgentRiskCount)}</span>
-            </span>
+            <span className="text-sm font-medium text-[var(--oh-text-secondary)]">Urgent stockouts</span>
+            <span className="text-lg font-semibold tabular-nums text-[var(--oh-text)]">{number.format(urgentRiskCount)}</span>
           </button>
           <button
             type="button"
             onClick={() => setListFilter("suggestions")}
             aria-pressed={listFilter === "suggestions"}
-            className={`flex items-center gap-3 rounded-xl border bg-white px-4 py-4 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "suggestions" ? "border-orange-300 ring-2 ring-orange-100" : "border-[var(--oh-border)]"}`}
+            className={`flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-4 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)] ${listFilter === "suggestions" ? "bg-[var(--oh-orange-light)]" : "bg-[var(--oh-surface-elevated)] hover:bg-[var(--oh-surface)]"}`}
           >
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[var(--oh-orange-light)] text-[var(--oh-orange-dark)]"><ShoppingCart size={18} aria-hidden="true" /></span>
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">To order</span>
-              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(toOrderSkuCount)} <span className="text-xs font-medium text-[var(--oh-muted)]">SKUs · {number.format(toOrderUnits)} units</span></span>
-            </span>
+            <span className="text-sm font-medium text-[var(--oh-text-secondary)]">Ready to order</span>
+            <span className="text-right text-lg font-semibold tabular-nums text-[var(--oh-text)]">{number.format(toOrderSkuCount)} <span className="text-[13px] font-medium text-[var(--oh-muted)]">SKUs · {number.format(toOrderUnits)} units</span></span>
           </button>
           <button
             type="button"
             onClick={() => setListFilter("review")}
             aria-pressed={listFilter === "review"}
-            className={`flex items-center gap-3 rounded-xl border bg-white px-4 py-4 text-left shadow-[var(--oh-shadow-card)] outline-none transition-colors hover:border-[#cdd6e3] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] ${listFilter === "review" ? "border-amber-300 ring-2 ring-amber-100" : "border-[var(--oh-border)]"}`}
+            className={`flex min-h-12 items-center justify-between gap-3 px-4 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--oh-primary)] ${listFilter === "review" ? "bg-[var(--oh-orange-light)]" : "bg-[var(--oh-surface-elevated)] hover:bg-[var(--oh-surface)]"}`}
           >
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-50 text-amber-800"><CircleHelp size={18} aria-hidden="true" /></span>
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold text-[var(--oh-text-secondary)]">Needs review</span>
-              <span className="mt-1 block text-2xl font-semibold leading-tight tabular-nums text-[var(--oh-text)]">{number.format(reviewRequiredCount)}</span>
-            </span>
+            <span className="text-sm font-medium text-[var(--oh-text-secondary)]">Needs review</span>
+            <span className="text-lg font-semibold tabular-nums text-[var(--oh-text)]">{number.format(reviewRequiredCount)}</span>
           </button>
         </section>
       )}
 
-      <section className="flex shrink-0 flex-col rounded-lg border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)] xl:min-h-0 xl:flex-1 xl:overflow-hidden">
+      <section className="flex flex-col rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
         <header className="flex flex-col gap-2.5 border-b border-[var(--oh-border)] px-4 py-3 md:px-5">
           <div>
             <h2 className="text-sm font-semibold text-[var(--oh-text)]">
@@ -1246,7 +1272,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       : "No POS products were returned by Orithos."
                 : "No POS products were returned by Orithos."}
             </p>
-          ) : pageItems.map((product) => {
+          ) : visibleItems.map((product) => {
             const label = friendlyProductName(product.name);
             const skuShort = truncateSku(product.sku);
             const selectable = isRfqReady(product);
@@ -1319,9 +1345,9 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
           })}
         </div>
 
-        <div className="hidden min-h-0 flex-1 overflow-auto xl:block xl:min-h-[104px]">
+        <div className="hidden overflow-x-auto xl:block">
           <table aria-label="Replenishment recommendations" className={`w-full border-collapse text-left text-sm ${hasExtraColumns ? "min-w-[980px]" : "min-w-[720px]"}`}>
-            <thead className="sticky top-0 bg-[#f7f8f8] text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
+            <thead className="bg-[var(--oh-surface-muted)] text-xs font-semibold uppercase tracking-wide text-[var(--oh-muted)]">
               <tr>
                 <th scope="col" className="w-12 px-3 py-3">
                   <input
@@ -1365,7 +1391,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                       : "No POS products were returned by Orithos."}
                   </td>
                 </tr>
-              ) : pageItems.map((product) => {
+              ) : visibleItems.map((product) => {
                 const label = friendlyProductName(product.name);
                 const skuShort = truncateSku(product.sku);
                 const selectable = isRfqReady(product);
@@ -1449,13 +1475,27 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </tbody>
           </table>
         </div>
-        {filteredItems.length > 0 && <nav aria-label="Replenishment pages" className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--oh-border)] px-4 py-2 text-sm">
-          <span>{(currentPage - 1) * 100 + 1}–{Math.min(currentPage * 100, filteredItems.length)} of {filteredItems.length} · Page {currentPage} of {pageCount}</span>
-          <div className="flex gap-2">
-            <button type="button" disabled={currentPage <= 1} onClick={() => setPagination({ key: pageKey, page: currentPage - 1 })} className="min-h-11 rounded border px-3 disabled:opacity-40">Previous</button>
-            <button type="button" disabled={currentPage >= pageCount} onClick={() => setPagination({ key: pageKey, page: currentPage + 1 })} className="min-h-11 rounded border px-3 disabled:opacity-40">Next</button>
+        {filteredItems.length > 0 && (
+          <div className="flex flex-col items-center gap-2 border-t border-[var(--oh-border)] px-4 py-3 text-center text-sm">
+            <p role="status" aria-live="polite" className="text-[13px] text-[var(--oh-muted)]">
+              Showing {number.format(visibleItems.length)} of {number.format(filteredItems.length)} products
+            </p>
+            {hasMoreItems ? (
+              <div ref={loadMoreRef} className="flex flex-col items-center gap-1">
+                <button
+                  type="button"
+                  onClick={loadMoreItems}
+                  className="inline-flex min-h-11 items-center rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 text-sm font-semibold text-[var(--oh-text)] outline-none hover:bg-[var(--oh-surface)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+                >
+                  Load more products ({number.format(filteredItems.length - visibleCount)} remaining)
+                </button>
+                <p className="text-[13px] text-[var(--oh-muted)]">Keep scrolling — the next batch loads automatically.</p>
+              </div>
+            ) : (
+              <p role="status" className="text-[13px] text-[var(--oh-muted)]">End of list · all products shown</p>
+            )}
           </div>
-        </nav>}
+        )}
         {data?.salesHistory && !data.salesHistory.timezoneVerified && <p role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">Timezone fallback: {data.salesHistory.timezone}. Verify store settings.</p>}
          {!draftRfqEnabled && <p id="replenishment-gate-reason" role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">Ordering paused — {data?.purchaseWorkflow?.disabledReason ?? "draft RFQ creation is not available for this store."} <Link href="/purchases" className="font-semibold text-[var(--oh-primary)] underline-offset-2 hover:underline">Purchase Orders</Link></p>}
         {data?.truncated && <p role="status" className="border-t border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-950">This plan has incomplete catalogue coverage. Refresh before relying on store totals.</p>}
