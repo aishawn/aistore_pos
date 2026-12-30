@@ -1865,4 +1865,71 @@ class ClassifyQueryNodeTest {
         assertEquals("deterministic", result.get("route_source"));
         assertFalse(((Map<?, ?>) result.get("slots")).isEmpty());
     }
+
+    @Test
+    void metricFollowUpAfterACategorySalesReportKeepsTheCategoryForSalesAndQuantity() {
+        for (String question : new String[]{"那销量呢", "And the units sold?"}) {
+            ClassifyQueryNode node = new ClassifyQueryNode(
+                    mock(ChatClient.class), mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                    mock(AiProperties.class));
+            OverAllState state = mock(OverAllState.class);
+            when(state.value("question", String.class)).thenReturn(Optional.of(question));
+            when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_sales"));
+            when(state.value("last_slots")).thenReturn(Optional.<Object>of(Map.of(
+                    "from", "2026-12-30", "to", "2026-12-30", "days", "1", "category", "啤酒")));
+
+            Map<String, Object> result = node.apply(state);
+
+            assertEquals("report_qty", result.get("intent"), question);
+            assertEquals("followup_metric", result.get("fast_path_id"), question);
+            @SuppressWarnings("unchecked")
+            Map<String, String> slots = (Map<String, String>) result.get("slots");
+            assertEquals("啤酒", slots.get("category"), question);
+            assertEquals("2026-12-30", slots.get("from"), question);
+        }
+    }
+
+    @Test
+    void categoryProfitMetricFollowUpClarifiesInsteadOfAnsweringRevenue() {
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                mock(ChatClient.class), mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("那毛利呢"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("last_slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-30", "to", "2026-12-30", "days", "1", "category", "啤酒")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("followup_metric_category_unsupported", result.get("fast_path_id"));
+        String answer = String.valueOf(result.get("intent_summary"));
+        assertTrue(answer.contains("品类毛利汇总暂不支持"));
+        assertTrue(answer.contains("全店"));
+    }
+
+    @Test
+    void differenceFollowUpAfterAPeriodComparisonUsesTheTwoShownValues() {
+        ClassifyQueryNode node = new ClassifyQueryNode(
+                mock(ChatClient.class), mock(IntentConfigService.class), mock(IntentSanitizeService.class),
+                mock(AiProperties.class));
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("差多少？"));
+        when(state.value("last_intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("last_slots")).thenReturn(Optional.<Object>of(Map.of(
+                "ctx_compare_first_value", "4492.49",
+                "ctx_compare_second_value", "4802.00",
+                "ctx_compare_first_date", "2026-12-30",
+                "ctx_compare_second_date", "2026-12-28")));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("report_answer_follow_up", result.get("fast_path_id"));
+        assertEquals("report_sales", result.get("continuity_intent"));
+        String answer = String.valueOf(result.get("intent_summary"));
+        assertTrue(answer.contains("AUD 4492.49"));
+        assertTrue(answer.contains("少 AUD 309.51"));
+    }
 }

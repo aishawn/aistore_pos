@@ -189,6 +189,34 @@ class FollowUpSupportTest {
     }
 
     @Test
+    void metricFollowUpKeepsProductScopeOnlyForSalesAndQuantity() {
+        Map<String, String> previous = Map.of("category", "啤酒", "product_name", "Peroni 330mL",
+                "product_id", "5084", "days", "1", "from", "2026-12-30", "to", "2026-12-30");
+
+        Map<String, String> units = FollowUpSupport.mergeFollowUpSlots("那销量呢", "report_sales", Map.of(), previous);
+        assertEquals("啤酒", units.get("category"));
+        assertEquals("Peroni 330mL", units.get("product_name"));
+        assertEquals("5084", units.get("product_id"));
+        assertEquals("2026-12-30", units.get("from"));
+
+        Map<String, String> revenue = FollowUpSupport.mergeFollowUpSlots("那营业额呢", "report_qty", Map.of(), previous);
+        assertEquals("啤酒", revenue.get("category"));
+        assertEquals("Peroni 330mL", revenue.get("product_name"));
+
+        Map<String, String> aov = FollowUpSupport.mergeFollowUpSlots("那客单价呢", "report_sales", Map.of(), previous);
+        assertFalse(aov.containsKey("category"));
+        assertFalse(aov.containsKey("product_name"));
+
+        Map<String, String> rankingMetric = FollowUpSupport.mergeFollowUpSlots(
+                "那销量呢", "report_top_product", Map.of(), previous);
+        assertFalse(rankingMetric.containsKey("category"));
+        assertFalse(rankingMetric.containsKey("product_name"));
+
+        Map<String, String> profit = FollowUpSupport.mergeFollowUpSlots("那毛利呢", "report_sales", Map.of(), previous);
+        assertEquals("啤酒", profit.get("category"));
+    }
+
+    @Test
     void previousDayFollowUpMovesBackFromThePriorReportDateWithoutKeepingItsRangeLength() {
         Map<String, String> merged = FollowUpSupport.mergeFollowUpSlots(
                 "and the day before?", "report_sales", Map.of(),

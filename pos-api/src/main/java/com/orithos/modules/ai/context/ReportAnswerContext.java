@@ -53,7 +53,7 @@ public final class ReportAnswerContext {
                 putLong(out, "ctx_missing_inventory_rows", row.get("missingInventoryRows"));
             }
             default -> {
-                return Map.of();
+                return ReportMetricContext.capture(intent, table);
             }
         }
         return Map.copyOf(out);
@@ -70,6 +70,13 @@ public final class ReportAnswerContext {
         }
         if (ctxIntent == null) {
             return Optional.empty();
+        }
+        // Terse difference follow-ups ("差多少？", "涨了多少？") are answered from
+        // the two values the previous answer already showed instead of being
+        // reclassified as an ad-hoc question.
+        Optional<String> delta = ReportMetricContext.tryAnswer(question, lastSlots, chinese);
+        if (delta.isPresent()) {
+            return delta;
         }
         if (PLAIN_LANGUAGE.matcher(question.trim()).matches()) {
             // Only the inventory templates are deterministic. For every other report

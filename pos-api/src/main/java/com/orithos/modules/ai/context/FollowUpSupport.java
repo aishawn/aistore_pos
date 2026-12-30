@@ -339,6 +339,10 @@ public final class FollowUpSupport {
         return out;
     }
 
+    private static boolean keepsProductScope(String intent) {
+        return "report_sales".equals(intent) || "report_qty".equals(intent);
+    }
+
     public static Map<String, String> mergeFollowUpSlots(
             String question, String previousIntent,
             Map<String, String> current, Map<String, String> previous) {
@@ -360,6 +364,20 @@ public final class FollowUpSupport {
                         // The terse follow-up has no date of its own, so the
                         // resolved prior period beats any model-invented day.
                         out.put(key, prior);
+                    }
+                }
+                // Sales and units are additive over the same product scope, so
+                // "那销量呢 / 那营业额呢" stays inside the previous category or
+                // product. Average ticket has no category scope and rankings
+                // keep their own filters.
+                String metricIntent = metricOnlyIntent(question);
+                if (keepsProductScope(metricIntent) && keepsProductScope(previousIntent)) {
+                    for (String key : new String[] {"category", "product_name", "product_id"}) {
+                        String existing = out.get(key);
+                        String prior = previous.get(key);
+                        if ((existing == null || existing.isBlank()) && prior != null && !prior.isBlank()) {
+                            out.put(key, prior);
+                        }
                     }
                 }
             }

@@ -23,6 +23,7 @@ import com.orithos.modules.ai.configstore.IntentSanitizeService.RawIntent;
 import com.orithos.modules.ai.configstore.IntentSanitizeService.SanitizedIntent;
 import com.orithos.modules.ai.context.FollowUpSupport;
 import com.orithos.modules.ai.context.ReportAnswerContext;
+import com.orithos.modules.ai.context.ReportMetricContext;
 import com.orithos.modules.ai.context.CustomerQuestionScope;
 import com.orithos.modules.ai.context.AnswerRewriteSupport;
 import com.orithos.modules.ai.context.DataFreshnessAnswer;
@@ -867,6 +868,7 @@ public class ClassifyQueryNode implements NodeAction {
             log.info("Follow-up fast-path intent={}", lastIntent);
             Map<String, String> slots = FollowUpSupport.mergeFollowUpSlots(
                     question, lastIntent, Map.of(), lastSlots);
+            ReportMetricContext.carryPreviousMetric(slots, lastSlots);
             return shortcutResult(lastIntent, "Follow-up report", slots, "", "", "", "");
         }
         // Category-only switch after a ranking ("那红酒呢？"). Without this the
@@ -898,6 +900,7 @@ public class ClassifyQueryNode implements NodeAction {
                 // A category-only switch after a sales or quantity report keeps
                 // that report and its period, swapping only the category:
                 // "昨天啤酒营业额是多少？" -> "那红酒呢？".
+                ReportMetricContext.carryPreviousMetric(slots, lastSlots);
                 Map<String, Object> result = shortcutResult(
                         lastIntent,
                         categorySwitchRanking ? "Follow-up category ranking" : "Follow-up category sales",
@@ -959,6 +962,23 @@ public class ClassifyQueryNode implements NodeAction {
             // switches only the metric. Keep the resolved prior period instead
             // of letting the classifier's default single-day window take over.
             Map<String, String> slots = FollowUpSupport.mergeFollowUpSlots(question, lastIntent, Map.of(), lastSlots);
+            if ("report_sales".equals(metricFollowUp)
+                    && asksForProfit(question)
+                    && slots.get("category") != null && !slots.get("category").isBlank()) {
+                // Category gross profit has no native summary, and report_sales
+                // on a category would silently fall back to revenue. Say so
+                // instead of answering a different metric.
+                Map<String, Object> clarified = shortcutResult(
+                        "qa",
+                        isChinese(question)
+                                ? "品类毛利汇总暂不支持，目前毛利只能看全店（不限定品类）或单个商品。"
+                                        + "可以问“昨天全店毛利是多少”或“昨天毛利最高的商品”。"
+                                : "Category-level gross profit totals are not supported yet. Gross profit is available for the whole store or per product, "
+                                        + "for example \"store gross profit yesterday\" or \"top products by gross profit yesterday\".",
+                        Map.of(), "", "", "", "");
+                clarified.put("fast_path_id", "followup_metric_category_unsupported");
+                return clarified;
+            }
             Map<String, Object> result = shortcutResult(
                     metricFollowUp, "Follow-up report", slots, "", "", "", "");
             result.put("fast_path_id", "followup_metric");
@@ -1942,6 +1962,10 @@ public class ClassifyQueryNode implements NodeAction {
         // the script of the question for every deterministic clarification,
         // search acknowledgement and navigation summary.
         return AssistantResponseLanguage.isChinese(text);
+    }
+
+    private static boolean asksForProfit(String question) {
+        return question != null && question.matches("(?is).*(?:毛利|毛利润|利润|profit|margin).*");
     }
 
     private static Map<String, Object> restrictedRequestResult(String question) {
