@@ -49,6 +49,12 @@ export type ForecastCalculation = {
   dailyDemand: number;
   coverageDays: number;
   forecastDemandUnits: number;
+  reviewDays?: number;
+  leadTimeDays?: number;
+  leadTimeAssumed?: boolean;
+  safetyBufferUnits?: number;
+  targetUnits?: number;
+  availableUnits?: number;
   onHand: number;
   onOrder: number;
   suggestedQuantity: number;
@@ -111,7 +117,7 @@ export function trailingAverage(points: ForecastHistoryPoint[], window = 7): Arr
 
 export function forecastWarningLabel(code: string): string | null {
   switch (code) {
-    case "LEAD_TIME_MISSING": return "Supplier lead time isn't recorded — after-order cover can't be calculated yet.";
+    case "LEAD_TIME_MISSING": return "Supplier lead time isn't recorded — the target uses review coverage only and adds no lead-time days.";
     case "FORECAST_UNAVAILABLE": return "AI forecast is unavailable for this plan — the suggestion uses the rules-based demand estimate.";
     case "RULES_FALLBACK": return "This product has no usable AI forecast — the suggestion uses the rules-based demand estimate.";
     case "STOCKOUT_ADJUSTED": return "Historical stockout days were treated as under-recorded demand, not as zero demand.";

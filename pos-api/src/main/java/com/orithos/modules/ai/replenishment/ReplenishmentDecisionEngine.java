@@ -11,12 +11,28 @@ public final class ReplenishmentDecisionEngine {
         return leadTimeDays == null ? coverageDays : Math.max(coverageDays, leadTimeDays);
     }
 
-    static double coverageOrderQuantity(double demand, int effectiveCoverage, double available,
-                                        double caseQuantity, double minimumOrder) {
-        double shortfall = demand * effectiveCoverage - available;
+    /**
+     * The order target protects the selected review period plus the supplier's recorded lead time.
+     * A missing lead time contributes no days; callers must disclose that assumption.
+     */
+    static int plannedLeadTime(Integer leadTimeDays) {
+        return leadTimeDays == null ? 0 : Math.max(0, leadTimeDays);
+    }
+
+    static int protectionDays(int coverageDays, Integer leadTimeDays) {
+        return Math.max(0, coverageDays) + plannedLeadTime(leadTimeDays);
+    }
+
+    /** Rounds a positive shortfall up to a supplier case using the same minimum-order rule. */
+    static double shortfallOrderQuantity(double shortfall, double caseQuantity, double minimumOrder) {
         if (shortfall <= 0) return 0;
         double casePack = Math.max(1d, caseQuantity);
         return Math.ceil(Math.max(shortfall, Math.max(1d, minimumOrder)) / casePack) * casePack;
+    }
+
+    static double coverageOrderQuantity(double demand, int effectiveCoverage, double available,
+                                        double caseQuantity, double minimumOrder) {
+        return shortfallOrderQuantity(demand * effectiveCoverage - available, caseQuantity, minimumOrder);
     }
 
     public static Decision decide(Input input) {

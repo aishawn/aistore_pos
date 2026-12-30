@@ -39,7 +39,7 @@ import type { ForecastBusinessCost } from "@/lib/forecast-business-cost";
 import { forecastReadiness } from "@/lib/forecast-readiness";
 import { StockoutLossSummary } from "@/components/StockoutLossSummary";
 import { ForecastDetailDrawer } from "@/components/replenishment/ForecastDetailDrawer";
-import type { ForecastDetail } from "@/lib/replenishment-forecast";
+import { forecastWarningLabel, type ForecastDetail } from "@/lib/replenishment-forecast";
 
 type ReplenishmentProduct = {
   id: number;
@@ -72,6 +72,8 @@ type ReplenishmentProduct = {
   suggestedQuantity: number;
   reason?: string;
   reasonParts?: string[];
+  shortReason?: string;
+  warnings?: string[];
   method?: string;
   modelVersion?: string | null;
   forecastQuality?: string;
@@ -205,6 +207,17 @@ function compareRfqPriority(a: ReplenishmentProduct, b: ReplenishmentProduct) {
 
 function isRfqReady(product: ReplenishmentProduct) {
   return product.supplierId != null && product.suggestedQuantity > 0 && product.recommendationStatus === "READY";
+}
+
+function productWarningLabel(code: string): string | null {
+  switch (code) {
+    case "LEAD_TIME_MISSING": return "Lead time not recorded";
+    case "FORECAST_UNAVAILABLE": return "Rules estimate";
+    case "RULES_FALLBACK": return "Rules estimate";
+    case "STOCKOUT_ADJUSTED": return "Stockout-adjusted";
+    case "LOW_CONFIDENCE": return "Low confidence";
+    default: return null;
+  }
 }
 
 function riskLabel(risk: ReplenishmentProduct["risk"]) {
@@ -1116,12 +1129,21 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                           {product.attentionLevel && <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${attentionClass(product.attentionLevel)}`} title={product.attentionReasons?.join(", ")}>{attentionLabel(product.attentionLevel)}</span>}
                           {product.confidence && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">{product.confidence.toLowerCase()} confidence</span>}
                           {product.forecastQuality === "CENSORED_DEMAND" && <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium text-sky-800" title="Historical stockout days are treated as censored demand.">Stockout-adjusted</span>}
+                          {(product.warnings ?? []).map((code) => {
+                            const short = productWarningLabel(code);
+                            return short ? (
+                              <span key={code} className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900" title={forecastWarningLabel(code) ?? undefined}>{short}</span>
+                            ) : null;
+                          })}
                         </div>
                       </div>
                       {product.suggestedQuantity > 0
                         ? <span className="shrink-0 rounded-full bg-[var(--oh-orange-light)] px-2.5 py-1 text-xs font-bold tabular-nums text-[var(--oh-orange-dark)]">{formatSuggestedPurchaseQuantity(product.suggestedQuantity, (product.caseQuantity ?? 0) > 1 ? product.caseQuantity : null, product.recommendationStatus)}</span>
                         : <span className="shrink-0 rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-xs font-medium text-[var(--oh-muted)]">{product.recommendationStatus === "REVIEW_DATA" ? "Review data" : "No order"}</span>}
                     </div>
+                    {(product.shortReason ?? product.reason) && (
+                      <p className="mt-2 text-sm leading-5 text-[var(--oh-text-secondary)]">{product.shortReason ?? product.reason}</p>
+                    )}
                     <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 rounded-md bg-[var(--oh-surface)] p-3 text-sm">
                       <Metric label="Sold · 7d" value={number.format(product.soldUnits)} />
                       <Metric label="On hand" value={number.format(product.onHand)} danger={product.onHand <= 0 && product.soldUnits > 0} />
@@ -1236,7 +1258,16 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         )}
                         {product.confidence && <span className="inline-flex rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium leading-tight text-slate-700">{product.confidence.toLowerCase()} confidence</span>}
                         {product.forecastQuality === "CENSORED_DEMAND" && <span className="inline-flex rounded-full bg-sky-50 px-2 py-0.5 text-[11px] font-medium leading-tight text-sky-800" title="Historical stockout days are treated as censored demand.">Stockout-adjusted</span>}
+                        {(product.warnings ?? []).map((code) => {
+                          const short = productWarningLabel(code);
+                          return short ? (
+                            <span key={code} className="inline-flex rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium leading-tight text-amber-900" title={forecastWarningLabel(code) ?? undefined}>{short}</span>
+                          ) : null;
+                        })}
                       </div>
+                      {(product.shortReason ?? product.reason) && (
+                        <p className="line-clamp-2 mt-1.5 max-w-[320px] text-xs leading-5 text-[var(--oh-text-secondary)]" title={product.reason ?? product.shortReason ?? undefined}>{product.shortReason ?? product.reason}</p>
+                      )}
                       <button
                         type="button"
                         onClick={() => openForecastDetail(product.id)}

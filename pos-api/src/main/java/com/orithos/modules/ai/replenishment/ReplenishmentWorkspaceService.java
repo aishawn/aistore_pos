@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 @Service
 public class ReplenishmentWorkspaceService {
@@ -157,7 +158,7 @@ public class ReplenishmentWorkspaceService {
                     ORDER BY product_id, id
                 )
                 SELECT p.id, p.name, COALESCE(b.code, '') AS sku, p.case_quantity,
-                       CASE WHEN pi.quantity < 0 THEN 0 ELSE pi.quantity END AS on_hand,
+                       pi.quantity AS on_hand,
                        COALESCE(pi.on_order, 0) AS on_order,
                        pi.updated_at AS inventory_updated_at,
                        COALESCE(s.sold_7d, 0) AS sold_7d,
@@ -268,7 +269,9 @@ public class ReplenishmentWorkspaceService {
         int inventoryGap = issueCounts.getOrDefault("NEGATIVE_STOCK", 0);
         int supplierGap = issueCounts.getOrDefault("SUPPLIER_MISSING", 0)
                 + issueCounts.getOrDefault("SUPPLIER_SELECTION_REQUIRED", 0);
-        int costGap = issueCounts.getOrDefault("REVIEW_COST_PRICE", 0);
+        int costGap = issueCounts.getOrDefault("REVIEW_COST_PRICE", 0)
+                + issueCounts.getOrDefault("REVIEW_SELLING_PRICE", 0)
+                + issueCounts.getOrDefault("PRICE_BELOW_COST", 0);
         int recentDemandGap = issueCounts.getOrDefault("RECENT_DEMAND_GAP", 0);
 
         Instant salesDataAsOf = evaluation.salesDataAsOf();
@@ -336,6 +339,12 @@ public class ReplenishmentWorkspaceService {
         if (issues.contains("REVIEW_COST_PRICE")) {
             return line.name() + ": positive recorded purchase cost unavailable";
         }
+        if (issues.contains("REVIEW_SELLING_PRICE")) {
+            return line.name() + ": positive selling price unavailable";
+        }
+        if (issues.contains("PRICE_BELOW_COST")) {
+            return line.name() + ": selling price below GST-exclusive landed cost";
+        }
         if (issues.contains("RECENT_DEMAND_GAP")) {
             return line.name() + ": recent demand unavailable after earlier sales; confirm stockout or discontinued";
         }
@@ -349,9 +358,10 @@ public class ReplenishmentWorkspaceService {
     private ReplenishmentWorkspaceView.ForecastDetail forecastDetail(
             TenantContext tenant, ReplenishmentWorkspaceView.ReplenishmentWorkspaceProduct line,
             ForecastPlan plan, int cover, String generatedAt) {
-        int effectiveCoverage = ReplenishmentDecisionEngine.effectiveCoverage(cover, line.leadTimeDays());
         ForecastEstimate estimate = plan.estimates().get(line.id());
         boolean applied = plan.available() && estimate != null && estimate.usable();
+        OrderMath math = calculateOrder(applied, estimate, line.unitsPerDay(), cover,
+                line.leadTimeDays(), line.forecastStock());
         List<ReplenishmentWorkspaceView.ForecastSeriesPoint> seriesPoints = new ArrayList<>();
         if (applied && !estimate.points().isEmpty()) {
             List<ForecastDtos.Point> points = estimate.points();
@@ -390,8 +400,7 @@ public class ReplenishmentWorkspaceService {
                     rawHistory.timezone(), rawHistory.stockoutDataQuality(), historyPoints);
         }
 
-        double dailyDemand = Math.round(line.unitsPerDay() * 100.0) / 100.0;
-        double forecastDemandUnits = Math.round(dailyDemand * effectiveCoverage * 100.0) / 100.0;
+        double dailyDemand = round2(math.dailyDemand());
         Double caseQuantity = line.caseQuantity();
         String roundedBy = caseQuantity != null && caseQuantity > 1 ? "CASE" : "WHOLE_UNIT";
         LinkedHashSet<String> warningSet = new LinkedHashSet<>();
@@ -404,14 +413,16 @@ public class ReplenishmentWorkspaceService {
         return new ReplenishmentWorkspaceView.ForecastDetail(
                 line.id(), generatedAt, plan.modelVersion(), plan.status(), history,
                 new ReplenishmentWorkspaceView.ForecastSeries(
-                        plan.horizonDays(), effectiveCoverage, applied, seriesPoints),
+                        plan.horizonDays(), math.protectionDays(), applied, seriesPoints),
                 new ReplenishmentWorkspaceView.ForecastBasis(
                         line.method(), line.confidence(), line.forecastQuality(), HISTORY_DAYS,
                         line.recentUnits(), line.previousUnits(), stockoutDaysLast28, closedDaysLast28,
                         line.selectionStatus(), line.selectionMetric()),
                 new ReplenishmentWorkspaceView.ForecastCalculation(
-                        dailyDemand, effectiveCoverage, forecastDemandUnits, line.onHand(), line.onOrder(),
-                        line.suggestedQuantity(), caseQuantity, roundedBy),
+                        dailyDemand, math.protectionDays(), math.centralDemandUnits(),
+                        line.onHand(), line.onOrder(), line.suggestedQuantity(), caseQuantity, roundedBy,
+                        math.reviewDays(), math.leadTimeDays(), math.leadTimeAssumed(),
+                        math.safetyBufferUnits(), math.targetUnits(), math.availableUnits()),
                 List.copyOf(warningSet));
     }
 
@@ -432,56 +443,84 @@ public class ReplenishmentWorkspaceService {
         double rulesDemand = recentDemandGap ? 0d : recentPerDay > 0 && previousPerDay > 0
                 ? recentPerDay * 0.7 + previousPerDay * 0.3
                 : Math.max(recentPerDay, previousPerDay);
-        int effectiveCoverage = ReplenishmentDecisionEngine.effectiveCoverage(cover, row.leadTimeDays());
         ForecastEstimate estimate = forecastPlan.estimates().get(row.id());
         boolean useForecast = forecastPlan.available() && estimate != null && estimate.usable();
-        double demand = useForecast ? forecastDailyDemand(estimate, effectiveCoverage) : rulesDemand;
         String method = useForecast ? forecastModel(estimate, forecastPlan) : RULES_METHOD;
         double available = onHand + row.onOrder();
         double forecastStock = available;
-        double quantity = demand > 0 ? ReplenishmentDecisionEngine.coverageOrderQuantity(
-                demand, effectiveCoverage, available, row.caseQuantity(), row.minimumOrder()) : 0d;
+        OrderMath math = calculateOrder(useForecast, estimate, rulesDemand, cover,
+                row.leadTimeDays(), available);
+        double demand = math.dailyDemand();
+        boolean wouldOrder = demand > 0 && math.shortfallUnits() > 0;
+        double candidateQuantity = wouldOrder
+                ? ReplenishmentDecisionEngine.shortfallOrderQuantity(
+                        math.shortfallUnits(), row.caseQuantity(), row.minimumOrder())
+                : 0d;
 
         List<String> dataIssues = new ArrayList<>();
+        List<String> warnings = new ArrayList<>();
         String status = "READY";
         String reason;
-        if (onHand < 0) dataIssues.add("NEGATIVE_STOCK");
-        if (row.supplierId() == null) {
-            dataIssues.add(row.supplierLinkCount() > 1 ? "SUPPLIER_SELECTION_REQUIRED" : "SUPPLIER_MISSING");
+        String shortReason;
+        if (onHand < 0) {
+            dataIssues.add("NEGATIVE_STOCK");
+            dataIssues.add("INVENTORY_RECORD_REPAIR");
         }
-        if (row.unitCost() == null || row.unitCost() <= 0) dataIssues.add("REVIEW_COST_PRICE");
         if (recentDemandGap) dataIssues.add("RECENT_DEMAND_GAP");
+        boolean needsCommercialData = wouldOrder && onHand >= 0 && !recentDemandGap;
+        if (needsCommercialData) {
+            if (row.supplierId() == null) {
+                dataIssues.add(row.supplierLinkCount() > 1 ? "SUPPLIER_SELECTION_REQUIRED" : "SUPPLIER_MISSING");
+            }
+            if (row.unitCost() == null || row.unitCost() <= 0) dataIssues.add("REVIEW_COST_PRICE");
+            if (row.unitPrice() == null || row.unitPrice() <= 0) {
+                dataIssues.add("REVIEW_SELLING_PRICE");
+            } else if (priceBelowCost(row.unitPrice(), row.unitCost())) {
+                dataIssues.add("PRICE_BELOW_COST");
+            }
+        }
+        List<String> blockers = dataIssues.stream().filter(ReplenishmentWorkspaceService::isOrderBlocker).toList();
+        if (needsCommercialData && row.leadTimeDays() == null) warnings.add("LEAD_TIME_MISSING");
+        double quantity;
 
         if (onHand < 0) {
-            dataIssues.add("INVENTORY_RECORD_REPAIR");
             status = "REVIEW_DATA";
             quantity = 0;
             reason = "Negative on-hand stock. Reconcile the stock count, sales and receipts before drafting a replenishment order.";
+            shortReason = "Order paused: negative on-hand stock must be reconciled.";
         } else if (recentDemandGap) {
             status = "REVIEW_DATA";
             quantity = 0;
             reason = "Sales were zero in the most recent 28 days after earlier demand. Confirm whether the item was out of stock or discontinued before ordering.";
-        } else if (quantity <= 0) {
+            shortReason = "Order paused: confirm whether the item was out of stock or discontinued.";
+        } else if (!wouldOrder) {
             status = "NO_DEMAND";
-            reason = demand > 0 ? "Stock covers the effective coverage target." : "No verifiable demand in the sales window.";
-        } else if (!dataIssues.isEmpty()) {
-            if (dataIssues.contains("REVIEW_COST_PRICE")) {
-                status = "REVIEW_DATA";
-            }
-            reason = buildReason(demand, effectiveCoverage, onHand, row.onOrder(), quantity,
-                    useForecast, estimate);
-        } else {
-            reason = buildReason(demand, effectiveCoverage, onHand, row.onOrder(), quantity,
-                    useForecast, estimate);
-        }
-
-        if (onHand >= 0 && row.supplierId() == null && !recentDemandGap) {
+            quantity = 0;
+            reason = demand > 0
+                    ? String.format(Locale.ROOT,
+                            "Stock covers the %.2f-unit protection target over %d days.",
+                            math.targetUnits(), math.protectionDays())
+                    : "No verifiable demand in the sales window.";
+            shortReason = demand > 0
+                    ? String.format(Locale.ROOT,
+                            "No order: %.2f units available cover the %.2f-unit target for %d protection days.",
+                            math.availableUnits(), math.targetUnits(), math.protectionDays())
+                    : "No order: no verifiable demand in the sales window.";
+        } else if (!blockers.isEmpty()) {
             status = "REVIEW_DATA";
             quantity = 0;
-            reason = row.supplierLinkCount() > 1
-                    ? "Choose a primary supplier before drafting an order."
-                    : "Link a supplier before drafting an order.";
+            String blockerSummary = blockers.stream()
+                    .map(ReplenishmentWorkspaceService::blockerText)
+                    .collect(Collectors.joining("; "));
+            reason = "Review required before ordering: " + blockerSummary + ".";
+            shortReason = "Order paused: " + blockerSummary + ".";
+        } else {
+            quantity = candidateQuantity;
+            reason = buildReason(math, onHand, row.onOrder(), quantity, useForecast, estimate);
+            shortReason = buildShortReason(math, quantity, useForecast);
         }
+        List<String> reasonParts = explanationParts(math, row, onHand, useForecast, estimate,
+                candidateQuantity, status, blockers);
 
         String trend = trend(row.recentUnits(), row.previousUnits());
         Double trendPercent = trendPercent(row.recentUnits(), row.previousUnits());
@@ -510,7 +549,7 @@ public class ReplenishmentWorkspaceService {
                 List.copyOf(dataIssues),
                 quantity,
                 reason,
-                List.of(reason),
+                reasonParts,
                 method,
                 row.unitCost(),
                 row.unitPrice(),
@@ -522,24 +561,186 @@ public class ReplenishmentWorkspaceService {
                 forecastConfidence,
                 estimate == null ? null : estimate.selectionStatus(),
                 estimate == null ? null : estimate.selectionMetric(),
-                forecastConfidence);
+                forecastConfidence,
+                shortReason,
+                List.copyOf(warnings));
     }
 
-    private static String buildReason(double demand, int effectiveCoverage, double onHand, double onOrder,
+    private static String buildReason(OrderMath math, double onHand, double onOrder,
                                       double quantity, boolean useForecast, ForecastEstimate estimate) {
         if (useForecast) {
             String reason = String.format(Locale.ROOT,
-                    "AI forecast %.2f units/day × %d effective coverage days − forecast stock %.1f (on hand %.1f + on order %.1f) → suggested %s units.",
-                    demand, effectiveCoverage, onHand + onOrder, onHand, onOrder, quantityLabel(quantity));
+                    "AI forecast %.2f units/day: P50 demand over %d protection days = %.2f units; "
+                            + "plus %.2f P80 buffer = %.2f target stock − forecast stock %.2f "
+                            + "(on hand %.1f + on order %.1f) → suggested %s units.",
+                    math.dailyDemand(), math.protectionDays(), math.centralDemandUnits(),
+                    math.safetyBufferUnits(), math.targetUnits(), math.availableUnits(),
+                    onHand, onOrder, quantityLabel(quantity));
             if ("CENSORED_DEMAND".equals(estimate.quality())) {
                 return reason + " Historical stockout days were treated as censored demand.";
             }
             return reason;
         }
         return String.format(Locale.ROOT,
-                "Weighted demand %.2f units/day × %d effective coverage days − forecast stock %.1f (on hand %.1f + on order %.1f) → suggested %s units.",
-                demand, effectiveCoverage, onHand + onOrder, onHand, onOrder, quantityLabel(quantity));
+                "Weighted demand %.2f units/day × %d protection days = %.2f target stock "
+                        + "(no P80 buffer) − forecast stock %.2f (on hand %.1f + on order %.1f) "
+                        + "→ suggested %s units.",
+                math.dailyDemand(), math.protectionDays(), math.targetUnits(), math.availableUnits(),
+                onHand, onOrder, quantityLabel(quantity));
     }
+
+    private static String buildShortReason(OrderMath math, double quantity, boolean useForecast) {
+        String target = useForecast ? "P80 target" : "target (no P80 buffer)";
+        String reason = String.format(Locale.ROOT,
+                "%s: order %s units — %.2f units/day over %d protection days gives a "
+                        + "%.2f-unit %s; %.2f available.",
+                useForecast ? "AI-guided" : "Rules-based", quantityLabel(quantity),
+                math.dailyDemand(), math.protectionDays(), math.targetUnits(), target,
+                math.availableUnits());
+        if (math.leadTimeAssumed()) {
+            reason += " Lead time not recorded; coverage only.";
+        }
+        return reason;
+    }
+
+    private static List<String> explanationParts(OrderMath math, Row row, double onHand,
+                                                 boolean useForecast, ForecastEstimate estimate,
+                                                 double candidateQuantity, String status,
+                                                 List<String> blockers) {
+        List<String> parts = new ArrayList<>();
+        if (useForecast) {
+            String quality = estimate.quality() == null ? "unknown quality" : estimate.quality();
+            String confidence = estimate.confidence() == null ? "unknown" : estimate.confidence();
+            parts.add(String.format(Locale.ROOT,
+                    "Method: AI forecast (%s, %s confidence)%s",
+                    quality, confidence, "CENSORED_DEMAND".equals(quality)
+                            ? "; flagged stockout days were treated as censored demand." : "."));
+            parts.add(String.format(Locale.ROOT,
+                    "Demand: central P50 forecast %.2f units/day × %d protection days = %.2f units.",
+                    math.dailyDemand(), math.protectionDays(), math.centralDemandUnits()));
+            parts.add(math.safetyBufferUnits() > 0
+                    ? String.format(Locale.ROOT,
+                            "P80 buffer: +%.2f units (upper forecast above P50 over the protection period).",
+                            math.safetyBufferUnits())
+                    : "P80 buffer: 0.00 units; P80 did not exceed P50 in the available forecast horizon.");
+        } else {
+            parts.add("Method: rules-based weighted recent demand; no usable AI forecast was applied.");
+            parts.add(String.format(Locale.ROOT,
+                    "Demand: rules estimate %.2f units/day × %d protection days = %.2f units.",
+                    math.dailyDemand(), math.protectionDays(), math.centralDemandUnits()));
+            parts.add("P80 buffer: 0.00 units; rules fallback has no forecast uncertainty range.");
+        }
+        parts.add(math.leadTimeAssumed()
+                ? String.format(Locale.ROOT,
+                        "Target stock: %.2f units = %.2f central + %.2f buffer, using the %d-day review coverage; "
+                                + "lead time is not recorded, so no lead days are added.",
+                        math.targetUnits(), math.centralDemandUnits(), math.safetyBufferUnits(),
+                        math.reviewDays())
+                : String.format(Locale.ROOT,
+                        "Target stock: %.2f units = %.2f central + %.2f buffer, for %d review days + %d recorded lead days.",
+                        math.targetUnits(), math.centralDemandUnits(), math.safetyBufferUnits(),
+                        math.reviewDays(), math.leadTimeDays()));
+        parts.add(String.format(Locale.ROOT,
+                "Available stock: %.2f units (on hand %.2f + on order %.2f).",
+                math.availableUnits(), onHand, row.onOrder()));
+        if (math.dailyDemand() <= 0) {
+            parts.add("Order: none; no verifiable demand.");
+        } else if (math.shortfallUnits() <= 0) {
+            parts.add("Order: none; available stock covers the target.");
+        } else {
+            double casePack = row.caseQuantity() > 0 ? row.caseQuantity() : 1d;
+            String caseLabel = row.caseQuantity() > 0
+                    ? quantityLabel(casePack) + " units" : "not recorded (whole units)";
+            parts.add(String.format(Locale.ROOT,
+                    "Order: %.2f units shortfall; minimum order %.2f; case pack %s; rounding gives %s units.",
+                    math.shortfallUnits(), Math.max(1d, row.minimumOrder()), caseLabel,
+                    quantityLabel(candidateQuantity)));
+        }
+        if ("REVIEW_DATA".equals(status)) {
+            if (blockers.isEmpty()) {
+                parts.add("Order paused pending data review; the list quantity is held at 0.");
+            } else {
+                parts.add("Order paused pending data review: "
+                        + blockers.stream().map(ReplenishmentWorkspaceService::blockerText)
+                        .collect(Collectors.joining("; "))
+                        + ". The list quantity is held at 0.");
+            }
+        }
+        return List.copyOf(parts);
+    }
+
+    private static boolean isOrderBlocker(String issue) {
+        return switch (issue) {
+            case "SUPPLIER_MISSING", "SUPPLIER_SELECTION_REQUIRED", "REVIEW_COST_PRICE",
+                 "REVIEW_SELLING_PRICE", "PRICE_BELOW_COST" -> true;
+            default -> false;
+        };
+    }
+
+    private static String blockerText(String issue) {
+        return switch (issue) {
+            case "SUPPLIER_SELECTION_REQUIRED" -> "Choose a primary supplier before drafting an order";
+            case "SUPPLIER_MISSING" -> "Link a supplier before drafting an order";
+            case "REVIEW_COST_PRICE" -> "Record a positive landed cost before drafting an order";
+            case "REVIEW_SELLING_PRICE" -> "Record a positive selling price before drafting an order";
+            case "PRICE_BELOW_COST" -> "Review the selling price: it is below the GST-exclusive landed cost";
+            default -> "Resolve " + issue;
+        };
+    }
+
+    private static boolean priceBelowCost(Double unitPrice, Double unitCost) {
+        if (unitPrice == null || unitCost == null || unitPrice <= 0d || unitCost <= 0d) return false;
+        return unitPrice / 1.1d + 1e-9 < unitCost;
+    }
+
+    private static double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
+    }
+
+    private static OrderMath calculateOrder(boolean useForecast, ForecastEstimate estimate,
+                                            double fallbackDemand, int cover, Integer leadTimeDays,
+                                            double available) {
+        int reviewDays = Math.max(0, cover);
+        int leadDays = ReplenishmentDecisionEngine.plannedLeadTime(leadTimeDays);
+        int protectionDays = reviewDays + leadDays;
+        double dailyDemand = useForecast ? forecastDailyDemand(estimate, protectionDays) : fallbackDemand;
+        double dailyBuffer = useForecast ? forecastDailyBuffer(estimate, protectionDays) : 0d;
+        double central = round2(dailyDemand * protectionDays);
+        double safety = round2(dailyBuffer * protectionDays);
+        double target = round2(central + safety);
+        double availableUnits = round2(available);
+        double shortfall = Math.max(0d, round2(target - availableUnits));
+        return new OrderMath(reviewDays, leadDays, leadTimeDays == null, protectionDays,
+                dailyDemand, central, safety, target, availableUnits, shortfall);
+    }
+
+    private static double forecastDailyBuffer(ForecastEstimate estimate, int protectionDays) {
+        List<ForecastDtos.Point> points = estimate.points();
+        int days = Math.min(Math.max(1, protectionDays), points.size());
+        double total = 0d;
+        int observed = 0;
+        for (int index = 0; index < days; index++) {
+            ForecastDtos.Point point = points.get(index);
+            if (!Double.isFinite(point.p50()) || point.p50() < 0d) continue;
+            observed++;
+            if (Double.isFinite(point.p80()) && point.p80() > point.p50()) {
+                total += point.p80() - point.p50();
+            }
+        }
+        return observed == 0 ? 0d : total / observed;
+    }
+
+    private record OrderMath(
+            int reviewDays,
+            int leadTimeDays,
+            boolean leadTimeAssumed,
+            int protectionDays,
+            double dailyDemand,
+            double centralDemandUnits,
+            double safetyBufferUnits,
+            double targetUnits,
+            double availableUnits,
+            double shortfallUnits) { }
 
     private static String quantityLabel(double quantity) {
         return quantity == Math.floor(quantity)
@@ -549,11 +750,12 @@ public class ReplenishmentWorkspaceService {
 
     private ForecastPlan forecastPlan(TenantContext tenant, int cover, List<Row> rows) {
         if (!forecastEnabled || forecastService == null || rows.isEmpty()) return ForecastPlan.unavailable();
-        int maxLeadTime = 0;
+        int maxProtectionDays = cover;
         for (Row row : rows) {
-            if (row.leadTimeDays() != null) maxLeadTime = Math.max(maxLeadTime, row.leadTimeDays());
+            maxProtectionDays = Math.max(maxProtectionDays,
+                    ReplenishmentDecisionEngine.protectionDays(cover, row.leadTimeDays()));
         }
-        int horizon = Math.min(90, Math.max(28, Math.max(cover, maxLeadTime)));
+        int horizon = Math.min(90, Math.max(28, maxProtectionDays));
         try {
             ForecastDtos.Response response = forecastCached(tenant, horizon);
             if (response == null || response.items() == null || response.items().isEmpty()) {
@@ -737,19 +939,31 @@ public class ReplenishmentWorkspaceService {
 
     private static String draftBlockReason(boolean enabled, InventoryMeta inventory) {
         if (!enabled) return "Draft RFQ creation is disabled in this environment.";
-        if (inventory.history().missingFields().containsKey("outletInventoryAnomalies")) {
-            return "Resolve outlet inventory mapping and coverage anomalies before creating a draft.";
+        Map<String, Integer> missing = inventory.history().missingFields();
+        if (missing.containsKey("outletInventoryAnomalies")) {
+            return "Resolve " + missing.get("outletInventoryAnomalies")
+                    + " outlet inventory mapping/coverage anomalies before creating a draft.";
         }
-        if (inventory.history().missingFields().containsKey("availableQty")) {
-            return "Reconcile negative stock before creating a replenishment draft.";
+        if (missing.containsKey("availableQty")) {
+            return "Reconcile negative stock (" + missing.get("availableQty")
+                    + " record(s)) before creating a replenishment draft.";
         }
-        if (inventory.history().missingFields().containsKey("staleInventory")
+        if (missing.containsKey("staleInventory")
                 || !"FRESH".equals(inventory.history().status())) {
-            return "Refresh complete, current inventory records before creating a replenishment draft.";
+            String stale = missing.containsKey("staleInventory")
+                    ? missing.get("staleInventory") + " stale or unverified record(s); " : "";
+            return "Refresh " + stale + "current inventory records before creating a replenishment draft (status "
+                    + inventory.history().status() + ").";
         }
-        if (inventory.history().observedDays() < RECENT_PERIOD_DAYS
-                || inventory.history().gapDays() > 0 || inventory.history().invalidSnapshots() > 0) {
-            return "Collect 28 consecutive complete daily inventory snapshots before creating a draft.";
+        if (inventory.history().observedDays() < RECENT_PERIOD_DAYS) {
+            return "Collect 28 consecutive complete daily inventory snapshots before creating a draft; "
+                    + inventory.history().observedDays() + "/" + RECENT_PERIOD_DAYS
+                    + " observed so far (latest " + inventory.history().latestBusinessDate() + ").";
+        }
+        if (inventory.history().gapDays() > 0 || inventory.history().invalidSnapshots() > 0) {
+            return "Resolve " + inventory.history().gapDays() + " missing snapshot day(s) and "
+                    + inventory.history().invalidSnapshots()
+                    + " invalid snapshot(s) before creating a replenishment draft.";
         }
         return null;
     }

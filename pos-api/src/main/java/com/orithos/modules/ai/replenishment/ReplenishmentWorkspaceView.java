@@ -128,7 +128,11 @@ public record ReplenishmentWorkspaceView(
             @Schema(description = "Model metric used to select the forecast.")
             String selectionMetric,
             @Schema(description = "Overall recommendation confidence label.", example = "HIGH")
-            String confidence
+            String confidence,
+            @Schema(description = "One-sentence explanation suitable for a list or order card.")
+            String shortReason,
+            @Schema(description = "Non-blocking assumptions or caveats, such as LEAD_TIME_MISSING.")
+            List<String> warnings
     ) {
         public ReplenishmentWorkspaceProduct(
                 long id, String name, String sku, String unit, double soldUnits, double recentUnits,
@@ -142,7 +146,7 @@ public record ReplenishmentWorkspaceView(
                     onHand, forecastStock, daysOfStock, recommendationStatus, dataIssues, suggestedQuantity,
                     reason, reasonParts, method, unitCost, unitPrice, risk, attentionLevel, attentionReasons,
                     supplierId, supplierName, caseQuantity, onOrder, leadTimeDays,
-                    null, null, null, null, null);
+                    null, null, null, null, null, null, null);
         }
     }
 
@@ -274,7 +278,7 @@ public record ReplenishmentWorkspaceView(
     public record ForecastSeries(
             @Schema(description = "Number of forecast days returned by the model.")
             int horizonDays,
-            @Schema(description = "Days used in the suggested order calculation (coverage extended by lead time when larger).")
+            @Schema(description = "Protection period used in the suggested order calculation (selected review coverage plus recorded lead time).")
             int effectiveCoverageDays,
             @Schema(description = "Whether a usable AI forecast was applied; rules fallback is false.")
             boolean applied,
@@ -318,9 +322,9 @@ public record ReplenishmentWorkspaceView(
     public record ForecastCalculation(
             @Schema(description = "Displayed daily demand rate (two decimal places).")
             double dailyDemand,
-            @Schema(description = "Effective coverage days used in the calculation.")
+            @Schema(description = "Protection-period days used in the calculation (review coverage plus recorded lead time).")
             int coverageDays,
-            @Schema(description = "Forecast demand over the coverage window before stock is deducted.")
+            @Schema(description = "Central (P50) forecast demand over the protection period before stock is deducted.")
             double forecastDemandUnits,
             @Schema(description = "Units currently on hand.")
             double onHand,
@@ -331,5 +335,17 @@ public record ReplenishmentWorkspaceView(
             @Schema(description = "Supplier case pack quantity, when known.")
             Double caseQuantity,
             @Schema(description = "Rounding mode: CASE or WHOLE_UNIT.")
-            String roundedBy) { }
+            String roundedBy,
+            @Schema(description = "Review coverage selected by the user, in days.")
+            int reviewDays,
+            @Schema(description = "Supplier lead time used in days; zero when not recorded.")
+            int leadTimeDays,
+            @Schema(description = "Whether the lead time was missing and omitted from the target.")
+            boolean leadTimeAssumed,
+            @Schema(description = "Upper-forecast uncertainty buffer (P80 minus P50) over the protection period.")
+            double safetyBufferUnits,
+            @Schema(description = "Target stock: central forecast demand plus the uncertainty buffer.")
+            double targetUnits,
+            @Schema(description = "Available stock: on hand plus on order.")
+            double availableUnits) { }
 }

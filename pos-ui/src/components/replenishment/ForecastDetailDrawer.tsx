@@ -23,6 +23,12 @@ export type ForecastDrawerProduct = {
   suggestedQuantity: number;
   leadTimeDays?: number | null;
   caseQuantity?: number | null;
+  recommendationStatus?: string | null;
+  shortReason?: string | null;
+  reason?: string | null;
+  reasonParts?: string[];
+  dataIssues?: string[];
+  warnings?: string[];
 };
 
 type Props = {
@@ -130,6 +136,7 @@ export function ForecastDetailDrawer({
           </div>
         </header>
         <div className="rfd-body">
+          {(product.shortReason ?? product.reason) && <RecommendationRationale product={product} />}
           {loading && !detail ? (
             <div className="rfd-state" role="status"><RefreshCw size={17} className="rfd-spin" aria-hidden="true" />Loading forecast detail…</div>
           ) : error && !detail ? (
@@ -172,13 +179,18 @@ function ForecastDetailContent({
   const basis = detail.basis;
   const change = pctChange(basis.recent28Units, basis.previous28Units);
   const qty = plainAmount(calc.suggestedQuantity);
-  const stock = calc.onHand + calc.onOrder;
-  const stillToCover = calc.forecastDemandUnits - stock;
+  const stock = calc.availableUnits ?? calc.onHand + calc.onOrder;
+  const safetyBuffer = calc.safetyBufferUnits ?? 0;
+  const targetUnits = calc.targetUnits ?? calc.forecastDemandUnits + safetyBuffer;
+  const stillToCover = Math.max(0, targetUnits - stock);
   const isCase = calc.caseQuantity != null && calc.caseQuantity > 1;
-  const coverExtended = calc.coverageDays !== requestedCoverage;
+  const reviewDays = calc.reviewDays ?? requestedCoverage;
+  const leadDaysUsed = calc.leadTimeDays ?? product.leadTimeDays ?? 0;
+  const leadTimeAssumed = calc.leadTimeAssumed ?? product.leadTimeDays == null;
   const modelName = forecastModelLabel(basis.model);
-  const canSelect = canOrder && product.suggestedQuantity > 0;
-  const whyTitle = product.risk === "HIGH" ? "Why this forecast" : "Why this forecast";
+  const canSelect = canOrder && product.suggestedQuantity > 0
+    && (!product.recommendationStatus || product.recommendationStatus === "READY");
+  const whyTitle = "Why this forecast";
 
   return (
     <>
@@ -187,7 +199,7 @@ function ForecastDetailContent({
           <span className="rfd-quick-label">Suggested order</span>
           <div className="rfd-quick-value rfd-num">{qty} <small>units</small></div>
         </div>
-        <div className="rfd-quick-metric"><span className="rfd-quick-label">Forecast / day</span><b className="rfd-num">{amount(calc.dailyDemand, 2)}</b><small>avg over {calc.coverageDays} cover days</small></div>
+        <div className="rfd-quick-metric"><span className="rfd-quick-label">Forecast / day</span><b className="rfd-num">{amount(calc.dailyDemand, 2)}</b><small>P50 avg over {calc.coverageDays} protection days</small></div>
         <div className="rfd-quick-metric"><span className="rfd-quick-label">On hand</span><b className="rfd-num">{plainAmount(calc.onHand)}</b><small>available now</small></div>
         <div className="rfd-quick-metric"><span className="rfd-quick-label">On order</span><b className="rfd-num">{plainAmount(calc.onOrder)}</b><small>included in cover</small></div>
         <div className="rfd-quick-metric"><span className="rfd-quick-label">Lead time</span>{product.leadTimeDays == null ? <b className="rfd-num rfd-lead-missing">Not recorded</b> : <b className="rfd-num">{product.leadTimeDays} days</b>}<small>{product.leadTimeDays == null ? "confirm with supplier" : "recorded lead time"}</small></div>
@@ -261,11 +273,17 @@ function ForecastDetailContent({
           <p className="rfd-kicker">Decision arithmetic</p>
           <h4 id="rfd-calc-title">How {qty} was calculated</h4>
           <div className="rfd-calc-list">
-            <div className="rfd-calc-row"><span>Forecast demand · {amount(calc.dailyDemand, 2)}/day × {calc.coverageDays} days</span><b>{amount(calc.forecastDemandUnits, 1)} units</b></div>
+            <div className="rfd-calc-row"><span>Central forecast · {amount(calc.dailyDemand, 2)}/day × {calc.coverageDays} protection days</span><b>{amount(calc.forecastDemandUnits, 1)} units</b></div>
+            {safetyBuffer > 0 && <div className="rfd-calc-row"><span>P80 uncertainty buffer · upper vs central forecast</span><b>+ {amount(safetyBuffer, 1)} units</b></div>}
+            <div className="rfd-calc-row"><span>Target stock · central forecast + P80 buffer</span><b>{amount(targetUnits, 1)} units</b></div>
             <div className="rfd-calc-row"><span>Stock already available · on hand {plainAmount(calc.onHand)} + on order {plainAmount(calc.onOrder)}</span><b>− {plainAmount(stock)} units</b></div>
-            <div className="rfd-calc-row"><span>Still to cover · {amount(calc.forecastDemandUnits, 1)} − {plainAmount(stock)}</span><b>{amount(stillToCover, 1)} units</b></div>
+            <div className="rfd-calc-row"><span>Still to cover · {amount(targetUnits, 1)} − {plainAmount(stock)}</span><b>{amount(stillToCover, 1)} units</b></div>
             <div className="rfd-calc-row"><span>Supplier rounding · {isCase ? `full cases of ${plainAmount(calc.caseQuantity ?? 1)}` : "whole units"}</span><b>{qty}</b></div>
-            {coverExtended && <p className="rfd-evidence-sub rfd-cover-note">Cover extends to {calc.coverageDays} days to match the {product.leadTimeDays}-day supplier lead time.</p>}
+            <p className="rfd-evidence-sub rfd-cover-note">
+              {leadTimeAssumed
+                ? `Lead time is not recorded, so the protection period uses the ${reviewDays}-day review coverage only and adds no lead-time days.`
+                : `Protection period = ${reviewDays}-day review coverage + ${leadDaysUsed}-day recorded lead time = ${calc.coverageDays} days.`}
+            </p>
           </div>
           <div className="rfd-calc-total"><span>Suggested order after {isCase ? "case" : "whole-unit"} rounding</span><b>{qty} units</b></div>
         </article>
@@ -293,7 +311,7 @@ function ForecastDetailContent({
               {forecast.map((point) => (
                 <tr key={`f-${point.date}`}>
                   <td>{point.date}</td><td>Forecast</td><td className="rfd-r">—</td><td className="rfd-r rfd-num">{amount(point.p50, 2)}</td><td className="rfd-r rfd-num">{amount(point.p80, 2)}</td><td className="rfd-r rfd-num">{amount(point.p90, 2)}</td>
-                  <td>{point.isClosed ? "Closed" : forecast.indexOf(point) < detail.forecast.effectiveCoverageDays ? "Inside order coverage" : "Beyond order coverage"}</td>
+                  <td>{point.isClosed ? "Closed" : forecast.indexOf(point) < detail.forecast.effectiveCoverageDays ? "Inside protection period" : "Beyond protection period"}</td>
                 </tr>
               ))}
             </tbody>
@@ -305,6 +323,63 @@ function ForecastDetailContent({
   );
 }
 
+function recommendationIssueLabel(code: string): string {
+  switch (code) {
+    case "SUPPLIER_MISSING": return "Supplier missing";
+    case "SUPPLIER_SELECTION_REQUIRED": return "Supplier selection needed";
+    case "REVIEW_COST_PRICE": return "Purchase cost missing";
+    case "REVIEW_SELLING_PRICE": return "Selling price missing";
+    case "PRICE_BELOW_COST": return "Price below landed cost";
+    case "NEGATIVE_STOCK": return "Negative on-hand stock";
+    case "INVENTORY_RECORD_REPAIR": return "Stock record needs repair";
+    case "RECENT_DEMAND_GAP": return "No recent sales";
+    case "LEAD_TIME_MISSING": return "Lead time not recorded";
+    case "FORECAST_UNAVAILABLE": return "AI forecast unavailable";
+    case "RULES_FALLBACK": return "Rules estimate";
+    case "STOCKOUT_ADJUSTED": return "Stockout-adjusted demand";
+    case "LOW_CONFIDENCE": return "Low forecast confidence";
+    default: return code.split("_").join(" ").toLowerCase();
+  }
+}
+
+function RecommendationRationale({ product }: { product: ForecastDrawerProduct }) {
+  const summary = product.shortReason ?? product.reason;
+  if (!summary) return null;
+  const statusLabel = product.recommendationStatus === "READY"
+    ? "Ready for review"
+    : product.recommendationStatus === "REVIEW_DATA"
+      ? "Needs review"
+      : product.recommendationStatus === "NO_DEMAND" ? "No order needed" : null;
+  const checks = Array.from(new Set(product.dataIssues ?? []));
+  const warnings = Array.from(new Set(product.warnings ?? []));
+  const parts = (product.reasonParts ?? []).filter(Boolean);
+
+  return (
+    <section className="rfd-rationale" aria-labelledby="rfd-reason-title">
+      <div className="rfd-rationale-head">
+        <p className="rfd-kicker">Why this recommendation</p>
+        {statusLabel && (
+          <span className={`rfd-pill ${product.recommendationStatus === "REVIEW_DATA" ? "rfd-pill-amber" : product.recommendationStatus === "READY" ? "rfd-pill-green" : "rfd-pill-grey"}`}>
+            {statusLabel}
+          </span>
+        )}
+      </div>
+      <h3 id="rfd-reason-title">{summary}</h3>
+      {parts.length > 0 && (
+        <ol className="rfd-rationale-steps">
+          {parts.map((part) => <li key={part}>{part}</li>)}
+        </ol>
+      )}
+      {(checks.length > 0 || warnings.length > 0) && (
+        <div className="rfd-rationale-checks">
+          {checks.map((code) => <span key={`issue-${code}`} className="rfd-check rfd-check-block">{recommendationIssueLabel(code)}</span>)}
+          {warnings.map((code) => <span key={`warning-${code}`} className="rfd-check rfd-check-warn">{recommendationIssueLabel(code)}</span>)}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ChartCaption({ detail, visibleHistory }: { detail: ForecastDetail; visibleHistory: ForecastHistoryPoint[] }) {
   const flagged = visibleHistory.filter((point) => point.isStockout).length;
   const hasForecast = detail.forecast.applied && detail.forecast.points.length > 0;
@@ -312,7 +387,7 @@ function ChartCaption({ detail, visibleHistory }: { detail: ForecastDetail; visi
     <div className="rfd-chart-caption">
       <span>{flagged > 0 ? <><strong>{flagged} stockout {flagged === 1 ? "day" : "days"}</strong> flagged in this window — treated as under-recorded demand, not as zero demand.</> : <>No stockout flags in the last 28 days.</>}</span>
       <span className="rfd-spacer" />
-      <span>{hasForecast ? `Forecast from the same plan run · ${detail.forecast.effectiveCoverageDays}-day cover` : "Observed sales only — no usable AI forecast for this product"}</span>
+      <span>{hasForecast ? `Forecast from the same plan run · ${detail.forecast.effectiveCoverageDays}-day protection period` : "Observed sales only — no usable AI forecast for this product"}</span>
     </div>
   );
 }
@@ -398,8 +473,8 @@ function DemandChart({
             {coverageEnd > boundary + 14 && (
               <>
                 <path d={`M ${boundary + 2} 25 v-4 H ${coverageEnd - 2} v4`} fill="none" stroke="#d77739" strokeWidth="1.15" />
-                <text x={(boundary + coverageEnd) / 2} y="13" textAnchor="middle" fontSize="10.5" fontWeight="650" fill="#9a4a20">{effectiveCoverage}-day order coverage</text>
-                {VB.w - VB.r - coverageEnd > 46 && <text x={coverageEnd + 7} y="17" fontSize="9.5" fill="#9a8790">beyond cover</text>}
+                <text x={(boundary + coverageEnd) / 2} y="13" textAnchor="middle" fontSize="10.5" fontWeight="650" fill="#9a4a20">{effectiveCoverage}-day protection period</text>
+                {VB.w - VB.r - coverageEnd > 46 && <text x={coverageEnd + 7} y="17" fontSize="9.5" fill="#9a8790">beyond protection</text>}
               </>
             )}
           </>
@@ -471,7 +546,7 @@ function DemandChart({
                   <div className="rfd-tip-row"><span>p50</span><b>{amount(tip.point.p50, 2)} units</b></div>
                   <div className="rfd-tip-row"><span>p80</span><b>{amount(tip.point.p80, 2)} units</b></div>
                   <div className="rfd-tip-row"><span>p90</span><b>{amount(tip.point.p90, 2)} units</b></div>
-                  <div className="rfd-tip-flag rfd-blue">{tip.index < effectiveCoverage ? `Inside the ${effectiveCoverage}-day order coverage.` : "Beyond order coverage — shown for context only."}</div>
+                  <div className="rfd-tip-flag rfd-blue">{tip.index < effectiveCoverage ? `Inside the ${effectiveCoverage}-day protection period.` : "Beyond the protection period — shown for context only."}</div>
                 </>
               )}
             </>

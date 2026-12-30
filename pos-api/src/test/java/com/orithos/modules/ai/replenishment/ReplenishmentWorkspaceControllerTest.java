@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
@@ -51,6 +52,7 @@ class ReplenishmentWorkspaceControllerTest {
         assertTrue(sql.getValue().contains("BETWEEN period.today - 6 AND period.today"));
         assertTrue(sql.getValue().contains("BETWEEN period.today - 27 AND period.today"));
         assertTrue(sql.getValue().contains("BETWEEN period.today - 55 AND period.today - 28"));
+        assertFalse(sql.getValue().contains("CASE WHEN pi.quantity < 0 THEN 0"));
         var history = plan.salesHistory();
         var today = java.time.LocalDate.now(java.time.ZoneId.of("Australia/Melbourne"));
         assertEquals("ORITHOS_COMPLETED_POS_SALES", history.source());
@@ -257,8 +259,62 @@ class ReplenishmentWorkspaceControllerTest {
         org.junit.jupiter.api.Assertions.assertTrue(snapshot.top().isEmpty());
     }
 
+    @Test
+    void zeroDemandWithMissingSupplierCostAndPriceIsNotPresentedAsReview() throws Exception {
+        var service = singleProductService(0d, 0d, null, null, null, null);
+        var tenant = new TenantContext(1L, 2L, 3L, List.of(3L), Set.of());
+
+        var workspace = service.plan(tenant, 21, false, false);
+        var exceptions = service.plan(tenant, 21, true, false);
+        var snapshot = service.replenishmentSnapshot(tenant, 21, 3, false);
+
+        assertTrue(workspace.products().isEmpty());
+        assertTrue(exceptions.products().isEmpty());
+        assertEquals(0, workspace.reviewRequiredCount());
+        assertEquals(0, snapshot.dataGapCount());
+        assertEquals("VALID", snapshot.dataQualityStatus());
+    }
+
+    @Test
+    void missingLeadTimeIsDisclosedWithoutBlockingAnOrder() throws Exception {
+        var product = singleProductWorkspace(28d, 0d, false).products().getFirst();
+
+        assertEquals("READY", product.recommendationStatus());
+        assertTrue(product.suggestedQuantity() > 0);
+        assertTrue(product.warnings().contains("LEAD_TIME_MISSING"));
+        assertTrue(product.shortReason().contains("coverage only"));
+        assertTrue(product.reasonParts().stream().anyMatch(part -> part.contains("lead time is not recorded")));
+        assertTrue(product.dataIssues().isEmpty());
+    }
+
+    @Test
+    void missingCostOrPriceAndNegativeMarginBlockOnlyWhenAnOrderIsNeeded() throws Exception {
+        var missingCost = singleProductWorkspace(28d, 0d, null, 4d, 7L, 2).products().getFirst();
+        assertEquals("REVIEW_DATA", missingCost.recommendationStatus());
+        assertEquals(0d, missingCost.suggestedQuantity());
+        assertTrue(missingCost.dataIssues().contains("REVIEW_COST_PRICE"));
+        assertTrue(missingCost.shortReason().contains("Record a positive landed cost"));
+
+        var missingPrice = singleProductWorkspace(28d, 0d, 2d, null, 7L, 2).products().getFirst();
+        assertEquals("REVIEW_DATA", missingPrice.recommendationStatus());
+        assertEquals(0d, missingPrice.suggestedQuantity());
+        assertTrue(missingPrice.dataIssues().contains("REVIEW_SELLING_PRICE"));
+
+        var negativeMargin = singleProductWorkspace(28d, 0d, 2d, 2.1d, 7L, 2).products().getFirst();
+        assertEquals("REVIEW_DATA", negativeMargin.recommendationStatus());
+        assertEquals(0d, negativeMargin.suggestedQuantity());
+        assertTrue(negativeMargin.dataIssues().contains("PRICE_BELOW_COST"));
+        assertTrue(negativeMargin.shortReason().contains("below the GST-exclusive landed cost"));
+    }
+
     private static ReplenishmentWorkspaceService singleProductService(
             double recentUnits, double previousUnits) throws Exception {
+        return singleProductService(recentUnits, previousUnits, 2d, 4d, 7L, null);
+    }
+
+    private static ReplenishmentWorkspaceService singleProductService(
+            double recentUnits, double previousUnits, Double unitCost, Double unitPrice,
+            Long supplierId, Integer leadTimeDays) throws Exception {
         var jdbc = mock(org.springframework.jdbc.core.JdbcTemplate.class);
         var zones = mock(com.orithos.common.BusinessTimezoneService.class);
         var row = mock(java.sql.ResultSet.class);
@@ -276,12 +332,15 @@ class ReplenishmentWorkspaceControllerTest {
         when(row.getDouble("sold_7d")).thenReturn(recentUnits / 4d);
         when(row.getDouble("recent_units")).thenReturn(recentUnits);
         when(row.getDouble("previous_units")).thenReturn(previousUnits);
-        when(row.getObject("unit_cost")).thenReturn(2d);
-        when(row.getObject("unit_price")).thenReturn(4d);
-        when(row.getObject("supplier_id", Long.class)).thenReturn(7L);
+        when(row.getObject("unit_cost")).thenReturn(unitCost);
+        when(row.getObject("unit_price")).thenReturn(unitPrice);
+        when(row.getObject("supplier_id", Long.class)).thenReturn(supplierId);
         when(row.getString("supplier_name")).thenReturn("Test supplier");
         when(row.getLong("supplier_link_count")).thenReturn(1L);
         when(row.getDouble("minimum_order")).thenReturn(1d);
+        if (leadTimeDays != null) {
+            when(row.getObject("lead_time_days", Integer.class)).thenReturn(leadTimeDays);
+        }
         when(jdbc.query(org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.PreparedStatementCreator.class),
                 org.mockito.ArgumentMatchers.any(org.springframework.jdbc.core.RowMapper.class)))
                 .thenAnswer(invocation -> {
@@ -296,6 +355,13 @@ class ReplenishmentWorkspaceControllerTest {
             double recentUnits, double previousUnits, boolean exceptionOnly) throws Exception {
         return singleProductService(recentUnits, previousUnits)
                 .plan(new TenantContext(1L, 2L, 3L, List.of(3L), Set.of()), 21, exceptionOnly, false);
+    }
+
+    private static ReplenishmentWorkspaceView singleProductWorkspace(
+            double recentUnits, double previousUnits, Double unitCost, Double unitPrice,
+            Long supplierId, Integer leadTimeDays) throws Exception {
+        return singleProductService(recentUnits, previousUnits, unitCost, unitPrice, supplierId, leadTimeDays)
+                .plan(new TenantContext(1L, 2L, 3L, List.of(3L), Set.of()), 21, false, false);
     }
 
     @Test
