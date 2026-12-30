@@ -21,6 +21,10 @@ class ProductEntityQuestionTest {
         assertTrue(ProductEntityQuestion.matches("what does 1330 mean?"));
         assertTrue(ProductEntityQuestion.matches("compare 5084 and 1330"));
         assertTrue(ProductEntityQuestion.matches("5084 vs 1330"));
+        assertTrue(ProductEntityQuestion.matches("Maltesers 多少钱"));
+        assertTrue(ProductEntityQuestion.matches("5084 卖多少钱"));
+        assertTrue(ProductEntityQuestion.matches("How much is the Shiraz?"));
+        assertTrue(ProductEntityQuestion.matches("What's the price of 5084?"));
     }
 
     @Test
@@ -48,6 +52,9 @@ class ProductEntityQuestionTest {
         assertEquals("5084", ProductEntityQuestion.singleIdentityTerm("帮我查一下5084的价格"));
         assertEquals("5084", ProductEntityQuestion.singleIdentityTerm("what is product 5084"));
         assertEquals("1330", ProductEntityQuestion.singleIdentityTerm("what does 1330 mean?"));
+        assertEquals("Maltesers", ProductEntityQuestion.singleIdentityTerm("Maltesers 多少钱"));
+        assertEquals("5084", ProductEntityQuestion.singleIdentityTerm("5084 卖多少钱"));
+        assertEquals("Shiraz", ProductEntityQuestion.singleIdentityTerm("How much is the Shiraz?"));
         assertNull(ProductEntityQuestion.singleIdentityTerm("5084和1330的区别"));
         assertNull(ProductEntityQuestion.singleIdentityTerm("compare 5084 and 1330"));
         assertNull(ProductEntityQuestion.singleIdentityTerm("最近采购了什么商品，目前商品的状态"));

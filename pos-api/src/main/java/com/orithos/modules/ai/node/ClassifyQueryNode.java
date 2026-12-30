@@ -950,6 +950,18 @@ public class ClassifyQueryNode implements NodeAction {
             log.info("Forced intent {} -> {} for explicit workflow request", result.intent(), intent);
         }
 
+        // A semantic-router label ("search_product", "product_count") is a hint
+        // about the topic, not an answer. When the fast router picks one for a
+        // free-form lookup or count question and there is no deterministic page
+        // route, hand the question to the tool-enabled response model so it can
+        // answer from catalogue data (price, stock, alternatives) or say what it
+        // cannot determine, instead of echoing the canned intent label.
+        if (("search_product".equals(intent) || "product_count".equals(intent))
+                && (route == null || route.isBlank())) {
+            log.info("Semantic hint {} has no page route; answering via grounded response", intent);
+            intent = "qa";
+        }
+
         Map<String, String> slots = FollowUpSupport.mergeFollowUpSlots(
                 question, lastIntent, result.slots(), lastSlots);
         if (reportTemplate) {

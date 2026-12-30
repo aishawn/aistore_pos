@@ -26,7 +26,7 @@ public final class ProductEntityQuestion {
                     + "|.*\\b(?:sale|sales|selling|sold)\\w+.*");
 
     /** A term may contain spaces only in the Chinese patterns, where the surrounding anchors keep it bounded. */
-    private static final String TERM = "([A-Za-z0-9][A-Za-z0-9/._\\- ]{0,31})";
+    private static final String TERM = "([A-Za-z0-9][A-Za-z0-9/._\\- &]{0,31})";
     private static final String CODE = "([A-Za-z0-9][A-Za-z0-9/._-]{0,31})";
     private static final String CODE_PREFIX = "(?:(?:product|sku|item|code|barcode)\\s+)?";
 
@@ -36,7 +36,7 @@ public final class ProductEntityQuestion {
 
     private static final Pattern IDENTITY_ATTRIBUTE_ZH = Pattern.compile(
             "(?is)^\\s*(?:请问|帮我查一下|帮我看看|查一下|告诉我)?\\s*" + TERM
-                    + "\\s*(?:的)?\\s*(?:名称是什么|叫什么|叫啥|名字是什么|条码|barcode|价格|售价|标价|状态|品类|分类|类别|品牌|型号|是什么|是哪款|是哪一款|是哪一种|是哪一类).*");
+                    + "\\s*(?:的)?\\s*(?:名称是什么|叫什么|叫啥|名字是什么|条码|barcode|价格|售价|标价|多少钱|卖多少钱|卖多少|什么价|什么价格|几块钱|状态|品类|分类|类别|品牌|型号|是什么|是哪款|是哪一款|是哪一种|是哪一类).*");
 
     private static final Pattern COMPARE_ZH = Pattern.compile(
             "(?is)^\\s*(?:请问|对比一下|比较一下|对比|比较|帮我对比|帮我比较)?\\s*" + TERM
@@ -51,6 +51,15 @@ public final class ProductEntityQuestion {
                     + "|what\\s+does\\s+" + CODE_PREFIX + CODE + "\\s+mean\\b.*"
                     + "|which\\s+product\\s+is\\s+" + CODE_PREFIX + CODE + "\\s*(?:\\?|$)"
                     + "|what\\s+product\\s+is\\s+" + CODE_PREFIX + CODE + "\\s*(?:\\?|$)"
+                    + ")");
+
+    private static final Pattern PRICE_EN = Pattern.compile(
+            "(?is)^\\s*(?:please\\s+)?(?:"
+                    + "how\\s+much\\s+(?:is|are)\\s+(?:the\\s+|a\\s+)?" + TERM + "\\s*[?.!]?\\s*$"
+                    + "|how\\s+much\\s+does\\s+(?:the\\s+|a\\s+)?" + TERM + "\\s+cost\\s*[?.!]?\\s*$"
+                    + "|what\\s+does\\s+(?:the\\s+|a\\s+)?" + TERM + "\\s+cost\\s*[?.!]?\\s*$"
+                    + "|what(?:'s| is)\\s+the\\s+price\\s+(?:of|for)\\s+(?:the\\s+|a\\s+)?" + TERM + "\\s*[?.!]?\\s*$"
+                    + "|how\\s+much\\s+for\\s+(?:the\\s+|a\\s+)?" + TERM + "\\s*[?.!]?\\s*$"
                     + ")");
 
     private static final Pattern COMPARE_EN_VERB = Pattern.compile(
@@ -74,6 +83,7 @@ public final class ProductEntityQuestion {
                 || IDENTITY_ATTRIBUTE_ZH.matcher(q).matches()
                 || COMPARE_ZH.matcher(q).matches()
                 || IDENTITY_EN.matcher(q).matches()
+                || PRICE_EN.matcher(q).matches()
                 || COMPARE_EN_VERB.matcher(q).matches()
                 || COMPARE_EN_BARE.matcher(q).matches();
     }
@@ -95,6 +105,12 @@ public final class ProductEntityQuestion {
         m = IDENTITY_EN.matcher(q);
         if (m.matches()) {
             // Every English alternative carries its own CODE group; exactly one is non-null.
+            for (int i = 1; i <= m.groupCount(); i++) {
+                if (m.group(i) != null) return cleanTerm(m.group(i));
+            }
+        }
+        m = PRICE_EN.matcher(q);
+        if (m.matches()) {
             for (int i = 1; i <= m.groupCount(); i++) {
                 if (m.group(i) != null) return cleanTerm(m.group(i));
             }

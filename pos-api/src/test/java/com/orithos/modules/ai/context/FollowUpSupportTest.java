@@ -201,6 +201,7 @@ class FollowUpSupportTest {
         assertEquals("report_top_product_revenue", FollowUpSupport.productReferenceIntent("那它的销售额呢？"));
         assertEquals("report_qty", FollowUpSupport.productReferenceIntent("How many units did this product sell yesterday?"));
         assertEquals("report_stock", FollowUpSupport.productReferenceIntent("它还有多少库存？"));
+        assertEquals("report_stock", FollowUpSupport.productReferenceIntent("它还剩多少？"));
         assertNull(FollowUpSupport.productReferenceIntent("有多少人买这个商品昨天？"));
         assertNull(FollowUpSupport.productReferenceIntent("昨天哪个商品卖得最好？"));
     }

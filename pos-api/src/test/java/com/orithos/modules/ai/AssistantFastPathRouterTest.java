@@ -545,6 +545,13 @@ class AssistantFastPathRouterTest {
         assertEquals("report_stock", chineseAvailableStock.intent());
         assertEquals("VB CAN 10PK 375ML", chineseAvailableStock.slots().get("query"));
 
+        // "还有库存吗" must not leave the trailing "还" inside the product name.
+        AssistantFastPathRouter.Match chineseRestockQuestion = AssistantFastPathRouter.maybeMatch(
+                "Maltesers 还有库存吗？");
+        assertNotNull(chineseRestockQuestion);
+        assertEquals("report_stock", chineseRestockQuestion.intent());
+        assertEquals("Maltesers", chineseRestockQuestion.slots().get("query"));
+
         AssistantFastPathRouter.Match englishCurrentStock = AssistantFastPathRouter.maybeMatch(
                 "Check current stock for VB CAN 10PK 375ML");
         assertNotNull(englishCurrentStock);

@@ -334,6 +334,48 @@ class ClassifyQueryNodeQueryAgentTest {
         assertEquals("Unknown", result.get("intent_summary"));
     }
 
+    @Test
+    void semanticProductSearchHintWithoutPageRouteIsAnsweredByGroundedResponse() {
+        Harness h = new Harness();
+        String question = "Maltesers 多少钱?";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("search_product")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "search_product", "Search product", Map.of("query", "Maltesers"), "", "", "", ""));
+        when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
+                .thenReturn(QueryAgentOutcome.notApplicable());
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("Search product", result.get("intent_summary"));
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        assertEquals("llm", result.get("route_source"));
+        assertEquals("", result.get("ui_route"));
+    }
+
+    @Test
+    void semanticCatalogueCountHintWithoutPageRouteIsAnsweredByGroundedResponse() {
+        Harness h = new Harness();
+        String question = "How many are there?";
+        when(h.fast.classify(any(), eq(question), eq(""), eq("")))
+                .thenReturn(Optional.of(raw("product_count")));
+        when(h.config.getSnapshot()).thenReturn(snapshot());
+        when(h.sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "product_count", "Product catalogue count", Map.of(), "", "", "", ""));
+        when(h.agent.isActive(any())).thenReturn(true);
+        when(h.agent.evaluate(eq(question), anyString(), any(), any(AiTenantContext.class), anyLong(), anyString()))
+                .thenReturn(QueryAgentOutcome.notApplicable());
+
+        Map<String, Object> result = h.node.apply(state(question));
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("fast_intent_router", result.get("fast_path_id"));
+        assertEquals("llm", result.get("route_source"));
+    }
+
     private static class Harness {
         final ChatClient chatClient = mock(ChatClient.class);
         final IntentConfigService config = mock(IntentConfigService.class);

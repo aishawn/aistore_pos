@@ -148,7 +148,7 @@ public final class FollowUpSupport {
             return null;
         }
         String q = question.toLowerCase(Locale.ROOT);
-        if (q.matches("(?is).*(?:库存|存货|还有多少|in stock|stock level|on hand|how many .*left).*")
+        if (q.matches("(?is).*(?:库存|存货|还有多少|还剩多少|剩多少|还剩|in stock|stock left|stock level|on hand|how many .*left).*")
                 && !q.matches("(?is).*(?:卖了多少|卖了多少钱|销量|销售|sold|sales|revenue).*")) {
             return "report_stock";
         }
