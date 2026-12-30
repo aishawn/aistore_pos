@@ -5,6 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper;
 import com.orithos.modules.ai.sommelier.mapper.SommelierProductMapper.CatalogRow;
+import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -13,19 +17,32 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.function.LongSupplier;
 
 @Service
 public class SommelierCatalogService {
 
+    private static final Logger log = LoggerFactory.getLogger(SommelierCatalogService.class);
     private static final TypeReference<List<String>> STRING_LIST = new TypeReference<>() {};
 
     /**
      * The full-outlet catalogue read is the slowest part of a recommendation
-     * (thousands of rows with price, stock and profile columns). A short cache
-     * keeps repeat questions fast without showing materially stale shelf data;
-     * Shopfront stock itself is synced periodically, not live per sale.
+     * (thousands of rows with price, stock and profile columns). Shelf price and
+     * stock come from the periodically synced Shopfront mirror, not from live
+     * per-sale updates, so a couple of minutes of cache does not show materially
+     * stale shelf data while removing the full read from most requests.
      */
-    static final long CATALOG_CACHE_TTL_MS = 30_000L;
+    static final long CATALOG_CACHE_TTL_MS = 120_000L;
+
+    /**
+     * A snapshot older than the TTL is still served immediately while one
+     * background refresh runs, but never past this hard age bound. Beyond it
+     * the caller waits for a fresh read instead of receiving a very old shelf.
+     */
+    static final long MAX_STALE_SNAPSHOT_MS = 600_000L;
 
     private record CachedCatalog(long loadedAt, List<WineCandidate> wines) {}
 
@@ -33,36 +50,86 @@ public class SommelierCatalogService {
     private final Map<Long, CompletableFuture<List<WineCandidate>>> loadsInFlight = new ConcurrentHashMap<>();
     private final SommelierProductMapper mapper;
     private final ObjectMapper objectMapper;
+    private final LongSupplier clock;
+    private final ExecutorService refreshExecutor = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "sommelier-catalog-refresh");
+        thread.setDaemon(true);
+        return thread;
+    });
 
+    @Autowired
     public SommelierCatalogService(
             SommelierProductMapper mapper,
             ObjectMapper objectMapper) {
+        this(mapper, objectMapper, System::currentTimeMillis);
+    }
+
+    SommelierCatalogService(
+            SommelierProductMapper mapper,
+            ObjectMapper objectMapper,
+            LongSupplier clock) {
         this.mapper = mapper;
         this.objectMapper = objectMapper;
+        this.clock = clock;
+    }
+
+    @PreDestroy
+    void shutdown() {
+        refreshExecutor.shutdownNow();
     }
 
     public List<WineCandidate> listWines(Long outletId) {
         long key = outletId == null ? -1L : outletId;
-        CachedCatalog cached = freshCatalog(key);
-        if (cached != null) return cached.wines();
+        CachedCatalog cached = catalogCache.get(key);
+        if (cached != null) {
+            long age = clock.getAsLong() - cached.loadedAt();
+            if (age < CATALOG_CACHE_TTL_MS) return cached.wines();
+            if (age < MAX_STALE_SNAPSHOT_MS) {
+                refreshInBackground(key, outletId);
+                return cached.wines();
+            }
+        }
+        return loadCoalesced(key, outletId);
+    }
 
-        // Coalesce concurrent full-catalogue reads for the same outlet. Building the
-        // candidate list is CPU-heavy and takes longer than the cache TTL, so
-        // without single-flight every concurrent question repeats the same work and
-        // can exceed the gateway timeout.
+    private void refreshInBackground(long key, Long outletId) {
+        if (loadsInFlight.containsKey(key)) return;
+        try {
+            refreshExecutor.execute(() -> {
+                try {
+                    loadCoalesced(key, outletId);
+                } catch (RuntimeException failure) {
+                    log.warn("Sommelier catalogue background refresh failed outletId={} exceptionType={}",
+                            key, failure.getClass().getSimpleName());
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // Service is shutting down; the next request will use the blocking path.
+        }
+    }
+
+    // Coalesce concurrent full-catalogue reads for the same outlet. Building the
+    // candidate list is CPU-heavy and takes longer than the cache TTL, so
+    // without single-flight every concurrent question repeats the same work and
+    // can exceed the gateway timeout.
+    private List<WineCandidate> loadCoalesced(long key, Long outletId) {
         CompletableFuture<List<WineCandidate>> leader = new CompletableFuture<>();
         CompletableFuture<List<WineCandidate>> running = loadsInFlight.putIfAbsent(key, leader);
         if (running != null) {
             return running.join();
         }
         try {
-            cached = freshCatalog(key);
-            if (cached != null) {
+            CachedCatalog cached = catalogCache.get(key);
+            long now = clock.getAsLong();
+            if (cached != null && now - cached.loadedAt() < CATALOG_CACHE_TTL_MS) {
                 leader.complete(cached.wines());
                 return cached.wines();
             }
+            long startedNanos = System.nanoTime();
             List<WineCandidate> wines = toCandidates(mapper.listCatalog(outletId), true);
-            catalogCache.put(key, new CachedCatalog(System.currentTimeMillis(), wines));
+            catalogCache.put(key, new CachedCatalog(clock.getAsLong(), wines));
+            log.info("Sommelier catalogue loaded outletId={} candidates={} elapsedMs={}",
+                    key, wines.size(), (System.nanoTime() - startedNanos) / 1_000_000L);
             leader.complete(wines);
             return wines;
         } catch (RuntimeException | Error failure) {
@@ -71,12 +138,6 @@ public class SommelierCatalogService {
         } finally {
             loadsInFlight.remove(key, leader);
         }
-    }
-
-    private CachedCatalog freshCatalog(long key) {
-        CachedCatalog cached = catalogCache.get(key);
-        if (cached == null) return null;
-        return System.currentTimeMillis() - cached.loadedAt() < CATALOG_CACHE_TTL_MS ? cached : null;
     }
 
     /** Test hook: drop the short-lived catalogue snapshot. */

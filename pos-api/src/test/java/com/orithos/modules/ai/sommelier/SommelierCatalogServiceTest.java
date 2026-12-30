@@ -15,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -245,6 +246,113 @@ class SommelierCatalogServiceTest {
         } finally {
             releaseLoad.countDown();
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void staleSnapshotIsServedWhileOneBackgroundRefreshRuns() throws Exception {
+        SommelierProductMapper mapper = mock(SommelierProductMapper.class);
+        SommelierProductMapper.CatalogRow first = new SommelierProductMapper.CatalogRow();
+        first.setId(1L);
+        first.setName("Barossa Shiraz 2022");
+        first.setCategoryName("Wine");
+        SommelierProductMapper.CatalogRow second = new SommelierProductMapper.CatalogRow();
+        second.setId(2L);
+        second.setName("McLaren Vale Grenache 2022");
+        second.setCategoryName("Wine");
+        CountDownLatch refreshStarted = new CountDownLatch(1);
+        CountDownLatch releaseRefresh = new CountDownLatch(1);
+        AtomicInteger loads = new AtomicInteger();
+        when(mapper.listCatalog(1L)).thenAnswer(invocation -> {
+            if (loads.incrementAndGet() == 1) return List.of(first);
+            refreshStarted.countDown();
+            releaseRefresh.await(5, TimeUnit.SECONDS);
+            return List.of(second);
+        });
+        AtomicLong clock = new AtomicLong(1_000_000L);
+        SommelierCatalogService service = new SommelierCatalogService(mapper, new ObjectMapper(), clock::get);
+        try {
+            assertEquals("Barossa Shiraz 2022", service.listWines(1L).get(0).name());
+
+            clock.addAndGet(SommelierCatalogService.CATALOG_CACHE_TTL_MS + 1);
+            assertEquals("Barossa Shiraz 2022", service.listWines(1L).get(0).name());
+            assertTrue(refreshStarted.await(5, TimeUnit.SECONDS));
+
+            // Further callers during the single background refresh still get the snapshot
+            // instead of blocking on the slow catalogue read.
+            assertEquals("Barossa Shiraz 2022", service.listWines(1L).get(0).name());
+            assertEquals(2, loads.get());
+
+            releaseRefresh.countDown();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            String name = "";
+            while (System.nanoTime() < deadline) {
+                name = service.listWines(1L).get(0).name();
+                if ("McLaren Vale Grenache 2022".equals(name)) break;
+                Thread.sleep(20);
+            }
+            assertEquals("McLaren Vale Grenache 2022", name);
+            assertEquals(2, loads.get());
+        } finally {
+            releaseRefresh.countDown();
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void snapshotOlderThanHardBoundIsReloadedBeforeResponding() {
+        SommelierProductMapper mapper = mock(SommelierProductMapper.class);
+        SommelierProductMapper.CatalogRow first = new SommelierProductMapper.CatalogRow();
+        first.setId(1L);
+        first.setName("Barossa Shiraz 2022");
+        first.setCategoryName("Wine");
+        SommelierProductMapper.CatalogRow second = new SommelierProductMapper.CatalogRow();
+        second.setId(2L);
+        second.setName("McLaren Vale Grenache 2022");
+        second.setCategoryName("Wine");
+        AtomicInteger loads = new AtomicInteger();
+        when(mapper.listCatalog(1L)).thenAnswer(invocation ->
+                loads.incrementAndGet() == 1 ? List.of(first) : List.of(second));
+        AtomicLong clock = new AtomicLong(1_000_000L);
+        SommelierCatalogService service = new SommelierCatalogService(mapper, new ObjectMapper(), clock::get);
+        try {
+            assertEquals("Barossa Shiraz 2022", service.listWines(1L).get(0).name());
+            clock.addAndGet(SommelierCatalogService.MAX_STALE_SNAPSHOT_MS + 1);
+
+            assertEquals("McLaren Vale Grenache 2022", service.listWines(1L).get(0).name());
+            assertEquals(2, loads.get());
+        } finally {
+            service.shutdown();
+        }
+    }
+
+    @Test
+    void failedBackgroundRefreshKeepsServingTheSnapshot() throws Exception {
+        SommelierProductMapper mapper = mock(SommelierProductMapper.class);
+        SommelierProductMapper.CatalogRow first = new SommelierProductMapper.CatalogRow();
+        first.setId(1L);
+        first.setName("Barossa Shiraz 2022");
+        first.setCategoryName("Wine");
+        AtomicInteger loads = new AtomicInteger();
+        when(mapper.listCatalog(1L)).thenAnswer(invocation -> {
+            if (loads.incrementAndGet() == 1) return List.of(first);
+            throw new IllegalStateException("catalogue unavailable");
+        });
+        AtomicLong clock = new AtomicLong(1_000_000L);
+        SommelierCatalogService service = new SommelierCatalogService(mapper, new ObjectMapper(), clock::get);
+        try {
+            assertEquals("Barossa Shiraz 2022", service.listWines(1L).get(0).name());
+            clock.addAndGet(SommelierCatalogService.CATALOG_CACHE_TTL_MS + 1);
+
+            assertEquals("Barossa Shiraz 2022", service.listWines(1L).get(0).name());
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (loads.get() < 2 && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+            assertEquals(2, loads.get());
+            assertEquals("Barossa Shiraz 2022", service.listWines(1L).get(0).name());
+        } finally {
+            service.shutdown();
         }
     }
 }
