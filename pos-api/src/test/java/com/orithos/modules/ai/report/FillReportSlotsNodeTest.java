@@ -321,4 +321,34 @@ class FillReportSlotsNodeTest {
 
         assertEquals("葡萄酒", slots.get("category"));
     }
+
+    @Test
+    void categoryRevenueQuestionKeepsTheCashierCategoryOnTheSalesReport() {
+        FillReportSlotsNode node = new FillReportSlotsNode(
+                new ReportPeriodResolver(), mock(AiReportQuotaService.class));
+
+        OverAllState beer = mock(OverAllState.class);
+        when(beer.value(anyString())).thenReturn(Optional.empty());
+        when(beer.value("slots")).thenReturn(Optional.<Object>of(Map.of()));
+        when(beer.value("question", String.class)).thenReturn(Optional.of("昨天啤酒营业额是多少？"));
+        when(beer.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+
+        Map<String, Object> result = node.apply(beer);
+        @SuppressWarnings("unchecked")
+        Map<String, String> slots = (Map<String, String>) result.get("slots");
+
+        assertEquals("啤酒", slots.get("category"));
+
+        OverAllState storewide = mock(OverAllState.class);
+        when(storewide.value(anyString())).thenReturn(Optional.empty());
+        when(storewide.value("slots")).thenReturn(Optional.<Object>of(Map.of()));
+        when(storewide.value("question", String.class)).thenReturn(Optional.of("昨天营业额是多少？"));
+        when(storewide.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+
+        Map<String, Object> storewideResult = node.apply(storewide);
+        @SuppressWarnings("unchecked")
+        Map<String, String> storewideSlots = (Map<String, String>) storewideResult.get("slots");
+
+        assertFalse(storewideSlots.containsKey("category"));
+    }
 }

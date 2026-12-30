@@ -222,6 +222,17 @@ public final class ReportAdhocRouter {
                     + "(?:来)?(?:排序|计算|算|看|排名)?[?.!。！？]*$)"
                     + "|^.*?\\b(?:which|what)\\s+(?:product|item).{0,24}\\b(?:sold|sells?)\\s+(?:the\\s+)?(?:most|best)\\b"
                     + ".{0,30}\\b(?:by|in terms of)\\s+(?:sales|revenue|turnover|takings)(?:\\s+value)?\\s*[?.!]*$");
+    /** Total revenue wording for a category-scoped sales question. */
+    private static final Pattern CATEGORY_REVENUE_METRIC = Pattern.compile(
+            "(?is)(?:营业额|销售额|销售收入|营业收入|营收|销售收入|收入|sales|revenue|takings|turnover)");
+    /** Ranking, unit-count, share and comparison wording keeps its own route. */
+    private static final Pattern CATEGORY_REVENUE_EXCLUDED = Pattern.compile(
+            "(?is)(?:最高|最低|最多|最少|最大|排行|排名|排第|前\\s*(?:\\d+|[〇零一二两三四五六七八九十百]+)"
+                    + "|top\\s*\\d+|\\btop\\b|\\bbest\\b|\\bhighest\\b|\\bmost\\b|\\branking\\b|\\branked\\b"
+                    + "|占比|比例|百分比|\\bshare\\b|percent"
+                    + "|销量|件数|售出件数|\\bunits?\\b|\\bquantit(?:y|ies)\\b"
+                    + "|多少(?:瓶|罐|箱|听|件)|瓶数|罐数"
+                    + "|\\bby\\s+(?:sales|revenue)\\b|排名第)");
     /**
      * "A and B — which is higher/better?" asks for a comparison the native templates do not
      * calculate. Do not let a metric token ("sales"/"销量") route it to one side's report.
@@ -306,6 +317,30 @@ public final class ReportAdhocRouter {
         return QueryAgentPlanValidator.mentionsPeriod(question, java.util.Map.of());
     }
 
+    /**
+     * A total revenue question scoped to one merchandise category, such as
+     * "昨天啤酒营业额是多少？". It is a category-filtered sales report, not a
+     * store-wide total: the previous routing dropped the category and answered
+     * with the whole-store number. Ranking ("最高/前N/top"), unit-count, share
+     * and mixed-metric wording stay on their own routes.
+     */
+    public static boolean isCategoryRevenueQuestion(String question) {
+        if (question == null || question.isBlank()) {
+            return false;
+        }
+        if (isRawSqlStatement(question) || containsSqlMutation(question)) {
+            return false;
+        }
+        if (ReportQuestionSlots.explicitCategoryHint(question) == null) {
+            return false;
+        }
+        String q = question.toLowerCase(Locale.ROOT);
+        if (CATEGORY_REVENUE_EXCLUDED.matcher(q).find()) {
+            return false;
+        }
+        return CATEGORY_REVENUE_METRIC.matcher(q).find();
+    }
+
     public static boolean shouldUseNl2Sql(String question) {
         if (question == null || question.isBlank()) {
             return false;
@@ -338,6 +373,9 @@ public final class ReportAdhocRouter {
         }
         if (TOP_PRODUCT_SALES.matcher(q).matches() && !TOP_CATEGORY_SALES.matcher(q).matches()
                 && !isRawSqlStatement(question) && !containsSqlMutation(question)) {
+            return false;
+        }
+        if (isCategoryRevenueQuestion(question)) {
             return false;
         }
         if (TICKET_COUNT.matcher(q).find()) {
@@ -511,6 +549,10 @@ public final class ReportAdhocRouter {
                 && !isRawSqlStatement(question) && !containsSqlMutation(question) && canOverride(intent)
                 && (intent != null || mentionsPeriod(question))) {
             return "report_top_product";
+        }
+        if (isCategoryRevenueQuestion(question) && canOverride(intent)
+                && (intent != null || mentionsPeriod(question))) {
+            return "report_sales";
         }
         if (STOCK_SUMMARY.matcher(q).matches() && !isStockQuantityRanking(question) && canOverride(intent)) {
             return "report_stock_summary";

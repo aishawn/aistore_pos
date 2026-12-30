@@ -57,6 +57,18 @@ public class FillReportSlotsNode implements NodeAction {
                 "(?i)件|瓶|罐|个|单位|units?|bottles?|cans?|items?")) {
             slots.remove("category");
         }
+        if ("report_sales".equals(intent)) {
+            // "昨天啤酒营业额是多少？" is a category-filtered sales total. Keep the
+            // category the cashier said instead of answering with the store-wide
+            // figure; specific product filters and unsupported category-profit
+            // questions stay on their own paths.
+            String explicitCategory = ReportQuestionSlots.explicitCategoryHint(question);
+            if (explicitCategory != null && ReportAdhocRouter.isCategoryRevenueQuestion(question)
+                    && trimToNull(slots.get("product_name")) == null
+                    && trimToNull(slots.get("product_id")) == null) {
+                slots.put("category", explicitCategory);
+            }
+        }
         normalizeProductScope(intent, slots);
         // "Recently" means the default dead-stock window (30 days). A model
         // sometimes invents 90 days for that word; only an explicit phrase such

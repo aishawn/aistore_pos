@@ -533,4 +533,24 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("昨天退了多少笔款？", "report_sales"));
         assertTrue(ReportAdhocRouter.isSalesAdjustmentQuestion("昨天退了多少笔款？"));
     }
+
+    @Test
+    void categoryRevenueQuestionRoutesToSalesWithItsCategoryInsteadOfStorewideOrNl2Sql() {
+        for (String question : new String[]{
+                "昨天啤酒营业额是多少？",
+                "昨天红酒的销售额是多少？",
+                "beer sales yesterday"
+        }) {
+            assertTrue(ReportAdhocRouter.isCategoryRevenueQuestion(question), question);
+            assertEquals("report_sales", ReportAdhocRouter.maybeOverride(question, null), question);
+            assertFalse(ReportAdhocRouter.shouldUseNl2Sql(question), question);
+        }
+        // Category rankings, unit counts, shares and store-wide totals keep their own route.
+        assertFalse(ReportAdhocRouter.isCategoryRevenueQuestion("昨天哪个品类营业额最高？"));
+        assertFalse(ReportAdhocRouter.isCategoryRevenueQuestion("昨天啤酒卖了多少瓶？"));
+        assertFalse(ReportAdhocRouter.isCategoryRevenueQuestion("昨天啤酒营业额占比多少？"));
+        assertFalse(ReportAdhocRouter.isCategoryRevenueQuestion("昨天全店营业额是多少？"));
+        assertEquals("report_top_category_revenue",
+                ReportAdhocRouter.maybeOverride("昨天哪个品类营业额最高？", null));
+    }
 }

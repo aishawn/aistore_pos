@@ -1230,6 +1230,35 @@ class ReportRespondNodeTest {
         assertTrue(answer.contains("销售额不是利润"));
     }
 
+    @Test
+    void categoryScopedSalesSeriesNamesTheCategoryAndSumsTheDailyRows() {
+        OverAllState state = state("", List.of(
+                Map.of("date", "2026-12-29", "sales", 120.50),
+                Map.of("date", "2026-12-30", "sales", 29.50)), "2026-12-29", "2026-12-30");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("啤酒这两天营业额是多少？"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-29", "to", "2026-12-30", "category", "啤酒")));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertEquals("2026-12-29 至 2026-12-30「啤酒」类商品营业额 AUD 150.00（2 个有销售记录的日期）。"
+                + "数据来源：Orithos POS 报表。", answer);
+    }
+
+    @Test
+    void emptyCategoryScopedSalesNamesTheCategoryInsteadOfTheWholeStore() {
+        OverAllState state = state("", List.of(), "2026-12-29", "2026-12-29");
+        when(state.value("intent", String.class)).thenReturn(Optional.of("report_sales"));
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天啤酒营业额是多少？"));
+        when(state.value("slots")).thenReturn(Optional.<Object>of(Map.of(
+                "from", "2026-12-29", "to", "2026-12-29", "category", "啤酒")));
+
+        String answer = (String) node.apply(state).get("answer");
+
+        assertTrue(answer.contains("「啤酒」类商品没有已完成销售记录"));
+    }
+
     private void assertError(String code, String expected) {
         OverAllState state = state(code, List.of());
 

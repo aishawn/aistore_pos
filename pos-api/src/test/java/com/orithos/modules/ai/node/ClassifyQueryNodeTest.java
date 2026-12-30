@@ -1304,6 +1304,26 @@ class ClassifyQueryNodeTest {
     }
 
     @Test
+    void categoryRevenueQuestionsRouteToTheStoreSalesReportInsteadOfNl2SqlOrCategoryRanking() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+
+        assertDeterministicResult(node, "昨天啤酒营业额是多少？", "report_sales", "");
+        assertDeterministicResult(node, "昨天红酒的销售额是多少？", "report_sales", "");
+        assertDeterministicResult(node, "beer sales yesterday", "report_sales", "");
+        assertDeterministicResult(node, "昨天哪个品类营业额最高？", "report_top_category_revenue", "");
+
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("昨天啤酒营业额是多少？"));
+        Map<String, Object> result = node.apply(state);
+        assertEquals("report_sales", result.get("intent"));
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
+
+    @Test
     void restockWorkflowUsesChatBriefInsteadOfPlaceholder() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);

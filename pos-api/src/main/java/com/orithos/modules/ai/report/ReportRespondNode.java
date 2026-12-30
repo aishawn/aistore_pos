@@ -172,20 +172,34 @@ public class ReportRespondNode implements NodeAction {
                 case "report_sales_by_day" -> chinese
                         ? "所选期间没有已记录的按日销售数据。"
                         : "No recorded daily sales were found for that period.";
-                default -> "report_sales".equals(intent) && chinese
-                        ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
-                        : "No completed sales found for " + rangeText(from, to)
-                                + ". Try a wider range — for example ask: sales last 7 days"
-                                + (from != null && !from.isBlank() && from.equals(to)
-                                ? ", or yesterday / last week."
-                                : ".");
+                default -> {
+                    String category = slots.get("category");
+                    boolean categoryScoped = "report_sales".equals(intent)
+                            && category != null && !category.isBlank();
+                    if (categoryScoped) {
+                        yield chinese
+                                ? rangeText(from, to, true) + "「" + category
+                                        + "」类商品没有已完成销售记录。数据来源：Orithos POS 报表。"
+                                : "No completed sales were recorded for products in \"" + category
+                                        + "\" for " + rangeText(from, to) + ". Source: Orithos POS report.";
+                    }
+                    yield "report_sales".equals(intent) && chinese
+                            ? rangeText(from, to, true) + "没有已完成销售记录。数据来源：Orithos POS 报表。"
+                            : "No completed sales found for " + rangeText(from, to)
+                                    + ". Try a wider range — for example ask: sales last 7 days"
+                                    + (from != null && !from.isBlank() && from.equals(to)
+                                    ? ", or yesterday / last week."
+                                    : ".");
+                }
             };
         }
         return switch (intent == null ? "" : intent) {
             case "report_sales" -> rows.get(0).containsKey("grossProfit")
                     || Boolean.TRUE.equals(rows.get(0).get("comparison"))
                     ? formatAuthoritativeSales(rows.get(0), from, to, chinese, question)
-                    : formatSeries(rows, "sales", "Sales", from, to);
+                    : (slots.get("category") != null && !slots.get("category").isBlank()
+                    ? formatSalesSeries(rows, from, to, slots.get("category"), chinese)
+                    : formatSeries(rows, "sales", "Sales", from, to));
             case "report_aov" -> formatAov(rows.get(0), from, to, chinese);
             case "report_stock" -> formatStock(rows, slots.get("query"), chinese);
             case "report_stock_summary" -> formatStockSummary(rows.get(0), chinese);
@@ -747,6 +761,29 @@ public class ReportRespondNode implements NodeAction {
         String sum = "AUD " + money(total);
         int days = rows.size();
         return label + " for " + range + " total " + sum + " (" + days + (days == 1 ? " day)." : " days).");
+    }
+
+    /**
+     * Category-scoped sales totals. A category revenue question is a daily
+     * series like the store-wide one, so without the category label the sum
+     * reads as the whole-store figure.
+     */
+    private String formatSalesSeries(List<Map<String, Object>> rows, String from, String to,
+                                     String category, boolean chinese) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (Map<String, Object> row : rows) {
+            total = total.add(ReportQueryService.toDecimal(row.get("sales")));
+        }
+        int days = rows.size();
+        String sum = "AUD " + money(total);
+        if (chinese) {
+            return rangeText(from, to, true) + "「" + category + "」类商品营业额 " + sum
+                    + "（" + days + " 个有销售记录的日期）。数据来源：Orithos POS 报表。";
+        }
+        return "Sales for products in the \"" + category + "\" category for " + rangeText(from, to)
+                + " total " + sum + " (" + days + (days == 1
+                ? " day with sales). Source: Orithos POS report."
+                : " days with sales). Source: Orithos POS report.");
     }
 
     private String formatQuantitySeries(List<Map<String, Object>> rows, String from, String to,

@@ -862,8 +862,11 @@ public class ClassifyQueryNode implements NodeAction {
         // Category-only switch after a ranking ("那红酒呢？"). Without this the
         // workflow router turns it into a wine recommendation page instead of
         // re-ranking the previous period for the requested category.
+        boolean categorySwitchRanking = "report_top_product".equals(lastIntent)
+                || "report_top_product_revenue".equals(lastIntent);
+        boolean categorySwitchSales = "report_sales".equals(lastIntent) || "report_qty".equals(lastIntent);
         if (FollowUpSupport.isCategorySwitchFollowUp(question)
-                && ("report_top_product".equals(lastIntent) || "report_top_product_revenue".equals(lastIntent))
+                && (categorySwitchRanking || categorySwitchSales)
                 && lastSlots != null && !lastSlots.isEmpty()) {
             String category = ReportQuestionSlots.explicitCategoryHint(question);
             if (category != null && !category.isBlank()) {
@@ -876,12 +879,19 @@ public class ClassifyQueryNode implements NodeAction {
                     if (prior != null && !prior.isBlank()) slots.put(key, prior);
                 }
                 slots.put("category", category);
-                // A category switch inherits the previous ranking's limit unless
-                // the follow-up names a new one ("那红酒呢" after "卖得最好").
-                slots.put("limit", String.valueOf(
-                        ReportQuestionSlots.topProductLimit(question, lastSlots.get("limit"))));
+                if (categorySwitchRanking) {
+                    // A category switch inherits the previous ranking's limit unless
+                    // the follow-up names a new one ("那红酒呢" after "卖得最好").
+                    slots.put("limit", String.valueOf(
+                            ReportQuestionSlots.topProductLimit(question, lastSlots.get("limit"))));
+                }
+                // A category-only switch after a sales or quantity report keeps
+                // that report and its period, swapping only the category:
+                // "昨天啤酒营业额是多少？" -> "那红酒呢？".
                 Map<String, Object> result = shortcutResult(
-                        lastIntent, "Follow-up category ranking", slots, "", "", "", "");
+                        lastIntent,
+                        categorySwitchRanking ? "Follow-up category ranking" : "Follow-up category sales",
+                        slots, "", "", "", "");
                 result.put("fast_path_id", "followup_category_switch");
                 return result;
             }
@@ -902,7 +912,9 @@ public class ClassifyQueryNode implements NodeAction {
             }
         }
         boolean rankingIntent = "report_top_product".equals(lastIntent)
-                || "report_top_product_revenue".equals(lastIntent);
+                || "report_top_product_revenue".equals(lastIntent)
+                || "report_top_product_profit".equals(lastIntent)
+                || "report_top_product_margin".equals(lastIntent);
         boolean salesIntentToRanking = "report_sales".equals(lastIntent) || "report_qty".equals(lastIntent);
         if (FollowUpSupport.isLimitOnlyFollowUp(question)
                 && (rankingIntent || salesIntentToRanking)
@@ -917,11 +929,12 @@ public class ClassifyQueryNode implements NodeAction {
                 if (prior != null && !prior.isBlank()) slots.put(key, prior);
             }
             slots.put("limit", String.valueOf(ReportQuestionSlots.topProductLimit(question, lastSlots.get("limit"))));
-            if (rankingIntent) {
-                String priorCategory = lastSlots.get("category");
-                if (priorCategory != null && !priorCategory.isBlank()) {
-                    slots.put("category", priorCategory);
-                }
+            // Inherit the prior category for rankings and for a sales/quantity
+            // report being narrowed to its top N products ("昨天啤酒营业额" ->
+            // "只看前3"), otherwise the ranking silently widens to all products.
+            String priorCategory = lastSlots.get("category");
+            if (priorCategory != null && !priorCategory.isBlank()) {
+                slots.put("category", priorCategory);
             }
             Map<String, Object> result = shortcutResult(
                     rankingIntent ? lastIntent : "report_top_product",
