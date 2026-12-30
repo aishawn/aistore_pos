@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareReplenishmentScenarios, summarizeMissingLeadTime } from "./replenishment-scenario.ts";
+import { compareReplenishmentScenarios, needsLeadTimeReview, summarizeMissingLeadTime } from "./replenishment-scenario.ts";
 
 test("coverage comparison reports quantity and cost deltas for existing SKUs", () => {
   const current = [
@@ -81,4 +81,12 @@ test("missing lead time summary counts only positive recommendations and unique 
   ]);
 
   assert.deepEqual(summary, { count: 2, units: 12, supplierIds: [10, 20] });
+});
+
+test("lead time review treats a recorded zero as known and ignores covered lines", () => {
+  assert.equal(needsLeadTimeReview({ id: 1, suggestedQuantity: 4, leadTimeDays: null }), true);
+  assert.equal(needsLeadTimeReview({ id: 2, suggestedQuantity: 4, leadTimeDays: undefined }), true);
+  assert.equal(needsLeadTimeReview({ id: 3, suggestedQuantity: 4, leadTimeDays: 0 }), false);
+  assert.equal(needsLeadTimeReview({ id: 4, suggestedQuantity: 0, leadTimeDays: null }), false);
+  assert.equal(needsLeadTimeReview({ id: 5, suggestedQuantity: 4, leadTimeDays: 3 }), false);
 });

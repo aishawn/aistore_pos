@@ -41,7 +41,7 @@ import { StockoutLossSummary } from "@/components/StockoutLossSummary";
 import { ForecastDetailDrawer } from "@/components/replenishment/ForecastDetailDrawer";
 import { CoverageScenarioPanel } from "@/components/replenishment/CoverageScenarioPanel";
 import { forecastWarningLabel, type ForecastDetail } from "@/lib/replenishment-forecast";
-import { compareReplenishmentScenarios, summarizeMissingLeadTime } from "@/lib/replenishment-scenario";
+import { compareReplenishmentScenarios, needsLeadTimeReview, summarizeMissingLeadTime } from "@/lib/replenishment-scenario";
 
 type ReplenishmentProduct = {
   id: number;
@@ -614,6 +614,13 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       count: summary.count,
       units: summary.units,
       singleSupplierId: summary.supplierIds.length === 1 ? summary.supplierIds[0] : null,
+      products: (data?.products ?? [])
+        .filter(needsLeadTimeReview)
+        .slice()
+        .sort((left, right) => {
+          const supplier = (left.supplierName ?? "").localeCompare(right.supplierName ?? "");
+          return supplier !== 0 ? supplier : friendlyProductName(left.name).localeCompare(friendlyProductName(right.name));
+        }),
     };
   }, [data?.products]);
   const missingDataCount = (data?.products ?? []).filter((product) =>
@@ -959,20 +966,54 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       )}
 
       {data && leadTimeGap.count > 0 && (
-        <div role="status" className="flex shrink-0 flex-wrap items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <div className="flex items-start gap-2">
-            <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
-            <p>
-              <strong>Supplier lead time is missing for {number.format(leadTimeGap.count)} recommended SKU{leadTimeGap.count === 1 ? "" : "s"} ({number.format(leadTimeGap.units)} units).</strong>{" "}
-              These lines use only the {data.coverageDays}-day coverage period; no extra lead-time days are added. Confirm the lead time before approving the order.
-            </p>
+        <div role="status" className="flex shrink-0 flex-col gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-2">
+              <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <p>
+                <strong>Supplier lead time is missing for {number.format(leadTimeGap.count)} recommended SKU{leadTimeGap.count === 1 ? "" : "s"} ({number.format(leadTimeGap.units)} units).</strong>{" "}
+                Shopfront's supplier record has no fulfilment lead-time field, so missing values stay blank rather than being guessed. These lines use only the {data.coverageDays}-day coverage period; no extra lead-time days are added. Confirm the lead time before approving the order.
+              </p>
+            </div>
+            <Link
+              href={leadTimeGap.singleSupplierId != null ? `/suppliers/${leadTimeGap.singleSupplierId}/edit` : "/suppliers"}
+              className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
+            >
+              {leadTimeGap.singleSupplierId != null ? "Set supplier lead time" : "Review supplier lead times"}
+            </Link>
           </div>
-          <Link
-            href={leadTimeGap.singleSupplierId != null ? `/suppliers/${leadTimeGap.singleSupplierId}/edit` : "/suppliers"}
-            className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
-          >
-            {leadTimeGap.singleSupplierId != null ? "Set supplier lead time" : "Review supplier lead times"}
-          </Link>
+          <details className="w-full border-t border-amber-200 pt-2">
+            <summary className="w-fit cursor-pointer rounded px-1 py-1 font-semibold underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800">
+              View affected SKUs ({number.format(leadTimeGap.count)})
+            </summary>
+            <div className="mt-2 max-h-72 overflow-auto rounded-md border border-amber-200 bg-white">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead className="sticky top-0 bg-amber-100 text-amber-950">
+                  <tr>
+                    <th scope="col" className="px-3 py-2 font-semibold">Product</th>
+                    <th scope="col" className="px-3 py-2 font-semibold">Supplier</th>
+                    <th scope="col" className="px-3 py-2 text-right font-semibold">Suggested units</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {leadTimeGap.products.map((product) => (
+                    <tr key={product.id} className="border-t border-amber-100 align-top">
+                      <td className="px-3 py-2">
+                        <div className="font-medium text-[var(--oh-text)]">{friendlyProductName(product.name)}</div>
+                        <div className="mt-0.5 font-mono text-[11px] text-[var(--oh-text-muted)]">{truncateSku(product.sku)}</div>
+                      </td>
+                      <td className="px-3 py-2 text-amber-950">
+                        {product.supplierName || (product.supplierId != null ? `Supplier #${product.supplierId}` : "No primary supplier")}
+                      </td>
+                      <td className="px-3 py-2 text-right font-semibold tabular-nums text-amber-950">
+                        {number.format(product.suggestedQuantity)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
         </div>
       )}
 

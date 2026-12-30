@@ -41,10 +41,19 @@ function recordedCost(product: ReplenishmentScenarioProduct | undefined) {
   return Number.isFinite(cost) && cost > 0 ? cost : null;
 }
 
-function hasRecordedLeadTime(product: ReplenishmentScenarioProduct) {
+export function hasRecordedLeadTime(product: ReplenishmentScenarioProduct) {
   return typeof product.leadTimeDays === "number"
     && Number.isFinite(product.leadTimeDays)
     && product.leadTimeDays >= 0;
+}
+
+/**
+ * A line needs a lead-time decision only when it is actually being recommended.
+ * Zero is a confirmed same-day value; null/undefined means the supplier has not
+ * supplied one and the calculation adds no lead-time days.
+ */
+export function needsLeadTimeReview(product: ReplenishmentScenarioProduct) {
+  return !hasRecordedLeadTime(product) && suggestedUnits(product) > 0;
 }
 
 function roundMoney(value: number) {
@@ -56,9 +65,8 @@ export function summarizeMissingLeadTime(products: readonly ReplenishmentScenari
   let count = 0;
   let units = 0;
   for (const product of products) {
-    if (hasRecordedLeadTime(product)) continue;
+    if (!needsLeadTimeReview(product)) continue;
     const quantity = suggestedUnits(product);
-    if (quantity <= 0) continue;
     count += 1;
     units += quantity;
     if (typeof product.supplierId === "number" && Number.isFinite(product.supplierId)) supplierIds.add(product.supplierId);
