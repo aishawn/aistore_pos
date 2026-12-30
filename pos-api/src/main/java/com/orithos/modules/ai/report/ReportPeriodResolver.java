@@ -162,6 +162,10 @@ public class ReportPeriodResolver {
                 "same day last week", "same weekday last week")) {
             return null;
         }
+        Window weekdayToToday = namedWeekdayToTodayRange(q, today);
+        if (weekdayToToday != null) {
+            return weekdayToToday;
+        }
         // Must run before "上周" / "last week": "上周五" contains "上周".
         // The same applies to every named weekday, not only Friday.
         DayOfWeek namedWeekday = lastNamedWeekday(q);
@@ -286,6 +290,52 @@ public class ReportPeriodResolver {
             }
         }
         return null;
+    }
+
+    /**
+     * "上周二到今天" / "from last Tuesday through today" is a range, not the
+     * single named weekday that contains the same prefix. Resolve it before
+     * the single-day weekday branch so the end date is not dropped.
+     */
+    private static Window namedWeekdayToTodayRange(String q, LocalDate today) {
+        if (!q.matches("(?s).*(?:上周|上上周|上星期|上个星期|上礼拜|上个礼拜)[一二三四五六日天].*")
+                && !q.matches("(?s).*last\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday).*")) {
+            return null;
+        }
+        Matcher relative = Pattern.compile(
+                "(?:上周|上上周|上星期|上个星期|上礼拜|上个礼拜)[一二三四五六日天]\\s*(?:到|至|~|～|—|-)\\s*(今天|今日|昨天|昨日)")
+                .matcher(q);
+        Matcher english = Pattern.compile(
+                "last\\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\s+(?:to|through|until|-)\\s+(today|yesterday)")
+                .matcher(q);
+        String endWord = null;
+        if (relative.find()) {
+            endWord = relative.group(1);
+        } else if (english.find()) {
+            endWord = english.group(1);
+        }
+        if (endWord == null) {
+            return null;
+        }
+        DayOfWeek namedWeekday = lastNamedWeekday(q);
+        if (namedWeekday == null) {
+            return null;
+        }
+        LocalDate from;
+        if (containsPreviousPreviousWeekNamedWeekday(q)) {
+            from = today.minusWeeks(2).with(DayOfWeek.MONDAY).plusDays(namedWeekday.getValue() - 1L);
+        } else if (containsPreviousWeekNamedWeekday(q)) {
+            from = today.minusWeeks(1).with(DayOfWeek.MONDAY).plusDays(namedWeekday.getValue() - 1L);
+        } else {
+            from = today.minusWeeks(1).with(DayOfWeek.MONDAY).plusDays(namedWeekday.getValue() - 1L);
+        }
+        boolean yesterday = endWord.contains("昨") || endWord.equalsIgnoreCase("yesterday");
+        LocalDate to = yesterday ? today.minusDays(1) : today;
+        if (to.isBefore(from)) {
+            return null;
+        }
+        return new Window(from.atStartOfDay(), to.plusDays(1).atStartOfDay(),
+                (int) (to.toEpochDay() - from.toEpochDay() + 1));
     }
 
     private static final String[][] CHINESE_WEEKDAY_NAMES = {

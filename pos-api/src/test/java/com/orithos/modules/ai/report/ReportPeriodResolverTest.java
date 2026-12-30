@@ -500,4 +500,24 @@ class ReportPeriodResolverTest {
         assertEquals(LocalDate.of(2026, 12, 27), sunday.from().toLocalDate());
         assertEquals(LocalDate.of(2026, 12, 28), sunday.toExclusive().toLocalDate());
     }
+
+    @Test
+    void namedWeekdayToTodayIsARangeAndNotASingleDay() {
+        Clock clock = Clock.fixed(Instant.parse("2026-12-30T03:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixed = new ReportPeriodResolver(clock);
+
+        ReportPeriodResolver.Window chinese = fixed.resolve(Map.of(), "上周二到今天卖了多少？");
+        assertEquals(LocalDate.of(2026, 12, 22), chinese.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 31), chinese.toExclusive().toLocalDate());
+        assertEquals(9, chinese.days());
+
+        ReportPeriodResolver.Window english = fixed.resolve(Map.of(), "sales from last Tuesday through today");
+        assertEquals(LocalDate.of(2026, 12, 22), english.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 31), english.toExclusive().toLocalDate());
+
+        ReportPeriodResolver.Window yesterday = fixed.resolve(Map.of(), "上周二到昨天营业额");
+        assertEquals(LocalDate.of(2026, 12, 22), yesterday.from().toLocalDate());
+        assertEquals(LocalDate.of(2026, 12, 30), yesterday.toExclusive().toLocalDate());
+        assertEquals(8, yesterday.days());
+    }
 }

@@ -393,6 +393,31 @@ class ClassifyQueryNodeFastRouterTest {
         verifyNoInteractions(chatClient, config, sanitizer, properties, gateway, fast);
     }
 
+    @Test
+    void paymentMixShareIsNotMistakenForRelativePeriodComparison() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "昨天现金和刷卡占比分别是多少？";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), eq(""), eq(""))).thenReturn(Optional.of(raw("report_payment_mix")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_payment_mix", "Payment mix",
+                Map.of("from", "2026-12-29", "to", "2026-12-29"), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("report_payment_mix", result.get("intent"));
+        assertTrue(!"relative_period_comparison_clarification".equals(result.get("fast_path_id")));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
     private static OverAllState state(String question) {
         OverAllState state = mock(OverAllState.class);
         when(state.value("question", String.class)).thenReturn(Optional.of(question));
@@ -405,8 +430,9 @@ class ClassifyQueryNodeFastRouterTest {
     }
 
     private static IntentConfigService.Snapshot snapshot() {
-        List<AiIntent> intents = List.of(intent("report_top_product"), intent("unknown"));
-        Map<String, AiIntent> byCode = Map.of("report_top_product", intents.get(0), "unknown", intents.get(1));
+        List<AiIntent> intents = List.of(intent("report_top_product"), intent("report_payment_mix"), intent("unknown"));
+        Map<String, AiIntent> byCode = Map.of("report_top_product", intents.get(0),
+                "report_payment_mix", intents.get(1), "unknown", intents.get(2));
         return new IntentConfigService.Snapshot(true, intents, byCode, List.of(), Map.of(), Map.of(), Map.of(), List.of());
     }
 
