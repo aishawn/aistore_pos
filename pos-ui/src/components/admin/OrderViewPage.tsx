@@ -8,6 +8,7 @@ import { FileText, PackageCheck } from "lucide-react";
 import { useApi } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { AsyncState } from "@/components/admin/AsyncState";
+import { AdminSearchInput } from "@/components/admin/AdminPageLayout";
 import { OrderPdfPreviewModal } from "@/components/admin/OrderPdfPreviewModal";
 import { ArrowLeftIcon, EditIcon } from "@/components/icons";
 import { formatAuDate } from "@/lib/au";
@@ -18,6 +19,7 @@ import {
   type PurchaseQuantityParts,
 } from "@/lib/purchase-quantity";
 import { canReceivePurchaseOrder, canRecordPurchaseOrderSent, formatPurchaseOrderSentAt } from "@/lib/purchase-order-events";
+import { filterOrderLines, hasOrderLineSearch, orderLineLabel as orderProductLabel } from "@/lib/order-line-search";
 
 interface OrderProduct {
   id: string;
@@ -84,11 +86,6 @@ function display(value?: string | number | null) {
   if (value === null || value === undefined) return "—";
   const str = String(value).trim();
   return str ? str : "—";
-}
-
-function orderProductLabel(line: Pick<OrderProduct, "productName" | "productId">) {
-  const name = line.productName?.trim();
-  return name || `Product ${display(line.productId)}`;
 }
 
 function QuantityCell({ parts }: { parts: PurchaseQuantityParts | null }) {
@@ -200,6 +197,121 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
           <PackageCheck size={16} /> {busy ? "Recording…" : "Record receipt"}
         </button>
       </div>
+    </section>
+  );
+}
+
+function OrderLineItemsSection({ products, quantityIsCases }: { products: OrderProduct[]; quantityIsCases: boolean }) {
+  const [query, setQuery] = useState("");
+  const searching = hasOrderLineSearch(query);
+  const visibleProducts = filterOrderLines(products, query);
+  const trimmedQuery = query.trim();
+  const itemWord = products.length === 1 ? "item" : "items";
+
+  return (
+    <section aria-labelledby="line-items-heading" className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
+      <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <h2 id="line-items-heading" className="text-sm font-semibold text-[var(--oh-text)]">Line items</h2>
+          <p className="mt-0.5 text-xs text-[var(--oh-muted)]">Products included in this order</p>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          {products.length > 0 && (
+            <div className="w-full min-w-0 sm:w-72">
+              <AdminSearchInput
+                label="Search line items"
+                value={query}
+                onChange={setQuery}
+                placeholder="Product, supplier code or ID"
+              />
+            </div>
+          )}
+          <span
+            role="status"
+            className="inline-flex min-h-7 shrink-0 items-center self-start rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--oh-text-secondary)] sm:self-end"
+          >
+            {searching ? `${visibleProducts.length} of ${products.length} ${itemWord}` : `${products.length} ${itemWord}`}
+          </span>
+        </div>
+      </div>
+      {products.length === 0 ? (
+        <div className="px-4 py-10 text-center sm:py-12">
+          <p className="text-sm font-medium text-[var(--oh-text-secondary)]">No line items on this order</p>
+          <p className="mt-1 text-xs text-[var(--oh-muted)]">Product details will appear here when they are added.</p>
+        </div>
+      ) : visibleProducts.length === 0 ? (
+        <div className="px-4 py-10 text-center sm:py-12">
+          <p className="break-words text-sm font-medium text-[var(--oh-text-secondary)]">No matching line items</p>
+          <p className="mx-auto mt-1 max-w-xl break-words text-xs leading-5 text-[var(--oh-muted)]">
+            No line items match &ldquo;{trimmedQuery}&rdquo;. Try a different product name, supplier code or product ID.
+          </p>
+          <button
+            type="button"
+            onClick={() => setQuery("")}
+            className="mt-3 inline-flex min-h-11 items-center justify-center rounded-lg border border-[var(--oh-primary)] px-4 text-sm font-semibold text-[var(--oh-primary)] transition-colors hover:bg-[var(--oh-primary)]/5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          >
+            Clear search
+          </button>
+        </div>
+      ) : (
+        <>
+          <div className="overflow-x-auto">
+            <table aria-label="Order line items" className="w-full min-w-[1180px] table-fixed border-collapse text-sm">
+              <colgroup>
+                <col className="w-[23%]" />
+                <col className="w-[8%]" />
+                <col className="w-[7%]" />
+                <col className="w-[7%]" />
+                <col className="w-[9%]" />
+                <col className="w-[9.5%]" />
+                <col className="w-[9.5%]" />
+                <col className="w-[9.5%]" />
+                <col className="w-[8.5%]" />
+                <col className="w-[9%]" />
+              </colgroup>
+              <thead className="bg-[var(--oh-primary)] text-white">
+                <tr>
+                  <th scope="col" className="border-r border-white/30 px-4 py-3 text-left align-middle text-xs font-semibold leading-4 sm:px-5">Product</th>
+                  <th scope="col" className={HEAD_CELL}>Supplier <span className="block">Code</span></th>
+                  <th scope="col" className={HEAD_CELL}>Case <span className="block">Quantity</span></th>
+                  <th scope="col" className={HEAD_CELL}>Base <span className="block">Cost</span></th>
+                  <th scope="col" className={HEAD_CELL}>Ordered</th>
+                  <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(ex)</span></th>
+                  <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(inc)</span></th>
+                  <th scope="col" className={HEAD_CELL}>Received</th>
+                  <th scope="col" className={HEAD_CELL}>Total <span className="block">(ex)</span></th>
+                  <th scope="col" className="py-3 pr-4 text-center align-middle text-xs font-semibold leading-4 sm:pr-5">Total <span className="block">(inc)</span></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--oh-border)]">
+                {visibleProducts.map((product) => (
+                  <tr key={product.id} className="align-middle transition-colors hover:bg-[var(--oh-surface)]/60">
+                    <td className="border-r border-[var(--oh-border)] px-4 py-2.5 text-left align-middle font-medium text-[var(--oh-text)] sm:px-5">
+                      <span className="block break-words leading-5" title={orderProductLabel(product)}>{orderProductLabel(product)}</span>
+                    </td>
+                    <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{display(product.supplierCode)}</td>
+                    <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{display(product.caseQuantity)}</td>
+                    <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.baseCost ?? product.orderedCost)}</td>
+                    <td className={BODY_CELL}>
+                      <QuantityCell parts={purchaseQuantityParts(product.orderedQuantity, product.caseQuantity, quantityIsCases)} />
+                    </td>
+                    <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.orderedTotalExTax)}</td>
+                    <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.orderedTotalIncTax)}</td>
+                    <td className={BODY_CELL}>
+                      <QuantityCell parts={purchaseQuantityParts(product.receivedQuantity, product.caseQuantity, quantityIsCases)} />
+                    </td>
+                    <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.totalExTax)}</td>
+                    <td className="py-2.5 pr-4 text-center align-middle tabular-nums text-[var(--oh-text)] sm:pr-5">{money(product.totalIncTax)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="border-t border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 py-3 text-xs leading-5 text-[var(--oh-muted)] sm:px-5">
+            Ex-tax amounts use each product&apos;s configured purchase tax rate; a dash means no rate is set. Shopfront totals follow received quantities and source line adjustments; Orithos orders use ordered cases × ordered cost.
+          </p>
+        </>
+      )}
     </section>
   );
 }
@@ -379,81 +491,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                 {sendConfirmation && <p role="status" className="text-sm text-emerald-700">{sendConfirmation}</p>}
                 {sendError && <p role="alert" className="text-sm text-rose-700">{sendError}</p>}
 
-                <section aria-labelledby="line-items-heading" className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
-                  <div className="flex items-center justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3.5 sm:px-5">
-                    <div>
-                      <h2 id="line-items-heading" className="text-sm font-semibold text-[var(--oh-text)]">Line items</h2>
-                      <p className="mt-0.5 text-xs text-[var(--oh-muted)]">Products included in this order</p>
-                    </div>
-                    <span className="rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--oh-text-secondary)]">
-                      {products.length} {products.length === 1 ? "item" : "items"}
-                    </span>
-                  </div>
-                  {products.length === 0 ? (
-                    <div className="px-4 py-10 text-center sm:py-12">
-                      <p className="text-sm font-medium text-[var(--oh-text-secondary)]">No line items on this order</p>
-                      <p className="mt-1 text-xs text-[var(--oh-muted)]">Product details will appear here when they are added.</p>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full min-w-[1180px] table-fixed border-collapse text-sm">
-                          <colgroup>
-                            <col className="w-[23%]" />
-                            <col className="w-[8%]" />
-                            <col className="w-[7%]" />
-                            <col className="w-[7%]" />
-                            <col className="w-[9%]" />
-                            <col className="w-[9.5%]" />
-                            <col className="w-[9.5%]" />
-                            <col className="w-[9.5%]" />
-                            <col className="w-[8.5%]" />
-                            <col className="w-[9%]" />
-                          </colgroup>
-                          <thead className="bg-[#5ebbeb] text-white">
-                            <tr>
-                              <th scope="col" className="border-r border-white/30 px-4 py-3 text-left align-middle text-xs font-semibold leading-4 sm:px-5">Product</th>
-                              <th scope="col" className={HEAD_CELL}>Supplier <span className="block">Code</span></th>
-                              <th scope="col" className={HEAD_CELL}>Case <span className="block">Quantity</span></th>
-                              <th scope="col" className={HEAD_CELL}>Base <span className="block">Cost</span></th>
-                              <th scope="col" className={HEAD_CELL}>Ordered</th>
-                              <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(ex)</span></th>
-                              <th scope="col" className={HEAD_CELL}>Ordered Total <span className="block font-normal">(inc)</span></th>
-                              <th scope="col" className={HEAD_CELL}>Received</th>
-                              <th scope="col" className={HEAD_CELL}>Total <span className="block">(ex)</span></th>
-                              <th scope="col" className="py-3 pr-4 text-center align-middle text-xs font-semibold leading-4 sm:pr-5">Total <span className="block">(inc)</span></th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[var(--oh-border)]">
-                            {products.map((product) => (
-                              <tr key={product.id} className="align-middle transition-colors hover:bg-[var(--oh-surface)]/60">
-                                <td className="border-r border-[var(--oh-border)] px-4 py-2.5 text-left align-middle font-medium text-[var(--oh-text)] sm:px-5">
-                                  <span className="block break-words leading-5" title={orderProductLabel(product)}>{orderProductLabel(product)}</span>
-                                </td>
-                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{display(product.supplierCode)}</td>
-                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{display(product.caseQuantity)}</td>
-                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.baseCost ?? product.orderedCost)}</td>
-                                <td className={BODY_CELL}>
-                                  <QuantityCell parts={purchaseQuantityParts(product.orderedQuantity, product.caseQuantity, quantityIsCases)} />
-                                </td>
-                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.orderedTotalExTax)}</td>
-                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.orderedTotalIncTax)}</td>
-                                <td className={BODY_CELL}>
-                                  <QuantityCell parts={purchaseQuantityParts(product.receivedQuantity, product.caseQuantity, quantityIsCases)} />
-                                </td>
-                                <td className={`${BODY_CELL} tabular-nums text-[var(--oh-text)]`}>{money(product.totalExTax)}</td>
-                                <td className="py-2.5 pr-4 text-center align-middle tabular-nums text-[var(--oh-text)] sm:pr-5">{money(product.totalIncTax)}</td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <p className="border-t border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 py-3 text-xs leading-5 text-[var(--oh-muted)] sm:px-5">
-                        Ex-tax amounts use each product&apos;s configured purchase tax rate; a dash means no rate is set. Shopfront totals follow received quantities and source line adjustments; Orithos orders use ordered cases × ordered cost.
-                      </p>
-                    </>
-                  )}
-                </section>
+                <OrderLineItemsSection key={order.id} products={products} quantityIsCases={quantityIsCases} />
                 {!!order.receivedBatches?.length && (
                   <section aria-labelledby="received-batches-heading" className="rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] p-4 sm:p-5">
                     <h2 id="received-batches-heading" className="text-sm font-semibold">Received batches</h2>
