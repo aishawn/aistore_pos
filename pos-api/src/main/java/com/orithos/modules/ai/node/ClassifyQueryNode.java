@@ -524,7 +524,10 @@ public class ClassifyQueryNode implements NodeAction {
         }
         if (customerDirectoryService != null) {
             Optional<CustomerDirectoryService.Answer> directoryAnswer =
-                    customerDirectoryService.tryAnswer(question, AssistantTenantContext.get());
+                    "customer_directory".equals(earlyLastIntent)
+                            ? customerDirectoryService.tryAnswer(question, AssistantTenantContext.get(),
+                                    earlyLastIntent, earlyLastSlots)
+                            : customerDirectoryService.tryAnswer(question, AssistantTenantContext.get());
             if (directoryAnswer.isPresent()) {
                 return customerDirectoryResult(directoryAnswer.get());
             }
@@ -1418,8 +1421,9 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     private static Map<String, Object> customerDirectoryResult(CustomerDirectoryService.Answer answer) {
+        Map<String, String> slots = answer.slots() == null ? Map.of() : new LinkedHashMap<>(answer.slots());
         Map<String, Object> out = shortcutResult(
-                "customer_directory", answer.text(), Map.of(), "", "", "", "");
+                "customer_directory", answer.text(), slots, "", "", "", "");
         out.put("fast_path_id", answer.fastPathId());
         out.put("route_source", "deterministic");
         out.put("llm_fallback", false);

@@ -121,7 +121,28 @@ public final class CustomerDirectoryQuestionParser {
             "(?is)^\\s*(?:只要|只看|只显示|只要看|仅要|仅看|仅显示|只保留|只列|只给|only|just)\\s*"
                     + "(?:的)?\\s*(?:邮箱|电子邮箱|手机号|手机号码|电话|电话号码|姓名|联系方式|"
                     + "e-?mails?(?:\\s+only)?|phone(?:\\s+numbers?)?(?:\\s+only)?|names?(?:\\s+only)?)"
+                    + "(?:的)?(?:后四位|后4位|最后四位|最后4位|末四位|末4位|"
+                    + "last\\s+(?:four|4)\\s+digits?)?"
                     + "\\s*(?:就行|就好|即可|呢|please)?[?.!。！？\\s]*$");
+    /**
+     * "手机号后四位" asks for a masked projection of the phone field, never for
+     * the full number. The projection keeps the previous query's scope.
+     */
+    private static final Pattern PHONE_LAST4 = Pattern.compile(
+            "(?is)(?:手机号码|手机号|手机|联系电话|电话号码|电话|号码|phone(?:\\s+numbers?)?|mobile|cell(?:phone)?|telephone)"
+                    + "[^，。.!！?？]{0,12}?(?:后四位|后\\s*4\\s*位|最后四位|最后\\s*4\\s*位|末四位|末\\s*4\\s*位"
+                    + "|last\\s+(?:four|4)\\s+digits?)"
+                    + "|\\blast\\s+(?:four|4)\\s+digits?\\s+of\\s+(?:the\\s+|their\\s+|your\\s+)?(?:phone|mobile|cell|number)");
+    /**
+     * A customer list stated by completed-purchase wording ("昨天成交客户").
+     * Product "which customers bought X" questions are handled by the customer
+     * activity path before this parser, and "which item customers bought most"
+     * remains outside the directory.
+     */
+    private static final Pattern PURCHASE_CUSTOMER = Pattern.compile(
+            "(?is)(?:成交|消费|购买|下单|下过单)(?:过|了)?的?(?:客户|顾客|用户|会员|客人|买家)"
+                    + "|\\b(?:customers?|buyers?|clients?|members?)\\s+(?:who\\s+)?"
+                    + "(?:bought|purchased|shopped|ordered|transacted|completed\\s+(?:a\\s+)?(?:purchase|sale|order))\\b");
     private static final Pattern LEADING_CUSTOMER = Pattern.compile(
             "(?i)^(?:客户|顾客|用户|会员|买家|客人|customers?|clients?|users?|members?|buyers?|shoppers?|patrons?)\\s*[:：]?\\s*");
     private static final Pattern TRAILING_AUXILIARY = Pattern.compile(
@@ -195,6 +216,7 @@ public final class CustomerDirectoryQuestionParser {
         FieldScan scan = scanFields(q);
         boolean fullProfile = FULL_PROFILE.matcher(q).find();
         String residual = scan.masked;
+        boolean phoneLast4 = PHONE_LAST4.matcher(q).find();
         boolean customerReference = CUSTOMER_REFERENCE.matcher(q).find()
                 || fullProfile;
 
@@ -204,6 +226,7 @@ public final class CustomerDirectoryQuestionParser {
         // question so masking field names cannot hide the ranking.
         boolean top = isTop(q);
         boolean recent = isRecent(residual);
+        if (!recent && PURCHASE_CUSTOMER.matcher(residual).find()) recent = true;
         boolean countOnly = isCountOnly(q, lower);
         boolean recentWord = RECENT_WORD.matcher(residual).find();
 
@@ -211,6 +234,7 @@ public final class CustomerDirectoryQuestionParser {
         if (!customerReference && top) customerReference = true;
         if (!customerReference && recent) customerReference = true;
         if (!customerReference && onlyField) customerReference = true;
+        if (!customerReference && phoneLast4) customerReference = true;
 
         Mode mode = top ? Mode.TOP_BUYERS : recent ? Mode.RECENT_BUYERS : Mode.ALL;
 
@@ -231,6 +255,11 @@ public final class CustomerDirectoryQuestionParser {
 
         EnumSet<CustomerField> fields = EnumSet.copyOf(scan.fields);
         if (fullProfile) fields = CustomerField.allFields();
+        if (phoneLast4) {
+            fields.remove(CustomerField.PHONE);
+            fields.add(CustomerField.PHONE_LAST4);
+        }
+        boolean projectionOnly = onlyField || phoneLast4;
 
         if (mode == Mode.SPECIFIC && fields.isEmpty()) fields = CustomerField.allFields();
         if (mode == Mode.RECENT_BUYERS && fields.isEmpty()) {
@@ -260,7 +289,23 @@ public final class CustomerDirectoryQuestionParser {
                 fields, mode, rankBySpend, search,
                 presence.present, presence.absent,
                 presence.anyContactPresent, presence.anyContactAbsent,
-                period, limit, countOnly));
+                period, limit, countOnly, projectionOnly));
+    }
+
+    /**
+     * True when the utterance only projects columns on the previous customer
+     * list ("只要手机号", "那手机号后四位呢") and carries no scope of its own.
+     * The caller decides whether a previous customer query is available.
+     */
+    static boolean isBareProjection(String question) {
+        if (question == null || question.isBlank()) return false;
+        String q = question.trim().replaceAll("\\s+", " ");
+        if (ONLY_CONTACT_FIELD.matcher(q).matches()) return true;
+        if (!PHONE_LAST4.matcher(q).find()) return false;
+        if (CUSTOMER_REFERENCE.matcher(q).find()) return false;
+        String residual = scanFields(q).masked;
+        if (PURCHASE_CUSTOMER.matcher(residual).find()) return false;
+        return parsePeriod(q) == null && parseLimit(q) == null;
     }
 
     private static FieldScan scanFields(String question) {

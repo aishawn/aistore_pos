@@ -38,7 +38,12 @@ public enum CustomerField {
     UPDATED_AT("更新时间", "Updated"),
     ORDER_COUNT("购买笔数", "Completed sales"),
     TOTAL_SPENT("销售额（不含退款）", "Sales amount (excl. refunds)"),
-    LAST_PURCHASE("最近购买日期", "Last purchase");
+    LAST_PURCHASE("最近购买日期", "Last purchase"),
+    /**
+     * A derived projection over {@link #PHONE}: only the masked last four
+     * digits are shown. It is never selected by a full-profile request.
+     */
+    PHONE_LAST4("手机号后四位", "Phone last 4");
 
     public static final Set<CustomerField> CONTACT_FIELDS = Collections.unmodifiableSet(
             EnumSet.of(PHONE, EMAIL, ADDRESS, FAX, WEBSITE, TWITTER, FACEBOOK));
@@ -60,6 +65,6 @@ public enum CustomerField {
     }
 
     public static EnumSet<CustomerField> allFields() {
-        return EnumSet.allOf(CustomerField.class);
+        return EnumSet.range(NAME, LAST_PURCHASE);
     }
 }

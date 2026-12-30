@@ -19,6 +19,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -277,6 +278,120 @@ class CustomerDirectoryServiceTest {
         assertTrue(answer.text().contains("a***x@example.com"));
         assertTrue(answer.text().contains("masked for customer privacy"));
         assertFalse(answer.text().contains("alex@example.com"));
+    }
+
+    @Test
+    void projectionFollowUpKeepsThePreviousRecentBuyerScopeAndLimit() {
+        AssistantResponseLanguage.bind("zh");
+        CustomerProfile profile = profile("张三", Map.of(
+                CustomerField.PHONE, List.of("0412 000 001"),
+                CustomerField.LAST_PURCHASE, LocalDate.of(2026, 12, 24),
+                CustomerField.ORDER_COUNT, 3L,
+                CustomerField.TOTAL_SPENT, new BigDecimal("120.00")
+        ));
+        when(reader.findProfiles(any(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new CustomerProfilePage(List.of(profile), 1));
+        when(reader.linkage(VENDOR, OUTLET)).thenReturn(new SalesLinkage(100, 2, 1));
+
+        CustomerDirectoryService.Answer first = service.tryAnswer("列出最近购买的客户", tenant).orElseThrow();
+        assertEquals("customer_directory", first.fastPathId());
+        assertTrue(first.slots().containsKey("customer_mode"));
+        org.mockito.Mockito.clearInvocations(reader);
+
+        CustomerDirectoryService.Answer followUp = service.tryAnswer(
+                "只要手机号", tenant, "customer_directory", first.slots()).orElseThrow();
+
+        ArgumentCaptor<CustomerDirectoryQuestion> queryCaptor =
+                ArgumentCaptor.forClass(CustomerDirectoryQuestion.class);
+        verify(reader).findProfiles(queryCaptor.capture(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET));
+        CustomerDirectoryQuestion query = queryCaptor.getValue();
+        assertEquals(CustomerDirectoryQuestion.Mode.RECENT_BUYERS, query.mode());
+        assertEquals(EnumSet.of(CustomerField.PHONE), query.fields());
+        assertTrue(query.projectionOnly());
+        assertEquals(50, query.limit());
+        assertTrue(followUp.text().contains("041****001"));
+        assertTrue(followUp.text().contains("| 手机 / 电话 |"));
+        assertFalse(followUp.text().contains("A$120.00"));
+    }
+
+    @Test
+    void projectionFollowUpKeepsThePreviousTopBuyerScopeRankingAndPeriod() {
+        CustomerProfile profile = profile("李四", Map.of(
+                CustomerField.PHONE, List.of("0400 000 002"),
+                CustomerField.ORDER_COUNT, 8L,
+                CustomerField.TOTAL_SPENT, new BigDecimal("880.50")
+        ));
+        when(reader.findProfiles(any(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new CustomerProfilePage(List.of(profile), 1));
+        when(reader.linkage(VENDOR, OUTLET)).thenReturn(new SalesLinkage(500, 20, 3));
+
+        CustomerDirectoryService.Answer first = service.tryAnswer("上个月消费最高的前5位客户", tenant).orElseThrow();
+        org.mockito.Mockito.clearInvocations(reader);
+
+        CustomerDirectoryService.Answer followUp = service.tryAnswer(
+                "只要手机号", tenant, "customer_directory", first.slots()).orElseThrow();
+
+        ArgumentCaptor<CustomerDirectoryQuestion> queryCaptor =
+                ArgumentCaptor.forClass(CustomerDirectoryQuestion.class);
+        ArgumentCaptor<DateRange> rangeCaptor = ArgumentCaptor.forClass(DateRange.class);
+        verify(reader).findProfiles(queryCaptor.capture(), rangeCaptor.capture(), eq(ZONE), eq(VENDOR), eq(OUTLET));
+        CustomerDirectoryQuestion query = queryCaptor.getValue();
+        assertEquals(CustomerDirectoryQuestion.Mode.TOP_BUYERS, query.mode());
+        assertTrue(query.rankBySpend());
+        assertEquals(5, query.limit());
+        assertEquals(CustomerDirectoryQuestion.PeriodKind.LAST_MONTH, query.period().kind());
+        assertTrue(query.projectionOnly());
+        assertEquals(new DateRange(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 11, 30)), rangeCaptor.getValue());
+        assertTrue(followUp.text().contains("040****002"));
+        assertFalse(followUp.text().contains("A$880.50"));
+    }
+
+    @Test
+    void bareProjectionWithoutCustomerContextStartsUnfiltered() {
+        when(reader.findProfiles(any(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new CustomerProfilePage(List.of(profile("王五", Map.of(
+                        CustomerField.PHONE, List.of("0400 000 003")))), 1));
+
+        service.tryAnswer("只要手机号", tenant, "sales_summary", Map.of("customer_mode", "TOP_BUYERS", "customer_limit", "5"))
+                .orElseThrow();
+
+        ArgumentCaptor<CustomerDirectoryQuestion> queryCaptor =
+                ArgumentCaptor.forClass(CustomerDirectoryQuestion.class);
+        verify(reader).findProfiles(queryCaptor.capture(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET));
+        assertEquals(CustomerDirectoryQuestion.Mode.ALL, queryCaptor.getValue().mode());
+        assertEquals(50, queryCaptor.getValue().limit());
+    }
+
+    @Test
+    void completedPurchaseCustomersReturnOnlyPhoneLastFour() {
+        AssistantResponseLanguage.bind("zh");
+        CustomerProfile profile = profile("张三", Map.of(
+                CustomerField.PHONE, List.of("0412 000 001")
+        ));
+        when(reader.findProfiles(any(), any(), eq(ZONE), eq(VENDOR), eq(OUTLET)))
+                .thenReturn(new CustomerProfilePage(List.of(profile), 1));
+        when(reader.linkage(VENDOR, OUTLET)).thenReturn(new SalesLinkage(100, 2, 1));
+
+        CustomerDirectoryService.Answer answer = service.tryAnswer(
+                "把昨天成交客户的手机号后四位列出来", tenant).orElseThrow();
+
+        ArgumentCaptor<CustomerDirectoryQuestion> queryCaptor =
+                ArgumentCaptor.forClass(CustomerDirectoryQuestion.class);
+        ArgumentCaptor<DateRange> rangeCaptor = ArgumentCaptor.forClass(DateRange.class);
+        verify(reader).findProfiles(queryCaptor.capture(), rangeCaptor.capture(), eq(ZONE), eq(VENDOR), eq(OUTLET));
+        CustomerDirectoryQuestion query = queryCaptor.getValue();
+        assertEquals(CustomerDirectoryQuestion.Mode.RECENT_BUYERS, query.mode());
+        assertEquals(EnumSet.of(CustomerField.PHONE_LAST4), query.fields());
+        assertTrue(query.projectionOnly());
+        assertEquals(new DateRange(LocalDate.of(2026, 12, 24), LocalDate.of(2026, 12, 24)), rangeCaptor.getValue());
+        assertTrue(answer.text().contains("****0001"));
+        assertFalse(answer.text().contains("0412 000 001"));
+        assertFalse(answer.text().contains("0412000001"));
+        assertTrue(answer.text().contains("已脱敏显示"));
+        assertEquals("RECENT_BUYERS", answer.slots().get("customer_mode"));
+        assertEquals("true", answer.slots().get("customer_projection_only"));
+        assertEquals("YESTERDAY", answer.slots().get("customer_period_kind"));
+        assertEquals("PHONE_LAST4", answer.slots().get("customer_fields"));
     }
 
     private static CustomerProfile profile(String name, Map<CustomerField, Object> extra) {

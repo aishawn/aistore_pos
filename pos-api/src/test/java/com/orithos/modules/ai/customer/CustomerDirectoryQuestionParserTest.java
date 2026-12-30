@@ -218,6 +218,42 @@ class CustomerDirectoryQuestionParserTest {
         assertEquals("Alice", english.search());
     }
 
+    @Test
+    void completedPurchaseCustomersWithPeriodAndPhoneProjectionAreParsed() {
+        CustomerDirectoryQuestion parsed = parse("把昨天成交客户的手机号后四位列出来");
+        assertEquals(Mode.RECENT_BUYERS, parsed.mode());
+        assertNull(parsed.search());
+        assertEquals(PeriodKind.YESTERDAY, parsed.period().kind());
+        assertEquals(EnumSet.of(CustomerField.PHONE_LAST4), parsed.fields());
+        assertTrue(parsed.projectionOnly());
+        assertFalse(parsed.countOnly());
+
+        CustomerDirectoryQuestion bare = parse("手机号后四位");
+        assertEquals(EnumSet.of(CustomerField.PHONE_LAST4), bare.fields());
+        assertTrue(bare.projectionOnly());
+        assertTrue(CustomerDirectoryQuestionParser.isBareProjection("手机号后四位"));
+        assertTrue(CustomerDirectoryQuestionParser.isBareProjection("只要手机号"));
+        assertTrue(CustomerDirectoryQuestionParser.isBareProjection("那手机号后四位呢"));
+        assertFalse(CustomerDirectoryQuestionParser.isBareProjection("把昨天成交客户的手机号后四位列出来"));
+        assertFalse(CustomerDirectoryQuestionParser.isBareProjection("昨天购买客户的手机号"));
+    }
+
+    @Test
+    void querySlotsRoundTripAndRejectMalformedState() {
+        CustomerDirectoryQuestion parsed = parse("上个月消费最高的前5位客户的手机号");
+        CustomerDirectoryQuestion restored = CustomerDirectoryQuestion.fromSlots(parsed.toSlots()).orElseThrow();
+        assertEquals(parsed, restored);
+        assertEquals(Mode.TOP_BUYERS, restored.mode());
+        assertTrue(restored.rankBySpend());
+        assertEquals(5, restored.limit());
+        assertEquals(PeriodKind.LAST_MONTH, restored.period().kind());
+        assertEquals(EnumSet.of(CustomerField.PHONE), restored.fields());
+
+        java.util.Map<String, String> malformed = new java.util.HashMap<>(parsed.toSlots());
+        malformed.put("customer_mode", "RAW_SQL");
+        assertTrue(CustomerDirectoryQuestion.fromSlots(malformed).isEmpty());
+    }
+
     private static CustomerDirectoryQuestion parse(String question) {
         Optional<CustomerDirectoryQuestion> parsed = CustomerDirectoryQuestionParser.parse(question);
         assertTrue(parsed.isPresent(), question);

@@ -29,6 +29,7 @@ import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -76,6 +77,18 @@ public class CustomerDirectoryService {
     }
 
     public Optional<Answer> tryAnswer(String question, TenantContext tenant) {
+        return tryAnswer(question, tenant, null, null);
+    }
+
+    /**
+     * Answers a customer question, optionally resolving a field-only follow-up
+     * against the previous customer directory query. A projection ("只要手机号")
+     * keeps the previous mode, period, ranking, search and limit; it only
+     * changes which columns are rendered. Without previous customer context the
+     * utterance is parsed as a fresh, unfiltered directory query.
+     */
+    public Optional<Answer> tryAnswer(String question, TenantContext tenant,
+                                      String lastIntent, Map<String, String> lastSlots) {
         if (question == null || question.isBlank()) return Optional.empty();
         if (WorkflowRouteRouter.hasWriteIntent(question)) return Optional.empty();
         if (activityService != null) {
@@ -102,11 +115,23 @@ public class CustomerDirectoryService {
         }
 
         CustomerDirectoryQuestion query = parsed.get();
+        if ("customer_directory".equals(lastIntent)
+                && CustomerDirectoryQuestionParser.isBareProjection(question)) {
+            CustomerDirectoryQuestion previous = CustomerDirectoryQuestion.fromSlots(lastSlots).orElse(null);
+            if (previous != null && !previous.countOnly()) {
+                query = new CustomerDirectoryQuestion(
+                        query.fields(), previous.mode(), previous.rankBySpend(), previous.search(),
+                        previous.presentFields(), previous.absentFields(),
+                        previous.anyContactPresent(), previous.anyContactAbsent(),
+                        previous.period(), previous.limit(), false, true);
+            }
+        }
         Optional<CustomerDirectoryGuard.Reason> guard = CustomerDirectoryGuard.check(question, query);
         if (guard.isPresent()) {
             CustomerDirectoryGuard.Reason reason = guard.get();
             log.info("Customer directory question clarified instead of dropping a condition reason={}", reason);
-            return Optional.of(new Answer(CustomerDirectoryGuard.message(reason, chinese), reason.fastPathId()));
+            return Optional.of(new Answer(CustomerDirectoryGuard.message(reason, chinese),
+                    reason.fastPathId(), query.toSlots()));
         }
         long outletId = tenant.requireOutletId();
         try {
@@ -116,7 +141,8 @@ public class CustomerDirectoryService {
 
             if (query.countOnly()) {
                 long count = reader.countProfiles(query, range, zone, tenant.vendorId(), outletId);
-                return Optional.of(new Answer(countAnswer(query, count, chinese), "customer_directory_count"));
+                return Optional.of(new Answer(countAnswer(query, count, chinese),
+                        "customer_directory_count", query.toSlots()));
             }
 
             CustomerProfilePage page = reader.findProfiles(
@@ -127,7 +153,7 @@ public class CustomerDirectoryService {
             String answer = renderAnswer(query, page, linkage, range, chinese);
             log.info("Customer directory answered mode={} rows={} total={} chinese={}",
                     query.mode(), page.rows().size(), page.totalCount(), chinese);
-            return Optional.of(new Answer(answer, "customer_directory"));
+            return Optional.of(new Answer(answer, "customer_directory", query.toSlots()));
         } catch (DataAccessException failure) {
             log.warn("Customer directory query failed type={} mode={}",
                     failure.getClass().getSimpleName(), query.mode());
@@ -152,7 +178,8 @@ public class CustomerDirectoryService {
         } else {
             appendProfiles(out, columns, page.rows(), chinese);
         }
-        if (columns.contains(CustomerField.PHONE) || columns.contains(CustomerField.EMAIL)) {
+        if (columns.contains(CustomerField.PHONE) || columns.contains(CustomerField.PHONE_LAST4)
+                || columns.contains(CustomerField.EMAIL)) {
             out.append("\n");
             out.append(chinese ? "\n为保护客户隐私，手机号和邮箱已脱敏显示。"
                     : "\n\nPhone numbers and email addresses are masked for customer privacy.");
@@ -177,6 +204,9 @@ public class CustomerDirectoryService {
             }
         }
         columns.addAll(selected);
+        if (query.projectionOnly()) {
+            return List.copyOf(columns);
+        }
         if (query.mode() == CustomerDirectoryQuestion.Mode.TOP_BUYERS) {
             columns.add(CustomerField.ORDER_COUNT);
             columns.add(CustomerField.TOTAL_SPENT);
@@ -323,8 +353,7 @@ public class CustomerDirectoryService {
             out.append("**").append(index + 1).append(". ").append(cell(value(row, CustomerField.NAME, chinese)))
                     .append("**\n");
             for (CustomerField field : details) {
-                Object raw = row.values().get(field);
-                String value = formatValue(field, raw, chinese);
+                String value = formatValue(row, field, chinese);
                 if (value != null) {
                     out.append("- ").append(field.label(chinese)).append("：").append(cell(value)).append("\n");
                 }
@@ -334,8 +363,39 @@ public class CustomerDirectoryService {
     }
 
     private static String value(CustomerProfile row, CustomerField field, boolean chinese) {
-        String formatted = formatValue(field, row.values().get(field), chinese);
+        String formatted = formatValue(row, field, chinese);
         return formatted == null ? (chinese ? "未登记" : "Not recorded") : formatted;
+    }
+
+    private static String formatValue(CustomerProfile row, CustomerField field, boolean chinese) {
+        if (field == CustomerField.PHONE_LAST4) {
+            return maskedLast4(row.values().get(CustomerField.PHONE));
+        }
+        return formatValue(field, row.values().get(field), chinese);
+    }
+
+    /** Only the last four digits leave the service; the full number is never rendered. */
+    private static String maskedLast4(Object raw) {
+        if (raw == null) return null;
+        List<String> parts = new ArrayList<>();
+        if (raw instanceof Iterable<?> values) {
+            for (Object value : values) {
+                String masked = maskedLast4Value(value == null ? null : value.toString());
+                if (masked != null) parts.add(masked);
+            }
+        } else {
+            String masked = maskedLast4Value(raw.toString());
+            if (masked != null) parts.add(masked);
+        }
+        return parts.isEmpty() ? null : String.join(" / ", parts);
+    }
+
+    private static String maskedLast4Value(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String cleaned = raw.trim();
+        String digits = cleaned.replaceAll("\\D", "");
+        if (digits.length() < 4) return CustomerPiiMask.phone(cleaned);
+        return "****" + digits.substring(digits.length() - 4);
     }
 
     private static String formatValue(CustomerField field, Object raw, boolean chinese) {
@@ -447,5 +507,13 @@ public class CustomerDirectoryService {
         return from.equals(to) ? from : from + (chinese ? " 至 " : " to ") + to;
     }
 
-    public record Answer(String text, String fastPathId) {}
+    public record Answer(String text, String fastPathId, Map<String, String> slots) {
+        public Answer {
+            slots = slots == null ? Map.of() : Map.copyOf(slots);
+        }
+
+        public Answer(String text, String fastPathId) {
+            this(text, fastPathId, Map.of());
+        }
+    }
 }
