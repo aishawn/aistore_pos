@@ -7,6 +7,7 @@
 - Read this file, the root [HANDOFF](HANDOFF.md), and only the task's relevant tracked design/progress docs and tests. The root handoff is the single current operational status; older dated notes are historical evidence.
 - For feature state, evidence, and current validation boundaries, use the [project fact library](docs/project/README.md) when its corpus is present.
 - A local `docs/project/` fact library may be available but is ignored from deployment clones; consult it when present, and do not make runtime or release instructions depend on local-only files. Run `python scripts/check-project-docs.py` after editing that library, when its required corpus is present.
+- For all UI work under `pos-ui`, follow the [UI consistency standard](docs/UI_CONSISTENCY.md). It is canonical for new and materially changed UI; earlier UI handoffs and UAT notes are historical evidence only.
 
 ## System boundaries
 

@@ -34,8 +34,10 @@ pos-ui/build-out*.txt
 # Docker image export (too large for git)
 orithos-images.tar
 
-# UAT screenshots and handoffs — keep locally; omit from deploy clones
-/docs/
+# Local docs, UAT screenshots and handoffs — keep locally; omit from deploy clones
+# The canonical UI consistency standard is tracked project guidance.
+/docs/*
+!/docs/UI_CONSISTENCY.md
 
 # Local database dumps and snapshots (may contain store/customer data)
 /orithos*.sql
@@ -45,6 +47,3 @@ node_modules/
 reports/test-runs/
 /tools/orithos-hardware-connect.Tests/bin/
 /tools/orithos-hardware-connect.Tests/obj/
-
-# UAT screenshots and handoffs — keep locally; omit from deploy clones
-/docs/
