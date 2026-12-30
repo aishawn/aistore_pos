@@ -1,5 +1,6 @@
 package com.orithos.modules.ai.agent;
 
+import com.orithos.modules.ai.context.ReportMetricContext;
 import com.orithos.modules.ai.report.ReportTemplateRegistry;
 import org.springframework.stereotype.Component;
 
@@ -31,7 +32,13 @@ public class CapabilityRegistry {
             Set.of("from", "to", "days", "focus_product_name", "focus_product_id", "focus_product_units",
                     // Internal continuity marker only ever written by the agent
                     // adapter after a clarification; never accepted from a model plan.
-                    "pending_clarification");
+                    "pending_clarification",
+                    // Carried metric context written by the deterministic follow-up
+                    // classifier before a period/category switch so a later
+                    // "差多少？" can be answered from the previous result. These are
+                    // not query filters and are never Planner input fields.
+                    ReportMetricContext.PREV_VALUE, ReportMetricContext.PREV_INTENT,
+                    ReportMetricContext.PREV_PERIOD_FROM, ReportMetricContext.PREV_PERIOD_TO);
     /**
      * Aliases produced by the deterministic follow-up normalisers. Planner
      * output is intentionally narrower; these fields exist so deterministic

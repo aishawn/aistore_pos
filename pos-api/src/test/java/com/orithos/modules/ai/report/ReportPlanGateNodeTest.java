@@ -64,6 +64,20 @@ class ReportPlanGateNodeTest {
     }
 
     @Test
+    void carriedMetricContextFromAPeriodFollowUpPassesTheExecutionContract() {
+        // "昨天啤酒营业额" -> "那前天呢": the relative follow-up carries the previous
+        // metric so a later "差多少？" can still be answered from the two turns.
+        assertTrue(gate.apply(state("report_sales", Map.of(
+                "from", "2026-12-29", "to", "2026-12-29", "category", "啤酒",
+                "ctx_prev_metric_value", "859.76", "ctx_prev_metric_intent", "report_sales",
+                "ctx_prev_period_from", "2026-12-30", "ctx_prev_period_to", "2026-12-30"))).isEmpty());
+        assertTrue(gate.apply(state("report_aov", Map.of(
+                "from", "2026-12-23", "to", "2026-12-23",
+                "ctx_prev_metric_value", "12.34", "ctx_prev_metric_intent", "report_aov",
+                "ctx_prev_period_from", "2026-12-30", "ctx_prev_period_to", "2026-12-30"))).isEmpty());
+    }
+
+    @Test
     void unsupportedAdhocStillReachesItsExistingRefusalPath() {
         assertTrue(gate.apply(state("report_adhoc", Map.of())).isEmpty());
     }
