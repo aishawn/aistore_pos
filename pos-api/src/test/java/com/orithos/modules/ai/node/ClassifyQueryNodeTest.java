@@ -1340,7 +1340,7 @@ class ClassifyQueryNodeTest {
         ObjectProvider<ReplenishmentChatBrief> replenishmentProvider = mock(ObjectProvider.class);
         ReplenishmentChatBrief brief = mock(ReplenishmentChatBrief.class);
         when(replenishmentProvider.getIfAvailable()).thenReturn(brief);
-        String question = "昨天卖得最好的啤酒为什么需要补货？";
+        String question = "它昨天卖得最好，为什么需要补货？";
         Map<String, String> focusSlots = Map.of(
                 "focus_product_id", "5084",
                 "focus_product_name", "VB Cans");

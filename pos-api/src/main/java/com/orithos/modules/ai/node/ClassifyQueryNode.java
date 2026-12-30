@@ -344,6 +344,32 @@ public class ClassifyQueryNode implements NodeAction {
                 return answered;
             }
         }
+        // Product-level replenishment explanation: when the question asks why a product
+        // needs restocking, answer from that product's own plan line (stock, demand,
+        // cover days, target, lead time) instead of the store-wide top list. Runs before
+        // the reference/period guards and the replenishment navigation override so a
+        // follow-up such as "它昨天卖得最好，为什么需要补货？" keeps the focus product.
+        if (replenishmentChatBrief != null
+                && WorkflowRouteRouter.looksLikeReplenishmentQuestion(question)
+                && ReplenishmentChatBrief.isExplanationQuestion(question)) {
+            ReplenishmentChatBrief brief = replenishmentChatBrief.getIfAvailable();
+            if (brief != null) {
+                ReplenishmentChatBrief.Explanation explanation =
+                        brief.explain(question, earlyLastSlots, AssistantTenantContext.get(), isChinese(question));
+                if (explanation != null) {
+                    Map<String, Object> answered = shortcutResult("qa", explanation.text(),
+                            explanation.slots(), "", "", "", "");
+                    answered.put("fast_path_id", explanation.fastPathId());
+                    if (earlyLastIntent != null && !earlyLastIntent.isBlank()) {
+                        answered.put("continuity_intent", earlyLastIntent);
+                    }
+                    answered.put("route_source", "deterministic");
+                    answered.put("llm_fallback", false);
+                    log.info("Replenishment explanation fast-path id={}", explanation.fastPathId());
+                    return answered;
+                }
+            }
+        }
         // A comparison between different units/categories must not be routed to one side's
         // report or to a wine/sommelier workflow. Answer with the concrete limit instead.
         if (ReportAdhocRouter.isUnsupportedComparison(question)) {
@@ -985,32 +1011,6 @@ public class ClassifyQueryNode implements NodeAction {
             clarified.put("route_source", "deterministic");
             clarified.put("llm_fallback", false);
             return clarified;
-        }
-
-        // Product-level replenishment explanation: when the question asks why a product
-        // needs restocking, answer from that product's own plan line (stock, demand,
-        // cover days, target, lead time) instead of the store-wide top list. Runs before
-        // the replenishment navigation override so the follow-up keeps the focus product.
-        if (replenishmentChatBrief != null
-                && WorkflowRouteRouter.looksLikeReplenishmentQuestion(question)
-                && ReplenishmentChatBrief.isExplanationQuestion(question)) {
-            ReplenishmentChatBrief brief = replenishmentChatBrief.getIfAvailable();
-            if (brief != null) {
-                ReplenishmentChatBrief.Explanation explanation =
-                        brief.explain(question, earlyLastSlots, AssistantTenantContext.get(), isChinese(question));
-                if (explanation != null) {
-                    Map<String, Object> answered = shortcutResult("qa", explanation.text(),
-                            explanation.slots(), "", "", "", "");
-                    answered.put("fast_path_id", explanation.fastPathId());
-                    if (earlyLastIntent != null && !earlyLastIntent.isBlank()) {
-                        answered.put("continuity_intent", earlyLastIntent);
-                    }
-                    answered.put("route_source", "deterministic");
-                    answered.put("llm_fallback", false);
-                    log.info("Replenishment explanation fast-path id={}", explanation.fastPathId());
-                    return answered;
-                }
-            }
         }
 
         // Explicit workflow requests are deterministic navigation intents. Resolve
