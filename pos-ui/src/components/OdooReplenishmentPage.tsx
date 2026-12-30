@@ -39,7 +39,9 @@ import type { ForecastBusinessCost } from "@/lib/forecast-business-cost";
 import { forecastReadiness } from "@/lib/forecast-readiness";
 import { StockoutLossSummary } from "@/components/StockoutLossSummary";
 import { ForecastDetailDrawer } from "@/components/replenishment/ForecastDetailDrawer";
+import { CoverageScenarioPanel } from "@/components/replenishment/CoverageScenarioPanel";
 import { forecastWarningLabel, type ForecastDetail } from "@/lib/replenishment-forecast";
+import { compareReplenishmentScenarios, summarizeMissingLeadTime } from "@/lib/replenishment-scenario";
 
 type ReplenishmentProduct = {
   id: number;
@@ -164,6 +166,7 @@ type ReplenishmentData = {
 type ListFilter = "suggestions" | "urgent" | "out_of_stock" | "negative_stock" | "review" | "missing_data" | "slow_stock" | "all";
 
 const coverageOptions = [7, 14, 21, 28, 42];
+const SCENARIO_BASELINE_DAYS = 21;
 const number = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 });
 const currency = new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" });
 const MAX_RFQ_LINES = 100;
@@ -345,6 +348,11 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const [forecastError, setForecastError] = useState<string | null>(null);
   const [forecastRetryNonce, setForecastRetryNonce] = useState(0);
   const forecastRequestRevision = useRef(0);
+  const [scenarioResult, setScenarioResult] = useState<{ key: string; data: ReplenishmentData } | null>(null);
+  const [scenarioLoading, setScenarioLoading] = useState(false);
+  const [scenarioError, setScenarioError] = useState<string | null>(null);
+  const [scenarioRetryNonce, setScenarioRetryNonce] = useState(0);
+  const scenarioRequestRevision = useRef(0);
   const [storeTimezone, setStoreTimezone] = useState("Australia/Adelaide");
   const [stockDataOpen, setStockDataOpen] = useState(false);
   const requestRevision = useRef(0);
@@ -461,6 +469,52 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
     void load(true);
   }, [data, error, load, loading, refreshing]);
 
+  const scenarioKey = `${coverageDays}:${alcoholOnly ? "alcohol" : "all-products"}:${exceptionOnly ? "exceptions" : "all"}`;
+
+  // Compare the selected coverage target with the 21-day default using the
+  // same store and filters. The comparison is supplementary: a failure must
+  // never replace or block the primary plan.
+  useEffect(() => {
+    if (!authReady || !user || !data || coverageDays === SCENARIO_BASELINE_DAYS || loading || refreshing || error
+      || data.coverageDays !== coverageDays
+      || Boolean(data.exceptionMode) !== exceptionOnly) {
+      scenarioRequestRevision.current += 1;
+      setScenarioResult(null);
+      setScenarioLoading(false);
+      setScenarioError(null);
+      return;
+    }
+    const revision = ++scenarioRequestRevision.current;
+    const controller = new AbortController();
+    setScenarioResult(null);
+    setScenarioLoading(true);
+    setScenarioError(null);
+    const params = new URLSearchParams({ coverageDays: String(SCENARIO_BASELINE_DAYS) });
+    if (alcoholOnly) params.set("scope", "alcohol");
+    if (exceptionOnly) params.set("mode", "exceptions");
+    fetch(`/api/replenishment/plan?${params}`, { credentials: "same-origin", cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = await response.json().catch(() => null) as { code?: number; data?: ReplenishmentData; message?: string } | null;
+        if (revision !== scenarioRequestRevision.current) return;
+        if (!response.ok || body?.code !== 0 || !body?.data) {
+          throw new Error(body?.message || `Could not load the ${SCENARIO_BASELINE_DAYS}-day comparison (${response.status}).`);
+        }
+        if (body.data.coverageDays !== SCENARIO_BASELINE_DAYS) {
+          throw new Error(`The comparison did not return a ${SCENARIO_BASELINE_DAYS}-day plan.`);
+        }
+        setScenarioResult({ key: scenarioKey, data: body.data });
+      })
+      .catch((cause) => {
+        if (revision !== scenarioRequestRevision.current) return;
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        setScenarioError(cause instanceof Error ? cause.message : "Could not load the coverage comparison.");
+      })
+      .finally(() => {
+        if (revision === scenarioRequestRevision.current) setScenarioLoading(false);
+      });
+    return () => controller.abort();
+  }, [alcoholOnly, authReady, coverageDays, data, error, exceptionOnly, loading, refreshing, scenarioKey, scenarioRetryNonce, user]);
+
   useEffect(() => {
     if (!authReady || !user || forecastProductId == null) {
       setForecastLoading(false);
@@ -547,6 +601,21 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
   const urgentRiskCount = snapshot ? snapshot.urgentStockoutCount : productHeadline.urgentStockoutCount;
   const reviewRequiredCount = snapshot ? snapshot.dataGapCount : data?.reviewRequiredCount ?? productHeadline.reviewRequiredCount;
   const forecastReadinessSummary = useMemo(() => forecastReadiness(data?.products ?? []), [data?.products]);
+  const scenarioComparison = useMemo(() => {
+    if (!data || !scenarioResult || scenarioResult.key !== scenarioKey || coverageDays === SCENARIO_BASELINE_DAYS) return null;
+    if (data.coverageDays !== coverageDays || Boolean(data.exceptionMode) !== exceptionOnly) return null;
+    if (scenarioResult.data.coverageDays !== SCENARIO_BASELINE_DAYS
+      || Boolean(scenarioResult.data.exceptionMode) !== exceptionOnly) return null;
+    return compareReplenishmentScenarios(data.products, scenarioResult.data.products, coverageDays, SCENARIO_BASELINE_DAYS);
+  }, [coverageDays, data, exceptionOnly, scenarioKey, scenarioResult]);
+  const leadTimeGap = useMemo(() => {
+    const summary = summarizeMissingLeadTime(data?.products ?? []);
+    return {
+      count: summary.count,
+      units: summary.units,
+      singleSupplierId: summary.supplierIds.length === 1 ? summary.supplierIds[0] : null,
+    };
+  }, [data?.products]);
   const missingDataCount = (data?.products ?? []).filter((product) =>
     !(typeof product.unitCost === "number" && Number.isFinite(product.unitCost) && product.unitCost > 0)
     || !(typeof product.leadTimeDays === "number" && Number.isFinite(product.leadTimeDays) && product.leadTimeDays >= 0),
@@ -887,6 +956,35 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
             </a>
           </div>
         </div>
+      )}
+
+      {data && leadTimeGap.count > 0 && (
+        <div role="status" className="flex shrink-0 flex-wrap items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+          <div className="flex items-start gap-2">
+            <AlertCircle size={17} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <p>
+              <strong>Supplier lead time is missing for {number.format(leadTimeGap.count)} recommended SKU{leadTimeGap.count === 1 ? "" : "s"} ({number.format(leadTimeGap.units)} units).</strong>{" "}
+              These lines use only the {data.coverageDays}-day coverage period; no extra lead-time days are added. Confirm the lead time before approving the order.
+            </p>
+          </div>
+          <Link
+            href={leadTimeGap.singleSupplierId != null ? `/suppliers/${leadTimeGap.singleSupplierId}/edit` : "/suppliers"}
+            className="inline-flex min-h-10 shrink-0 items-center rounded-md border border-amber-300 bg-white px-3 text-sm font-semibold text-amber-950 hover:bg-amber-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
+          >
+            {leadTimeGap.singleSupplierId != null ? "Set supplier lead time" : "Review supplier lead times"}
+          </Link>
+        </div>
+      )}
+
+      {data && coverageDays !== SCENARIO_BASELINE_DAYS && (
+        <CoverageScenarioPanel
+          comparison={scenarioComparison}
+          currentCoverageDays={coverageDays}
+          baselineCoverageDays={SCENARIO_BASELINE_DAYS}
+          loading={scenarioLoading}
+          error={scenarioError}
+          onRetry={() => setScenarioRetryNonce((value) => value + 1)}
+        />
       )}
 
       {data && (
