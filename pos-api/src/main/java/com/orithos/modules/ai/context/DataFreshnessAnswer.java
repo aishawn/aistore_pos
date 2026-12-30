@@ -36,12 +36,23 @@ public final class DataFreshnessAnswer {
             + ".{0,24}(?:fresh|current|up.?to.?date|accurate|reliable|real.?time|stale)"
             + "|\\bhow\\s+accurate\\s+are\\s+(?:these|those|the|this)"
             + ")");
+    /** Retention / history-window questions ("数据存了多久", "how long do you keep sales data")
+     * are about the data policy, not about how fresh the previous answer is. */
+    private static final Pattern RETENTION_QUESTION = Pattern.compile("(?is)(?:"
+            + "(?:数据|记录|历史记录|销售记录|交易|账|订单).{0,10}(?:保存|保留|留存|存储|存)(?:了|放)?(?:多久|多长时间|几年|几年了|多少年|几个月|多长时间了)"
+            + "|(?:保存|保留|留存|存储)(?:期|期限|时长|多久|多长时间)"
+            + "|\\bhow\\s+long\\s+(?:is|are|do|does|can|will|would|did)\\s+.{0,40}\\b(?:kept|retained|stored|saved|held|keep|retain|store|save|hold)\\b"
+            + "|\\b(?:keep|retain|store|save|hold)\\b.{0,30}\\bhow\\s+long\\b"
+            + ")");
 
     private DataFreshnessAnswer() {
     }
 
     public static boolean isFreshnessQuestion(String question) {
-        return question != null && FRESHNESS_QUESTION.matcher(question.trim()).find();
+        if (question == null) return false;
+        String trimmed = question.trim();
+        if (RETENTION_QUESTION.matcher(trimmed).find()) return false;
+        return FRESHNESS_QUESTION.matcher(trimmed).find();
     }
 
     /**

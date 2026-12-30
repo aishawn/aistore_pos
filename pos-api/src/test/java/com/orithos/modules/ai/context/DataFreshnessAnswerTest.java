@@ -17,6 +17,10 @@ class DataFreshnessAnswerTest {
         assertFalse(DataFreshnessAnswer.isFreshnessQuestion("昨天销量如何"));
         assertFalse(DataFreshnessAnswer.isFreshnessQuestion("最近7天呢"));
         assertFalse(DataFreshnessAnswer.isFreshnessQuestion("以后每天几点自动更新？"));
+        assertFalse(DataFreshnessAnswer.isFreshnessQuestion("销售数据存了多久的？2年么？"));
+        assertFalse(DataFreshnessAnswer.isFreshnessQuestion("How long do you keep sales data?"));
+        assertFalse(DataFreshnessAnswer.isFreshnessQuestion("数据保存期限是多久"));
+        assertTrue(DataFreshnessAnswer.isFreshnessQuestion("这数据是什么时候的"));
     }
 
     @Test
