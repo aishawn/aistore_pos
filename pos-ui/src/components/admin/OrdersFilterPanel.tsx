@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { Search } from "lucide-react";
 import { AsyncDependencyNotice } from "@/components/admin/AsyncState";
 import { FormDatePicker } from "@/components/admin/FormDatePicker";
 import { FilterSelect } from "@/components/admin/FilterSelect";
@@ -213,6 +214,7 @@ export function OrdersFilterPanel({
   appliedFilters,
   onAppliedClear,
   onStatusChange,
+  searchHint,
 }: {
   filters: OrderFilters;
   onChange: (filters: OrderFilters) => void;
@@ -224,8 +226,11 @@ export function OrdersFilterPanel({
   onAppliedClear?: (next: OrderFilters) => void;
   /** Apply a status selection immediately instead of waiting for the Filter button. */
   onStatusChange?: (status: string) => void;
+  /** Extra guidance shown under the toolbar (e.g. what the keyword search covers). */
+  searchHint?: ReactNode;
 }) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const searchId = useId();
   const applied = appliedFilters ?? filters;
   const needsAdvancedLookups =
     advancedOpen ||
@@ -339,30 +344,47 @@ export function OrdersFilterPanel({
         </div>
       )}
 
-      <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+      <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
           type="button"
           onClick={() => setAdvancedOpen((open) => !open)}
-          className="inline-flex min-h-10 items-center rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          className="order-2 inline-flex min-h-10 shrink-0 items-center whitespace-nowrap rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] md:order-none"
         >
           {advancedOpen ? "Hide advanced filters" : "Show advanced filters"}
         </button>
-        <div className="flex flex-wrap items-center gap-3">
-          {onStatusChange && (
-            <p className="text-xs text-[var(--oh-muted)]">
-              Status and search update immediately. Other filters apply with Filter.
-            </p>
-          )}
-          <button
-            type="button"
-            onClick={onFilter}
-            disabled={filtering}
-            className="inline-flex min-h-10 items-center justify-center rounded-lg bg-[var(--oh-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
-          >
-            {filtering ? "Filtering…" : "Filter"}
-          </button>
-        </div>
+        <label
+          htmlFor={searchId}
+          className="order-first flex min-h-10 w-full min-w-0 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-white px-3 transition-colors focus-within:border-[var(--oh-primary)] focus-within:ring-2 focus-within:ring-[var(--oh-primary)]/15 md:order-none md:w-auto md:flex-1 md:max-w-[30rem]"
+        >
+          <Search size={16} aria-hidden className="shrink-0 text-[var(--oh-muted)]" />
+          <input
+            id={searchId}
+            type="search"
+            aria-label="Search purchase orders"
+            aria-describedby={`${searchId}-hint`}
+            value={filters.keyword}
+            onChange={(event) => set("keyword", event.target.value)}
+            placeholder="Invoice, supplier, product, reference or notes"
+            autoComplete="off"
+            enterKeyHint="search"
+            className="min-h-10 w-full min-w-0 flex-1 bg-transparent text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)]"
+          />
+        </label>
+        <button
+          type="button"
+          onClick={onFilter}
+          disabled={filtering}
+          className="order-3 ml-auto inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg bg-[var(--oh-primary)] px-6 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60 md:order-none"
+        >
+          {filtering ? "Filtering…" : "Filter"}
+        </button>
       </div>
+      {(onStatusChange || searchHint) && (
+        <p id={`${searchId}-hint`} className="mt-2.5 text-xs leading-5 text-[var(--oh-muted)]">
+          {onStatusChange && "Status and search update immediately. Other filters apply with Filter. "}
+          {searchHint}
+        </p>
+      )}
       {appliedFilters && onAppliedClear && (
         <OrderFilterChips
           filters={appliedFilters}

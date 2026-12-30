@@ -9,7 +9,6 @@ import { formatAuDate } from "@/lib/au";
 import { useApi, useApiList, useDebouncedValue } from "@/hooks/useApi";
 import { api } from "@/lib/api";
 import { Modal } from "@/components/admin/Modal";
-import { AdminSearchInput } from "@/components/admin/AdminPageLayout";
 import { CreatePurchaseOrderModal } from "@/components/admin/CreatePurchaseOrderModal";
 import { OrderPdfPreviewModal } from "@/components/admin/OrderPdfPreviewModal";
 import { ListPagination } from "@/components/admin/Pagination";
@@ -222,34 +221,6 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
         aria-label="Purchase order filters"
         className="shrink-0 rounded-xl border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)] md:p-5"
       >
-        <div className="mb-4 max-w-xl">
-          <AdminSearchInput
-            label="Search purchase orders"
-            value={draftFilters.keyword}
-            onChange={(value) => {
-              setDraftFilters((current) => ({ ...current, keyword: value }));
-              setPage(1);
-            }}
-            placeholder="Invoice, supplier, product, reference or notes"
-          />
-          <p className="mt-1 text-xs text-[var(--oh-muted)]">
-            {keywordOutstandingOnly
-              ? "Searching outstanding orders only — received and cancelled orders are hidden."
-              : "Searches all matching purchase orders, not just this page. Results follow the status and filters below."}
-            {keywordOutstandingOnly && result.items.length > 0 && (
-              <>
-                {" "}
-                <button
-                  type="button"
-                  onClick={showAllStatuses}
-                  className="font-semibold text-[var(--oh-primary)] underline-offset-2 hover:underline"
-                >
-                  Include all statuses
-                </button>
-              </>
-            )}
-          </p>
-        </div>
         <OrdersFilterPanel
           filters={draftFilters}
           onChange={setDraftFilters}
@@ -259,6 +230,25 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           appliedFilters={appliedFilters}
           onAppliedClear={clearAppliedFilters}
           onStatusChange={applyStatusFilter}
+          searchHint={
+            <>
+              {keywordOutstandingOnly
+                ? "Searching outstanding orders only — received and cancelled orders are hidden."
+                : "Searches all matching purchase orders, not just this page. Results respect the status and filters."}
+              {keywordOutstandingOnly && result.items.length > 0 && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    onClick={showAllStatuses}
+                    className="font-semibold text-[var(--oh-primary)] underline-offset-2 hover:underline"
+                  >
+                    Include all statuses
+                  </button>
+                </>
+              )}
+            </>
+          }
         />
       </section>
       {result.error && (
