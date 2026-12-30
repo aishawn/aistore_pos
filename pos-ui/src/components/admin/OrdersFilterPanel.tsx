@@ -364,7 +364,7 @@ export function OrdersFilterPanel({
             aria-describedby={`${searchId}-hint`}
             value={filters.keyword}
             onChange={(event) => set("keyword", event.target.value)}
-            placeholder="Invoice, supplier, product, reference or notes"
+            placeholder="Invoice, supplier, product or reference"
             autoComplete="off"
             enterKeyHint="search"
             className="min-h-10 w-full min-w-0 flex-1 bg-transparent text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)]"
