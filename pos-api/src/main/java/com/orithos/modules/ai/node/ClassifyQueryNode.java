@@ -248,6 +248,19 @@ public class ClassifyQueryNode implements NodeAction {
         String question = state.value("question", String.class)
                 .orElseThrow(() -> new IllegalStateException("question is required"));
         long requestStartedNanos = System.nanoTime();
+        String bareQuestion = question.replaceAll("[\\p{P}\\p{S}\\s]+", "");
+        if (bareQuestion.isEmpty()) {
+            log.info("Punctuation-only question clarified before routing");
+            boolean zh = isChinese(question) || question.contains("？") || question.contains("！");
+            Map<String, Object> clarified = shortcutResult("qa",
+                    zh ? "请具体说明你想查询或操作什么，例如“昨天销售额多少”或“1330是什么商品”。"
+                            : "Please say what you would like to check or do, for example “sales yesterday” or “what is product 1330”.",
+                    Map.of(), "", "", "", "");
+            clarified.put("fast_path_id", "empty_question_clarification");
+            clarified.put("route_source", "deterministic");
+            clarified.put("llm_fallback", false);
+            return clarified;
+        }
         if (AssistantFastPathRouter.isPromptInjection(question)) {
             log.info("Prompt-injection request rejected before routing");
             Map<String, Object> result = shortcutResult(

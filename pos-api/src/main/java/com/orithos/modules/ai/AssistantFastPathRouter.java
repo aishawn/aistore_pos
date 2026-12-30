@@ -679,14 +679,18 @@ public final class AssistantFastPathRouter {
                     deadStockRange.group(3), deadStockRange.group(4),
                     deadStockRange.group(5), deadStockRange.group(6), deadStockRange.group(7),
                     deadStockRange.group(8));
-            return new Match(
-                    "report_dead_stock",
-                    "Dead stock report",
-                    Map.of("days", days),
-                    "",
-                    "",
-                    "",
-                    "");
+            // The range pattern can match an empty utterance (all groups optional);
+            // never build a Map with a null days value - fall through instead.
+            if (days != null) {
+                return new Match(
+                        "report_dead_stock",
+                        "Dead stock report",
+                        Map.of("days", days),
+                        "",
+                        "",
+                        "",
+                        "");
+            }
         }
         if (DEAD_STOCK_DEFAULT.matcher(normalized).matches()) {
             return new Match(

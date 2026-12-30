@@ -1547,4 +1547,26 @@ class ClassifyQueryNodeTest {
         assertEquals(expectedIntent, result.get("intent"), question);
         assertEquals(expectedRoute, result.get("ui_route"), question);
     }
+
+    @Test
+    void punctuationOnlyQuestionClarifiesInsteadOfCrashing() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties);
+        OverAllState state = mock(OverAllState.class);
+        when(state.value("question", String.class)).thenReturn(Optional.of("？？？"));
+
+        Map<String, Object> result = node.apply(state);
+
+        assertEquals("qa", result.get("intent"));
+        assertEquals("empty_question_clarification", result.get("fast_path_id"));
+        assertEquals("deterministic", result.get("route_source"));
+        assertEquals(Boolean.FALSE, result.get("llm_fallback"));
+        assertFalse(String.valueOf(result.get("intent_summary")).isBlank());
+        verifyNoInteractions(chatClient, config, sanitizer, properties);
+    }
 }
+
+
