@@ -1,6 +1,13 @@
 # 销量预测与补货：验证与效果
 
-更新日期：2026-12-30。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
+更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
+
+## 2026-12-31 AI-services 分位数与 pinball 评估（`b4b7d78...`）
+
+- 功能提交 `b4b7d78c1c2d02f21881b30eae9b1d73b24d9e61` 为规范 `retail_platform` 预测增加 P80，并保证序列化、冷启动/粗回退、季节缩放和闭店日转换一致；P80 限制在 P50 与 P90 之间，回退值按既有 P50/P90 启发式插值。holdout 认证评估与多模型基准增加 P50/P80/P90 pinball；认证指标按已评估 SKU/day 汇总，经验 P80/P90 覆盖率同列，库存告缺日继续排除，WAPE/challenger 门禁不变。
+- 本地验证：聚焦 `retail_platform` 测试 27/27 PASS；多模型基准 `eval/test_forecast_backtest.py` 5 passed、1 skipped（可选的 StatsForecast/LightGBM 扩展在本机未安装）；完整 CI 命令 `PYTHONPATH=. python -m pytest -q tests eval/test_report_manifest.py` 123/123 PASS（离线合成/夹具数据，无数据库或业务写入）。详见 [2026-12-31 session](../../../../test-sessions/2026-12-31-ai-services-forecast-p80-metrics.md)。
+- 部署：Dokploy `orithos` / `production` / `ai-services` Compose 对 `b4b7d78c1c2d02f21881b30eae9b1d73b24d9e61` 显示 `1. Done`（上一版本为 `2abde70a...`）。外部 `https://ai.orithos.com.au/healthz` 返回 `UP`，但 `/v1/retail/tools` 返回 307 到 `/platform/stores`，因此未取得租户级 runtime SHA，也未验证已部署的评估 API 输出；部署身份仅依据 Dokploy 页面，不能算作线上质量或在线验收。
+- 边界：这是一项离线校准/评估基础设施增量；未运行真实 SKR/Demo 数据的模型比较、未晋升任何模型、未修改 WAPE 门禁、预测权重、补货目标或采购规则，不能声称改善缺货率或持有成本。真实门店数据上的 P80/P90 校准与模型选模仍需下一步验证。
 
 ## 2026-12-30 建议量链条透明化与缺交期确认（`d8365861...` / `aef18e8b...`）
 

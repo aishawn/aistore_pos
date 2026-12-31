@@ -1,12 +1,18 @@
 # 销量预测与补货：进展与问题
 
-更新日期：2026-12-30。负责人待分配，优先级 P0 为发布/数据安全阻断，P1 为功能质量，P2 为效果增强。
+更新日期：2026-12-31。负责人待分配，优先级 P0 为发布/数据安全阻断，P1 为功能质量，P2 为效果增强。
 
 ## 已完成
 
 只读销售/库存采集、每日快照、Python 多候选模型、逐商品选模、滚动/分群回测、风险与建议、紧急风险筛选均有实现。只读快照与模拟成本不能作为真实缺货或经营收益。
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
+
+2026-12-31 AI-services 提交 `b4b7d78c1c2d02f21881b30eae9b1d73b24d9e61` 补齐分位数预测与评估基础设施（POS 应用代码未改）：
+
+- 规范引擎 `retail_platform/engines/forecast.py` 输出 `daily_p80`，并沿序列化、冷启动/粗回退、季节缩放与闭店日转换传播；直接预测的 P80 被限制在 `[P50, P90]`，回退值采用既有 P50→P90 启发式在正态分位比上的插值。P50 仍为点预测，P80 作为不确定缓冲的候选分位，P90 仍用于上界复核。
+- `retail_platform/evaluation/lab.py` 的 holdout 评估新增按已评估 SKU/day 聚合的 P50/P80/P90 pinball 与经验 P80/P90 覆盖率；库存告缺日继续排除，滚动/challenger 结果只作报告，现有 WAPE/challenger 门禁未改。`eval/run_forecast_backtest.py` 的基准、分段和折内结果增加 pinball 损失和量化定义，所有模型与零需求基线共用同一评估口径。
+- 本地验证：定向 `retail_platform` 测试 27 passed；`eval/test_forecast_backtest.py` 5 passed、1 skipped（本机无可选 StatsForecast/LightGBM）；完整 CI 命令 `python -m pytest -q tests eval/test_report_manifest.py` 123 passed（无业务数据库，离线 fixture/合成数据）。Dokploy `orithos` / `production` / `ai-services` Compose 对精确提交显示 `1. Done`；外部 `/healthz` 为 `UP`，但 `/v1/retail/tools` 跳转到 `/platform/stores`，未取得租户级 runtime SHA 或线上评估响应。未见模型晋升、WAPE 门禁变更、补货目标/权重变更或业务写入；真实 SKR/Demo 校准与经营效果仍待验证。详见 [2026-12-31 session](../../../../test-sessions/2026-12-31-ai-services-forecast-p80-metrics.md)。
 
 2026-12-30 提交 `fc7ea89948d6139a28861250f9d71b4687160ba8` 修改 `/api/replenishment/plan` 与 `/stock/replenishment`：
 

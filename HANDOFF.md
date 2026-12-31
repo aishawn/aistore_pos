@@ -1,5 +1,11 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI forecasting evaluation update (2026-12-31)
+
+- AI-services commit `b4b7d78c1c2d02f21881b30eae9b1d73b24d9e61` adds P80 to the canonical `retail_platform` forecast output and propagates it through forecast serialization, cold-start/coarse fallbacks, seasonal scaling, and closed-day handling. P80 is clamped to `[P50, P90]`; fallback P80 uses the documented normal-quantile interpolation between the existing P50/P90 heuristics.
+- The canonical certification and multi-model benchmark now report pinball loss for P50/P80/P90 (overall, by segment and fold where supported) and empirical P80/P90 coverage. Stockout-flagged days remain excluded, rolling/challenger output is report-only, and existing WAPE/challenger gates are unchanged.
+- Local verification: focused retail-platform tests 27 passed; full `python -m pytest -q tests eval/test_report_manifest.py` 123 passed; `eval/test_forecast_backtest.py` 5 passed, 1 skipped (optional StatsForecast/LightGBM extras). Dokploy `orithos` / `production` / `ai-services` Compose deployment `1. Done` for the exact commit. The external `/healthz` returned `UP`; `/v1/retail/tools` redirected to `/platform/stores`, so a tenant-scoped runtime SHA and live retail evaluation output were not verified. No POS application code change, model promotion, forecast target change, or business write. See [session](docs/test-sessions/2026-12-31-ai-services-forecast-p80-metrics.md) and [forecasting progress](docs/project/features/ai/forecasting/progress.md).
+
 ## Replenishment recommendation update (2026-12-30)
 
 - Code commit `fc7ea89948d6139a28861250f9d71b4687160ba8` (task branch `main`) makes `/stock/replenishment` explanations order-trustworthy: protection target = review coverage + recorded supplier lead time (missing lead explicitly disclosed), P50 plus a P80 uncertainty buffer (heuristic, not a service-level guarantee), no silent negative-stock clamp, commercial-data review gates only when demand and a real shortfall exist, and a visible short reason/why panel in the UI. Targeted Java 21 tests 22/22 and UI typecheck PASS; focused ESLint 0 errors with 4 pre-existing effect warnings.
