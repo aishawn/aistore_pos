@@ -2,6 +2,12 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 Retail data v1 契约适配器符合性（`a34919cb...`）
+
+- AI-services 提交 `a34919cb1c12df00e8b0911dacff9162472ede30` 新增 `retail_platform/contracts/retail_data_v1.py`、`retail_platform/onboarding/v1_contract_adapter.py` 及 9 个适配器测试，并补充 `README.md` 与 `docs/contracts/retail-data-contract-v1.md` 的 M0 映射规则：显式保留 UNKNOWN、当前营业日不可作为完整销售、V1 在途不得当确认在途、未确认交期不得当已确认、所有 finding 带来源/版本/批次证据，跨租户/跨店数据拒绝。
+- 本地验证：适配器测试 9/9；`tests/retail_platform` 123/123；完整离线命令 `PYTHONPATH=. python -m pytest -q tests eval/test_report_manifest.py --junitxml=reports/test-runs/ai-services.xml` 140 passed；`eval/test_forecast_backtest.py eval/test_report_manifest.py` 7 passed、1 skipped（本机未装可选 LightGBM/StatsForecast）；compileall、`git diff --check` 通过。以上均为夹具/脱敏测试，不代表真实门店效果。
+- 部署：Dokploy `orithos` / `production` / `ai-services` Compose 对精确提交显示 `1. Done`；外部 `/healthz` UP。未运行真实 Demo/SKR 适配器回放、模型训练/晋升、线上评估输出或 POS 应用验收；真实门店 data-only gate 仍为 `SHADOW`。证据见 [适配器 session](../../../../test-sessions/2026-12-31-retail-data-v1-adapter-conformance.md)。
+
 ## 2026-12-31 Retail data v1 read-only baselines（Demo / SKR，`359f1f93...`）
 
 - AI-services 提交 `359f1f93a573c8a2071460144723a9bfb3a072b8` 新增只读 PostgreSQL 导出适配器与 `retail_data_contract_baseline_v1` 构造器；两者不写业务数据、不授予 `REVIEW_EXECUTABLE`，只把真实数据发现转成各能力上限。未知保持 `null`；`forecast`/`replenishment` 分别按 `applies_to` 计算 data-only gate。

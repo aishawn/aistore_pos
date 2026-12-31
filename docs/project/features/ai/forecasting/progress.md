@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 提交 `a34919cb1c12df00e8b0911dacff9162472ede30` 新增 `retail-data.v1` 契约与 V1 适配层（M0，POS 应用代码未改）：
+
+- `retail_platform/contracts/retail_data_v1.py` 定义带租户/门店/时区范围的销售、库存、供应商条款、交期、质量发现和零需求分类；`retail_platform/onboarding/v1_contract_adapter.py` 将现有 V1 `DailySales`、`InventorySnapshot`、`SupplierTerms` 显式映射为规范观测。缺失交易/可得/观测状态保留 UNKNOWN、当前营业日 COMPLETE 自动降为 PARTIAL、负数量/负库存保留原值并产生发现、V1 在途只作为 tentative、未经确认的交期数值为 UNKNOWN，所有发现带来源/版本/批次证据，跨租户或跨店写入被拒绝。
+- 本地验证：适配器 `tests/retail_platform/test_v1_contract_adapter.py` 9/9 通过，`tests/retail_platform` 123/123，完整离线命令 140 passed，多模型/清单测试 7 passed、1 skipped（可选 LightGBM/StatsForecast 未安装），compileall 与 `git diff --check` 通过。测试只使用脱敏/合成夹具；未重新运行真实导出或训练模型。V2 的真实 Demo/SKR 基线仍是 `SHADOW`，本次适配器只把已有数据缺口变得可验证，不会解除门禁或授予 `REVIEW_EXECUTABLE`。
+- 部署：Dokploy `orithos` / `production` / `ai-services` Compose 对精确提交显示 `1. Done`；外部 `/healthz` 返回 UP。未读取租户级 runtime SHA，未调用线上评估接口；无 POS 应用变更、模型晋升或业务写入。详见 [适配器 session](../../../../test-sessions/2026-12-31-retail-data-v1-adapter-conformance.md)。
+
 2026-12-31 AI-services 提交 `359f1f93a573c8a2071460144723a9bfb3a072b8` 新增 `retail-data.v1` 只读基线与 PostgreSQL 只读导出适配器（V2 M0，POS 应用代码未改）：
 
 - `retail_platform/onboarding/contract_baseline.py` 从脱敏导出、聚合计划摘要与来源限制生成 `retail_data_contract_baseline_v1`：记录门店数据范围、销售/库存/采购/交期覆盖、成本/售价/税/供应商/MOQ 缺口、负数量销售行、在途确认状态和快照年龄，并分别给出 `forecast`、`replenishment` 能力上限。报告仅能限制能力，不会授予 `REVIEW_EXECUTABLE`；未知保持 `null`，并保留原始发现。`eval/export_orithos_postgres_readonly.py` 通过 `REPEATABLE READ READ ONLY` 导出数据，仅作为 API 深分页超时时的只读校准/基线例外，不是运行时数据源或写路径。

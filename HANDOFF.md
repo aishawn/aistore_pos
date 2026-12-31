@@ -1,5 +1,10 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI-services V2 M0 contract adapter (2026-12-31)
+
+- AI-services commit `a34919cb1c12df00e8b0911dacff9162472ede30` adds the `retail-data.v1` contract module and a V1-to-V2 adapter (`retail_platform/contracts/retail_data_v1.py`, `retail_platform/onboarding/v1_contract_adapter.py`, 9 tests). Unknown trading/availability/observation states stay UNKNOWN, the current business day is downgraded from COMPLETE to PARTIAL, V1 on-order never becomes confirmed, and a positive lead-time number is only usable when explicit confirmed evidence exists. Findings carry source/version/batch provenance and scope mismatches are rejected.
+- Local checks: adapter 9/9, retail-platform 123/123, full offline command 140 passed, benchmark/manifest 7 passed with 1 optional skip, compileall and diff checks passed. No POS application code, model weights, live database query or business write changed. Dokploy `ai-services` Compose is `1. Done` for `a34919cb...`; external `/healthz` is UP. Real Demo/SKR data-only gates remain `SHADOW`; no fresh adapter run or tenant runtime SHA was verified. See [adapter session](docs/test-sessions/2026-12-31-retail-data-v1-adapter-conformance.md) and [forecasting progress](docs/project/features/ai/forecasting/progress.md).
+
 ## AI-services V2 M0 real baselines (2026-12-31)
 
 - AI-services commit `359f1f93a573c8a2071460144723a9bfb3a072b8` adds `retail_platform/onboarding/contract_baseline.py`, `eval/export_orithos_postgres_readonly.py`, and 8 tests. It turns sanitised exports plus aggregate plan summary and source limitations into `retail_data_contract_baseline_v1`; the report records per-store completeness, history/anomaly counts, lead-time provenance, purchase receipt and on-order gaps, and separate `forecast`/`replenishment` capability ceilings. Unknown values stay `null`, and the baseline never grants `REVIEW_EXECUTABLE`. The PostgreSQL adapter is an explicit read-only calibration exception when API deep pagination times out, not a runtime source or write path.
