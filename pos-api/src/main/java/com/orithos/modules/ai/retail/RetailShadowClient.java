@@ -23,6 +23,8 @@ public class RetailShadowClient {
 
     private static final String READINESS_PATH = "/v1/retail/data/readiness";
     private static final String RECOMMENDATIONS_PATH = "/v1/retail/recommendations";
+    private static final String HANDOFF_PREFIX = "/v1/retail/recommendations/";
+    private static final String HANDOFF_SUFFIX = "/replenishment-handoff";
 
     private final HttpClient http;
     private final String baseUrl;
@@ -46,6 +48,12 @@ public class RetailShadowClient {
 
     public CompletableFuture<Upstream> recommendations(String token, String tenant, String storeId) {
         return get(RECOMMENDATIONS_PATH + "?store_id=" + encode(storeId), token, tenant, storeId);
+    }
+
+    /** Read-only, gate-checked handoff for POS to preview or draft an approved recommendation. */
+    public CompletableFuture<Upstream> replenishmentHandoff(
+            String token, String tenant, String storeId, String recommendationId) {
+        return get(HANDOFF_PREFIX + encodePath(recommendationId) + HANDOFF_SUFFIX, token, tenant, storeId);
     }
 
     private CompletableFuture<Upstream> get(String path, String token, String tenant, String storeId) {
@@ -72,6 +80,10 @@ public class RetailShadowClient {
 
     private static String encode(String value) {
         return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
+    }
+
+    private static String encodePath(String value) {
+        return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     /** Outcome of one platform GET. status 0 means the call never completed. */

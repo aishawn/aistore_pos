@@ -57,6 +57,36 @@ class RetailShadowControllerAccessTest {
         verify(service).snapshot(2L, 1L, false);
     }
 
+    @Test
+    void nonAdminCannotReadTheHandoffPreview() {
+        RetailShadowService service = mock(RetailShadowService.class);
+        RetailShadowController controller = new RetailShadowController(service,
+                mock(AiReplenishmentDraftService.class), mock(TenantContextFactory.class), mock(PermissionAccess.class));
+        authenticate(false);
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> controller.replenishmentHandoffPreview("rec_1"));
+
+        assertEquals(40300, error.getCode());
+        verifyNoInteractions(service);
+    }
+
+    @Test
+    void adminReadsTheHandoffPreview() {
+        RetailShadowService service = mock(RetailShadowService.class);
+        TenantContextFactory tenants = mock(TenantContextFactory.class);
+        PermissionAccess permissions = mock(PermissionAccess.class);
+        RetailShadowController controller = new RetailShadowController(service,
+                mock(AiReplenishmentDraftService.class), tenants, permissions);
+        authenticate(true);
+        when(tenants.fromSecurity()).thenReturn(new TenantContext(2L, 7L, 1L, List.of(1L), Set.of()));
+
+        controller.replenishmentHandoffPreview("rec_1");
+
+        verify(permissions).requirePermission("stock.replenishment");
+        verify(service).handoffPreview(2L, 1L, "rec_1");
+    }
+
     private static void authenticate(boolean admin) {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(

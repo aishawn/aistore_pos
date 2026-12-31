@@ -43,6 +43,25 @@ class RetailShadowServiceTest {
             ]}
             """;
 
+    private static final String HANDOFF = """
+            {"schema_version": "replenishment_draft_handoff_v1",
+             "tenant_id": "skr", "store_id": "main", "source_recommendation_id": "rec_1",
+             "as_of": "2026-12-04", "coverage_days": 21, "horizon_days": 7,
+             "readiness_mode": "EXECUTABLE", "execution_owner": "pos-api",
+             "requires_pos_approval": true, "transmitted": false, "line_count": 1,
+             "lines": [{"sku_id": "SKU-1", "name": "Henschke Shiraz",
+               "supplier_id": "SUP-1", "supplier_name": "Metcash", "suggested_units": 24,
+               "unit_cost_ex_gst": "8.50", "order_value_ex_gst": "204.00",
+               "purchase_unit": "CASE", "units_per_purchase_unit": 6,
+               "lead_time_days": 7, "lead_time_source": "MANUAL", "lead_time_confirmed": true,
+               "forecast_model": "seasonal_naive_ew_v1", "data_quality": "VALID",
+               "risk": "HIGH", "policy_version": "canonical_v2", "issues": []}]}
+            """;
+
+    private static final String APPROVAL_REQUIRED = """
+            {"code": "APPROVAL_REQUIRED", "message": "recommendation must be approved", "detail": {}}
+            """;
+
     private final RetailShadowClient client = mock(RetailShadowClient.class);
     private final RetailShadowPosLookup posLookup = mock(RetailShadowPosLookup.class);
     private final RetailShadowMapper mapper = new RetailShadowMapper(new ObjectMapper());
@@ -176,6 +195,94 @@ class RetailShadowServiceTest {
         assertThat(line.onOrder()).isEqualTo(1.0);
         assertThat(line.leadTimeDays()).isEqualTo(7);
         assertThat(line.posSupplierName()).isEqualTo("Metcash (Shopfront)");
+    }
+
+    @Test
+    void handoffPreviewIsDisabledWithoutCallingThePlatform() {
+        var preview = service(false, "token", "55:skr").handoffPreview(55, 87L, "rec_1");
+
+        assertThat(preview.state()).isEqualTo(RetailReplenishmentHandoffDtos.STATE_DISABLED);
+        verifyNoInteractions(client, posLookup);
+    }
+
+    @Test
+    void handoffPreviewReportsApprovalRequired() {
+        when(client.replenishmentHandoff(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(
+                        new RetailShadowClient.Upstream(409, APPROVAL_REQUIRED)));
+
+        var preview = service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1");
+
+        assertThat(preview.state()).isEqualTo(RetailReplenishmentHandoffDtos.STATE_APPROVAL_REQUIRED);
+        assertThat(preview.enabled()).isTrue();
+        assertThat(preview.recommendationId()).isEqualTo("rec_1");
+    }
+
+    @Test
+    void handoffPreviewReportsShadowModeAndNoDraftableLines() {
+        when(client.replenishmentHandoff(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(new RetailShadowClient.Upstream(
+                        409, "{\"code\":\"CONFLICT\",\"message\":\"replenishment is not in executable mode\",\"detail\":{\"mode\":\"SHADOW\"}}")));
+        assertThat(service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1").state())
+                .isEqualTo(RetailReplenishmentHandoffDtos.STATE_NOT_EXECUTABLE);
+        assertThat(service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1").readinessMode())
+                .isEqualTo("SHADOW");
+
+        when(client.replenishmentHandoff(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(new RetailShadowClient.Upstream(
+                        409, "{\"code\":\"CONFLICT\",\"message\":\"no draft-eligible lines on this recommendation\",\"detail\":{}}")));
+        assertThat(service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1").state())
+                .isEqualTo(RetailReplenishmentHandoffDtos.STATE_NO_DRAFTABLE_LINES);
+    }
+
+    @Test
+    void handoffPreviewResolvesNativePosIds() {
+        when(client.replenishmentHandoff(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(
+                        new RetailShadowClient.Upstream(200, HANDOFF)));
+        when(posLookup.lookup(anyLong(), anyString(), anyList())).thenReturn(Map.of(
+                "SKU-1", new RetailShadowDtos.PosProduct(42L, 3.0, 1.0, 7, "Metcash")));
+        when(posLookup.supplierIds(anyLong(), anyString(), anyList())).thenReturn(Map.of("SUP-1", 9L));
+        when(posLookup.supplierNames(anyLong(), anyString(), anyList())).thenReturn(Map.of("SUP-1", "Metcash (Shopfront)"));
+
+        var preview = service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1");
+
+        assertThat(preview.state()).isEqualTo(RetailReplenishmentHandoffDtos.STATE_READY);
+        assertThat(preview.lines()).hasSize(1);
+        assertThat(preview.lines().get(0).posProductId()).isEqualTo(42L);
+        assertThat(preview.lines().get(0).posSupplierId()).isEqualTo(9L);
+        assertThat(preview.lines().get(0).supplierName()).isEqualTo("Metcash (Shopfront)");
+        assertThat(preview.lines().get(0).resolved()).isTrue();
+        assertThat(preview.warnings()).isEmpty();
+    }
+
+    @Test
+    void handoffPreviewMarksUnmappedLines() {
+        when(client.replenishmentHandoff(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(
+                        new RetailShadowClient.Upstream(200, HANDOFF)));
+        when(posLookup.lookup(anyLong(), anyString(), anyList())).thenReturn(Map.of());
+        when(posLookup.supplierIds(anyLong(), anyString(), anyList())).thenReturn(Map.of());
+        when(posLookup.supplierNames(anyLong(), anyString(), anyList())).thenReturn(Map.of());
+
+        var preview = service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1");
+
+        assertThat(preview.state()).isEqualTo(RetailReplenishmentHandoffDtos.STATE_READY);
+        assertThat(preview.lines().get(0).resolved()).isFalse();
+        assertThat(preview.warnings()).contains(
+                RetailReplenishmentHandoffDtos.WARNING_UNMAPPED_PRODUCT_LINES,
+                RetailReplenishmentHandoffDtos.WARNING_UNMAPPED_SUPPLIER_LINES);
+    }
+
+    @Test
+    void handoffPreviewRejectsForeignScope() {
+        when(client.replenishmentHandoff(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(CompletableFuture.completedFuture(
+                        new RetailShadowClient.Upstream(200, HANDOFF.replace(
+                                "\"tenant_id\": \"skr\"", "\"tenant_id\": \"demo\""))));
+
+        assertThat(service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1").state())
+                .isEqualTo(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE);
     }
 
     private RetailShadowService service(boolean enabled, String token, String tenantMap) {

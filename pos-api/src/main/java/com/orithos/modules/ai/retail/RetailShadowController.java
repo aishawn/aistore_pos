@@ -9,6 +9,7 @@ import com.orithos.security.PermissionAccess;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -47,6 +48,20 @@ public class RetailShadowController {
         permissions.requirePermission("stock.replenishment");
         TenantContext context = tenantFactory.fromSecurity();
         return ApiResult.ok(service.snapshot(context.vendorId(), context.currentOutletId(), refresh));
+    }
+
+    /**
+     * Read-only preview of an approved V2 replenishment handoff. It resolves
+     * POS ids for the operator but never approves a recommendation or drafts a
+     * purchase order.
+     */
+    @GetMapping("/replenishment/handoff/{recommendationId}")
+    public ApiResult<RetailReplenishmentHandoffDtos.Preview> replenishmentHandoffPreview(
+            @PathVariable("recommendationId") String recommendationId) {
+        AdminAccess.requireAdmin();
+        permissions.requirePermission("stock.replenishment");
+        TenantContext context = tenantFactory.fromSecurity();
+        return ApiResult.ok(service.handoffPreview(context.vendorId(), context.currentOutletId(), recommendationId));
     }
 
     @PostMapping("/replenishment/drafts")

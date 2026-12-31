@@ -1,13 +1,17 @@
 package com.orithos.modules.ai.retail;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.orithos.modules.ai.retail.RetailShadowDtos.Snapshot;
+import com.orithos.modules.ai.retail.RetailReplenishmentHandoffDtos.Preview;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
@@ -114,6 +118,171 @@ public class RetailShadowService {
     /** Retail-platform tenant (store key) for a POS vendor, or null when AI retail is off. */
     public String tenantFor(long vendorId) {
         return tenantByVendor.get(vendorId);
+    }
+
+    /**
+     * Fetch a read-only approved V2 handoff and resolve its platform SKU and
+     * supplier ids to native POS ids. This method never creates drafts or writes
+     * stock; POS approval and native drafting remain a separate explicit action.
+     */
+    public Preview handoffPreview(long vendorId, Long outletId, String recommendationId) {
+        if (!enabled) {
+            return handoffDisabled(null, recommendationId);
+        }
+        String tenant = tenantByVendor.get(vendorId);
+        if (tenant == null) {
+            return handoffDisabled(null, recommendationId);
+        }
+        if (serviceToken.isBlank()) {
+            return handoffState(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE,
+                    "AI retail service is not configured.", tenant, recommendationId, null);
+        }
+        if (recommendationId == null || recommendationId.isBlank()) {
+            return handoffState(RetailReplenishmentHandoffDtos.STATE_NOT_FOUND,
+                    "Recommendation identifier is required.", tenant, recommendationId, null);
+        }
+        RetailShadowClient.Upstream upstream;
+        try {
+            upstream = client.replenishmentHandoff(serviceToken, tenant, storeId, recommendationId)
+                    .get(fetchTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return handoffState(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE,
+                    "AI replenishment handoff is temporarily unavailable.", tenant, recommendationId, null);
+        } catch (Exception error) {
+            log.warn("retail replenishment handoff fetch failed causeType={}", error.getClass().getSimpleName());
+            return handoffState(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE,
+                    "AI replenishment handoff is temporarily unavailable.", tenant, recommendationId, null);
+        }
+        if (!upstream.ok()) {
+            return handoffFailure(tenant, recommendationId, upstream.status(), upstream.body());
+        }
+        try {
+            Preview preview = mapper.mapHandoff(tenant, storeId, upstream.body());
+            return enrichHandoff(preview, tenant, outletId);
+        } catch (RetailShadowMapper.RetailShadowMappingException error) {
+            log.warn("retail replenishment handoff payload rejected reason={}", error.getMessage());
+            return handoffState(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE,
+                    "AI replenishment handoff could not be read.", tenant, recommendationId, null);
+        }
+    }
+
+    private Preview handoffFailure(String tenant, String recommendationId, int status, String body) {
+        String code = "";
+        String message = "";
+        String mode = null;
+        try {
+            if (body != null && !body.isBlank()) {
+                JsonNode error = mapper.parse(body);
+                code = error.path("code").asText("");
+                message = error.path("message").asText("");
+                JsonNode detailMode = error.path("detail").path("mode");
+                mode = detailMode.isTextual() ? detailMode.asText() : null;
+            }
+        } catch (RuntimeException ignored) {
+            // An unparseable upstream error is reported as a generic unavailable state.
+        }
+        if (status == 404 || "NOT_FOUND".equals(code)) {
+            return handoffState(RetailReplenishmentHandoffDtos.STATE_NOT_FOUND,
+                    "Recommendation was not found for this store.", tenant, recommendationId, null);
+        }
+        if ("APPROVAL_REQUIRED".equals(code)) {
+            return handoffState(RetailReplenishmentHandoffDtos.STATE_APPROVAL_REQUIRED,
+                    "The recommendation must be approved before a POS draft handoff is available.",
+                    tenant, recommendationId, mode);
+        }
+        if (status == 409) {
+            if (mode != null && !"EXECUTABLE".equals(mode)) {
+                return handoffState(RetailReplenishmentHandoffDtos.STATE_NOT_EXECUTABLE,
+                        "Replenishment is not executable for this store yet.", tenant, recommendationId, mode);
+            }
+            if (message.toLowerCase(Locale.ROOT).contains("no draft-eligible lines")) {
+                return handoffState(RetailReplenishmentHandoffDtos.STATE_NO_DRAFTABLE_LINES,
+                        "This recommendation has no draft-eligible lines.", tenant, recommendationId, mode);
+            }
+        }
+        return handoffState(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE,
+                "AI replenishment handoff is temporarily unavailable.", tenant, recommendationId, mode);
+    }
+
+    private Preview enrichHandoff(Preview preview, String tenant, Long outletId) {
+        if (preview.lines().isEmpty()) {
+            return preview;
+        }
+        if (outletId == null) {
+            List<String> warnings = new ArrayList<>(preview.warnings());
+            warnings.add(RetailReplenishmentHandoffDtos.WARNING_POS_MAPPING_UNAVAILABLE);
+            return new Preview(preview.enabled(), preview.state(), preview.message(), preview.tenantId(),
+                    preview.storeId(), preview.recommendationId(), preview.asOf(), preview.readinessMode(),
+                    preview.executionOwner(), preview.requiresPosApproval(), preview.transmitted(),
+                    preview.lineCount(), preview.lines(), List.copyOf(warnings));
+        }
+        try {
+            List<String> skuIds = preview.lines().stream()
+                    .map(RetailReplenishmentHandoffDtos.Line::skuId)
+                    .filter(id -> id != null && !id.isBlank())
+                    .distinct()
+                    .toList();
+            List<String> supplierIds = preview.lines().stream()
+                    .map(RetailReplenishmentHandoffDtos.Line::supplierId)
+                    .filter(id -> id != null && !id.isBlank())
+                    .distinct()
+                    .toList();
+            Map<String, RetailShadowDtos.PosProduct> products = posLookup.lookup(outletId, tenant, skuIds);
+            Map<String, Long> supplierIdsBySource = posLookup.supplierIds(outletId, tenant, supplierIds);
+            Map<String, String> supplierNames = posLookup.supplierNames(outletId, tenant, supplierIds);
+            List<RetailReplenishmentHandoffDtos.Line> mapped = new ArrayList<>(preview.lines().size());
+            boolean unmappedProducts = false;
+            boolean unmappedSuppliers = false;
+            for (RetailReplenishmentHandoffDtos.Line line : preview.lines()) {
+                RetailShadowDtos.PosProduct product = products.get(line.skuId());
+                Long posSupplierId = line.supplierId() == null ? null : supplierIdsBySource.get(line.supplierId());
+                String supplierName = supplierNames.getOrDefault(line.supplierId(), line.supplierName());
+                boolean resolved = product != null && product.posProductId() != null && posSupplierId != null;
+                unmappedProducts |= product == null || product.posProductId() == null;
+                unmappedSuppliers |= posSupplierId == null;
+                mapped.add(new RetailReplenishmentHandoffDtos.Line(
+                        line.skuId(), line.name(),
+                        product == null ? null : product.posProductId(),
+                        line.supplierId(), posSupplierId, supplierName,
+                        line.suggestedUnits(), line.unitCostExGst(), line.orderValueExGst(),
+                        line.purchaseUnit(), line.unitsPerPurchaseUnit(),
+                        line.leadTimeDays(), line.leadTimeSource(), line.leadTimeConfirmed(),
+                        line.forecastModel(), line.dataQuality(), line.risk(), line.policyVersion(),
+                        line.issues(), resolved));
+            }
+            List<String> warnings = new ArrayList<>(preview.warnings());
+            if (unmappedProducts) {
+                warnings.add(RetailReplenishmentHandoffDtos.WARNING_UNMAPPED_PRODUCT_LINES);
+            }
+            if (unmappedSuppliers) {
+                warnings.add(RetailReplenishmentHandoffDtos.WARNING_UNMAPPED_SUPPLIER_LINES);
+            }
+            return new Preview(preview.enabled(), preview.state(), preview.message(), preview.tenantId(),
+                    preview.storeId(), preview.recommendationId(), preview.asOf(), preview.readinessMode(),
+                    preview.executionOwner(), preview.requiresPosApproval(), preview.transmitted(),
+                    preview.lineCount(), List.copyOf(mapped), List.copyOf(warnings));
+        } catch (RuntimeException error) {
+            log.warn("retail replenishment handoff POS mapping skipped causeType={}", error.getClass().getSimpleName());
+            List<String> warnings = new ArrayList<>(preview.warnings());
+            warnings.add(RetailReplenishmentHandoffDtos.WARNING_POS_MAPPING_UNAVAILABLE);
+            return new Preview(preview.enabled(), preview.state(), preview.message(), preview.tenantId(),
+                    preview.storeId(), preview.recommendationId(), preview.asOf(), preview.readinessMode(),
+                    preview.executionOwner(), preview.requiresPosApproval(), preview.transmitted(),
+                    preview.lineCount(), preview.lines(), List.copyOf(warnings));
+        }
+    }
+
+    private Preview handoffDisabled(String tenant, String recommendationId) {
+        return new Preview(false, RetailReplenishmentHandoffDtos.STATE_DISABLED,
+                "AI retail service is not configured for this store.", tenant, storeId,
+                recommendationId, null, null, null, null, null, 0, List.of(), List.of());
+    }
+
+    private Preview handoffState(String state, String message, String tenant,
+                                 String recommendationId, String readinessMode) {
+        return new Preview(true, state, message, tenant, storeId, recommendationId,
+                null, readinessMode, null, null, null, 0, List.of(), List.of());
     }
 
     private UpstreamSet fetch(String tenant) {

@@ -137,6 +137,83 @@ public class RetailShadowMapper {
                 dataGate(readiness));
     }
 
+    /**
+     * Map the platform's approved replenishment handoff. The upstream already
+     * enforces approval, executable readiness and draft eligibility; this method
+     * rejects an unexpected contract shape so POS never acts on a partial payload.
+     */
+    public RetailReplenishmentHandoffDtos.Preview mapHandoff(
+            String tenantId, String storeId, String body) throws RetailShadowMappingException {
+        JsonNode root = parse(body);
+        if (!"replenishment_draft_handoff_v1".equals(text(root, "schema_version"))) {
+            throw new RetailShadowMappingException("replenishment handoff schema_version is unexpected");
+        }
+        if (!tenantId.equals(text(root, "tenant_id")) || !storeId.equals(text(root, "store_id"))) {
+            throw new RetailShadowMappingException("replenishment handoff belongs to another scope");
+        }
+        if (!"EXECUTABLE".equals(text(root, "readiness_mode"))) {
+            throw new RetailShadowMappingException("replenishment handoff is not executable");
+        }
+        if (!"pos-api".equals(text(root, "execution_owner"))
+                || !root.path("requires_pos_approval").asBoolean(false)
+                || root.path("transmitted").asBoolean(true)) {
+            throw new RetailShadowMappingException("replenishment handoff execution contract is unexpected");
+        }
+        JsonNode linesNode = root.path("lines");
+        if (!linesNode.isArray()) {
+            throw new RetailShadowMappingException("replenishment handoff lines array is missing");
+        }
+        if (root.has("line_count") && root.path("line_count").asInt(-1) != linesNode.size()) {
+            throw new RetailShadowMappingException("replenishment handoff line_count does not match lines");
+        }
+        List<RetailReplenishmentHandoffDtos.Line> lines = new ArrayList<>(linesNode.size());
+        for (JsonNode line : linesNode) {
+            String skuId = text(line, "sku_id");
+            Double suggestedUnits = number(line, "suggested_units");
+            if (skuId == null || suggestedUnits == null || suggestedUnits <= 0) {
+                throw new RetailShadowMappingException("replenishment handoff line lacks a positive sku/units pair");
+            }
+            Boolean leadTimeConfirmed = line.has("lead_time_confirmed") && !line.get("lead_time_confirmed").isNull()
+                    ? line.get("lead_time_confirmed").asBoolean() : null;
+            lines.add(new RetailReplenishmentHandoffDtos.Line(
+                    skuId,
+                    text(line, "name"),
+                    null,
+                    text(line, "supplier_id"),
+                    null,
+                    text(line, "supplier_name"),
+                    suggestedUnits,
+                    text(line, "unit_cost_ex_gst"),
+                    text(line, "order_value_ex_gst"),
+                    text(line, "purchase_unit"),
+                    number(line, "units_per_purchase_unit"),
+                    nullableInteger(line, "lead_time_days"),
+                    text(line, "lead_time_source"),
+                    leadTimeConfirmed,
+                    text(line, "forecast_model"),
+                    text(line, "data_quality"),
+                    text(line, "risk"),
+                    text(line, "policy_version"),
+                    strings(line.path("issues")),
+                    false));
+        }
+        return new RetailReplenishmentHandoffDtos.Preview(
+                true,
+                RetailReplenishmentHandoffDtos.STATE_READY,
+                null,
+                tenantId,
+                storeId,
+                text(root, "source_recommendation_id"),
+                text(root, "as_of"),
+                text(root, "readiness_mode"),
+                text(root, "execution_owner"),
+                root.path("requires_pos_approval").asBoolean(false),
+                root.path("transmitted").asBoolean(false),
+                lines.size(),
+                List.copyOf(lines),
+                List.of());
+    }
+
     private RetailShadowDtos.DataGate dataGate(JsonNode readiness) {
         if (readiness == null) {
             return null;
