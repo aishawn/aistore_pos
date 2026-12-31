@@ -1,5 +1,11 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## POS native V1 replenishment fallback read-only drill (2026-12-31)
+
+- No code change. Authenticated read-only `GET /api/replenishment/plan?coverageDays=21` (and `mode=exceptions`) on SKR/SCA returned HTTP 200 `READ_ONLY_PREVIEW` at `2026-12-31T12:02:59.962Z`; `/api/public/version` frontend+backend `032ce96f121f3b74af1d9bf94fd143d779174680`.
+- SKR: 667 products, 250 READY / 417 REVIEW_DATA, 250 suggested SKUs / 6,126 units; `draftEnabled=false` due to 8 invalid inventory snapshots. SCA: 644 products, 383 READY / 261 REVIEW_DATA, 383 suggested SKUs / 10,714 units; `draftEnabled=false` because draft RFQ is disabled in the environment. Both still show DERIVED/UNKNOWN lead-time sources and `forecast.enabled=true` / `modelVersion=8`.
+- Limits: read-only recurring native V1 path check only; not an AI-services outage/rollback, data cutover/rollback, tenant runtime-SHA, UI, operator acceptance or business-write test. No Demo call, approval, draft, purchase order, receipt, stock or supplier edit. Sanitized evidence: `orithopos-master/.local/v1-replenishment-fallback-20261231.json`. [Session](docs/test-sessions/2026-12-31-pos-v1-replenishment-fallback-drill.md).
+
 ## POS read-only preview of approved replenishment handoffs (2026-12-31)
 
 - POS commit `29bec20ab01dfa1d9a248bd0355fab4bd2d66882` (`feat(retail): preview approved replenishment handoffs`) adds admin + `stock.replenishment` `GET /api/ai/retail/replenishment/handoff/{recommendationId}`. It fetches AI `replenishment_draft_handoff_v1` through `RetailShadowClient`, validates schema/scope/`EXECUTABLE`/`execution_owner=pos-api`/`requires_pos_approval=true`/`transmitted=false`/line count, maps explicit `APPROVAL_REQUIRED`, `NOT_EXECUTABLE`, `NO_DRAFTABLE_LINES`, `NOT_FOUND`, `UNAVAILABLE` states, and resolves platform SKU/supplier ids to outlet/tenant-scoped POS ids via existing `posLookup` with explicit unmapped/mapping-unavailable warnings. It never approves, creates a draft, writes stock/supplier/purchase data, or changes AI policy/model/quantity/gate. The old `POST /replenishment/drafts` still returns 409; no UI was added.

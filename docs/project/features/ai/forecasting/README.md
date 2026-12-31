@@ -57,6 +57,8 @@
 
 2026-12-31 retail-platform 实现版本清单（AI-services 源码 `c9c4b39...`，POS 仅文档）：新增 `build_retail_version_manifest()` 与认证只读 `GET /v1/retail/version-manifest`（外部网关路径；服务内为 `GET /v1/version-manifest`），返回 `retail_version_manifest_v1`、`data_contract=retail-data.v1`、`decision_metadata_schema=replenishment_decision_versions_v1`、`forecast_engine=retail_platform.forecast_engine/v1`、`input_fingerprint=orithos-canonical-replenishment-inputs-v1`、`replenishment_policy=canonical_v2`、排序后的分群模型及两条边界说明。响应只来自编译期实现常量，不读取租户/门店业务数据，不改变数量、门禁、策略或选模，不是模型质量、校准、激活或晋升证明。本地定向 8 passed、完整离线 206 passed / 15 skipped，compileall 与 `git diff --check` 通过；Dokploy `orithos`/`production`/`ai-services` 部署 `VjYUtrOlEPIYRCjZAxZoQ` 对精确提交标题 Done，`/healthz` HTTP 200 UP。认证只读线上一店调用 HTTP 200（826 字节，内容与源码一致），未认证 HTTP 401，无持久化或业务写入。详见[版本清单 session](../../../../test-sessions/2026-12-31-retail-platform-version-manifest.md)。
 
+2026-12-31 POS 原生 V1 补货回退路径只读演练（POS 源码 `032ce96f121f3b74af1d9bf94fd143d779174680`，无代码/AI 变更）：认证只读调用 SKR/SCA `GET /api/replenishment/plan?coverageDays=21` 均 HTTP 200，两店均为 `READ_ONLY_PREVIEW`；SKR 667 商品（250 READY / 417 REVIEW_DATA，建议 250 SKU / 6,126 件），SCA 644 商品（383 / 261，建议 383 SKU / 10,714 件）。草稿门仍关闭（SKR 8 个无效库存快照，SCA 环境禁用），原生路径仍为 `forecast.enabled=true` / `modelVersion=8`。因此只证明原生 V1 读取可用，不是 AI-services 停用、租户 runtime-SHA、切换/回滚或业务写入验收，未调用 Demo。详见[回退只读演练 session](../../../../test-sessions/2026-12-31-pos-v1-replenishment-fallback-drill.md)。
+
 ## 验证与效果
 
 E-FC730：730 天、500 个高销量商品，7/14/28 天回测，间歇需求 TSB 相对基线改善 11.6%/11.3%/10.3%，但 WAPE 为 1.404/1.408/1.442，全部绝对门失败。研究未接可信缺货、原生库存、交期和实际采购成本。E-RO 原生快照仅 Demo 2 天、SKR 3 天，交期覆盖均为 0%。E-URGENT 已记录风险筛选 UI 的历史部署验证，但不开放自动采购。

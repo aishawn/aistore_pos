@@ -15,6 +15,11 @@
 - 部署与只读线上：`29bec20ab01dfa1d9a248bd0355fab4bd2d66882` 已推送 `origin/main`（`bdf1ac9b..29bec20a`）；Dokploy `orithos`/`production`/POS 对该精确提交 Done；SKR/SCA/Demo `/api/public/version` 前后端均为 `29bec20ab01dfa1d9a248bd0355fab4bd2d66882`，外部 `/healthz` HTTP 200 UP。未认证探测 `/api/ai/retail/replenishment/handoff/probe-not-found` 三店均 401，符合受保护 API 预期；这不能证明认证 preview 成功。
 - 边界与下一步：这是只读预览和 POS 原生 id 解析，不审批、不建草稿、不写采购单/库存/供应商，也没有 UI 或认证线上 READY 实测；原 `POST /replenishment/drafts` 仍为 409。所有门店仍 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`；下一步需在 POS 原生工作流内以显式操作员批准、审计与幂等实现独立写入切片，并待 AI gate 放开后做真实 READY 映射核对。详见[POS 交接预览 session](../../../../test-sessions/2026-12-31-retail-platform-pos-handoff-preview.md)。
 
+2026-12-31 POS 原生 V1 补货回退路径只读演练（POS 源码 `032ce96f`，无代码/AI 变更）：
+
+- 认证只读 `GET /api/replenishment/plan?coverageDays=21` 在 SKR/SCA 均返回 HTTP 200、`READ_ONLY_PREVIEW`：SKR 667 商品（250 READY / 417 REVIEW_DATA，建议 250 SKU / 6,126 件），SCA 644 商品（383 READY / 261 REVIEW_DATA，建议 383 SKU / 10,714 件）；`mode=exceptions` 计数一致，`GET /api/public/version` 前后端均为 `032ce96f`。
+- 两店 `draftEnabled=false`：SKR 因 8 个无效库存快照，SCA 因环境禁用 Draft RFQ；交期仍为 DERIVED/UNKNOWN，`forecast.enabled=true`、`modelVersion=8`。这说明 V1 原生读取路径仍可作为回退，但不是 AI-services 停用、数据回滚/切换、租户 runtime-SHA、UI 验收或业务写入验收；未调用 Demo，也未执行草稿/审批/采购/库存写入。详见[回退只读演练 session](../../../../test-sessions/2026-12-31-pos-v1-replenishment-fallback-drill.md)。
+
 2026-12-31 retail-platform 实现版本清单（AI-services 源码 `c9c4b39`，POS 仅文档）：
 
 - 在 `retail_platform/decision_versions.py` 新增 `VERSION_MANIFEST_SCHEMA="retail_version_manifest_v1"` 与 `build_retail_version_manifest()`；`RetailPlatform.version_manifest()` 通过认证 `GET /v1/version-manifest` 返回确定性排序的 `components`（数据契约、决策元数据 schema、预测引擎、输入指纹算法、补货策略版本）、`segment_models` 和两条边界说明。该接口不读取租户/门店数据，不改变数量、门禁、策略、选模或持久化建议内容；它是实现版本清单，不是训练/校准模型注册表、数据血缘、激活记录、质量证明或运营允许。未认证请求为 401。
