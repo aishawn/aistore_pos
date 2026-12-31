@@ -6,6 +6,7 @@ import com.orithos.common.BusinessException;
 import com.orithos.common.PageResult;
 import com.orithos.common.PriceQuantityUtils;
 import com.orithos.modules.ai.pricing.PriceSuggestionService;
+import com.orithos.modules.ai.pricing.PriceSuggestionPolicy;
 import com.orithos.modules.ai.pricing.PriceSuggestionView;
 import com.orithos.modules.product.mapper.ProductCompetitionPriceMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
@@ -667,9 +668,12 @@ public class ProductController {
                 throw new BusinessException(40901,
                         "This price suggestion is no longer current. Refresh the suggestion before saving.");
             }
-            if (!"raise".equals(current.status()) || current.suggestedPrice() == null) {
+            boolean appliable = PriceSuggestionPolicy.RAISE.equals(current.status())
+                    || PriceSuggestionPolicy.LOWER.equals(current.status())
+                    || PriceSuggestionPolicy.CLEARANCE.equals(current.status());
+            if (!appliable || current.suggestedPrice() == null) {
                 throw new BusinessException(40902,
-                        "Only a verified raise suggestion can be applied. This suggestion is in review and must be handled manually.");
+                        "Only a verified raise, lower, or clearance suggestion can be applied. This suggestion is in review and must be handled manually.");
             }
             if (BigDecimal.valueOf(current.suggestedPrice()).compareTo(body.price()) != 0) {
                 throw new BusinessException(40903,
@@ -700,7 +704,7 @@ public class ProductController {
             BigDecimal price,
             @Schema(description = "Price the reviewer saw when preparing this edit. When supplied, the save succeeds only if the current default price still equals this value.", example = "24.99")
             BigDecimal expectedPrice,
-            @Schema(description = "Server suggestion id being applied. When supplied, the server re-evaluates the suggestion and accepts only a current raise.")
+            @Schema(description = "Server suggestion id being applied. When supplied, the server re-evaluates the suggestion and accepts only a current executable raise, lower, or clearance.")
             String suggestionId,
             @Schema(description = "Margin target used when the suggestion was generated.", example = "0.30")
             Double marginTarget) {
