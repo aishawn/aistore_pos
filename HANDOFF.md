@@ -1,5 +1,13 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI-services V2 full-catalogue authenticated SKR/SCA shadow comparison (2026-12-31)
+
+- AI-services commit `0e30dcbf33841d049abe0650ed292836123c7bdf` adds optional bounded `max_skus` (1..50,000) only on read-only shadow comparison and reports the effective `forecastSkuLimit`; the normal 2,000-SKU production limit, readiness and policy semantics are unchanged.
+- Authenticated read-only readiness and shadow calls returned HTTP 200 for both `skr` and `sca` on the public AI gateway with tenant/store headers and the ignored service token. Readiness remains `forecast=ADVISORY/PARTIAL`, `replenishment=SHADOW/BLOCKED`, sole blocker `lead_time_coverage`; forecast certification still fails (SKR WAPE 0.435 on 103 best sellers, SCA 0.471 on 11; target 0.4).
+- Full-catalogue shadow request (`max_skus=50000`, 21-day coverage, 14-day horizon) evaluated and changed all eligible plan inputs: SKR 10,130 SKUs, SCA 5,084; `forecastSkippedSkuCount=0` and `inventoryUncoveredSkuCount=0` for both. Canonical REORDER is SKR 244 (was 243 at top 2,000), SCA 159; canonical suggested units are SKR 4,927 (was 4,903), SCA 11,563; targets are SKR 18,082.3004 (was 18,036.6632), SCA 11,707.5123. `draftAllowed=true` and confirmed-lead rows are both 0.
+- Validation: shadow tests 10 passed, full offline `python -m pytest tests eval/test_report_manifest.py -q` 170 passed, compileall and `git diff --check` passed. Dokploy `orithos`/`production`/`ai-services` reports Done for exact commit `0e30dcb`; external `/healthz` HTTP 200 UP. Tenant runtime-SHA was not independently verified.
+- Still open: operator review and acceptance, forecast certification, confirmed supplier lead-time onboarding, model promotion and any business write. The prior top-2,000 run remains a historical snapshot; the fuller run is still read-only SHADOW policy evidence, not full-product or future-sync coverage. Evidence: [full-catalogue session](docs/test-sessions/2026-12-31-retail-platform-full-catalogue-shadow-skr-sca.md), [progress](docs/project/features/ai/forecasting/progress.md), [validation](docs/project/features/ai/forecasting/validation.md).
+
 ## AI-services V2 authenticated live SKR/SCA shadow comparison (2026-12-31)
 
 - Using the public AI gateway's tenant-scoped retail routes and the ignored POS `AI_SERVICE_TOKEN` with `X-Orithos-Tenant: skr|sca` and `X-Orithos-Store: main`, read-only calls succeeded for both stores: `GET /v1/retail/data/readiness?store_id=main` and `POST /v1/retail/replenishment/shadow-compare` (`store_id=main`, `coverage_days=21`, `include_unchanged=false`) both returned HTTP 200. No credentials were printed or committed. The earlier HTTP 403 probe hit the public gateway root path, not the authenticated retail route.

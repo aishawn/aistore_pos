@@ -24,6 +24,8 @@
 
 2026-12-31 认证只读线上 shadow（AI-services 源码 `4416c54...`，无应用代码变更）：通过公网网关 `/v1/retail/replenishment/shadow-compare`（服务令牌、`X-Orithos-Tenant`、`X-Orithos-Store: main`）对 SKR/SCA 各评估需求排序前 2,000 个 SKU，HTTP 200；readiness 两店均为 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`（`lead_time_coverage`），报告为 `SHADOW_ONLY`/`productionGate=false`，canonical `draftAllowed=true` 为 0。SKR/SCA 的 canonical REORDER 为 243/159、建议件数 4,903/11,563、目标库存 18,036.6632/11,707.5123，legacy 建议件数为 1,748/9,294；跳过预测 SKU 为 8,130/3,084。这里只比较前 2,000 SKU，不是完整目录、预测质量或运营接受，没有业务写入。详见[认证线上 shadow session](../../../../test-sessions/2026-12-31-retail-platform-live-shadow-skr-sca.md)。
 
+2026-12-31 认证线上 shadow 全目录（AI-services 源码 `0e30dcbf...`，有界只读覆盖）：shadow 接口新增可选 `max_skus`（1..50,000），本次显式传入 50,000 并报告 `forecastSkuLimit=50000`、`forecastSkippedSkuCount=0`、`inventoryUncoveredSkuCount=0`；SKR/SCA 分别比较并变更 10,130/5,084 个 SKU，canonical REORDER 为 244/159、建议件数 4,927/11,563、目标库存 18,082.3004/11,707.5123。readiness 仍为 `forecast=ADVISORY/PARTIAL`、`replenishment=SHADOW/BLOCKED`（`lead_time_coverage`），`draftAllowed=true` 与已确认交期均为 0；没有模型晋升或业务写入，租户 runtime-SHA 未核验。默认生产上限仍为 2,000；全目录是本次显式有界的只读请求，前 2,000 快照保留为历史证据。详见[全目录 shadow session](../../../../test-sessions/2026-12-31-retail-platform-full-catalogue-shadow-skr-sca.md)。
+
 已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
 ## 验证与效果
