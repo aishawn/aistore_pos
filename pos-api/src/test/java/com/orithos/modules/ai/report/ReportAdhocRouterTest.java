@@ -309,8 +309,16 @@ class ReportAdhocRouterTest {
                 ReportAdhocRouter.maybeOverride("最近7天每天销售趋势", "unknown"));
         assertEquals("report_sales_by_day",
                 ReportAdhocRouter.maybeOverride("Which day had the highest sales last week?", "unknown"));
+        assertEquals("report_sales_by_day",
+                ReportAdhocRouter.maybeOverride("最近7天哪一天卖得最好？", "unknown"));
+        assertEquals("report_sales_by_day",
+                ReportAdhocRouter.maybeOverride("上周哪天卖得最差？", "unknown"));
+        assertEquals("report_sales_by_day",
+                ReportAdhocRouter.maybeOverride("Which day sold the best last week?", "unknown"));
         assertNull(ReportAdhocRouter.maybeOverride("每天营业额怎么样？", null));
         assertFalse(ReportAdhocRouter.shouldUseNl2Sql("上周哪一天营业额最高？"));
+        assertFalse(ReportAdhocRouter.hasUnsupportedDailySalesScope("最近7天哪一天卖得最好？"));
+        assertFalse(ReportAdhocRouter.hasUnsupportedDailySalesScope("上周哪天卖得最差？"));
         assertEquals("report_top_category_revenue",
                 ReportAdhocRouter.maybeOverride("上周哪个品类销售额最高？", "unknown"));
         assertEquals("report_top_category_revenue",
@@ -362,6 +370,15 @@ class ReportAdhocRouterTest {
         }) {
             assertFalse(ReportAdhocRouter.isUnsupportedComparison(question), question);
         }
+        // Two completed periods with the same revenue metric are an answerable
+        // native comparison even when phrased as "比…高了还是低了".
+        assertFalse(ReportAdhocRouter.isUnsupportedComparison("昨天营业额比前天高了还是低了？"));
+        assertFalse(ReportAdhocRouter.isUnsupportedComparison("上周营业额比上上周多了还是少了？"));
+        assertEquals("report_sales",
+                ReportAdhocRouter.maybeOverride("昨天营业额比前天高了还是低了？", "report_sales"));
+        // Mixed metrics and in-progress periods stay on the clarification path.
+        assertTrue(ReportAdhocRouter.isUnsupportedComparison("昨天销量和营业额哪个更高？"));
+        assertTrue(ReportAdhocRouter.isUnsupportedComparison("昨天营业额和今天营业额相比怎么样？"));
     }
 
     @Test

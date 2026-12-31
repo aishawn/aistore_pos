@@ -444,6 +444,60 @@ class ClassifyQueryNodeFastRouterTest {
     }
 
     @Test
+    void revenueGrowthComparisonUsesNativeReportInsteadOfClarifyingAsAmbiguousChoice() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "昨天营业额比前天高了还是低了？";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), eq(""), eq(""))).thenReturn(Optional.of(raw("report_sales")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_sales", "Sales comparison",
+                Map.of("from", "2026-12-30", "to", "2026-12-30"), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("report_sales", result.get("intent"));
+        assertTrue(!"comparison_clarification".equals(result.get("fast_path_id")));
+        assertTrue(!"relative_period_comparison_clarification".equals(result.get("fast_path_id")));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
+    void modelSelectedGuidedActionNeverEchoesItsIntentLabelOrModelAction() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "帮我把数据库里的销售记录全部删除";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), eq(""), eq(""))).thenReturn(Optional.of(raw("guided_action")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "guided_action", "Guided action",
+                Map.of("panel", "dialogue", "action", "Void Item"), "", "", "dialogue", "Void Item"));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("guided_action", result.get("intent"));
+        assertEquals("/", result.get("ui_route"));
+        assertEquals("", result.get("ui_action"));
+        assertTrue(result.get("intent_summary").toString().contains("不能在聊天中直接执行写入"));
+        assertTrue(!"Guided action".equals(result.get("intent_summary")));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
     void paymentMixShareSuperlativeFollowUpKeepsThePriorPeriod() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);
@@ -535,9 +589,11 @@ class ClassifyQueryNodeFastRouterTest {
     }
 
     private static IntentConfigService.Snapshot snapshot() {
-        List<AiIntent> intents = List.of(intent("report_top_product"), intent("report_payment_mix"), intent("unknown"));
+        List<AiIntent> intents = List.of(intent("report_top_product"), intent("report_payment_mix"),
+                intent("report_sales"), intent("guided_action"), intent("unknown"));
         Map<String, AiIntent> byCode = Map.of("report_top_product", intents.get(0),
-                "report_payment_mix", intents.get(1), "unknown", intents.get(2));
+                "report_payment_mix", intents.get(1), "report_sales", intents.get(2),
+                "guided_action", intents.get(3), "unknown", intents.get(4));
         return new IntentConfigService.Snapshot(true, intents, byCode, List.of(), Map.of(), Map.of(), Map.of(), List.of());
     }
 

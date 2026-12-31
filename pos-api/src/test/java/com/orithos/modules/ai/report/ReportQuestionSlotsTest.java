@@ -58,6 +58,20 @@ class ReportQuestionSlotsTest {
     }
 
     @Test
+    void pluralBestSellerQuestionsListMultipleProductsInsteadOfOnlyTheWinner() {
+        assertEquals(10, ReportQuestionSlots.topProductLimit("昨天有哪些商品卖得最好？"));
+        assertEquals(10, ReportQuestionSlots.topProductLimit("昨天哪些产品销量最高？"));
+        assertEquals(10, ReportQuestionSlots.topProductLimit("昨天哪几款啤酒卖得最好？"));
+        assertEquals(10, ReportQuestionSlots.topProductLimit("Which products sold the most yesterday?"));
+        assertEquals(10, ReportQuestionSlots.topProductLimit("What were the best-selling items yesterday?"));
+        // Explicit plural wording must also beat a model-supplied singular hint.
+        assertEquals(10, ReportQuestionSlots.topProductLimit("昨天有哪些商品卖得最好？", "1"));
+        // Singular questions remain a single-winner lookup.
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖得最好的是哪款商品？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("Which product sold the best yesterday?"));
+    }
+
+    @Test
     void extractsDeadStockCategoryHints() {
         assertEquals("酒", ReportQuestionSlots.deadStockCategory("最近哪款酒滞销了"));
         assertEquals("啤酒", ReportQuestionSlots.deadStockCategory("哪些啤酒滞销"));

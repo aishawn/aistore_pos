@@ -202,10 +202,13 @@ public final class ReportAdhocRouter {
                     + "|.*哪(?:一)?天(?:的)?(?:营业额|销售额?|流水|营收|业绩).*"
                     + "|.*(?:营业额|销售额?|流水|营收|业绩).{0,2}哪(?:一)?天.*"
                     + "|.*哪(?:一)?天.{0,6}(?:生意|销售|营业|营收|流水|业绩)(?:最好|最高|最旺|最差|最低|最淡).*"
+                    + "|.*哪(?:一)?天.{0,8}(?:卖得?|销量).{0,4}(?:最好|最旺|最差|最淡|最高|最低).*"
                     + "|.*(?:生意|销售|营业|营收|流水|业绩)(?:最好|最高|最旺|最差|最低|最淡).{0,6}(?:的是)?哪(?:一)?天.*"
                     + "|.*\\bdaily.{0,12}(?:sales|revenue|trade|takings).*"
                     + "|.*\\b(?:sales|revenue|trade|takings).{0,12}(?:daily|day[- ]by[- ]day|each day|by day|trend).*"
                     + "|.*\\bwhich\\s+day(?:\\s+(?:had|has|was|were|is|saw|with))?(?:\\s+the)?(?:\\s+(?:highest|lowest|best|worst|most|least))?\\s+(?:sales|revenue|trade|takings).*"
+                    + "|.*\\bwhich\\s+day\\b.{0,24}\\b(?:sold|sell|sells|selling)\\b.{0,12}\\b(?:best|worst|most|least|highest|lowest)\\b.*"
+                    + "|.*\\bwhich\\s+day\\b.{0,24}\\b(?:best|worst)\\b.{0,16}\\b(?:sales|revenue|trade|takings)\\b.*"
                     + "|.*\\b(?:best|busiest|worst|slowest)\\s+(?:sales\\s+)?day\\b.*"
     );
     private static final Pattern DAILY_SALES_WORDING = Pattern.compile(
@@ -415,8 +418,15 @@ public final class ReportAdhocRouter {
      * by choosing one native template. The caller returns a short clarification immediately.
      */
     public static boolean isUnsupportedComparison(String question) {
-        return question != null && !question.isBlank()
-                && AMBIGUOUS_CHOICE_COMPARISON.matcher(question.trim()).find();
+        if (question == null || question.isBlank()
+                || !AMBIGUOUS_CHOICE_COMPARISON.matcher(question.trim()).find()) {
+            return false;
+        }
+        // "昨天营业额比前天高了还是低了？" names two completed periods and
+        // one shared revenue metric. The "比…高" branch of the ambiguity
+        // pattern is about mixed metrics/choices, so it must not intercept a
+        // comparison the native relative-period report can answer.
+        return !isRelativeRevenueComparison(question);
     }
 
     /** True only for the product ranking by sales value, not a storewide revenue total. */

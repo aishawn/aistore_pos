@@ -23,7 +23,10 @@ class ClassifyQueryNodeDailySalesTest {
         IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
         AiProperties properties = mock(AiProperties.class);
         ClassifyQueryNode node = new ClassifyQueryNode(chat, config, sanitizer, properties);
-        for (String question : new String[]{"上周哪一天营业额最高？", "最近7天每天销售趋势"}) {
+        for (String question : new String[]{
+                "上周哪一天营业额最高？", "最近7天每天销售趋势",
+                "最近7天哪一天卖得最好？", "上周哪天卖得最差？",
+                "Which day sold the best last week?"}) {
             OverAllState state = mock(OverAllState.class);
             when(state.value("question", String.class)).thenReturn(Optional.of(question));
             Map<String, Object> result = node.apply(state);

@@ -43,6 +43,18 @@ public final class ReportQuestionSlots {
              + "|利润最高|毛利最高|毛利率最高|利润率最高|最赚钱|最会赚钱"
                     + "|most profitable|most\\s+(?:gross\\s+)?profit|highest (?:gross )?profit|highest (?:gross )?margin",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * "哪些商品卖得最好" asks for a list, not the single winner. Explicit
+     * limits ("三款", "top five") are parsed before this plural check, so an
+     * explicit count still wins; only the bare superlative default is widened.
+     */
+    private static final Pattern BEST_SELLER_PLURAL = Pattern.compile(
+            "(?i)(?:哪些|哪几(?:款|个|种)?)"
+                    + "|\\b(?:which|what)\\s+(?:products|items|goods|skus|wines|beers|brands|categories)\\b"
+                    + "|\\b(?:best[- ]?sell\\w*|top[- ]?sell\\w*|most popular|sold most|bestsellers?)\\b.{0,24}"
+                    + "\\b(?:products|items|goods|skus|wines|beers|brands)\\b"
+                    + "|\\b(?:products|items|goods|skus|wines|beers|brands)\\b.{0,24}"
+                    + "\\b(?:sold|sell|sells|selling|best[- ]?sell\\w*|top[- ]?sell\\w*|popular|profit|revenue)\\b");
     private static final Pattern DEAD_WINE = Pattern.compile(
             "(?i)(?:哪款|哪一款|哪些|什么).{0,12}(?:葡萄酒|红酒|白酒|啤酒|威士忌|酒)",
             Pattern.CASE_INSENSITIVE);
@@ -89,6 +101,9 @@ public final class ReportQuestionSlots {
         Integer explicit = explicitLimit(question);
         if (explicit != null) {
             return clamp(explicit);
+        }
+        if (question != null && BEST_SELLER_PLURAL.matcher(question).find()) {
+            return 10;
         }
         Integer hinted = positiveInteger(modelHint);
         if (hinted != null) {

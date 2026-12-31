@@ -1309,6 +1309,22 @@ public class ClassifyQueryNode implements NodeAction {
         String route = workflow == null
                 ? (intent != null && intent.equals(result.intent()) ? nullToEmpty(result.route()) : "")
                 : workflow.route();
+        // A model-selected guided_action must never fall through to the
+        // generic response path, where the intent label ("Guided action")
+        // would be shown to the user and model-supplied slots such as an
+        // executable action ("Void Item") survive. Recompute the safe,
+        // non-writing guidance deterministically from the question, entity
+        // and authenticated surface.
+        if ("guided_action".equals(intent)) {
+            String guidedRoute = resolveGuidedActionRoute(
+                    question, result.slots().get("entity"), optionalString(state, "ui_surface"));
+            if (guidedRoute == null || guidedRoute.isBlank()) {
+                guidedRoute = "/";
+            }
+            return guidedActionResult(question, guidedRoute,
+                    "/stock/replenishment".equals(guidedRoute),
+                    "/stock/capped-pricing".equals(guidedRoute));
+        }
         // A reporting intent is answered in chat. Never let a stray model-supplied
         // route/view/action navigate the cashier away from the answer.
         if (reportTemplate) {
