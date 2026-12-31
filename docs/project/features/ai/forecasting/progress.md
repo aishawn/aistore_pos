@@ -8,6 +8,15 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 SCA 真实只读基线与 103 天滚动预测基准（AI-services 源码未改，固定 `c1ab20f658d40b6846e96b8c02fbda51a1e64036`；POS 仅更新事实文档）：
+
+- 更正上一轮口头检查“没有 SCA 基线”的范围错误：`sca.orithos.com.au`（vendor 152、outlet 205）是活跃门店，有真实销售、库存、采购和补货计划。新增只读导出、认证只读计划摘要、契约基线和四窗口基准，未改应用代码、模型、补货规则、供应商主数据或业务数据。
+- SCA 导出：5,346 商品、5,088 当前库存、501,808 行库存历史、93,636 行销售 / 123,446 行完成销售明细、627 张采购单 / 0 条收货、103 个库存日、1,015 个销售日。契约基线 13 项发现（10 HIGH / 2 MEDIUM / 1 LOW），forecast/replenishment 均为 `SHADOW`；5,084 活跃商品中 1,789 有供应商、4,491 有正售价、4,970 有税码、5,083 成本已验证，2,113 条供应商关联均无正数 MOQ。
+- SCA 计划（coverage 21，数据截止约 2026-12-31T03:45Z）：641 个计划商品，378 个建议 SKU / 10,590 件，`DATA_INCOMPLETE`、263 个数据缺口；待订缺口 15,201.58 件、候选 19,799 件。交期确认 0 / 推导 2 / 未知 639，10,590 件建议全部没有已确认交期。计划是读取时点快照，不是采购承诺。
+- SCA 103 天四窗口基准 `COMPLETE`、`productionGate=false`：1,204 个 SKU-window / 8,308 个观察 SKU-day；production WAPE 1.4661、horizon WAPE 0.8387、P50/P80/P90 pinball 0.1930/0.1827/0.1622、P80/P90 覆盖 94.57%/95.47%；零需求基线 WAPE 1.0000、P50 pinball 0.1316。production P50 差于零需求，WAPE 差于零需求和朴素基线（naive-last 1.2894），但 P80/P90 pinball 为测试模型中最好；不能据此晋升。
+- SKR 既有 103 天基准重读：production WAPE 1.3655、P50/P80/P90 pinball 0.2136/0.2062/0.1714、覆盖 92.78%/95.23%，同样 P50 差于零需求（0.1564）。SCA 评估序列 SHA-256 `1050619d...` 与 Demo/SKR 的共享 `31ec1c5c...` 不同，SCA 是独立样本，不能把 Demo/SKR 当作两份独立证据。
+- 边界：仅有只读数据和报告；未运行新的自动化测试、线上影子策略比较、租户 runtime SHA、模型校准/晋升、POS 补货草稿或业务写入。三店补货和预测 data-only gate 均为 `SHADOW`。下一步优先修复真正需要下单 SKU 的供应商/价格/税/交期/MOQ 缺口，定义按门店和分群的 P50/分位校准与晋升门禁，再做认证只读影子比较。详见 [SCA 基线/基准 session](../../../../test-sessions/2026-12-31-retail-platform-sca-baseline-benchmark.md)。
+
 2026-12-31 AI-services 提交 `c1ab20f658d40b6846e96b8c02fbda51a1e64036` 新增只读补货策略影子比较（POS 应用代码未改，不写业务数据）：
 
 - `retail_platform/evaluation/policy_shadow.py` 在同一批 `ReplenishmentInput` 和同一策略配置上运行 V2 规范策略与历史统计原型，输出报告 `replenishment_policy_shadow_v1`、`decision=SHADOW_ONLY` 与 `productionGate=false`；默认隐藏无差异行，可直接查看保护期/交期来源、负库存阻断、状态、目标库存、建议数量、草稿许可、问题集合与商业/数据门禁差异及原因。
@@ -113,8 +122,8 @@
 | AI-F06 | P1 | 浅层读取建议的线上点击与真实 SKR/SCA 数据验收仍待做 | OPEN | QA/数据 owner 待指定 | 部署后在两个真实门店只读打开补货页与详情，核对 shortReason、缺口、保护期、警告与库存覆盖行；不创建采购草稿、不写业务数据。 |
 | AI-F07 | P1 | 在途库存修复尚未在真实 SKR/SCA 上核对 | OPEN | 后端/数据 owner 待指定 | 部署后在两个门店只读核对在途量、已订未收采购单与箱规/单品换算；覆盖原生采购和 Shopfront 导入行，确认不重复下单。 |
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
-| AI-F09 | P1 | V2 唯一主线与 `retail-data.v1` 契约已建立 Demo/SKR 实时质量基线和适配器夹具验证，但真实导出回放仍未完成 | OPEN | 数据/算法 owner 待指定 | Demo/SKR 基线（`359f1f93...`）显示两店 forecast/replenishment 均为 `SHADOW`；适配器符合性夹具已验证，下一步用最新只读导出重新映射并对比发现，继续修复基线缺口，不写业务数据。 |
-| AI-F10 | P1 | V2 M1 多模型滚动基准只有 fixture 验证，真实 Demo/SKR 校准和晋升门禁未完成 | OPEN | 算法/数据 owner 待指定 | 使用脱敏真实导出与固定滚动窗口运行 `forecast_model_benchmark_v1`，核验 COMPLETE/INCOMPLETE、WAPE/horizon WAPE/偏差/pinball/覆盖率、分群表现和删失口径；另行定义校准与晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
+| AI-F09 | P1 | V2 `retail-data.v1` 契约与 Demo/SKR/SCA 只读质量基线已完成，但真实适配器回放和业务数据缺口修复未完成 | OPEN | 数据/算法 owner 待指定 | SCA 基线（2026-12-31）显示 13 项发现、forecast/replenishment 均为 `SHADOW`；SCA 需优先补齐供应商/价格/税/交期，SKR 需优先处理 451 个推导交期和 MOQ。下一步做最新只读导出的适配器回放、对比发现并按需下单 SKU 修复缺口，不写业务数据。 |
+| AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 四窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | SCA 103 天基准 production WAPE 1.4661、P50 pinball 0.1930，均差于零需求基线，P80/P90 pinball 较好；SKR 同样 P50 差于零需求。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
 | AI-F11 | P1 | V2 M2 补货策略影子比较仅有离线夹具验证，真实 Demo/SKR 对照与运营接受未完成 | OPEN | 产品/数据 owner 待指定 | 通过认证的租户入口只读运行两店影子比较，逐项核对数量/交期/负库存/商业门禁变化及原因，让运营确认变化；不自动改 POS 补货规则、不建草稿或采购单、不写业务数据。 |
 
 ## 验证闭环
