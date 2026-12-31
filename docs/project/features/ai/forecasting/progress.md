@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5` 新增 V2 M1 规范滚动多模型预测基准（POS 应用代码未改，报告只读）：
+
+- `retail_platform/evaluation/model_benchmark.py` 新增 `ForecastModelBenchmark.run(...)` 与 `forecast_model_benchmark_v1` 报告：在同一滚动起点和共享 SKU 队列上比较零需求、最后值、MA 7/14/28、WMA 14、指数平滑、周季节朴素和 Croston-SBA 等确定性基线以及 `production_engine`；所有模型对 holdout 闭店/缺货日统一删失，其他零需求日保留。报告覆盖 WAPE、horizon WAPE、偏差、P50/P80/P90 pinball 与经验覆盖率，以及按窗口、汇总、分群、分群最优和挑战者对比视图；规则基线的 P80/P90 区间只是训练误差诊断，不是经校准的服务水平。
+- 新增 `POST /v1/evaluation/model-benchmark` 与 `RetailPlatform.benchmark_models(...)`，报告类型为 `forecast_model_benchmark`。`productionGate=false`，状态 `COMPLETE` 要求每个窗口达到最小 SKU 数且所有模型都有正需求观测；不完整的报告或单一汇总胜出都不能自动晋升模型，不改变生产引擎、WAPE/challenger 门禁、POS 账本或采购规则。
+- 本地验证：`tests/retail_platform/test_model_benchmark.py` 4/4 通过；定向基准/API/端到端 12/12；完整离线命令 `python -m pytest tests eval/test_report_manifest.py -q` 145 passed；`eval/test_forecast_backtest.py` 5 passed、1 skipped（可选模型依赖未安装）；compileall 与 `git diff --check` 通过。以上均为离线 fixture，不代表真实门店效果。
+- 部署：Dokploy `orithos` / `production` / `ai-services` Compose 对精确提交显示 `1. Done`；`https://ai.orithos.com.au/healthz` 返回 HTTP 200 UP。未运行真实 Demo/SKR 的历史滚动基准、租户级 runtime SHA、线上评估接口、模型校准/晋升、POS 应用验收或任何业务写入；两店 data-only gate 仍为 `SHADOW`。详见 [多模型基准 session](../../../../test-sessions/2026-12-31-retail-platform-multi-model-benchmark.md)。
+
 2026-12-31 AI-services 提交 `a34919cb1c12df00e8b0911dacff9162472ede30` 新增 `retail-data.v1` 契约与 V1 适配层（M0，POS 应用代码未改）：
 
 - `retail_platform/contracts/retail_data_v1.py` 定义带租户/门店/时区范围的销售、库存、供应商条款、交期、质量发现和零需求分类；`retail_platform/onboarding/v1_contract_adapter.py` 将现有 V1 `DailySales`、`InventorySnapshot`、`SupplierTerms` 显式映射为规范观测。缺失交易/可得/观测状态保留 UNKNOWN、当前营业日 COMPLETE 自动降为 PARTIAL、负数量/负库存保留原值并产生发现、V1 在途只作为 tentative、未经确认的交期数值为 UNKNOWN，所有发现带来源/版本/批次证据，跨租户或跨店写入被拒绝。
@@ -85,7 +92,8 @@
 | AI-F06 | P1 | 浅层读取建议的线上点击与真实 SKR/SCA 数据验收仍待做 | OPEN | QA/数据 owner 待指定 | 部署后在两个真实门店只读打开补货页与详情，核对 shortReason、缺口、保护期、警告与库存覆盖行；不创建采购草稿、不写业务数据。 |
 | AI-F07 | P1 | 在途库存修复尚未在真实 SKR/SCA 上核对 | OPEN | 后端/数据 owner 待指定 | 部署后在两个门店只读核对在途量、已订未收采购单与箱规/单品换算；覆盖原生采购和 Shopfront 导入行，确认不重复下单。 |
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
-| AI-F09 | P1 | V2 唯一主线与 `retail-data.v1` 契约已建立 Demo/SKR 实时质量基线，但适配器一致性验证仍未完成 | OPEN | 数据/算法 owner 待指定 | Demo/SKR 基线（`359f1f93...`）显示两店 forecast/replenishment 均为 `SHADOW`；下一步实现销售/库存/交期/采购契约的适配器符合性测试（未知不归零、幂等、租户隔离），并修复基线发现后重跑，不写业务数据。 |
+| AI-F09 | P1 | V2 唯一主线与 `retail-data.v1` 契约已建立 Demo/SKR 实时质量基线和适配器夹具验证，但真实导出回放仍未完成 | OPEN | 数据/算法 owner 待指定 | Demo/SKR 基线（`359f1f93...`）显示两店 forecast/replenishment 均为 `SHADOW`；适配器符合性夹具已验证，下一步用最新只读导出重新映射并对比发现，继续修复基线缺口，不写业务数据。 |
+| AI-F10 | P1 | V2 M1 多模型滚动基准只有 fixture 验证，真实 Demo/SKR 校准和晋升门禁未完成 | OPEN | 算法/数据 owner 待指定 | 使用脱敏真实导出与固定滚动窗口运行 `forecast_model_benchmark_v1`，核验 COMPLETE/INCOMPLETE、WAPE/horizon WAPE/偏差/pinball/覆盖率、分群表现和删失口径；另行定义校准与晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
 
 ## 验证闭环
 

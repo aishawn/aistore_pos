@@ -2,6 +2,12 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 规范滚动多模型预测基准（`383abac...`）
+
+- AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5` 新增 `retail_platform/evaluation/model_benchmark.py`、`POST /v1/evaluation/model-benchmark` 和 `RetailPlatform.benchmark_models(...)`。基准在同一滚动起点与共享 SKU 队列上比较零需求、最后值、MA 7/14/28、WMA 14、指数平滑、周季节朴素和 Croston-SBA 等基线与 `production_engine`；所有模型统一删失 holdout 闭店/缺货日，报告 WAPE、horizon WAPE、偏差、P50/P80/P90 pinball、经验覆盖率以及窗口/汇总/分群最优/挑战者视图。报告是 `forecast_model_benchmark_v1`，`productionGate=false`，只有每个窗口达到最小 SKU 数且所有模型有正需求观测时才为 `COMPLETE`；规则分位带是训练误差诊断，不是经校准的服务水平。
+- 本地验证：`tests/retail_platform/test_model_benchmark.py` 4/4；定向基准/API/端到端 12/12；完整离线命令 `python -m pytest tests eval/test_report_manifest.py -q` 145 passed；`eval/test_forecast_backtest.py` 5 passed、1 skipped（可选模型依赖未安装）；compileall 与 `git diff --check` 通过。测试仅使用离线合成/夹具数据，未调用外部模型或业务数据库。
+- 部署与边界：Dokploy `orithos` / `production` / `ai-services` Compose 对精确提交显示 `1. Done`；`https://ai.orithos.com.au/healthz` 返回 HTTP 200 `{"status":"UP","service":"ai-gateway"}`。未运行真实 Demo/SKR 滚动基准、租户级 runtime SHA、线上评估接口、模型校准/晋升、POS 应用变更或业务写入；两店 data-only gate 仍为 `SHADOW`。本变更只提供评估基础设施，不能声称改善预测准确度、缺货率或持有成本。证据见 [多模型基准 session](../../../../test-sessions/2026-12-31-retail-platform-multi-model-benchmark.md)。
+
 ## 2026-12-31 Retail data v1 契约适配器符合性（`a34919cb...`）
 
 - AI-services 提交 `a34919cb1c12df00e8b0911dacff9162472ede30` 新增 `retail_platform/contracts/retail_data_v1.py`、`retail_platform/onboarding/v1_contract_adapter.py` 及 9 个适配器测试，并补充 `README.md` 与 `docs/contracts/retail-data-contract-v1.md` 的 M0 映射规则：显式保留 UNKNOWN、当前营业日不可作为完整销售、V1 在途不得当确认在途、未确认交期不得当已确认、所有 finding 带来源/版本/批次证据，跨租户/跨店数据拒绝。

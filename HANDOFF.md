@@ -1,5 +1,11 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI-services V2 M1 rolling multi-model benchmark (2026-12-31)
+
+- AI-services commit `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5` adds `retail_platform/evaluation/model_benchmark.py`, `POST /v1/evaluation/model-benchmark` and `RetailPlatform.benchmark_models(...)`. The report-only benchmark compares zero-demand, last-value, MA 7/14/28, WMA 14, exponential smoothing, weekday seasonal naive and Croston-SBA baselines with `production_engine` on a shared rolling-origin SKU cohort; closed/stocked-out holdout days are censored for every model. It reports WAPE, horizon WAPE, bias, P50/P80/P90 pinball, empirical coverage, and window/pooled/segment/best/challenger views.
+- Reports are `forecast_model_benchmark_v1` with `productionGate=false` and `COMPLETE`/`INCOMPLETE`; completeness requires every window's minimum SKU count and positive demand observations for all models. No model is promoted and no production forecast/replenishment rule, POS application code, database or business data changed.
+- Local checks: new benchmark tests 4/4, focused benchmark/API/E2E 12/12, full `python -m pytest tests eval/test_report_manifest.py -q` 145 passed, eval backtest 5 passed / 1 optional skip, compileall and `git diff --check` passed. Dokploy `orithos` / `production` / `ai-services` Compose shows `1. Done` for the exact commit; `https://ai.orithos.com.au/healthz` returned HTTP 200 `UP`. No real Demo/SKR rolling benchmark, tenant runtime SHA or live evaluation call was run; both stores' data-only gates remain `SHADOW`. See [session](docs/test-sessions/2026-12-31-retail-platform-multi-model-benchmark.md) and [forecasting progress](docs/project/features/ai/forecasting/progress.md).
+
 ## AI-services V2 M0 contract adapter (2026-12-31)
 
 - AI-services commit `a34919cb1c12df00e8b0911dacff9162472ede30` adds the `retail-data.v1` contract module and a V1-to-V2 adapter (`retail_platform/contracts/retail_data_v1.py`, `retail_platform/onboarding/v1_contract_adapter.py`, 9 tests). Unknown trading/availability/observation states stay UNKNOWN, the current business day is downgraded from COMPLETE to PARTIAL, V1 on-order never becomes confirmed, and a positive lead-time number is only usable when explicit confirmed evidence exists. Findings carry source/version/batch provenance and scope mismatches are rejected.

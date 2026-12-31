@@ -1,6 +1,6 @@
 # 销量预测与补货：设计与实现
 
-更新日期：2026-12-30；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），历史基线见[基线](../../../baseline.md)。负责人待指定。
+更新日期：2026-12-31；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），V2 M1 规范滚动多模型基准见 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5`，历史基线见[基线](../../../baseline.md)。负责人待指定。
 
 ## 业务与数据流
 
@@ -63,6 +63,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 入口：/stock/replenishment；`GET /api/replenishment/plan`（详情同一接口带 `detailProductId`）。`/api/ai/forecast/sales`、`/risks` 是同域其他预测接口，不是本补货建议的数据源。
 
 缺货导致的销量删失不能当零需求；模型会给出 `CENSORED_DEMAND` 标记但长期缺货仍限制置信度。缺少成本/售价/供应商的行在需要下单时 REVIEW；缺交期只作为警告披露，不能据此声称交期准确。历史 qty_available(to_date) 是研究代理，不能冒充独立实盘。模型选择不得看到 holdout；较长历史不自动消除数据质量问题。RFQ 草稿、确认和自动采购分别门禁，默认人工审阅。
+
+## V2 多模型滚动基准（AI-services，2026-12-31）
+
+- `retail_platform/evaluation/model_benchmark.py` 提供 `ForecastModelBenchmark.run(...)` 与报告 `forecast_model_benchmark_v1`；`POST /v1/evaluation/model-benchmark` 通过 `RetailPlatform.benchmark_models(...)` 调用，和现有 backtest 共用滚动设置。它属于 AI-services V2 评估边界，不是 POS `/api/replenishment/plan` 的同步计算路径。
+- 基准在共享 SKU 队列、非重叠滚动起点上比较零需求、最后值、MA 7/14/28、WMA 14、指数平滑、周季节朴素、Croston-SBA 与 `production_engine`；所有模型统一删失 holdout 闭店/缺货日，保留其他零需求日。输出窗口/汇总/分群/挑战者视图，以及 WAPE、horizon WAPE、偏差、P50/P80/P90 pinball 和经验覆盖率。
+- 报告始终 `productionGate=false`，不晋升模型、不改写生产预测或补货规则；`COMPLETE` 要求每个窗口达到最小 SKU 数且所有模型都有正需求观测。没有真实 Demo/SKR 滚动结果和另行定义的校准/晋升门禁前，不得将离线比较或单一汇总胜出当作线上效果。
 
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 
