@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 retail-platform 实现版本清单（AI-services 源码 `c9c4b39`，POS 仅文档）：
+
+- 在 `retail_platform/decision_versions.py` 新增 `VERSION_MANIFEST_SCHEMA="retail_version_manifest_v1"` 与 `build_retail_version_manifest()`；`RetailPlatform.version_manifest()` 通过认证 `GET /v1/version-manifest` 返回确定性排序的 `components`（数据契约、决策元数据 schema、预测引擎、输入指纹算法、补货策略版本）、`segment_models` 和两条边界说明。该接口不读取租户/门店数据，不改变数量、门禁、策略、选模或持久化建议内容；它是实现版本清单，不是训练/校准模型注册表、数据血缘、激活记录、质量证明或运营允许。未认证请求为 401。
+- 本地验证：定向 `tests/retail_platform/test_version_manifest.py` + `test_api.py` 8 passed；未设置 PostgreSQL 测试 URL 时完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 206 passed / 15 skipped；compileall 与 `git diff --check` 通过。测试覆盖组件/模型/说明确定性排序、契约版本值、401/200 认证。该切片未单独运行 PostgreSQL 仓储测试。
+- 部署与只读线上：推送 `c9c4b39d5d39c332f9e0d21999e19991aa5e5071`（`5add09b..c9c4b39`）；Dokploy `orithos`/`production`/`ai-services` 部署 `VjYUtrOlEPIYRCjZAxZoQ` 对精确提交标题 Done（记录 `commit=null`），`https://ai.orithos.com.au/healthz` HTTP 200 UP。认证只读 `GET /v1/retail/version-manifest`（服务令牌、`X-Orithos-Tenant: skr`、`X-Orithos-Store: main`）HTTP 200（826 字节），五个组件、模型 `best_selling=seasonal_naive_ew_v1`/`intermittent=recency_weighted_mean_v1`/`ordinary=two_stage_occurrence_v1` 和两条边界说明与源码一致；未认证 HTTP 401。原始响应位于 ignored `.local/live-version-manifest-20261231.json`。该接口不返回租户数据，只做一次认证调用；无持久化或业务写入。
+- 边界：清单来自编译期常量，不证明各店 gate、模型质量或实际后端；无历史版本表、无租户 runtime-SHA、无模型制品/训练血缘/晋升证据。线上仍为 SQLite，三店仍 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`；无交期确认、预测认证、POS 审批/草稿/采购/收据、运营接受、模型晋升或业务写入。详见[实现版本清单 session](../../../../test-sessions/2026-12-31-retail-platform-version-manifest.md)。
+
 2026-12-31 retail-platform 补货决策版本与输入指纹（AI-services 源码 `5add09b`，POS 仅文档）：
 
 - 新增 `retail_platform/decision_versions.py` 与 `build_replenishment_decision_versions(...)`，对范围、`as_of`、覆盖/预测窗口、策略版本、`SEGMENT_MODELS`、预测/补货配置和按 SKU 排序的补货输入（去除易变 `now`）做规范 JSON 的 SHA-256，输出 `replenishment_decision_versions_v1`、`retail-data.v1`、`retail_platform.forecast_engine/v1`、`canonical_v2`、`sha256:<digest>`、指纹算法和分群模型。`RetailPlatform.replenishment_plan(...)` 把它放入计划结果和新建议 payload，`replenishment_draft_handoff(...)` 从已存 payload 读取；旧建议的 `versions` 为 `null`，不回填。数量、readiness、门禁、策略和选模未改。
