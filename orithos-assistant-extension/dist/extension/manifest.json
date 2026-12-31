@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Orithos Assistant for POS",
   "short_name": "Orithos Assistant",
-  "version": "0.5.10",
+  "version": "0.5.11",
   "description": "Ask Orithos AI beside the POS you already use. Sales, stock and reorder answers — no migration required.",
   "minimum_chrome_version": "116",
   "icons": {

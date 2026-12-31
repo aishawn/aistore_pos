@@ -7,6 +7,7 @@ export const MAX_THREAD_MESSAGES = 40;
 export const DEFAULT_PREFS = Object.freeze({
   lastStore: "",
   language: "en",
+  answerLanguage: "auto",
   responseLength: "standard",
   safetyNotesSeen: false,
 });

@@ -47,7 +47,13 @@ import {
 } from "./lib/storage.js";
 import { resolveStoreAction } from "./lib/actions.js";
 import { fetchStoreReadiness, nativeReadiness, readinessViewState } from "./lib/readiness.js";
-import { QUICK_PROMPTS, resolveLanguage, translate } from "./lib/i18n.js";
+import {
+  QUICK_PROMPTS,
+  normalizeAnswerPreference,
+  resolveAnswerLanguage,
+  resolveLanguage,
+  translate,
+} from "./lib/i18n.js";
 import { snapshotTimingView, syncStagesFromApi } from "./lib/sync-stages.js";
 import {
   cardItemLines,
@@ -110,7 +116,7 @@ class SessionEndedError extends Error {
 
 const state = {
   lang: "en",
-  prefs: { lastStore: "", language: "", responseLength: "standard", safetyNotesSeen: false },
+  prefs: { lastStore: "", language: "", answerLanguage: "auto", responseLength: "standard", safetyNotesSeen: false },
   session: null,
   messages: [],
   threadId: null,
@@ -310,6 +316,14 @@ async function setLanguage(language) {
     renderMessages();
     els.chatScroll.scrollTop = scrollTop;
   }
+}
+
+async function setAnswerLanguage(language) {
+  const next = normalizeAnswerPreference(language);
+  if (state.prefs.answerLanguage === next) return;
+  state.prefs.answerLanguage = next;
+  await savePrefs(state.prefs).catch(() => {});
+  renderSettings();
 }
 
 /* ---------- Views ---------- */
@@ -2186,8 +2200,8 @@ function leftoverCards(cards, briefs) {
   return uncoveredAnswerCards(cards, briefs);
 }
 
-function renderAnswerBriefs(payload, base) {
-  const briefs = buildAnswerBriefs(payload, state.lang);
+function renderAnswerBriefs(payload, base, lang = state.lang) {
+  const briefs = buildAnswerBriefs(payload, lang);
   if (!briefs.length) return null;
   const wrap = node("div", "answer-briefs");
   for (const brief of briefs) {
@@ -2359,6 +2373,12 @@ function renderAssistantMessage(message) {
 
   const response = message.response && typeof message.response === "object" ? message.response : null;
   const base = currentStoreBase();
+  // The panel language and the answer language are independent. Use the
+  // language that was resolved for this turn so briefs and tables match the
+  // answer text, including after the user switches the interface language.
+  const answerLang = message.answerLanguage === "zh" || message.answerLanguage === "en"
+    ? message.answerLanguage
+    : state.lang;
   let usedBrief = false;
   if (response?.intent === "first_look_wait") {
     // Keep one quiet card here. The side panel stays usable, and the owner
@@ -2438,7 +2458,7 @@ function renderAssistantMessage(message) {
         q.textContent = part.question ? part.question : String(index + 1);
         partEl.append(q);
       }
-      const briefs = response ? renderAnswerBriefs({ ...response, ...part }, base) : null;
+      const briefs = response ? renderAnswerBriefs({ ...response, ...part }, base, answerLang) : null;
       if (briefs) {
         partEl.append(briefs.element);
         usedBrief = true;
@@ -2457,12 +2477,12 @@ function renderAssistantMessage(message) {
     const needsClarification = Boolean(response?.clarificationRequired && response?.clarifyingQuestion);
     const answerText = needsClarification
       ? String(response.clarifyingQuestion)
-      : normalizeAssistantAnswerText(response, message.text || response?.answer || "", state.lang);
+      : normalizeAssistantAnswerText(response, message.text || response?.answer || "", answerLang);
     let displayedText = answerText;
     if (!needsClarification && response?.ui?.route && response.ui.view && /^(opened\b|已打开)/i.test(answerText.trim())) {
       displayedText = t("readyToOpenView", { view: columnLabel(response.ui.view) });
     }
-    const briefs = response ? renderAnswerBriefs({ ...response, answer: displayedText }, base) : null;
+    const briefs = response ? renderAnswerBriefs({ ...response, answer: displayedText }, base, answerLang) : null;
     if (briefs) {
       body.append(briefs.element);
       usedBrief = true;
@@ -2876,7 +2896,7 @@ async function sendQuestion(rawQuestion, { addUser = true, retryRequest = null, 
       question,
       threadId: state.threadId,
       clientTurnId: newTurnId(),
-      responseLanguage: state.lang,
+      responseLanguage: normalizeAnswerPreference(state.prefs.answerLanguage),
       responseLength: state.prefs.responseLength || "standard",
     };
     if (errorMessageId) {
@@ -3019,6 +3039,7 @@ async function sendQuestion(rawQuestion, { addUser = true, retryRequest = null, 
         role: "assistant",
         text,
         response,
+        answerLanguage: resolveAnswerLanguage(request.responseLanguage, request.question),
         createdAt: Date.now(),
       });
       if (!waitingReply) {
@@ -3207,7 +3228,7 @@ function retryMessage(messageId) {
   const index = state.messages.findIndex((message) => message.id === messageId && message.role === "error");
   if (index < 0) return;
   const request = retryRequestForMessage(state.messages[index], {
-    responseLanguage: state.lang,
+    responseLanguage: normalizeAnswerPreference(state.prefs.answerLanguage),
     responseLength: state.prefs.responseLength || "standard",
   });
   if (!request) return;
@@ -3283,6 +3304,10 @@ function renderSettings() {
 
   $$("[data-set-language]", els.settingsDialog).forEach((button) => {
     button.setAttribute("aria-pressed", String(button.dataset.setLanguage === state.lang));
+  });
+  $$("[data-set-answer-language]", els.settingsDialog).forEach((button) => {
+    button.setAttribute("aria-pressed", String(
+      button.dataset.setAnswerLanguage === normalizeAnswerPreference(state.prefs.answerLanguage)));
   });
   els.answerLength.value = state.prefs.responseLength || "standard";
   els.openFullAssistant.title = t("openFullAssistantHint");
@@ -3720,6 +3745,9 @@ function bindEvents() {
   });
   $$("[data-set-language]", els.settingsDialog).forEach((button) => {
     button.addEventListener("click", () => { void setLanguage(button.dataset.setLanguage); });
+  });
+  $$("[data-set-answer-language]", els.settingsDialog).forEach((button) => {
+    button.addEventListener("click", () => { void setAnswerLanguage(button.dataset.setAnswerLanguage); });
   });
   els.toggleSite.addEventListener("click", () => { void toggleCurrentSite(); });
   els.enabledSitesList.addEventListener("click", (event) => {
