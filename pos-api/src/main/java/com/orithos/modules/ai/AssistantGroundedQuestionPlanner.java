@@ -59,7 +59,7 @@ public final class AssistantGroundedQuestionPlanner {
                     + "(?:买了|买过|购买了|购买过|购买|买|消费过|消费了|消费).+?)\\s*$");
 
     private static final Pattern COMPARISON = Pattern.compile(
-            "(?i)对比|比较|相比|比起|分别|各自|\\bcompare\\b|\\bversus\\b|\\bvs\\.?\\b|\\beach\\b|\\brespectively\\b");
+            "(?i)对比|比较(?!好|多|不错|畅销|受欢迎|热卖|好卖)|相比|比起|分别|各自|\\bcompare\\b|\\bversus\\b|\\bvs\\.?\\b|\\beach\\b|\\brespectively\\b");
 
     private AssistantGroundedQuestionPlanner() {}
 

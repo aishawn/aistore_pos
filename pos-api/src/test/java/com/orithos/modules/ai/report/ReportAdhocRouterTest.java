@@ -230,6 +230,7 @@ class ReportAdhocRouterTest {
                 "昨天哪款红酒最畅销？", "昨天最畅销的威士忌是什么？",
                 "昨天哪款啤酒最受欢迎？", "Which product sold best yesterday?",
                 "Which wines are slow-moving recently?", "卖的最好的是哪一个？",
+                "昨天卖的比较好的是？", "昨天卖得比较好的商品是哪个？",
                 "昨天销量前三是谁？", "昨天销量前五有哪些？",
                 "Which beers flew off the shelves on 2026-12-24?"
         }) {

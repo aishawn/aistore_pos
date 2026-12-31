@@ -58,10 +58,10 @@ public final class ReportAdhocRouter {
     private static final Pattern STOCK_VALUE_CONTEXT = Pattern.compile(
             "(?i)资金|现金|金额|成本|价值|value|cash|capital|cost");
     private static final Pattern SALES_COMPARISON = Pattern.compile(
-            "(?is).*(?:对比|比较|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b).*"
+            "(?is).*(?:对比|比较(?!好|多|不错|畅销|受欢迎|热卖|好卖)|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b).*"
                     + "(?:销售额|营业额|收入|sales|revenue|takings|turnover|profit|gross profit|毛利|利润).*"
                     + "|.*(?:销售额|营业额|收入|sales|revenue|takings|turnover|profit|gross profit|毛利|利润).*"
-                    + "(?:对比|比较|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b).*",
+                    + "(?:对比|比较(?!好|多|不错|畅销|受欢迎|热卖|好卖)|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b).*",
             Pattern.CASE_INSENSITIVE
     );
     private static final Pattern MIXED_METRICS = Pattern.compile(
@@ -102,6 +102,7 @@ public final class ReportAdhocRouter {
                     + "(?:热销|畅销).{0,12}(?:前|top)\\s*\\d+|"
                     + "最畅销|最热卖|最受欢迎|最抢手|最走俏|销量冠军|销售冠军|销冠|"
                     + "(?:卖[得的]最好|卖[得的]最多|销量最高|销量最好|最好卖|卖最多|卖最好|卖得好|sell(?:s|ing)? most|sold most|best[- ]?sell(?:er|ing)?)|"
+                    + "(?:卖[得的](?:比较|较)?(?:好|多|不错|畅销|受欢迎|热卖)|比较好卖|比较畅销|比较受欢迎|比较热卖)|"
                     + "(?:销量|售出)(?:前|top\\s*)(?:\\d+|[〇零一二两三四五六七八九十百]+)(?:名|款|个|件)?|"
                     + "best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|hottest|most popular|number one seller|top sellers?|best sellers?|"
                     + "top\\s*\\d+\\s*(?:products?|items?|sellers?|goods?)?|"
@@ -266,7 +267,7 @@ public final class ReportAdhocRouter {
                     + "\\bthe\\s+same\\s+products?\\b)"
     );
     static final Pattern DEAD_STOCK_COLLOQUIAL = Pattern.compile(
-            "(?is)(?!.*卖[得的]?最好)(?!.*卖[得的]?好)(?!.*sold most).*(?:"
+            "(?is)(?!.*卖[得的]?最好)(?!.*卖[得的]?好)(?!.*卖[得的](?:比较|较)?(?:好|多|不错|畅销|受欢迎|热卖))(?!.*比较好卖)(?!.*sold most).*(?:"
                     + "最近(?:一段时间|这段时间)?(?:哪款|哪一款|哪些|什么).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销|"
                     + "(?:哪款|哪一款).{0,16}(?:酒|葡萄酒|红酒|白酒|啤酒|威士忌).{0,8}滞销|"
                     + "(?:啤酒|葡萄酒|红酒|白酒|威士忌|零食|饮料|可乐)(?:类)?(?:的)?滞销|"
@@ -291,7 +292,7 @@ public final class ReportAdhocRouter {
             "分别|混[合问]|"
                     + "best-performing|"
                     + "sales\\s+and\\s+(?:units|quantit(?:y|ies))|(?:units|quantit(?:y|ies))\\s+and\\s+sales|"
-                    + "对比|比较|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b|"
+                    + "对比|比较(?!好|多|不错|畅销|受欢迎|热卖|好卖)|差多少|compare(?:d|s|ing)?|comparison|versus|\\bvs\\b|"
                     + "how many .*invoices|invoice.*(?:received|total|count)|"
                     + "(?:pricing|price).*?(?:report|history)|(?:report|history).*?(?:pricing|price)|"
                     + "(?:pricing|price).*?suggestions?.*?(?:last|past|previous|yesterday|week|month)|"

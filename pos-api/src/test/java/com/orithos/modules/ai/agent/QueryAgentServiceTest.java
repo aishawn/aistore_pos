@@ -513,6 +513,8 @@ class QueryAgentServiceTest {
         assertTrue(QueryAgentService.isSingularTopQuestion("Which product sold the most?"));
         assertTrue(QueryAgentService.isSingularTopQuestion("昨天卖的最好的是？"));
         assertTrue(QueryAgentService.isSingularTopQuestion("昨天卖得最多的是？"));
+        assertTrue(QueryAgentService.isSingularTopQuestion("昨天卖的比较好的是？"));
+        assertTrue(QueryAgentService.isSingularTopQuestion("昨天卖得比较好的商品是哪个？"));
         assertFalse(QueryAgentService.isSingularTopQuestion("卖得最多的是哪些"));
     }
 }

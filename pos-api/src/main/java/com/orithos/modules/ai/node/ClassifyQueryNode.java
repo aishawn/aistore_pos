@@ -113,7 +113,7 @@ public class ClassifyQueryNode implements NodeAction {
     private static final Pattern RELATIVE_PERIOD_COMPARISON = Pattern.compile(
             "(?is)(?:(?:昨天|今天|前天|大前天|上周|上上周|本周|这周|上周[一二三四五六日天])[^。?!？]*?"
                     + "(?:(?<![占百性较])比(?![例重价])|对比|相比|versus|vs\\.?|compared\\s+(?:to|with)|compare\\b)"
-                    + "|(?:对比|比较|相比|compare|versus|vs\\.?|跟|(?<![占百性较])比(?![例重价]))[^。?!？]*?"
+                    + "|(?:对比|比较(?!好|多|不错|畅销|受欢迎|热卖|好卖)|相比|compare|versus|vs\\.?|跟|(?<![占百性较])比(?![例重价]))[^。?!？]*?"
                     + "(?:昨天|今天|前天|大前天|上周[一二三四五六日天]|上周|上上周|本周|这周))");
     private static final Pattern BARE_COMPARE_FOLLOW_UP = Pattern.compile(
             "(?is)^\\s*(?:compare\\s+(?:them|the\\s+two|these|those|the\\s+two\\s+days)"

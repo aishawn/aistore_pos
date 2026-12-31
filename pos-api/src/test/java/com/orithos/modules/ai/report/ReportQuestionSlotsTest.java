@@ -44,6 +44,10 @@ class ReportQuestionSlotsTest {
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖的最好的是？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖的最多的是？"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖的最火的是什么？"));
+        // "比较好" is an adverb ("relatively well"), not a comparison verb.
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖的比较好的是？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖得比较好的商品是哪个？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖得比较多的是什么？"));
     }
 
     @Test

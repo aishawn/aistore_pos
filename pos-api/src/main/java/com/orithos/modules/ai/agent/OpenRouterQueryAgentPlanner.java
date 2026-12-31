@@ -112,7 +112,7 @@ public class OpenRouterQueryAgentPlanner implements QueryAgentPlanner {
                - “How many transactions/orders/tickets?”（有期间上下文时）选 report_aov。
                - “bottles/cans/cases/packs/units/件/瓶/罐/盒”是计数单位，不是商品名称；
                  例如 “How many bottles of wine did we sell yesterday?” → report_qty，category=wine，query=null。
-                - 单数第一名的说法（“最搶手”“最畅销”“卖得最好”“卖的最好”“最火”“最走量”“which product sold best”“best seller”）→
+                - 单数第一名的说法（“最搶手”“最畅销”“卖得最好”“卖的最好”“卖得比较好”“卖的比较好”“卖得比较多”“最火”“最走量”“which product sold best”“best seller”）→
                  limit="1"；用户明确说“前五/前 10/top 5/five”才填该数字；未说数量且不是单数最好时 limit=null。
                 - “库存值”“库存价值”“库存资金占用”“inventory value” → report_stock_value；
                   其中“前 N 个库存值”不代表支持自定义 N（该报表固定最多 8 个）。

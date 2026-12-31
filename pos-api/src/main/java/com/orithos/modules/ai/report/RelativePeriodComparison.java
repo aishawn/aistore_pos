@@ -53,7 +53,7 @@ public final class RelativePeriodComparison {
     );
 
     private static final Pattern COMPARISON_MARKER = Pattern.compile(
-            "(?is)(?:对比|比较|相比|比(?!如|分|率|较|例)|差多少|差|多多少|少多少|高多少|低多少"
+            "(?is)(?:对比|比较(?!好|多|不错|畅销|受欢迎|热卖|好卖)|相比|比(?!如|分|率|较|例)|差多少|差|多多少|少多少|高多少|低多少"
                     + "|versus|\\bvs\\b\\.?|\\bcompare[ds]?\\b|\\bcomparison\\b|\\bdifference\\b)"
     );
 

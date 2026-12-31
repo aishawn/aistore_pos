@@ -87,6 +87,7 @@ class RelativePeriodComparisonTest {
         assertFalse(RelativePeriodComparison.supports("昨天营业额是多少", TODAY));
         assertFalse(RelativePeriodComparison.supports("昨天、前天和大前天营业额对比", TODAY));
         assertFalse(RelativePeriodComparison.supports("昨天和前天营业额对比，按天拆分", TODAY));
+        assertFalse(RelativePeriodComparison.supports("昨天卖的比较好的是？", TODAY));
         assertTrue(RelativePeriodComparison.supports("昨天和前天的营业额差多少", TODAY));
     }
 
@@ -99,5 +100,6 @@ class RelativePeriodComparisonTest {
                 "Compare revenue yesterday with the day before yesterday"));
         assertFalse(RelativePeriodComparison.looksLikePeriodComparison("昨天营业额多少"));
         assertFalse(RelativePeriodComparison.looksLikePeriodComparison("昨天和前天的营业额分别是多少"));
+        assertFalse(RelativePeriodComparison.looksLikePeriodComparison("昨天卖的比较好的是？"));
     }
 }
