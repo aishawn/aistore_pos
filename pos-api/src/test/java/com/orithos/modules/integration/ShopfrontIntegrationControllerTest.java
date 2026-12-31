@@ -648,6 +648,8 @@ class ShopfrontIntegrationControllerTest {
         verify(jdbc).queryForList(contains("AS prices"), any(Object[].class));
         verify(jdbc).queryForList(contains("AS tags"), any(Object[].class));
         verify(jdbc).queryForList(contains("AS suppliers"), any(Object[].class));
+        verify(jdbc).queryForList(contains("'lead_time_days',sup.lead_time_days"), any(Object[].class));
+        verify(jdbc).queryForList(contains("'lead_time_source',sup.lead_time_source"), any(Object[].class));
         verify(jdbc).queryForList(contains("track_inventory"), any(Object[].class));
         verify(jdbc, never()).queryForList(contains("p.sku"), any(Object[].class));
         verify(jdbc).update(contains("idx_shopfront_native_product_price"));
