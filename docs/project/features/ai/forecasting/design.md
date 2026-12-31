@@ -111,7 +111,7 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 
 - `retail_platform/store/repository.py` 增加 `shadow_worker_run` 表（`run_id`、`tenant_id`、`store_id`、`report_version`、`status`、`generated_at`、`received_at`、`report_json` 及范围/时间索引）。`RetailPlatform.record_shadow_worker_run(...)` 由服务凭据绑定租户，要求写角色、门店存在且在范围内、报告版本等于 `shadow_worker_run_v1`、无顶层 `lines`、JSON 可序列化且不超过 512,000 字节；`policy_shadow.status` 为 `OK` 或 `DISABLED` 时记 `OK`，其余记 `PARTIAL`。`list_shadow_worker_runs(...)` 只读按范围返回最新记录，limit 1..200。
 - `retail_platform/shadow_worker.py` 在每日 `retail-shadow` 周期内通过 `POST /v1/shadow-worker/runs` 保存紧凑报告，再附加 `worker_report`（`STORED`/`run_id`/`platform_status` 或 `FAILED`）到本轮产物和日志；持久化失败不影响导出、同步、建议、定价、回测或 readiness。保存前报告不含顶层 `lines`；报告本身为只读对照摘要，不改策略输出、不创建建议草稿、不调用采购/库存写接口。HTTP 面为 `POST /v1/shadow-worker/runs` 与只读 `GET /v1/shadow-worker/runs?store_id=&limit=`。
-- 本地验证为定向 15 passed、完整离线 191 passed；Dokploy 精确提交部署 Done，外部 `/healthz` UP。认证只读 SKR/SCA 首轮实际 worker 报告均 `OK`（10,130 / 5,084 比较 SKU；`SHADOW_ONLY`、`SHADOW`、`draft_ready=0`），Demo 无报告。该注册表只证明只读 worker 报告可持久化并按租户/门店读回，不是预测认证、运营接受、POS 草稿/采购或业务写入；底层 SQLite 仍是本地/测试与当前服务持久卷，尚未迁移 PostgreSQL。详见[worker 运行报告 session](../../../../test-sessions/2026-12-31-retail-platform-worker-run-registry.md)。
+- 本地验证为定向 15 passed、完整离线 191 passed；Dokploy 精确提交部署 Done，外部 `/healthz` UP。认证只读 SKR/SCA/Demo 首轮实际 worker 报告均 `OK`（10,130 / 5,084 / 10,130 比较 SKU；`SHADOW_ONLY`、`SHADOW`、`draft_ready=0`）。该注册表只证明只读 worker 报告可持久化并按租户/门店读回，不是预测认证、运营接受、POS 草稿/采购或业务写入；底层 SQLite 仍是本地/测试与当前服务持久卷，尚未迁移 PostgreSQL。详见[worker 运行报告 session](../../../../test-sessions/2026-12-31-retail-platform-worker-run-registry.md)。
 
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 

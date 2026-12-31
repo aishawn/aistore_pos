@@ -98,12 +98,25 @@ worker-written records without storing full per-SKU `lines`.
     `units_to_order=9,424`, `draft_ready=0`; forecast certification `BLOCKED`
     (WAPE 0.4804, 11 best sellers, target 0.4); latest data gate `BLOCKED`
     (`recommendations_draft`; warning run drift SKUs +41%, value +80%).
-  - **Demo**: no `shadow-worker/runs` record was present at the final check
-    (`{"runs":[]}`). This session therefore verifies persisted live worker
-    reports for SKR and SCA only, not Demo.
+  - **Demo**: the initial read returned `{"runs":[]}`; a subsequent read-only
+    check returned `run_id=swr_9b2f68ec1a32`, `status=OK`,
+    `report_version=shadow_worker_run_v1`, generated
+    `2026-12-31T08:03:46Z`. `policy_shadow`: `OK`, `SHADOW_ONLY`,
+    `readinessMode=SHADOW`, limit 50,000, skipped/uncovered 0, 10,130
+    compared/changed SKUs; canonical suggested units 5,140 vs legacy 1,970
+    (+3,170), canonical target 18,364.254 vs legacy 15,809.495
+    (+2,554.7589). Replenishment summary: `skus_to_order=175`,
+    `units_to_order=2,826`, `draft_ready=0`, `urgent=62`,
+    `order_value_ex_gst=18537.48`; issues include `LEAD_TIME_UNCONFIRMED=129`,
+    `LEAD_TIME_UNKNOWN=52`, `SUPPLIER_MISSING=5`, `COST_MISSING=2`,
+    `no_supplier=5`, `review_data=1`. Forecast certification `BLOCKED`
+    (WAPE 0.4385, 109 best sellers, target 0.4); latest data gate `BLOCKED`
+    (`recommendations_draft`; warning run drift SKUs +77%, value +117%).
+    All three stores now have a persisted live worker report.
 - Ignored evidence responses were saved without tokens under
   `orithos-ai-services-v2/.local/worker-run-skr-live.json` and
-  `orithos-ai-services-v2/.local/worker-run-sca-live.json`.
+  `orithos-ai-services-v2/.local/worker-run-sca-live.json` and
+  `orithos-ai-services-v2/.local/worker-run-demo-live.json`.
 - Limits: the worker run reports are compact read-only evidence, not operator
   acceptance, forecast certification, approved lead times, a POS draft,
   purchase order, receipt, model promotion or business write. There is no
@@ -121,4 +134,4 @@ free of line-level data and secrets. Continue the V2 sequence: confirm
 supplier lead times and forecast certification, address the persisted
 draft/readiness blockers, then have POS consume an approved read-only handoff
 in an isolated environment. Keep business execution, model promotion and
-Demo/store acceptance separate until evidenced.
+store acceptance separate until evidenced.
