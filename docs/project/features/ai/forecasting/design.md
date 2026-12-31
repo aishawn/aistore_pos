@@ -17,6 +17,8 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - 每日 `retail-shadow` worker 在执行只读导出、同步、补货/定价、回测和最终 readiness 后，追加一次只读策略影子比较，并把紧凑摘要写入自身报告的 `policy_shadow` 字段（不保存逐 SKU 明细，不调用写入接口）。配置为 `SHADOW_POLICY_COMPARE`（默认 true，`0/false/no/off` 禁用）、`SHADOW_POLICY_COVERAGE_DAYS`（1..180，默认 21）、可选 `SHADOW_POLICY_MAX_SKUS`（1..50,000；代码未设时省略，compose 默认 50000，仅作用于该只读影子请求）。比较失败隔离为 `FAILED`/`UNEXPECTED`，不中止当日导出、同步、补货、定价、回测或 readiness；worker 摘要不是运营接受或模型晋升结论。
 - M4 只读观察接口：`GET /v1/evaluation/replenishment-outcomes?store_id=...&limit=...`（`retail_platform/evaluation/replenishment_outcomes.py`，报告 `replenishment_recommendation_outcomes_v1`，决策 `OBSERVATIONAL_ONLY`，`productionGate=false`）。平台按租户/门店权限读取持久化建议，仅纳入 `kind=replenishment`、`status=REORDER` 且 `suggested_units` 为正的行，并对每个 `as_of` 之后的 7 天和 28 天窗口汇总已记录销售数量和含 GST 的净销售额。窗口以可用销售覆盖计算 `COMPLETE` / `PARTIAL` / `NOT_STARTED` / `NOT_COVERED` / `NO_DATA` / `UNOBSERVABLE`；缺失日期不补零，`COMPLETE` 只表示销售记录覆盖完整，不代表建议被采纳。接口只读，不计算毛利/因果/节省，不创建草稿、采购单或收据。当前只有最新建议的观察窗尚未开始、旧建议部分覆盖的证据，不能据此评估策略效果。
 
+- 交期确认待办：`GET /v1/data/lead-time-backlog?store_id=...&limit=...`（`retail_platform/onboarding/lead_time_backlog.py`，报告 `lead_time_backlog_v1`）按租户/门店只读列出 ACTIVE 商品有供应商条款的聚合。只有正值且来源为 `MANUAL`/`MANUAL_CONFIRMED` 的条款记为 `CONFIRMED`，其他正值为 `UNCONFIRMED`，非正值为 `MISSING`；供应商状态相应为 `CONFIRMED`/`PARTIAL`/`UNCONFIRMED`/`MISSING`。排序优先未解决条款、最近 90 个门店销售日已售且未解决的条款、总条款和供应商 id；最近销售按请求门店过滤，供应商条款为租户级。`limit` 默认 50、最大 200，仅截断供应商行，汇总覆盖全量；`suppliersTruncated` 明确截断，供应商行附最多 5 个未解决示例 SKU。接口只读，确认动作仍由 POS 供应商主数据的人工流程完成，不自动回填派生/未知值。
+
 ## 建议算法（2026-12-30）
 
 - `coverageDays` 是用户选择的复核覆盖 `C`（默认 21 天），不是总保护期。只有来源为人工确认（`lead_time_source=MANUAL`）的交期 `L` 才计入，保护期 `P = C + L`；交期缺失或来源未确认时有效 `L = 0`，该行会带 `LEAD_TIME_MISSING` 及适用的 `LEAD_TIME_UNCONFIRMED` 警告，并明确说明只使用复核覆盖，不会把缺失/推导交期偷偷当“足够”。

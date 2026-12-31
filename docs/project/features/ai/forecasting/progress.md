@@ -8,6 +8,14 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 只读供应商交期确认待办（AI-services 源码 `d8c6b297a7e18726ce062fd2bfd201d0aff867b1`，POS 仅文档）：
+
+- 新增 `retail_platform/onboarding/lead_time_backlog.py`、仓储 `supplier_lead_time_rows(tenant_id, store_id)`、平台 `lead_time_backlog(...)` 与 `GET /v1/data/lead-time-backlog?store_id=...&limit=...`（默认 50，最大 200），返回 `lead_time_backlog_v1`。只读按租户/门店范围列出有供应商条款的 ACTIVE 商品，按供应商聚合已确认/未确认/缺失条款数、最近 90 个门店销售日的已售条款与未解决数、来源和正值原始交期天数，并附最多 5 个未解决示例 SKU；`limit` 只截断供应商行，汇总覆盖全部供应商。
+- 分类：正值且来源为 `MANUAL`/`MANUAL_CONFIRMED` 的条款记 `CONFIRMED`，其他正值为 `UNCONFIRMED`，非正值为 `MISSING`；供应商状态为 `CONFIRMED`/`PARTIAL`/`UNCONFIRMED`/`MISSING`。未知、推导或旧历史值不会被自动当作确认交期，供应商主数据和确认动作仍由 POS 人工维护。
+- 本地验证：定向 `python -m pytest tests/retail_platform/test_lead_time_backlog.py -q` → 1 passed；完整离线 `python -m pytest tests eval/test_report_manifest.py -q` → 192 passed；compileall 与 `git diff --check` 通过。测试覆盖分类、排序、租户/门店隔离、最近销售按门店过滤、排除停用商品、limit 截断及 API 401/403/422。
+- 部署与只读线上：Dokploy `orithos`/`production`/`ai-services` 部署 `Esg17iM22QpcXPDVsR4RA` 对精确提交标题 Done（部署记录 `commit=null`）；`/healthz` HTTP 200 UP。认证只读三店 `limit=5` 均 HTTP 200 且 `readOnly=true`、`suppliersTruncated=true`：SKR/Demo 108 个供应商全部未解决（97 `UNCONFIRMED`/11 `MISSING`；13,826 条款、0 已确认、12,848 未确认、978 缺失、4,328 已售条款/4,328 未解决；头部供应商 2,753 条款中 `DERIVED=2749`、`UNKNOWN=4`、正值 7 天）；SCA 36 个供应商全部 `UNCONFIRMED`（2,114 条款、0 已确认、2,114 未确认、0 缺失、1,091 已售条款/1,091 未解决；头部供应商 1,115 条款中 `DERIVED=1114`、`UNKNOWN=1`、正值 7 天）。原始响应在 ignored `.local/lead-time-backlog-{skr,sca,demo}-20261231T083019Z.json`。
+- 边界：这是只读交期确认待办，不是交期确认、供应商编辑、预测认证、运营接受、POS 草稿/采购/收据或业务写入；三店 readiness 仍为 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`，租户 runtime-SHA 未独立验证。下一步由采购/供应商 owner 使用该清单确认真实交期，再重跑 readiness 与 shadow。[session](../../../../test-sessions/2026-12-31-retail-platform-lead-time-backlog.md)
+
 2026-12-31 每日只读 shadow worker 运行报告注册表与首轮线上报告（SKR / SCA；AI-services 源码 `0e217902e3ac042efae1832cc31f3168c63eacdd`，POS 仅文档）：
 
 - 新增 `shadow_worker_run` 表与 `POST/GET /v1/shadow-worker/runs`：服务凭据决定租户，写角色、门店范围、`shadow_worker_run_v1` 版本、无顶层 `lines`、≤512,000 字节；`policy_shadow.status` 为 `OK`/`DISABLED` 才记 `OK`，否则 `PARTIAL`。worker 在原有周期内持久化紧凑报告后再附加 `worker_report`，失败隔离为 `FAILED`，不改变策略内容、不调用业务写接口。
@@ -184,6 +192,8 @@
 | AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 8 窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | 8 窗口（2026-11-11 至 12-30）SCA production WAPE 1.5054、P50 pinball 0.1925，零需求 P50 pinball 0.1279；Demo/SKR production WAPE 1.4006、P50 0.2102，零需求 0.1501。production 的 P80/P90 pinball 总体最好，但 P50/WAPE 仍弱。P50 减法不改变固定 P80 的目标/建议量，未采用。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
 | AI-F11 | P1 | V2 M2 已完成认证只读线上影子对照（默认前 2,000 SKU 与显式有界全目录），每日只读 worker 已接入摘要记录，worker-run registry 与 SKR/SCA/Demo 首轮持久化报告已只读核验，但运营接受、预测认证和交期确认未完成 | OPEN | 产品/数据 owner 待指定 | 2026-12-31 认证调用公网 `/v1/retail/...` 返回 HTTP 200：显式 `max_skus=50000` 时两店均 `forecastSkuLimit=50000`、跳过预测 0、未覆盖库存 0；SKR 全目录 10,130 个 SKU、canonical REORDER 244、建议 4,927 件、目标 18,082.3004；SCA 5,084 个 SKU、REORDER 159、建议 11,563 件、目标 11,707.5123。`readinessMode=SHADOW`、`draftAllowed=true` 与已确认交期均为 0；默认生产上限仍为 2,000，全目录仅为有界只读影子请求。`0e21790` 已为每日只读 worker 增加紧凑 `shadow_worker_run` 持久化与租户/门店范围读取 API；SKR `swr_ecef78c00624`、SCA `swr_e775d4b8c1ee`、Demo `swr_9b2f68ec1a32` 三店首轮实际报告均为 `OK`。下一步继续观察后续周期报告，并由运营逐项审阅差异、提供可核验 `MANUAL_CONFIRMED` 交期并完成预测认证；在此之前不自动改 POS 补货规则、不建草稿或采购单。 |
 | AI-F12 | P1 | V2 补货建议到 POS 采购草稿的交接仅实现只读合同，POS 尚未消费，批准后的审批/草稿/采购/收据链路未实现 | OPEN | 产品/后端 owner 待指定 | V2 的 `execute_recommendation` 已固定拒绝本地采购单，`GET /v1/recommendations/{id}/replenishment-handoff` 返回门禁校验后的只读 handoff（需 `APPROVED`、门店 `EXECUTABLE`、可草稿 `REORDER` 行）。下一步由 POS 在批准的测试环境消费该 handoff，持久化审批/审计并创建采购草稿；执行、采购单和收据另经测试环境门禁与证据，不绕过 V2 交期/预测门禁。 |
+
+| AI-F13 | P0 | 三店已确认交期覆盖仍为 0，交期确认待办已可只读查看但供应商主数据尚未人工确认 | OPEN | 采购/供应商/数据 owner 待指定 | 使用 `GET /v1/data/lead-time-backlog` 审阅 SKR/Demo/SCA 的未解决供应商和条款，优先处理最近 90 天已售条款；由 owner 在 POS 供应商主数据核验后人工确认，禁止把派生/未知值直接抄成确认。确认后重跑 readiness/shadow 并核对门禁变化；本项关闭需真实确认证据，不写生产业务数据。 |
 
 ## 验证闭环
 
