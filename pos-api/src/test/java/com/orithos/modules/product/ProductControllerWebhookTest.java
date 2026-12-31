@@ -40,7 +40,8 @@ class ProductControllerWebhookTest {
         webhooks = mock(PosApiWebhookService.class);
         controller = new ProductController(mapper, productService,
                 mock(ProductCompetitionPriceMapper.class), mock(ProductImportService.class),
-                mock(ProductActivityService.class), mock(ProductCostLedger.class), webhooks);
+                mock(ProductActivityService.class), mock(ProductCostLedger.class), webhooks,
+                mock(com.orithos.modules.ai.pricing.PriceSuggestionService.class));
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(
                         new AuthUser(9L, "manager", false, OUTLET_ID, VENDOR_ID), null, List.of()));

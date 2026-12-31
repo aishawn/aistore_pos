@@ -63,7 +63,7 @@ export type PriceSuggestionProduct = {
 type ServerPriceSuggestion = Omit<PriceSuggestionProduct, "competitorPrices" | "market">;
 
 export function canBulkEditPriceSuggestion(product: Pick<PriceSuggestionProduct, "status">) {
-  return product.status !== "review_stock" && product.status !== "review_market";
+  return product.status === "raise";
 }
 
 /**

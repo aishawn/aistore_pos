@@ -38,7 +38,7 @@ class PriceSuggestionServiceTest {
         when(timezone.zoneForVendor(1L)).thenReturn(ZoneId.of("Australia/Melbourne"));
         when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(List.of());
         when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(2L);
-        return new PriceSuggestionService(jdbc, timezone, market);
+        return new PriceSuggestionService(jdbc, timezone, market, new PricingProperties());
     }
 
     @Test
@@ -134,7 +134,7 @@ class PriceSuggestionServiceTest {
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, " 2022 ",
                 10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
                 25.0, 10.0, 5.0, 40.0, 1.0);
-        PriceSuggestionView view = PriceSuggestionService.evaluate(landed, 0.30);
+        PriceSuggestionView view = PriceSuggestionService.evaluate(landed, 0.30, 1L, 87L, verifiedMarket(), 0.30);
 
         assertEquals("raise", view.status());
         assertEquals(12.60, view.suggestedPrice());
@@ -183,25 +183,27 @@ class PriceSuggestionServiceTest {
     void suggestionIdentityIsStableForIdenticalInputsAndChangesWithInputsOrScope() {
         PriceSuggestionService.SuggestionRow row = new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
-                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.5, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
                 25.0, 10.0, 5.0, 40.0, 1.0);
 
-        PriceSuggestionView first = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
-        PriceSuggestionView same = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
+        PriceSuggestionView first = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L, verifiedMarket(), 0.30);
+        PriceSuggestionView same = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L, verifiedMarket(), 0.30);
         assertEquals(first.inputsHash(), same.inputsHash());
         assertEquals(first.suggestionId(), same.suggestionId());
         assertEquals(64, first.inputsHash().length());
         assertEquals("pr-" + first.inputsHash(), first.suggestionId());
         assertEquals(67, first.suggestionId().length());
 
-        assertNotEquals(first.suggestionId(), PriceSuggestionService.evaluate(row, 0.35, 1L, 87L).suggestionId());
-        assertNotEquals(first.suggestionId(), PriceSuggestionService.evaluate(row, 0.30, 1L, 88L).suggestionId());
+        assertNotEquals(first.suggestionId(),
+                PriceSuggestionService.evaluate(row, 0.35, 1L, 87L, verifiedMarket(), 0.30).suggestionId());
+        assertNotEquals(first.suggestionId(),
+                PriceSuggestionService.evaluate(row, 0.30, 1L, 88L, verifiedMarket(), 0.30).suggestionId());
         PriceSuggestionService.SuggestionRow changedPrice = new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
-                10.5, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                11.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
                 25.0, 10.0, 5.0, 40.0, 1.0);
         assertNotEquals(first.suggestionId(),
-                PriceSuggestionService.evaluate(changedPrice, 0.30, 1L, 87L).suggestionId());
+                PriceSuggestionService.evaluate(changedPrice, 0.30, 1L, 87L, verifiedMarket(), 0.30).suggestionId());
     }
 
     @Test
@@ -223,7 +225,7 @@ class PriceSuggestionServiceTest {
     @Test
     void verifiedMarketConflictSuppressesTheMarginRaise() {
         PriceSuggestionService.SuggestionRow row = marketTestRow();
-        PriceSuggestionView base = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L);
+        PriceSuggestionView base = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L, verifiedMarket(), 0.30);
         PriceSuggestionView guarded = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
                 new PriceSuggestionService.MarketContext(8.0, 0.25, 2, "OK"));
 
@@ -255,7 +257,7 @@ class PriceSuggestionServiceTest {
     }
 
     @Test
-    void freshWithinRangeOrStaleMarketLeavesTheMarginRaiseUnchanged() {
+    void freshWithinRangeLeavesTheRaiseButStaleMarketRequiresReview() {
         PriceSuggestionService.SuggestionRow row = marketTestRow();
         PriceSuggestionView near = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
                 new PriceSuggestionService.MarketContext(11.0, 10.0 / 11.0 - 1, 2, "OK"));
@@ -265,13 +267,41 @@ class PriceSuggestionServiceTest {
 
         PriceSuggestionView stale = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
                 new PriceSuggestionService.MarketContext(8.0, 0.25, 2, "STALE"));
-        assertEquals("raise", stale.status());
-        assertEquals(12.60, stale.suggestedPrice());
+        assertEquals("review_market", stale.status());
+        assertNull(stale.suggestedPrice());
+        assertEquals(12.60, stale.marginCandidatePrice());
+        assertEquals("STALE", stale.marketStatus());
+        assertTrue(stale.reasonCodes().contains("MARKET_REFERENCE_STALE"));
+    }
+
+    @Test
+    void missingMarketReferenceBlocksAnOtherwiseValidRaise() {
+        PriceSuggestionView noMarket = PriceSuggestionService.evaluate(marketTestRow(), 0.30, 1L, 87L);
+
+        assertEquals("review_market", noMarket.status());
+        assertNull(noMarket.suggestedPrice());
+        assertEquals(12.60, noMarket.marginCandidatePrice());
+        assertEquals("UNAVAILABLE", noMarket.marketStatus());
+        assertTrue(noMarket.reasonCodes().contains("MARKET_REFERENCE_UNAVAILABLE"));
+    }
+
+    @Test
+    void oversizedSingleReviewRaiseIsHeldForCostReview() {
+        PriceSuggestionService.SuggestionRow row = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 5.0, 40.0, 1.0);
+        PriceSuggestionView capped = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L, verifiedMarket(), 0.20);
+
+        assertEquals("review_cost", capped.status());
+        assertNull(capped.suggestedPrice());
+        assertEquals(12.60, capped.marginCandidatePrice());
+        assertTrue(capped.reasonCodes().contains("RAISE_EXCEEDS_MAX_STEP"));
     }
 
     @Test
     @SuppressWarnings("unchecked")
-    void pageReadsTheSingleUnitMarketTierAndFailsOpenIfItIsUnavailable() {
+    void pageReadsTheSingleUnitMarketTierAndFailsClosedIfItIsUnavailable() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         CompetitorReferenceService market = mock(CompetitorReferenceService.class);
         PriceSuggestionService service = mockedService(jdbc, market);
@@ -295,7 +325,9 @@ class PriceSuggestionServiceTest {
         verify(market).forProducts(1L, 87L, List.of(1L));
 
         when(market.forProducts(1L, 87L, List.of(1L))).thenThrow(new IllegalStateException("market down"));
-        assertEquals("raise", service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst().status());
+        PriceSuggestionView unavailable = service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst();
+        assertEquals("review_market", unavailable.status());
+        assertTrue(unavailable.reasonCodes().contains("MARKET_REFERENCE_UNAVAILABLE"));
     }
 
     @Test
@@ -344,7 +376,11 @@ class PriceSuggestionServiceTest {
     private static PriceSuggestionService.SuggestionRow marketTestRow() {
         return new PriceSuggestionService.SuggestionRow(
                 1L, "Shiraz", "STANDARD", "Wine", "932", 12.5, 750, "2022",
-                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.5, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
                 25.0, 10.0, 5.0, 40.0, 1.0);
+    }
+
+    private static PriceSuggestionService.MarketContext verifiedMarket() {
+        return new PriceSuggestionService.MarketContext(20.0, -0.30, 2, "OK");
     }
 }

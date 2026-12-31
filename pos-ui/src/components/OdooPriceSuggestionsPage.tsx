@@ -89,10 +89,10 @@ function matchesFilter(product: PriceSuggestionProduct, filter: FilterId) {
   return REVIEW_STATUSES.includes(product.status);
 }
 
-function bulkEditHref(product: PriceSuggestionProduct) {
+function bulkEditHref(product: PriceSuggestionProduct, marginTarget: number) {
   const search = encodeURIComponent(product.sku || product.name);
   const suggestion = product.status === "raise" && product.suggestedListPrice != null
-    ? `&productId=${product.id}&suggestedPrice=${product.suggestedListPrice}&expectedPrice=${product.currentListPrice}${product.suggestionId ? `&suggestionId=${encodeURIComponent(product.suggestionId)}` : ""}`
+    ? `&productId=${product.id}&suggestedPrice=${product.suggestedListPrice}&expectedPrice=${product.currentListPrice}&marginTarget=${marginTarget}${product.suggestionId ? `&suggestionId=${encodeURIComponent(product.suggestionId)}` : ""}`
     : "";
   return `/stock/bulk-price-edit?search=${search}${suggestion}`;
 }
@@ -725,14 +725,14 @@ export function OdooPriceSuggestionsPage() {
                               <div className="flex items-center justify-end gap-1">
                                 {canBulkEditPriceSuggestion(product) ? (
                                   <Link
-                                    href={bulkEditHref(product)}
+                                    href={bulkEditHref(product, marginTarget)}
                                     onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
                                     className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                                   >
                                     Edit price
                                   </Link>
                                 ) : (
-                                  <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">{product.status === "review_market" ? "Review market first" : "Fix stock first"}</span>
+                                  <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">{product.status === "review_market" ? "Review market first" : product.status === "review_stock" ? "Fix stock first" : "Review before changing price"}</span>
                                 )}
                                 <button
                                   type="button"
@@ -823,14 +823,14 @@ export function OdooPriceSuggestionsPage() {
                         <div className="ml-auto flex items-center gap-1">
                           {canBulkEditPriceSuggestion(product) ? (
                             <Link
-                              href={bulkEditHref(product)}
+                              href={bulkEditHref(product, marginTarget)}
                               onClick={() => trackSuggestion(product, "OPEN_BULK_EDIT")}
                               className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-semibold text-[var(--oh-primary)] hover:bg-[var(--oh-orange-light)] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
                             >
                               Edit price
                             </Link>
                           ) : (
-                            <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">{product.status === "review_market" ? "Review market first" : "Fix stock first"}</span>
+                            <span className="inline-flex min-h-9 items-center px-2 text-xs font-medium text-[var(--oh-muted)]">{product.status === "review_market" ? "Review market first" : product.status === "review_stock" ? "Fix stock first" : "Review before changing price"}</span>
                           )}
                           <button
                             type="button"

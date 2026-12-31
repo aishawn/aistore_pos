@@ -37,7 +37,7 @@ public class PricingChatBrief {
     public String brief(String question, TenantContext tenant) {
         boolean chinese = isChinese(question);
         if (chinese && GENERIC_CHINESE_PRODUCT_PRICE_QUESTION.matcher(question.trim()).matches()) {
-            return "请提供商品名称或条码。我目前只能依据本店成本、税率和目标毛利做价格复核，尚未接入公开厂商或竞品价格，不能据此判断市场价是否合理。打开价格建议页查看复核项目。";
+            return "请提供商品名称或条码。我目前依据本店成本、税率和目标毛利做价格复核；竞品参考仅在已核验时用于防止涨价过高，缺少核验参考的涨价会标记为需复核市场，不能据此判断市场价是否全面合理。打开价格建议页查看复核项目。";
         }
         if (tenant == null) {
             log.warn("Price review brief unavailable: tenant context is missing");
@@ -60,8 +60,8 @@ public class PricingChatBrief {
                 }
                 if (productSearch != null) {
                     return chinese
-                            ? "匹配商品当前没有需要调整的毛利价格建议。此结果基于本店成本和税率，不是市场行情。"
-                            : "No margin-based price change is indicated for the matching product. This uses store cost and tax data, not market pricing.";
+                            ? "匹配商品当前没有需要调整的毛利价格建议。此结果基于本店成本和税率，不是完整市场行情。"
+                            : "No margin-based price change is indicated for the matching product. This uses store cost and tax data, not full market pricing.";
                 }
                 return chinese
                         ? "近期样本中没有需要提高毛利的价格建议。打开价格复核页面查看。"
@@ -86,8 +86,8 @@ public class PricingChatBrief {
                 }
             }
             sb.append(chinese
-                    ? "\n\n列表按近 28 天本店 POS 销量排序；建议按本店成本、税率和目标净毛利计算，不含公开厂商或竞品价格，不代表市场行情。打开价格复核页面查看；任何价格变更都需要员工在页面确认。"
-                    : "\n\nItems are ranked by recorded 28-day POS units. Estimates use store cost, tax and target net margin; public manufacturer and competitor prices are not included, so this is not a market-price comparison. Tap below to open price review. Staff confirm any change on the page.");
+                    ? "\n\n列表按近 28 天本店 POS 销量排序；建议按本店成本、税率和目标净毛利计算；竞品参考仅在核验通过后用于防止涨价过高，缺少核验参考的涨价会进入市场复核，不代表完整市场行情。打开价格复核页面查看；任何价格变更都需要员工在页面确认。"
+                    : "\n\nItems are ranked by recorded 28-day POS units. Estimates use store cost, tax and target net margin; verified competitor references are used only as an upper-bound raise guard, and a raise without a fresh verified reference goes to market review, so this is not a full market-price comparison. Tap below to open price review. Staff confirm any change on the page.");
             return sb.toString();
         } catch (Exception e) {
             Throwable rootCause = e;

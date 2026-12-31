@@ -83,6 +83,6 @@ class NativePriceSuggestionServiceTest {
 
         assertSame(page, detailed.page());
         assertEquals(1, detailed.brief().top().size());
-        assertEquals("margin-review-v3", detailed.page().engineVersion());
+        assertEquals(PriceSuggestionService.ENGINE_VERSION, detailed.page().engineVersion());
     }
 }

@@ -58,7 +58,8 @@ class PricingChatBriefTest {
 
         assertTrue(text.contains("Barossa Shiraz"));
         assertTrue(text.contains("recorded 28-day POS units"));
-        assertTrue(text.contains("public manufacturer and competitor prices are not included"));
+        assertTrue(text.contains("verified competitor references are used only as an upper-bound raise guard"));
+        assertTrue(text.contains("not a full market-price comparison"));
         verify(client).review(tenant, "Shiraz");
     }
 
@@ -73,7 +74,8 @@ class PricingChatBriefTest {
 
         assertTrue(text.contains("Penfolds Shiraz"));
         assertTrue(text.contains("近 28 天本店 POS 销量排序"));
-        assertTrue(text.contains("不含公开厂商或竞品价格"));
+        assertTrue(text.contains("竞品参考仅在核验通过后用于防止涨价过高"));
+        assertTrue(text.contains("不代表完整市场行情"));
         verify(client).review(tenant, "Penfolds Shiraz");
     }
 
@@ -85,7 +87,7 @@ class PricingChatBriefTest {
         String text = new PricingChatBrief(client).brief("这款酒价格合不合理？", tenant);
 
         assertTrue(text.contains("商品名称或条码"));
-        assertTrue(text.contains("尚未接入公开厂商或竞品价格"));
+        assertTrue(text.contains("竞品参考仅在已核验时用于防止涨价过高"));
         verifyNoInteractions(client);
     }
 

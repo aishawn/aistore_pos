@@ -2,6 +2,8 @@ package com.orithos.modules.product;
 
 import com.orithos.common.AustraliaTime;
 import com.orithos.common.BusinessException;
+import com.orithos.modules.ai.pricing.PriceSuggestionService;
+import com.orithos.modules.ai.pricing.PriceSuggestionView;
 import com.orithos.modules.product.mapper.ProductCompetitionPriceMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.posapi.PosApiWebhookService;
@@ -13,6 +15,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -20,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -29,16 +33,18 @@ class ProductControllerPriceReviewTest {
 
     private ProductMapper mapper;
     private ProductActivityService activityService;
+    private PriceSuggestionService priceSuggestions;
     private ProductController controller;
 
     @BeforeEach
     void setUp() {
         mapper = mock(ProductMapper.class);
         activityService = mock(ProductActivityService.class);
+        priceSuggestions = mock(PriceSuggestionService.class);
         controller = new ProductController(mapper, mock(ProductService.class),
                 mock(ProductCompetitionPriceMapper.class), mock(ProductImportService.class),
                 activityService, mock(ProductCostLedger.class),
-                mock(PosApiWebhookService.class));
+                mock(PosApiWebhookService.class), priceSuggestions);
         authenticate();
     }
 
@@ -94,5 +100,90 @@ class ProductControllerPriceReviewTest {
     void requiresAnAuthenticatedOutlet() {
         SecurityContextHolder.clearContext();
         assertThrows(BusinessException.class, () -> controller.priceReview(0, 40, null));
+    }
+
+    @Test
+    void suggestionBackedRaiseIsReevaluatedAndSavedWithThePriceTheReviewerSaw() {
+        when(mapper.findByIdAndOutlet(1L, VENDOR_ID, OUTLET_ID)).thenReturn(mock(Product.class));
+        when(priceSuggestions.suggestionForProduct(VENDOR_ID, OUTLET_ID, 1L, 0.30))
+                .thenReturn(suggestion("s-1", "raise", 12.0));
+        when(mapper.findDefaultPriceIdForOutlet(1L, OUTLET_ID)).thenReturn(55L);
+        when(mapper.updatePriceByIdForOutletIfExpected(55L, OUTLET_ID, new BigDecimal("12.00"), new BigDecimal("10.00")))
+                .thenReturn(1);
+
+        controller.setDefaultPrice(1L, new ProductController.SetPriceRequest(
+                new BigDecimal("12.00"), new BigDecimal("10.00"), "s-1", 0.30));
+
+        verify(priceSuggestions).suggestionForProduct(VENDOR_ID, OUTLET_ID, 1L, 0.30);
+        verify(mapper).updatePriceByIdForOutletIfExpected(
+                55L, OUTLET_ID, new BigDecimal("12.00"), new BigDecimal("10.00"));
+    }
+
+    @Test
+    void suggestionBackedEditRejectsAReviewStatusEvenWhenTheIdIsCurrent() {
+        when(mapper.findByIdAndOutlet(1L, VENDOR_ID, OUTLET_ID)).thenReturn(mock(Product.class));
+        when(priceSuggestions.suggestionForProduct(VENDOR_ID, OUTLET_ID, 1L, 0.30))
+                .thenReturn(suggestion("s-1", "review_market", null));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> controller.setDefaultPrice(
+                1L, new ProductController.SetPriceRequest(
+                        new BigDecimal("12.00"), new BigDecimal("10.00"), "s-1", 0.30)));
+
+        assertEquals("Only a verified raise suggestion can be applied. This suggestion is in review and must be handled manually.",
+                error.getMessage());
+        verify(mapper, never()).findDefaultPriceIdForOutlet(any(), any());
+        verify(mapper, never()).updatePriceByIdForOutletIfExpected(any(), any(), any(), any());
+    }
+
+    @Test
+    void suggestionBackedEditRejectsAStaleSuggestionId() {
+        when(mapper.findByIdAndOutlet(1L, VENDOR_ID, OUTLET_ID)).thenReturn(mock(Product.class));
+        when(priceSuggestions.suggestionForProduct(VENDOR_ID, OUTLET_ID, 1L, 0.30))
+                .thenReturn(suggestion("s-2", "raise", 12.0));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> controller.setDefaultPrice(
+                1L, new ProductController.SetPriceRequest(
+                        new BigDecimal("12.00"), new BigDecimal("10.00"), "s-1", 0.30)));
+
+        assertEquals("This price suggestion is no longer current. Refresh the suggestion before saving.",
+                error.getMessage());
+        verify(mapper, never()).updatePriceByIdForOutletIfExpected(any(), any(), any(), any());
+    }
+
+    @Test
+    void suggestionBackedEditRequiresTheExpectedPrice() {
+        when(mapper.findByIdAndOutlet(1L, VENDOR_ID, OUTLET_ID)).thenReturn(mock(Product.class));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> controller.setDefaultPrice(
+                1L, new ProductController.SetPriceRequest(
+                        new BigDecimal("12.00"), null, "s-1", 0.30)));
+
+        assertEquals("A suggestion-backed price edit requires the price the reviewer saw (expectedPrice). Refresh the suggestion before saving.",
+                error.getMessage());
+        verify(mapper, never()).updatePriceByIdForOutletIfExpected(any(), any(), any(), any());
+    }
+
+    @Test
+    void suggestionBackedEditRejectsAPriceDifferentFromTheServerSuggestion() {
+        when(mapper.findByIdAndOutlet(1L, VENDOR_ID, OUTLET_ID)).thenReturn(mock(Product.class));
+        when(priceSuggestions.suggestionForProduct(VENDOR_ID, OUTLET_ID, 1L, 0.30))
+                .thenReturn(suggestion("s-1", "raise", 12.0));
+
+        BusinessException error = assertThrows(BusinessException.class, () -> controller.setDefaultPrice(
+                1L, new ProductController.SetPriceRequest(
+                        new BigDecimal("99.00"), new BigDecimal("10.00"), "s-1", 0.30)));
+
+        assertEquals("The submitted price does not match the current suggestion. Refresh the suggestion or save it as a manual price edit.",
+                error.getMessage());
+        verify(mapper, never()).updatePriceByIdForOutletIfExpected(any(), any(), any(), any());
+    }
+
+    private static PriceSuggestionView suggestion(String id, String status, Double suggestedPrice) {
+        return new PriceSuggestionView(
+                1L, "Shiraz", "SKU", null, null, null, null, 12.0, 4, 8.0, 10.0, 0.15,
+                suggestedPrice, suggestedPrice == null ? null : 0.30, status, "reason", List.of(),
+                null, null, null, null, 10.0, suggestedPrice,
+                null, null, null, null, null, null, null, id, "hash",
+                null, "OK", 11.0, null, 2);
     }
 }

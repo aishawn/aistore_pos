@@ -29,8 +29,13 @@ test("only counts price rises with both net prices and positive volume", () => {
 });
 
 test("keeps the bulk price editor available for price rises but not negative stock", () => {
-  assert.equal(canBulkEditPriceSuggestion({ status: "raise" }), true);
-  assert.equal(canBulkEditPriceSuggestion({ status: "review_tax" }), true);
-  assert.equal(canBulkEditPriceSuggestion({ status: "review_stock" }), false);
-  assert.equal(canBulkEditPriceSuggestion({ status: "review_market" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "raise" }), true);
+    assert.equal(canBulkEditPriceSuggestion({ status: "review_tax" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "review_stock" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "review_market" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "review_cost" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "missing_cost" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "fixed_price" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "unsaleable" }), false);
+    assert.equal(canBulkEditPriceSuggestion({ status: "ok" }), false);
 });

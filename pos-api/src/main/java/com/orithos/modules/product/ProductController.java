@@ -5,6 +5,8 @@ import com.orithos.common.AustraliaTime;
 import com.orithos.common.BusinessException;
 import com.orithos.common.PageResult;
 import com.orithos.common.PriceQuantityUtils;
+import com.orithos.modules.ai.pricing.PriceSuggestionService;
+import com.orithos.modules.ai.pricing.PriceSuggestionView;
 import com.orithos.modules.product.mapper.ProductCompetitionPriceMapper;
 import com.orithos.modules.product.mapper.ProductMapper;
 import com.orithos.posapi.PosApiWebhookService;
@@ -40,6 +42,7 @@ public class ProductController {
     private final ProductActivityService activityService;
     private final ProductCostLedger costLedger;
     private final PosApiWebhookService webhooks;
+    private final PriceSuggestionService priceSuggestions;
 
     public ProductController(ProductMapper mapper,
                              ProductService productService,
@@ -47,7 +50,8 @@ public class ProductController {
                              ProductImportService importService,
                              ProductActivityService activityService,
                              ProductCostLedger costLedger,
-                             PosApiWebhookService webhooks) {
+                             PosApiWebhookService webhooks,
+                             PriceSuggestionService priceSuggestions) {
         this.mapper = mapper;
         this.productService = productService;
         this.competitionPriceMapper = competitionPriceMapper;
@@ -55,6 +59,7 @@ public class ProductController {
         this.activityService = activityService;
         this.costLedger = costLedger;
         this.webhooks = webhooks;
+        this.priceSuggestions = priceSuggestions;
     }
 
     @GetMapping
@@ -645,6 +650,32 @@ public class ProductController {
         if (body == null || body.price() == null) return ApiResult.ok();
         PriceQuantityUtils.validatePrice(body.price());
         Long outletId = requireOutletId();
+        if (body.suggestionId() != null && !body.suggestionId().isBlank()) {
+            if (body.expectedPrice() == null) {
+                throw new BusinessException(40900,
+                        "A suggestion-backed price edit requires the price the reviewer saw (expectedPrice). Refresh the suggestion before saving.");
+            }
+            Long vendorId = CurrentUser.vendorId();
+            if (vendorId == null) {
+                throw new BusinessException(40100, "Authenticated vendor is required.");
+            }
+            double margin = body.marginTarget() == null
+                    ? PriceSuggestionService.DEFAULT_MARGIN
+                    : body.marginTarget();
+            PriceSuggestionView current = priceSuggestions.suggestionForProduct(vendorId, outletId, id, margin);
+            if (current == null || !body.suggestionId().equals(current.suggestionId())) {
+                throw new BusinessException(40901,
+                        "This price suggestion is no longer current. Refresh the suggestion before saving.");
+            }
+            if (!"raise".equals(current.status()) || current.suggestedPrice() == null) {
+                throw new BusinessException(40902,
+                        "Only a verified raise suggestion can be applied. This suggestion is in review and must be handled manually.");
+            }
+            if (BigDecimal.valueOf(current.suggestedPrice()).compareTo(body.price()) != 0) {
+                throw new BusinessException(40903,
+                        "The submitted price does not match the current suggestion. Refresh the suggestion or save it as a manual price edit.");
+            }
+        }
         Long priceId = mapper.findDefaultPriceIdForOutlet(id, outletId);
         if (body.expectedPrice() != null) {
             // Suggestion-backed edits must not overwrite a price that changed after
@@ -668,9 +699,17 @@ public class ProductController {
             @Schema(description = "New GST-inclusive default shelf price.", example = "24.99")
             BigDecimal price,
             @Schema(description = "Price the reviewer saw when preparing this edit. When supplied, the save succeeds only if the current default price still equals this value.", example = "24.99")
-            BigDecimal expectedPrice) {
+            BigDecimal expectedPrice,
+            @Schema(description = "Server suggestion id being applied. When supplied, the server re-evaluates the suggestion and accepts only a current raise.")
+            String suggestionId,
+            @Schema(description = "Margin target used when the suggestion was generated.", example = "0.30")
+            Double marginTarget) {
         public SetPriceRequest(BigDecimal price) {
-            this(price, null);
+            this(price, null, null, null);
+        }
+
+        public SetPriceRequest(BigDecimal price, BigDecimal expectedPrice) {
+            this(price, expectedPrice, null, null);
         }
     }
     @PostMapping("/{id}/prices")

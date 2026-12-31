@@ -40,7 +40,7 @@ class ProductControllerRelationScopeTest {
         controller = new ProductController(mapper, mock(ProductService.class),
                 competitionMapper, mock(ProductImportService.class),
                 mock(ProductActivityService.class), mock(ProductCostLedger.class),
-                mock(PosApiWebhookService.class));
+                mock(PosApiWebhookService.class), mock(com.orithos.modules.ai.pricing.PriceSuggestionService.class));
         var principal = new AuthUser(9L, "tenant-user", false, OUTLET_ID, VENDOR_ID);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));

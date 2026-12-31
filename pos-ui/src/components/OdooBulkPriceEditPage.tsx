@@ -70,13 +70,21 @@ export function OdooBulkPriceEditPage() {
         const suggestionId = params.get("suggestionId");
         const suggestionProductId = Number(params.get("productId"));
         const expectedPrice = Number(params.get("expectedPrice"));
+        const suggestedPrice = Number(params.get("suggestedPrice"));
+        const suggestionMargin = Number(params.get("marginTarget"));
         const suggestionBacked = Boolean(suggestionId) && product.id === suggestionProductId;
         const hasExpectedPrice = suggestionBacked && Number.isFinite(expectedPrice) && expectedPrice > 0;
+        const applyingSuggestion = suggestionBacked && hasExpectedPrice
+          && Number.isFinite(suggestedPrice) && Math.abs(next - suggestedPrice) < 0.005;
         let outcome: Outcome;
         try {
           await api.put(`/api/products/${product.id}/price`, {
             price: next,
             ...(hasExpectedPrice ? { expectedPrice } : {}),
+            ...(applyingSuggestion && suggestionId ? {
+              suggestionId,
+              marginTarget: Number.isFinite(suggestionMargin) && suggestionMargin > 0 ? suggestionMargin : 0.3,
+            } : {}),
           });
           outcome = { state: "confirmed", message: "Saved and read back from Orithos." };
         } catch (cause) {
@@ -90,7 +98,7 @@ export function OdooBulkPriceEditPage() {
             outcome = { state: "unknown", message: "Cannot confirm the result. Check Orithos before retrying." };
           }
         }
-        if (outcome.state === "confirmed" && suggestionId && product.id === suggestionProductId) {
+        if (outcome.state === "confirmed" && suggestionId && applyingSuggestion) {
           try {
             const recorded = await recordPriceSuggestionOutcome({
               productId: product.id,

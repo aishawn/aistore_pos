@@ -27,6 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -119,13 +121,26 @@ class PriceSuggestionPostgresTest {
 
         BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
         when(timezone.zoneForVendor(any())).thenReturn(MELBOURNE);
-        PriceSuggestionService service = new PriceSuggestionService(jdbc, timezone,
-                mock(CompetitorReferenceService.class));
+        CompetitorReferenceService market = mock(CompetitorReferenceService.class);
+        when(market.forProducts(anyLong(), anyLong(), anyList())).thenAnswer(invocation -> {
+            List<Long> ids = invocation.getArgument(2);
+            if (!ids.contains(landed)) return List.of();
+            return List.of(Map.of(
+                    "productId", landed,
+                    "tiers", List.of(Map.of(
+                            "quantity", 1,
+                            "referenceUnitPrice", 20.0,
+                            "gapPct", -0.30,
+                            "sourceCount", 2,
+                            "status", "OK"))));
+        });
+        PriceSuggestionService service = new PriceSuggestionService(jdbc, timezone, market,
+                new PricingProperties());
 
         PriceSuggestionPage page = service.page(vendorId, outletId, TARGET, 0, 100, null);
         assertEquals(7, page.items().size());
         assertEquals(7, page.total());
-        assertEquals("margin-review-v3", page.engineVersion());
+        assertEquals("margin-review-v4", page.engineVersion());
         Map<Long, PriceSuggestionView> byId = page.items().stream()
                 .collect(Collectors.toMap(PriceSuggestionView::id, Function.identity()));
 
