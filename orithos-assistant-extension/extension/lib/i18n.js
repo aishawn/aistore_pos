@@ -237,9 +237,14 @@ const EN = {
   settingsTitle: "Assistant settings",
   close: "Close",
   accountSection: "Account",
-  languageSection: "Language",
+  languageSection: "Interface language",
   langEnglish: "English",
   langChinese: "简体中文",
+  answerLanguageSection: "Answer language",
+  answerLangAuto: "Follow question",
+  answerLangEnglish: "English",
+  answerLangChinese: "简体中文",
+  answerLanguageHelp: "Choose the language of AI answers. This doesn't change the panel's language.",
   answerStyle: "Answer style",
   lengthConcise: "Concise",
   lengthStandard: "Standard",
@@ -615,9 +620,14 @@ const ZH = {
   settingsTitle: "助手设置",
   close: "关闭",
   accountSection: "账号",
-  languageSection: "语言",
+  languageSection: "界面语言",
   langEnglish: "English",
   langChinese: "简体中文",
+  answerLanguageSection: "回答语言",
+  answerLangAuto: "跟随提问",
+  answerLangEnglish: "English",
+  answerLangChinese: "简体中文",
+  answerLanguageHelp: "选择 AI 回答使用的语言；不会改变面板界面语言。",
   answerStyle: "回答风格",
   lengthConcise: "简洁",
   lengthStandard: "标准",
@@ -757,6 +767,19 @@ export const MESSAGES = { en: EN, zh: ZH };
 export function resolveLanguage(raw, _navigatorLanguage = "") {
   if (raw === "en" || raw === "zh") return raw;
   return "en";
+}
+
+/** Explicit answer preference: "zh"/"en" always win, otherwise follow the question. */
+export function normalizeAnswerPreference(raw) {
+  return raw === "en" || raw === "zh" ? raw : "auto";
+}
+
+/** Match the backend's AssistantResponseLanguage.isChinese(preference, question). */
+export function resolveAnswerLanguage(raw, question = "") {
+  const preference = normalizeAnswerPreference(raw);
+  if (preference === "zh") return "zh";
+  if (preference === "en") return "en";
+  return /[\u3400-\u9fff]/.test(String(question || "")) ? "zh" : "en";
 }
 
 export function translate(language, key, vars = {}) {

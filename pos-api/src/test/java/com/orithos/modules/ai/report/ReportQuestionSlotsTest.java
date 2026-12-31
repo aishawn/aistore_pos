@@ -40,6 +40,10 @@ class ReportQuestionSlotsTest {
         assertEquals(1, ReportQuestionSlots.topProductLimit("What sold best this month?"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("Which wine earned us the most profit last week?"));
         assertEquals(1, ReportQuestionSlots.topProductLimit("Which product made the most profit yesterday?"));
+        // The 的/得 particle is interchangeable in cashier phrasing.
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖的最好的是？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖的最多的是？"));
+        assertEquals(1, ReportQuestionSlots.topProductLimit("昨天卖的最火的是什么？"));
     }
 
     @Test
@@ -55,11 +59,13 @@ class ReportQuestionSlotsTest {
         assertEquals("啤酒", ReportQuestionSlots.deadStockCategory("哪些啤酒滞销"));
         assertNull(ReportQuestionSlots.deadStockCategory("连续30天没有销售的商品有哪些"));
         assertNull(ReportQuestionSlots.deadStockCategory("昨天哪款酒卖得好"));
+        assertNull(ReportQuestionSlots.deadStockCategory("昨天哪款酒卖的好"));
     }
 
     @Test
     void extractsSalesCategoryForRankings() {
         assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天啤酒卖得最好"));
+        assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天啤酒卖的最好的是？"));
         assertEquals("啤酒", ReportQuestionSlots.salesCategoryHint("昨天哪款啤酒最受欢迎？"));
         assertEquals("零食", ReportQuestionSlots.salesCategoryHint("昨天最畅销的零食是什么？"));
         assertEquals("红酒", ReportQuestionSlots.salesCategoryHint("昨天哪款红酒最畅销？"));

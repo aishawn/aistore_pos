@@ -130,7 +130,10 @@ public class ClassifyQueryNode implements NodeAction {
             "report_top_product_profit", "report_top_product_margin",
             "report_top_category", "report_top_category_revenue",
             "report_sales_adjustments", "report_payment_mix", "report_register_closures",
-            "report_purchase_summary", "report_sales_by_day", "report_dead_stock");
+            "report_purchase_summary", "report_sales_by_day");
+    // report_dead_stock is intentionally NOT listed above: it has a documented
+    // 30-day default lookback and FillReportSlotsNode applies that default on
+    // every path, so a missing period must not turn into a clarification here.
 
     private final ChatClient chatClient;
     private final IntentConfigService configService;
@@ -735,6 +738,20 @@ public class ClassifyQueryNode implements NodeAction {
             // native report when the ledger cannot support the requested meaning.
             log.info("Linked-customer question kept on deterministic data-limitation path kind={}", customerScope);
             return customerInsightUnavailable(question, customerScope, lastIntent, lastSlots);
+        }
+        // A forecast clarification asked for the horizon; a bare "那未来 7 天呢？" reply
+        // on the next turn must run the forecast instead of falling into a generic
+        // follow-up rewrite or an unsupported-route clarification.
+        if (directAnswerService != null && !WorkflowRouteRouter.hasWriteIntent(question)
+                && FollowUpSupport.isForecastHorizonFollowUp(question)
+                && FollowUpSupport.hasForecastClarificationContext(conversationHistory)) {
+            String forecastQuestion = (question == null ? "" : question.trim()) + " 销量预测";
+            Optional<DirectAnswerService.Answer> direct =
+                    directAnswerService.tryAnswer(forecastQuestion, AssistantTenantContext.get());
+            if (direct.isPresent()) {
+                log.info("Forecast horizon follow-up intent={} fastPath={}", direct.get().intent(), direct.get().fastPathId());
+                return directAnswerResult(direct.get());
+            }
         }
         if (directAnswerService != null && !WorkflowRouteRouter.hasWriteIntent(question)) {
             Optional<DirectAnswerService.Answer> direct =
@@ -2613,7 +2630,7 @@ public class ClassifyQueryNode implements NodeAction {
                 Creating a product (创建商品/产品) → intent guided_action, entity=product, op=create (query optional; page collects required fields and user confirms Save).
                 For sales/revenue/profit/quantity/stock/dead-stock/average-ticket questions use report_* intents (not qa). Sales and gross-profit answers use the audited Orithos report; gross profit is ex-GST revenue minus cost, and may be unavailable when tax or cost coverage is incomplete. Dates as YYYY-MM-DD when known.
                 Ticket counts (几笔订单 / how many tickets) → report_aov (tickets field).
-                Product sales rankings (哪个货/商品卖得最好, top 5 sellers, 列出今天售卖的top5) → report_top_product (optional category, limit).
+                Product sales rankings (哪个货/商品卖得最好/卖的最好, top 5 sellers, 列出今天售卖的top5) → report_top_product (optional category, limit).
                 Product revenue rankings (销售额最高的商品, top products by revenue) → report_top_product_revenue (optional category, limit). Never rank revenue questions with report_top_product (units).
                 Product profit rankings are unsupported because cost coverage is insufficient → report_adhoc; do not turn them into total-store report_sales.
                 Category sales rankings (哪类商品卖得最好) → report_top_category.

@@ -34,8 +34,8 @@ public final class ReportQuestionSlots {
             Map.entry("forty", 40), Map.entry("fifty", 50)
     );
     private static final Pattern BEST_SINGLE = Pattern.compile(
-            "(?i)卖得最好|卖最好|销量最高|卖得最多|卖最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠|最抢手|最走俏"
-             + "|卖得最火|卖最火|最火爆|最走量|最跑量|卖爆(?:了)?|卖疯(?:了)?|抢疯(?:了)?"
+            "(?i)卖[得的]?最好|销量最高|卖[得的]?最多|最好卖|最畅销|最热卖|最受欢迎|销量冠军|销售冠军|销冠|最抢手|最走俏"
+             + "|卖[得的]?最火|最火爆|最走量|最跑量|卖爆(?:了)?|卖疯(?:了)?|抢疯(?:了)?"
              + "|best[- ]?sell(?:er|ing)?\\b|top[- ]?sell(?:er|ing)?\\b|sold (?:the )?(?:most|best)|hottest|most popular|number one seller"
              + "|(?:flew|fly|flies|flying)\\s+off\\s+(?:the\\s+)?shelves?|sell(?:s|ing)?\\s+like\\s+hotcakes?"
              + "|销售额最高|营业收入最高|营收最高"
@@ -50,7 +50,7 @@ public final class ReportQuestionSlots {
             Pattern.CASE_INSENSITIVE);
     private static final String CATEGORY_HINT = "红葡萄酒|白葡萄酒|葡萄酒|苹果酒|软饮料|威士忌|啤酒|红酒|白酒|可乐|零食|饮料|软饮|烈酒|洋酒";
     private static final String RANKING_CUE = "最畅销|最热卖|最受欢迎|最好卖|最抢手|最走俏|销量冠军|销售冠军|销冠"
-            + "|卖得最好|卖得最多|卖得好|销量|排行|排名|销售额最高|营业收入最高|营收最高|销售额排行|销售额排名"
+            + "|卖[得的]?最好|卖[得的]?最多|卖[得的]?好|销量|排行|排名|销售额最高|营业收入最高|营收最高|销售额排行|销售额排名"
             + "|利润最高|毛利最高|毛利率最高|利润率最高|毛利额最高|利润额最高|毛利最大|利润最大"
             + "|最赚钱|最会赚钱|最盈利|毛利额排行|利润排行|毛利排行|毛利润排行|毛利率排行|利润率排行"
             + "|top\\s*\\d+|前\\s*[\\d一二两三四五六七八九十]+";
@@ -230,7 +230,7 @@ public final class ReportQuestionSlots {
         if (question == null || question.isBlank()) {
             return null;
         }
-        if (question.matches("(?is).*(?:卖得最好|卖得最多|卖得好|sold most|best.?sell).*")) {
+        if (question.matches("(?is).*(?:卖[得的]?最好|卖[得的]?最多|卖[得的]?好|sold most|best.?sell).*")) {
             return null;
         }
         Matcher wine = DEAD_WINE.matcher(question);

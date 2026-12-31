@@ -48,7 +48,7 @@ public class FastIntentRouter {
             Map.entry("report_top_product", """
                     Product rankings by units sold. Use for ANY request asking which product/item/drink was \
                     best-selling, hottest, most popular, sales champion, best seller, top N, or used words like \
-                    最畅销/最热卖/最受欢迎/最好卖/销量冠军/销冠/卖得最好/销量前N, including implied product nouns and \
+                    最畅销/最热卖/最受欢迎/最好卖/销量冠军/销冠/卖得最好/卖的最好/销量前N, including implied product nouns and \
                     number words. For a singular best-seller question set limit to "1"; for an explicit top-N \
                     (including 前五/five) copy the number as a string. Set category only for a concrete category \
                     (e.g. 啤酒, 葡萄酒, 零食); omit a vague generic 酒. Do not use report_sales/report_qty for a ranking."""),

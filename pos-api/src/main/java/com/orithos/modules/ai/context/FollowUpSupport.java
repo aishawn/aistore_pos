@@ -38,6 +38,19 @@ public final class FollowUpSupport {
                     + "|(last|this)\\s+(monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
                     + "\\s*(?:的)?\\s*(?:呢|吗|啊|怎么样|如何|多少)?[?.!。！？]*$",
             Pattern.CASE_INSENSITIVE);
+    /**
+     * A bare forecast horizon ("那未来 7 天呢？", "明天呢？", "what about next week?") after the
+     * assistant asked for the forecast horizon. Anchored so a normal sales question such as
+     * "今天卖了多少？" or an unrelated follow-up never takes this shortcut.
+     */
+    private static final Pattern FORECAST_HORIZON_FOLLOW_UP = Pattern.compile(
+            "^(?:and\\s+|then\\s+|what\\s+about\\s+|how\\s+about\\s+|那|那么|还有|再看|换成)?\\s*(?:"
+                    + "今天|今日|明天|明日|后天|today|tomorrow|day after tomorrow"
+                    + "|(?:未来|接下来|今后|下)\\s*(?:\\d+|[一二两三四五六七八九十]+)?\\s*(?:个)?\\s*(?:天|日|周|星期|礼拜)"
+                    + "|(?:the\\s+)?next\\s+(?:\\d+\\s+)?(?:days?|weeks?)"
+                    + "|next\\s+week"
+                    + ")\\s*(?:的)?\\s*(?:呢|吗|啊|怎么样|如何|怎样|then|too)?[?.!。！？\\s]*$",
+            Pattern.CASE_INSENSITIVE);
     /** "上周同一天呢？" / "上周同期呢？" — the prior period shifted back by exactly one week. */
     private static final Pattern SAME_DAY_LAST_WEEK_FOLLOW_UP = Pattern.compile(
             "^(?:and\\s+|what\\s+about\\s+|how\\s+about\\s+|那|还有|再看|换成)?\\s*"
@@ -317,6 +330,23 @@ public final class FollowUpSupport {
                 || normalized.contains("stock reports show a live snapshot")
                 || normalized.contains("历史库存查询暂不可用")
                 || normalized.contains("历史库存不可用");
+    }
+
+    /** Recognize the assistant's bilingual "tell me the forecast horizon" clarification. */
+    public static boolean hasForecastClarificationContext(String history) {
+        if (history == null || history.isBlank()) {
+            return false;
+        }
+        String normalized = history.toLowerCase(Locale.ROOT);
+        return normalized.contains("store-level net sales and net units")
+                || normalized.contains("store outlook supports 1")
+                || normalized.contains("门店级的未来净销售额")
+                || normalized.contains("预测支持 1");
+    }
+
+    /** True when the whole utterance is only a forecast horizon. */
+    public static boolean isForecastHorizonFollowUp(String question) {
+        return question != null && FORECAST_HORIZON_FOLLOW_UP.matcher(question.trim()).matches();
     }
 
     /** Copy category/query/days from prior turn when the new slots omit them. */

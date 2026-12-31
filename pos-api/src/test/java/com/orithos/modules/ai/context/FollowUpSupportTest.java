@@ -344,4 +344,22 @@ class FollowUpSupportTest {
         assertFalse(FollowUpSupport.isPaymentMixShareFollowUp("昨天刷卡占多少"));
         assertFalse(FollowUpSupport.isPaymentMixShareFollowUp("这周现金占比多少"));
     }
+
+    @Test
+    void forecastHorizonFollowUpRequiresForecastClarificationContext() {
+        assertTrue(FollowUpSupport.isForecastHorizonFollowUp("那未来7天呢？"));
+        assertTrue(FollowUpSupport.isForecastHorizonFollowUp("未来 7 天"));
+        assertTrue(FollowUpSupport.isForecastHorizonFollowUp("what about next 7 days?"));
+        assertTrue(FollowUpSupport.isForecastHorizonFollowUp("tomorrow"));
+        assertFalse(FollowUpSupport.isForecastHorizonFollowUp("昨天卖的最好的是？"));
+        assertFalse(FollowUpSupport.isForecastHorizonFollowUp("那昨天呢？"));
+        assertFalse(FollowUpSupport.isForecastHorizonFollowUp("今天卖了多少？"));
+
+        assertTrue(FollowUpSupport.hasForecastClarificationContext(
+                "User: 明年销量预测\nAssistant: 可以预测门店级的未来净销售额和净销量；请说明时间范围，例如“明天销量预测”。目前门店预测支持 1–28 天。"));
+        assertTrue(FollowUpSupport.hasForecastClarificationContext(
+                "Assistant: I can forecast store-level net sales and net units. The store outlook supports 1–28 days."));
+        assertFalse(FollowUpSupport.hasForecastClarificationContext(
+                "User: 昨天营业额\nAssistant: 昨天营业额是 100 元。"));
+    }
 }
