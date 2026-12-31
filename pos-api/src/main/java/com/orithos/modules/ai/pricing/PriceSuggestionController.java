@@ -44,6 +44,19 @@ public class PriceSuggestionController {
         return ApiResult.ok(suggestions.page(vendorId, outletId, marginTarget, offset, limit, q));
     }
 
+    /** Whole-queue funnel for observability: statuses, review reasons and guard coverage. */
+    @GetMapping("/price-suggestions/metrics")
+    public ApiResult<PriceSuggestionMetricsReport> priceSuggestionMetrics(
+            @RequestParam(defaultValue = "0.30") double marginTarget,
+            @RequestParam(required = false) String q) {
+        Long vendorId = CurrentUser.vendorId();
+        Long outletId = CurrentUser.outletId();
+        if (vendorId == null || outletId == null) {
+            throw new BusinessException(40100, "Authenticated vendor and outlet are required.");
+        }
+        return ApiResult.ok(suggestions.metrics(vendorId, outletId, marginTarget, q));
+    }
+
     /**
      * Called after a manual bulk-price-edit save when the editor was opened from a
      * suggestion link. Readback happens in the server price ledger, so "APPLIED"

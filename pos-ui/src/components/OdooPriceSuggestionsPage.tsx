@@ -3,12 +3,15 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useAuth } from "@/lib/auth";
 import {
   AlertCircle,
   ArrowUpRight,
   ChevronDown,
   Download,
   LoaderCircle,
+  Lock,
+  LockOpen,
   RefreshCw,
   Search,
   Sparkles,
@@ -28,6 +31,14 @@ import {
 import { loadStoreCompanyProfile } from "@/lib/store-company-settings";
 import { CompetitorSourcesPanel } from "@/components/CompetitorSourcesPanel";
 import { CompetitorPriceEditor } from "@/components/CompetitorPriceEditor";
+import {
+  getPriceSuggestionMetrics,
+  getProductPriceLock,
+  setProductPriceLock,
+  unlockProductPriceLock,
+  type PriceSuggestionMetrics,
+  type ProductPriceLock,
+} from "@/lib/price-policy";
 import {
   getCompetitorSources,
   getPriceSuggestionOutcomes,
@@ -170,6 +181,25 @@ function percent(value: number | null | undefined) {
   return value == null ? "—" : `${(value * 100).toFixed(1)}%`;
 }
 
+async function loadQueueHealth(marginTarget: number, search: string): Promise<
+  { ok: true; value: PriceSuggestionMetrics } | { ok: false; message: string }
+> {
+  try {
+    return { ok: true, value: await getPriceSuggestionMetrics(marginTarget, search) };
+  } catch (cause) {
+    return { ok: false, message: cause instanceof Error ? cause.message : "Could not load queue health." };
+  }
+}
+
+function QueueMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="bg-[var(--oh-surface-elevated)] px-3 py-2.5">
+      <dt className="text-[11px] font-medium text-[var(--oh-muted)]">{label}</dt>
+      <dd className="mt-0.5 text-lg font-semibold tabular-nums text-[var(--oh-text)]">{value}</dd>
+    </div>
+  );
+}
+
 function EmptyState({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
@@ -180,6 +210,234 @@ function EmptyState({ title, children, action }: { title: string; children: Reac
       <p className="max-w-md text-sm leading-6 text-[var(--oh-muted)]">{children}</p>
       {action}
     </div>
+  );
+}
+
+const LOCK_EXPIRY_OPTIONS = [
+  { value: "none", label: "No expiry" },
+  { value: "7", label: "In 7 days" },
+  { value: "30", label: "In 30 days" },
+  { value: "90", label: "In 90 days" },
+] as const;
+
+type LockExpiry = (typeof LOCK_EXPIRY_OPTIONS)[number]["value"];
+
+function isLockExpired(lock: ProductPriceLock) {
+  if (!lock.locked || !lock.lockedUntil) return false;
+  const expiresAt = Date.parse(lock.lockedUntil);
+  return Number.isFinite(expiresAt) && expiresAt <= Date.now();
+}
+
+function PriceLockControl({
+  productId,
+  storeTimezone,
+  onChanged,
+}: {
+  productId: number;
+  storeTimezone: string;
+  onChanged: () => void;
+}) {
+  const [lock, setLock] = useState<ProductPriceLock | null>(null);
+  const [lockExpired, setLockExpired] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [reloadToken, setReloadToken] = useState(0);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [reason, setReason] = useState("");
+  const [expiry, setExpiry] = useState<LockExpiry>("none");
+
+  useEffect(() => {
+    let cancelled = false;
+    void getProductPriceLock(productId)
+      .then((value) => {
+        if (!cancelled) {
+          setLock(value);
+          setLockExpired(isLockExpired(value));
+        }
+      })
+      .catch((cause) => {
+        if (!cancelled) setLoadError(cause instanceof Error ? cause.message : "Could not load the price lock.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [productId, reloadToken]);
+
+  const expiryTime = lock?.lockedUntil ? Date.parse(lock.lockedUntil) : Number.NaN;
+  const expired = lockExpired;
+  const active = lock?.locked === true && !expired;
+
+  async function saveLock() {
+    setBusy(true);
+    setActionError(null);
+    setNotice(null);
+    const days = expiry === "none" ? 0 : Number(expiry);
+    try {
+      const updated = await setProductPriceLock(productId, {
+        locked: true,
+        reason: reason.trim() ? reason.trim() : null,
+        lockedUntil: days > 0 ? new Date(Date.now() + days * 86_400_000).toISOString() : null,
+      });
+      setLock(updated);
+      setLockExpired(isLockExpired(updated));
+      setEditing(false);
+      setReason("");
+      setNotice("Price lock saved. Suggestions refreshed.");
+      onChanged();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Could not save the price lock.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unlock() {
+    setBusy(true);
+    setActionError(null);
+    setNotice(null);
+    try {
+      const updated = await unlockProductPriceLock(productId);
+      setLock(updated);
+      setLockExpired(isLockExpired(updated));
+      setEditing(false);
+      setNotice("Price lock cleared. Suggestions refreshed.");
+      onChanged();
+    } catch (cause) {
+      setActionError(cause instanceof Error ? cause.message : "Could not clear the price lock.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section aria-label="Automatic price increase lock" className="mt-3 border-t border-[var(--oh-border)] pt-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--oh-text-secondary)]">
+            <Lock size={13} aria-hidden="true" />
+            Automatic price increases
+          </p>
+          {loading ? (
+            <p role="status" className="mt-1 inline-flex items-center gap-1.5 text-xs text-[var(--oh-muted)]">
+              <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+              Checking lock status…
+            </p>
+          ) : loadError ? (
+            <p role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--oh-tile-red-text)]">
+              <span>{loadError}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setLoading(true);
+                  setLoadError(null);
+                  setReloadToken((value) => value + 1);
+                }}
+                className="inline-flex min-h-9 items-center rounded-md border border-[var(--oh-tile-red-border)] px-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+              >
+                Retry
+              </button>
+            </p>
+          ) : active ? (
+            <p className="mt-1 text-xs leading-5 text-[var(--oh-text-secondary)]">
+              Locked{lock?.reason ? `: ${lock.reason}` : " with no reason recorded"}
+              {" · "}
+              {lock?.lockedUntil && Number.isFinite(expiryTime)
+                ? `until ${formatStoreEpoch(expiryTime, storeTimezone)}`
+                : "no expiry"}
+              . AI price increases are paused; direct ledger edits are not blocked.
+            </p>
+          ) : expired ? (
+            <p className="mt-1 text-xs leading-5 text-[var(--oh-text-secondary)]">
+              The lock expired {Number.isFinite(expiryTime) ? formatStoreEpoch(expiryTime, storeTimezone) : ""} and no longer blocks suggestions.
+            </p>
+          ) : (
+            <p className="mt-1 text-xs leading-5 text-[var(--oh-muted)]">
+              Not locked. A lock pauses AI price increases for this product in this outlet.
+            </p>
+          )}
+        </div>
+        {!loading && !loadError && (active || expired) ? (
+          <button
+            type="button"
+            onClick={() => void unlock()}
+            disabled={busy}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60"
+          >
+            {busy ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <LockOpen size={13} aria-hidden="true" />}
+            {expired ? "Clear expired lock" : "Unlock"}
+          </button>
+        ) : !loading && !loadError && lock && !editing ? (
+          <button
+            type="button"
+            onClick={() => { setEditing(true); setActionError(null); setNotice(null); }}
+            disabled={busy}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60"
+          >
+            {busy ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <Lock size={13} aria-hidden="true" />}
+            Lock price
+          </button>
+        ) : null}
+      </div>
+
+      {notice ? (
+        <p role="status" className="mt-2 text-xs font-medium text-[var(--oh-text-secondary)]">{notice}</p>
+      ) : null}
+      {actionError ? (
+        <p role="alert" className="mt-2 text-xs text-[var(--oh-tile-red-text)]">{actionError}</p>
+      ) : null}
+
+      {editing && !active && !expired && lock ? (
+        <div className="mt-3 grid gap-3 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface)] p-3 sm:grid-cols-[minmax(0,1fr)_170px_auto] sm:items-end">
+          <label className="block text-xs font-medium text-[var(--oh-text-secondary)]">
+            Reason (optional)
+            <input
+              value={reason}
+              maxLength={500}
+              onChange={(event) => setReason(event.target.value)}
+              placeholder="e.g. Supplier promotion until Friday"
+              className="mt-1 h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm text-[var(--oh-text)] outline-none placeholder:text-[var(--oh-placeholder)] focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+            />
+          </label>
+          <label className="block text-xs font-medium text-[var(--oh-text-secondary)]">
+            Lock until
+            <select
+              value={expiry}
+              onChange={(event) => setExpiry(event.target.value as LockExpiry)}
+              className="mt-1 h-11 w-full rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2 text-sm text-[var(--oh-text)] outline-none focus:border-[var(--oh-primary)] focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)]"
+            >
+              {LOCK_EXPIRY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            <button
+              type="button"
+              onClick={() => void saveLock()}
+              disabled={busy}
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--oh-primary)] px-3 text-xs font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:cursor-wait disabled:opacity-60"
+            >
+              {busy ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : null}
+              Save lock
+            </button>
+            <button
+              type="button"
+              onClick={() => { setEditing(false); setActionError(null); }}
+              disabled={busy}
+              className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface-elevated)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -210,6 +468,7 @@ function SuggestionDetail({
         {product.costSampleUnits != null ? <span>Sample: {product.costSampleUnits} units</span> : null}
         {product.suggestionId ? <span title={product.inputsHash}>Suggestion: {product.suggestionId.slice(0, 18)}…</span> : null}
       </p>
+      <PriceLockControl key={`${product.id}-lock`} productId={product.id} storeTimezone={storeTimezone} onChanged={onChanged} />
       <CompetitorPriceEditor
         productId={product.id}
         productName={product.name}
@@ -227,6 +486,8 @@ function SuggestionDetail({
 }
 
 export function OdooPriceSuggestionsPage() {
+  const { user } = useAuth();
+  const canOpenCompetitorPrices = Boolean(user?.isAdmin);
   const [data, setData] = useState<PriceSuggestionData | null>(null);
   const [marginTarget, setMarginTarget] = useState(0.3);
   const [competitorSources, setCompetitorSources] = useState<CompetitorSource[]>([]);
@@ -249,6 +510,9 @@ export function OdooPriceSuggestionsPage() {
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [storeTimezone, setStoreTimezone] = useState("Australia/Melbourne");
   const [outcomeReport, setOutcomeReport] = useState<PriceSuggestionOutcomeReport | null>(null);
+  const [metrics, setMetrics] = useState<PriceSuggestionMetrics | null>(null);
+  const [metricsLoading, setMetricsLoading] = useState(true);
+  const [metricsError, setMetricsError] = useState<string | null>(null);
   const requestRevision = useRef(0);
 
   const load = useCallback(async (refresh = false, append = false) => {
@@ -260,13 +524,33 @@ export function OdooPriceSuggestionsPage() {
     if (refresh) setRefreshing(true);
     if (append) setLoadingMore(true);
     else if (!refresh) setLoading(true);
+    if (!append) {
+      setMetrics(null);
+      setMetricsLoading(true);
+      setMetricsError(null);
+    }
     setError(null);
     setRequestId(null);
     try {
       const correlationId = crypto.randomUUID();
       setRequestId(correlationId);
-      const payload = await fetchPriceSuggestions(marginTarget, offset, serverSearch);
+      const suggestionRequest = fetchPriceSuggestions(marginTarget, offset, serverSearch)
+        .then((payload) => ({ ok: true as const, payload }))
+        .catch((cause) => ({ ok: false as const, cause }));
+      const metricsRequest = append ? Promise.resolve(null) : loadQueueHealth(marginTarget, serverSearch);
+      const [suggestionResult, metricsResult] = await Promise.all([suggestionRequest, metricsRequest]);
       if (revision !== requestRevision.current) return;
+      if (metricsResult) {
+        if (metricsResult.ok) {
+          setMetrics(metricsResult.value);
+          setMetricsError(null);
+        } else {
+          setMetrics(null);
+          setMetricsError(metricsResult.message);
+        }
+      }
+      if (!suggestionResult.ok) throw suggestionResult.cause;
+      const payload = suggestionResult.payload;
       setNeedsConnection(false);
       if (payload.nextOffset != null && payload.nextOffset <= offset) throw new Error("Suggestions did not advance. Retry to continue.");
       nextOffset.current = payload.nextOffset ?? null;
@@ -287,6 +571,7 @@ export function OdooPriceSuggestionsPage() {
         setLoading(false);
         setLoadingMore(false);
         setRefreshing(false);
+        setMetricsLoading(false);
       }
     }
   }, [marginTarget, serverSearch]);
@@ -408,6 +693,15 @@ export function OdooPriceSuggestionsPage() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {canOpenCompetitorPrices ? (
+              <Link
+                href="/stock/competitor-prices"
+                className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-sm font-semibold text-[var(--oh-text-secondary)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] sm:w-auto"
+              >
+                Competitor prices
+                <ArrowUpRight size={15} aria-hidden="true" />
+              </Link>
+            ) : null}
             <label className="inline-flex h-11 items-center gap-2 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-xs font-medium text-[var(--oh-muted)]">
               Target margin
               <select
@@ -478,6 +772,79 @@ export function OdooPriceSuggestionsPage() {
                 {data ? <> of {whole.format(data.total)} products</> : null} · 28-day sales order
               </span>
             </p>
+          </section>
+
+          <section
+            aria-label="Price review health"
+            aria-busy={metricsLoading}
+            className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2 px-4 py-3">
+              <div className="min-w-0">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--oh-text)]">
+                  Queue health
+                  {metricsLoading ? <LoaderCircle size={14} className="animate-spin text-[var(--oh-muted)]" aria-label="Refreshing queue health" /> : null}
+                </h2>
+                <p className="mt-0.5 text-xs leading-5 text-[var(--oh-muted)]">
+                  Whole queue for this margin target and catalogue search, not just the loaded rows.
+                </p>
+              </div>
+              {metrics ? (
+                <p className="text-xs text-[var(--oh-muted)]">
+                  {metrics.engineVersion}
+                  {Number.isFinite(Date.parse(metrics.generatedAt))
+                    ? ` · generated ${formatStoreEpoch(Date.parse(metrics.generatedAt), storeTimezone)}`
+                    : ""}
+                </p>
+              ) : null}
+            </div>
+            {metricsError ? (
+              <div role="alert" className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--oh-tile-red-border)] bg-[var(--oh-tile-red-bg)] px-4 py-3 text-xs text-[var(--oh-tile-red-text)]">
+                <span className="flex min-w-0 items-start gap-2">
+                  <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                  <span>Queue health unavailable: {metricsError}. Price suggestions remain available.</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void load(true)}
+                  disabled={refreshing}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+                >
+                  {refreshing ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
+                  Retry queue health
+                </button>
+              </div>
+            ) : metrics ? (
+              <>
+                <dl className="grid grid-cols-2 gap-px border-t border-[var(--oh-border)] bg-[var(--oh-border)] sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                  <QueueMetric label="Total products" value={whole.format(metrics.total)} />
+                  <QueueMetric label="Ready to apply" value={whole.format(metrics.actionable)} />
+                  <QueueMetric label="On target" value={whole.format(metrics.onTarget)} />
+                  <QueueMetric label="Needs review" value={whole.format(metrics.needsReview)} />
+                  <QueueMetric label="Excluded" value={whole.format(metrics.excluded)} />
+                  <QueueMetric
+                    label="Market coverage"
+                    value={metrics.marketCoveragePct == null ? "—" : `${metrics.marketCoveragePct.toFixed(1)}%`}
+                  />
+                  <QueueMetric label="Market checked" value={whole.format(metrics.marketEvaluated)} />
+                  <QueueMetric label="Cost evidence holds" value={whole.format(metrics.costEvidenceReviews)} />
+                  <QueueMetric label="Cooldown holds" value={whole.format(metrics.cooldownHits)} />
+                  <QueueMetric label="Manual locks" value={whole.format(metrics.lockHits)} />
+                  <QueueMetric label="Promotion holds" value={whole.format(metrics.promotionReviews)} />
+                  <QueueMetric label="Step-limit holds" value={whole.format(metrics.maxStepReviews)} />
+                </dl>
+                <p className="border-t border-[var(--oh-border)] px-4 py-2.5 text-xs leading-5 text-[var(--oh-muted)]">
+                  Market coverage is verified market references divided by rows evaluated by the market guard
+                  ({whole.format(metrics.marketVerified)} of {whole.format(metrics.marketEvaluated)}), and stays empty until
+                  a row reaches that guard. Review flags can overlap.
+                </p>
+              </>
+            ) : (
+              <p role="status" className="flex items-center gap-2 border-t border-[var(--oh-border)] px-4 py-3 text-xs text-[var(--oh-muted)]">
+                <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                Loading queue health…
+              </p>
+            )}
           </section>
 
           {error && (

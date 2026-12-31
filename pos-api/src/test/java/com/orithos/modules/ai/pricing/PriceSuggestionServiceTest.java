@@ -560,6 +560,34 @@ class PriceSuggestionServiceTest {
         assertEquals(2, conflict.marketSourceCount());
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    void metricsEvaluatesTheWholeQueueWithoutPagination() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CompetitorReferenceService market = mock(CompetitorReferenceService.class);
+        PriceSuggestionService service = mockedService(jdbc, market);
+        org.mockito.Mockito.when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of(marketTestRow()));
+        Map<String, Object> reference = new HashMap<>();
+        reference.put("productId", 1L);
+        reference.put("tiers", List.of(marketTier(1, 20.0, -0.30, 2, "OK")));
+        when(market.forProducts(1L, 87L, List.of(1L))).thenReturn(List.of(reference));
+
+        PriceSuggestionMetricsReport report = service.metrics(1L, 87L, 0.30, null);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> arguments = ArgumentCaptor.forClass(Object[].class);
+        verify(jdbc).query(sql.capture(), any(RowMapper.class), arguments.capture());
+        assertArrayEquals(new Object[]{"Australia/Melbourne", 87L, 87L}, arguments.getValue());
+        assertTrue(sql.getValue().endsWith("ORDER BY p.id\n"));
+        assertTrue(sql.getValue().contains("WHERE p.outlet_id = ?"));
+        assertEquals(1, report.total());
+        assertEquals(1, report.actionable());
+        assertEquals(1, report.marketEvaluated());
+        assertEquals(100.0, report.marketCoveragePct());
+        assertEquals(PriceSuggestionService.ENGINE_VERSION, report.engineVersion());
+    }
+
     private static Map<String, Object> marketTier(int quantity, double referenceUnitPrice,
                                                   double gapPct, int sourceCount, String status) {
         Map<String, Object> tier = new HashMap<>();

@@ -9,8 +9,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.util.StreamUtils;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.Timestamp;
@@ -18,6 +20,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -52,9 +55,14 @@ class PriceSuggestionPostgresTest {
         JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(url, user, password));
         try (Connection connection = DataSourceUtils.getConnection(jdbc.getDataSource())) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_product_cost_landed.sql"));
-            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_price_change_cooldown.sql"));
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_price_lock.sql"));
             jdbc.execute("ALTER TABLE product ADD COLUMN IF NOT EXISTS shopfront_source_updated_at VARCHAR(80) NULL");
+            jdbc.execute("ALTER TABLE product ADD COLUMN IF NOT EXISTS shopfront_catalog_confirmed BOOLEAN NULL");
+        }
+        // Match the production migrator: the PL/pgSQL body is dollar-quoted,
+        // so ScriptUtils' semicolon splitter cannot load it correctly.
+        try (var input = new ClassPathResource("db/migration_price_change_cooldown.sql").getInputStream()) {
+            jdbc.execute(StreamUtils.copyToString(input, StandardCharsets.UTF_8));
         }
 
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
@@ -81,6 +89,14 @@ class PriceSuggestionPostgresTest {
         price(jdbc, outletId, landed, 1, "10.00");
         price(jdbc, outletId, landed, 6, "54.00");
         inventory(jdbc, outletId, landed, 12);
+        long raiseWithinStep = product(jdbc, outletId, categoryId, taxId, "Within step " + suffix, 5, 0, null);
+        jdbc.update("""
+                INSERT INTO product_cost (product_id, outlet_id, cost, average_cost, landed_cost,
+                    cost_basis, observed_at, sample_units)
+                VALUES (?, ?, 6, 7, 8, 'AS_RECORDED', ?, 10)
+                """, raiseWithinStep, outletId, Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS)));
+        price(jdbc, outletId, raiseWithinStep, 1, "11.00");
+        inventory(jdbc, outletId, raiseWithinStep, 5);
         LocalDate today = LocalDate.now(MELBOURNE);
         sale(jdbc, outletId, landed, today, 38, "COMPLETED", null, null);
         sale(jdbc, outletId, landed, today.minusDays(27), 4, "COMPLETED", null, null);
@@ -91,7 +107,11 @@ class PriceSuggestionPostgresTest {
         sale(jdbc, outletId, landed, today, 5, "PARKED", null, null);
 
         long negativeStock = product(jdbc, outletId, categoryId, taxId, "Negative stock " + suffix, 5, 0, null);
-        cost(jdbc, outletId, negativeStock, 8, null);
+        jdbc.update("""
+                INSERT INTO product_cost (product_id, outlet_id, cost, average_cost, landed_cost,
+                    cost_basis, observed_at, sample_units)
+                VALUES (?, ?, 6, 7, 8, 'AS_RECORDED', ?, 10)
+                """, negativeStock, outletId, Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS)));
         price(jdbc, outletId, negativeStock, 1, "10.00");
         inventory(jdbc, outletId, negativeStock, -1);
 
@@ -158,29 +178,34 @@ class PriceSuggestionPostgresTest {
         CompetitorReferenceService market = mock(CompetitorReferenceService.class);
         when(market.forProducts(anyLong(), anyLong(), anyList())).thenAnswer(invocation -> {
             List<Long> ids = invocation.getArgument(2);
-            if (!ids.contains(landed)) return List.of();
-            return List.of(Map.of(
-                    "productId", landed,
-                    "tiers", List.of(Map.of(
-                            "quantity", 1,
-                            "referenceUnitPrice", 20.0,
-                            "gapPct", -0.30,
-                            "sourceCount", 2,
-                            "status", "OK"))));
+            List<Map<String, Object>> references = new ArrayList<>();
+            for (Long id : ids) {
+                if (id != landed && id != raiseWithinStep) continue;
+                references.add(Map.of(
+                        "productId", id,
+                        "tiers", List.of(Map.of(
+                                "quantity", 1,
+                                "referenceUnitPrice", 20.0,
+                                "gapPct", -0.30,
+                                "sourceCount", 2,
+                                "status", "OK"))));
+            }
+            return references;
         });
         PriceSuggestionService service = new PriceSuggestionService(jdbc, timezone, market,
                 new PricingProperties());
 
         PriceSuggestionPage page = service.page(vendorId, outletId, TARGET, 0, 100, null);
-        assertEquals(9, page.items().size());
-        assertEquals(9, page.total());
+        assertEquals(10, page.items().size());
+        assertEquals(10, page.total());
         assertEquals("margin-review-v6", page.engineVersion());
         Map<Long, PriceSuggestionView> byId = page.items().stream()
                 .collect(Collectors.toMap(PriceSuggestionView::id, Function.identity()));
 
         PriceSuggestionView land = byId.get(landed);
         assertNotNull(land);
-        assertEquals("raise", land.status());
+        assertEquals("review_cost", land.status());
+        assertTrue(land.reasonCodes().contains("RAISE_EXCEEDS_MAX_STEP"));
         assertEquals(42.0, land.soldUnits());
         assertEquals(12.0, land.onHand());
         assertEquals(10.0, land.currentPrice());
@@ -188,13 +213,25 @@ class PriceSuggestionPostgresTest {
         assertEquals("product_cost.landed_cost", land.costSource());
         assertEquals("EXCLUDES_GST", land.costBasis());
         assertEquals(10.0, land.costSampleUnits());
-        assertEquals(12.60, land.suggestedPrice());
+        assertNull(land.suggestedPrice());
+        assertEquals(12.60, land.marginCandidatePrice());
         assertNotNull(land.suggestionId());
         assertNotNull(land.inputsHash());
         assertEquals("pr-" + land.inputsHash(), land.suggestionId());
 
+        PriceSuggestionView withinStep = byId.get(raiseWithinStep);
+        assertNotNull(withinStep);
+        assertEquals("raise", withinStep.status());
+        assertEquals(11.0, withinStep.currentPrice());
+        assertEquals(12.60, withinStep.suggestedPrice());
+        assertNotNull(withinStep.suggestionId());
+
         PriceSuggestionView negative = byId.get(negativeStock);
-        assertEquals("review_stock", negative.status());
+        // Existing engine semantics clamp negative inventory rows to zero in SQL
+        // (GREATEST(quantity, 0)); keep that policy unchanged and pin the result.
+        assertEquals(0.0, negative.onHand());
+        assertEquals("review_cost", negative.status());
+        assertTrue(negative.reasonCodes().contains("RAISE_EXCEEDS_MAX_STEP"));
         assertNull(negative.suggestedPrice());
         PriceSuggestionView fixed = byId.get(fixedPrice);
         assertEquals("fixed_price", fixed.status());

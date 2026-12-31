@@ -18,9 +18,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Single server-side source of truth for margin-based price suggestions.
@@ -202,6 +204,40 @@ public class PriceSuggestionService {
     /** First page used by the assistant/preview so every surface shares one calculation. */
     public List<PriceSuggestionView> firstPage(long vendorId, long outletId, double marginTarget, String search) {
         return page(vendorId, outletId, marginTarget, 0, 80, search).items();
+    }
+
+    /**
+     * Queue-level funnel over every product matching the same search and store
+     * scope as {@link #page}. Rows are evaluated in bounded batches so the
+     * market and promotion lookups stay within a sane query size.
+     */
+    public PriceSuggestionMetricsReport metrics(long vendorId, long outletId, double marginTarget,
+                                                String productSearch) {
+        double margin = normalizeMargin(marginTarget);
+        String search = productSearch == null || productSearch.isBlank() ? null : productSearch.trim();
+        String zoneId = businessTimezone.zoneForVendor(vendorId).getId();
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(zoneId);
+        arguments.add(outletId);
+        arguments.add(outletId);
+        String where = "";
+        if (search != null) {
+            String pattern = "%" + search + "%";
+            for (int i = 0; i < 5; i++) arguments.add(pattern);
+            where = SEARCH_CLAUSE;
+        }
+        List<SuggestionRow> rows = jdbc.query(SUGGESTION_SQL + where + "  ORDER BY p.id\n",
+                (rs, rowNum) -> mapRow(rs), arguments.toArray());
+        List<PriceSuggestionView> views = new ArrayList<>(rows.size());
+        Set<Long> verifiedMarketProductIds = new HashSet<>();
+        int batchSize = 200;
+        for (int from = 0; from < rows.size(); from += batchSize) {
+            int to = Math.min(rows.size(), from + batchSize);
+            views.addAll(evaluateRows(rows.subList(from, to), margin, vendorId, outletId,
+                    properties.getMaxRaisePct(), verifiedMarketProductIds));
+        }
+        return PriceSuggestionMetricsReport.from(margin, views, verifiedMarketProductIds,
+                Instant.now().toString(), ENGINE_VERSION);
     }
 
     /**
@@ -471,6 +507,12 @@ public class PriceSuggestionService {
 
     private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
                                                    long vendorId, long outletId, double maxRaisePct) {
+        return evaluateRows(rows, marginTarget, vendorId, outletId, maxRaisePct, null);
+    }
+
+    private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
+                                                   long vendorId, long outletId, double maxRaisePct,
+                                                   Set<Long> verifiedMarketProductIds) {
         if (rows.isEmpty()) return List.of();
         List<Long> productIds = rows.stream().map(SuggestionRow::id).toList();
         Map<Long, String> activePromotions = Map.of();
@@ -491,8 +533,13 @@ public class PriceSuggestionService {
         Map<Long, Map<Double, MarketContext>> markets = marketContexts(vendorId, outletId, productIds);
         List<PriceSuggestionView> views = new ArrayList<>(rows.size());
         for (SuggestionRow row : rows) {
+            MarketContext market = markets.getOrDefault(row.id(), Map.of()).get(round4(row.tierQuantity()));
+            if (verifiedMarketProductIds != null && market != null && "OK".equals(market.status())
+                    && market.sourceCount() >= 2 && market.referenceUnitPrice() > 0) {
+                verifiedMarketProductIds.add(row.id());
+            }
             views.add(evaluate(row, marginTarget, vendorId, outletId,
-                    markets.getOrDefault(row.id(), Map.of()).get(round4(row.tierQuantity())), maxRaisePct, guard));
+                    market, maxRaisePct, guard));
         }
         return views;
     }

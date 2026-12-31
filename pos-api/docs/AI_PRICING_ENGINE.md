@@ -57,8 +57,15 @@
   - `GET /api/products/{productId}/price-lock` 查询当前锁；
   - `PUT /api/products/{productId}/price-lock`，body：`{"locked": true, "reason": "Wait for supplier meeting", "lockedUntil": "2027-01-05T00:00:00Z"}`（`locked=false` 表示解除；`lockedUntil` 可选，必须晚于当前时间，不传表示直到手动解除）；
   - `DELETE /api/products/{productId}/price-lock` 解除锁。
-- 锁只暂停 AI/自动建议价，不阻止人工在商品台账中直接改价。当前只有 API，尚无专门的前端锁价开关。
+- 锁只暂停 AI/自动建议价，不阻止人工在商品台账中直接改价。商品定价建议详情页提供「Automatic price increases」锁价控件，可填写原因、选择到期时间（7/30/90 天或不过期）、解除或清除已过期锁。
 - 促销锁读取最新 Shopfront 促销快照和商品映射；促销快照由 Shopfront 同步任务维护。没有商品映射时不视为“有促销”；存在映射但快照缺失、过期或异常时失败闭合，所有待加价商品进入 `review_promotion`。
+
+## 队列健康指标
+
+- `GET /api/products/price-suggestions/metrics?marginTarget=...&q=...` 返回当前门店、当前搜索条件下的整队列统计，不受列表分页限制；与建议列表复用同一套查询和策略评估，分批计算以避免单次市场/促销查询过大。
+- 响应包含 `total`、`actionable`、`onTarget`、`needsReview`、`excluded`、`byStatus`、`reviewReasons`，以及 `costEvidenceReviews`、`cooldownHits`、`lockHits`、`promotionReviews`、`maxStepReviews`、`marketEvaluated`、`marketVerified`、`marketCoveragePct`、`generatedAt`、`engineVersion`。
+- 市场覆盖率只统计实际到达市场门禁的行（`raise` 或 `review_market`）；`marketVerified` 要求市场参考状态为 `OK`、来源数不少于 2 且参考单价大于 0。没有任何行到达市场门禁时 `marketCoveragePct` 为 `null`，前端显示 `—`。
+- 定价建议页顶部「Queue health」面板与列表并行加载；指标接口失败只在该面板提示并可单独重试，不阻塞建议列表。
 
 ## 配置
 
@@ -79,8 +86,8 @@
 
 ## 验证
 
-- 单元/接口测试：`cd pos-api && mvn -B test`（至少覆盖 `PriceSuggestionServiceTest`、`PriceSuggestionPolicyTest`、`ProductPriceLockControllerTest`、`ShopfrontProductOfferPromotionGuardTest`、`ProductControllerPriceReviewTest`、`NativePriceSuggestionServiceTest`、`PriceSuggestionOutcomeServiceTest`、`AiDecisionServiceTest`、`AiDecisionShadowSchedulerTest`、`CompetitorPriceSchemaMigratorTest`）。
-- 前端：`cd pos-ui && npx eslint src/lib/price-suggestions-native.ts src/components/OdooPriceSuggestionsPage.tsx && npx tsc --noEmit`，以及 `npx tsx --test src/lib/price-suggestions-native.test.ts`。
+- 单元/接口测试：`cd pos-api && mvn -B test`（至少覆盖 `PriceSuggestionServiceTest`、`PriceSuggestionMetricsTest`、`PriceSuggestionPolicyTest`、`ProductPriceLockControllerTest`、`ShopfrontProductOfferPromotionGuardTest`、`ProductControllerPriceReviewTest`、`NativePriceSuggestionServiceTest`、`PriceSuggestionOutcomeServiceTest`、`AiDecisionServiceTest`、`AiDecisionShadowSchedulerTest`、`CompetitorPriceSchemaMigratorTest`）。
+- 前端：`cd pos-ui && npx eslint src/lib/price-suggestions-native.ts src/lib/price-policy.ts src/components/OdooPriceSuggestionsPage.tsx && npx tsc --noEmit`，以及 `npx tsx --test src/lib/price-suggestions-native.test.ts`。
 - PostgreSQL 真实契约（需要**一次性测试库**，绝不能指向生产库）：先加载 `db/schema.sql`，再设置 `ORITHOS_PG_TEST_URL`（可选 `ORITHOS_PG_TEST_USER` / `ORITHOS_PG_TEST_PASSWORD`），执行 `mvn -Dtest=PriceSuggestionPostgresTest test`。测试会自行应用 `migration_product_cost_landed.sql`、`migration_price_change_cooldown.sql` 与 `migration_price_lock.sql`，并验证成本门禁、28 天窗口、负库存、市场异常、冷却与人工锁行为。本机没有可用 PostgreSQL 时该测试会被条件跳过，不能把「跳过」当作契约已通过。
 
 ## 已知限制
@@ -89,5 +96,5 @@
 - 冷却暂停对商品默认最低数量档位的建议；任一价格点的真实变更或删除都会触发该商品的冷却，首次插入不触发。
 - 成本来源/新鲜度门禁目前只作用于 `product_cost.landed_cost`；其余成本来源按「非可执行」处理（`COST_SOURCE_UNVERIFIED`），不直接给出加价建议。
 - 当前只覆盖成本驱动加价，尚未实现竞争者驱动降价、需求/动销驱动的双向建议；这些属于后续 Phase 改进范围。
-- 人工锁价目前仅提供后端 API，前端锁价开关尚未实现；促销锁基于 24 小时内的快照（可配置），不会实时查询 Shopfront。
+- 促销锁基于 24 小时内的快照（可配置），不会实时查询 Shopfront。
 - 统一写入门禁的扩展（所有价格写入接口都强制校验建议状态/幂等/审计）与 PostgreSQL 契约的自动 CI 执行仍是后续 Phase 0 工作。
