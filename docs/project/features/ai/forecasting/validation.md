@@ -2,6 +2,12 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 AI-services V2 主线 ADR 与零售数据契约（`51a1da85...`，docs-only）
+
+- AI-services 提交 `51a1da85b09b39e6a13de2530d3a65449b058e9a` 新增 ADR-0001（`retail_platform` 唯一 V2 内核；POS 独占账本/工作流/审批/草稿/审计；`forecast_service` 为 V1 兼容分位服务；V1 冻结回退）与 `retail-data.v1` 数据契约（观测状态、可用/在途库存、交期来源与确认状态、采购收货、日历、促销、质量分级和能力模式），并将 `retail_platform/DESIGN.md`、`PHASE0.md` 标为历史快照。规则：未知不静默归零，未确认交期不可成为可执行建议，V2 不自动写业务。
+- 验证：两份文档及相对链接存在，`git diff --check` 通过；Docs-only 故无应用测试运行。Dokploy `orithos` / `production` / `ai-services` Compose 对 `51a1da85...` 显示 `1. Done`；`https://ai.orithos.com.au/healthz` 返回 HTTP 200 `{"status":"UP","service":"ai-gateway"}`。
+- 未验证/未运行：租户级 runtime SHA、真实 Demo/SKR 对 `retail-data.v1` 的符合性与质量基线、适配器一致性测试、任何 POS 应用变更、数据库查询或业务写入。完整证据见 [V2 ADR/契约 session](../../../../test-sessions/2026-12-31-ai-services-v2-adr-contract.md)。
+
 ## 2026-12-31 AI-services 分位数与 pinball 评估（`b4b7d78...`）
 
 - 功能提交 `b4b7d78c1c2d02f21881b30eae9b1d73b24d9e61` 为规范 `retail_platform` 预测增加 P80，并保证序列化、冷启动/粗回退、季节缩放和闭店日转换一致；P80 限制在 P50 与 P90 之间，回退值按既有 P50/P90 启发式插值。holdout 认证评估与多模型基准增加 P50/P80/P90 pinball；认证指标按已评估 SKU/day 汇总，经验 P80/P90 覆盖率同列，库存告缺日继续排除，WAPE/challenger 门禁不变。
@@ -76,6 +82,7 @@ E-FC730：730 天、500 个高销量商品，7/14/28 天回测，间歇需求 TS
 - [2026-12-30 缺交期 SKU 明细 session](../../../../test-sessions/2026-12-30-replenishment-lead-time-detail.md)：5 项前端定向测试、两店只读浏览器明细与限制。
 - [2026-12-30 供应商交期来源与确认 session](../../../../test-sessions/2026-12-30-replenishment-lead-time-provenance.md)：27 项后端定向测试、8 项 UI 辅助测试、Dokploy 构建状态、两店只读 API/浏览器结果与限制。
 - [2026-12-30 建议量透明化与缺交期确认 session](../../../../test-sessions/2026-12-30-replenishment-order-transparency.md)：64 项后端定向测试、5 项 UI 辅助测试、部署取消/重部署记录、两店只读 API/页面与响应式确认门禁。
+- [2026-12-31 AI-services V2 主线 ADR 与零售数据契约 session](../../../../test-sessions/2026-12-31-ai-services-v2-adr-contract.md)：两份规范文档、部署/健康检查与限制。
 
 ## 测试方法
 

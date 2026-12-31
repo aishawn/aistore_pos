@@ -1,5 +1,10 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI replenishment V2 M0 update (2026-12-31)
+
+- AI-services commit `51a1da85b09b39e6a13de2530d3a65449b058e9a` (docs-only) adds ADR-0001 making `retail_platform` the single V2 intelligent kernel, POS `pos-api` the sole ledger/workflow/approval/audit plane, `forecast_service` a V1-compatible quantile service, and the V1 path a frozen fallback. It also adds `retail-data.v1`, covering observation states, inventory position, lead-time provenance, purchase receipts, calendar/promotions, quality classes, and capability gates; historical `DESIGN.md`/`PHASE0.md` now point to the ADR/contract as precedence.
+- Validation: new documents and relative links exist, `git diff --check` passed, and Dokploy `orithos` / `production` / `ai-services` Compose showed `1. Done` for `51a1da85...`; `https://ai.orithos.com.au/healthz` returned HTTP 200 `UP`. No application code, model, POS API, database, or business data changed. Tenant-scoped runtime SHA, live contract conformance, and a Demo/SKR quality baseline remain unverified; no POS app test was run. See [session](docs/test-sessions/2026-12-31-ai-services-v2-adr-contract.md) and [forecasting progress](docs/project/features/ai/forecasting/progress.md).
+
 ## AI forecasting evaluation update (2026-12-31)
 
 - AI-services commit `b4b7d78c1c2d02f21881b30eae9b1d73b24d9e61` adds P80 to the canonical `retail_platform` forecast output and propagates it through forecast serialization, cold-start/coarse fallbacks, seasonal scaling, and closed-day handling. P80 is clamped to `[P50, P90]`; fallback P80 uses the documented normal-quantile interpolation between the existing P50/P90 heuristics.

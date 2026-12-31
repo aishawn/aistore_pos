@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 提交 `51a1da85b09b39e6a13de2530d3a65449b058e9a`（docs-only）确认 V2 唯一主线与统一零售数据契约：
+
+- `docs/decisions/0001-replenishment-v2-mainline.md` 明确 `retail_platform` 为唯一 V2 智能内核，`eval/` 仅研究，POS `pos-api` 继续独占账本/工作流/审批/草稿/审计且不新增 V2 公式，`forecast_service` 保持 V1 兼容分位服务，V1 冻结为回退；SQLite 仅限本地/测试；决定记录必须带版本、时区、分位、交期状态、成本/取整、缺口/候选/最终量、门禁与执行结果；V2 不自动写业务，按 M0→M4 递进。
+- `docs/contracts/retail-data-contract-v1.md` 定义 `retail-data.v1`：销售观测的营业/缺货/完整度状态，库存可用量与在途定义，供应商条款与交期来源状态（未知不静默为 0，未确认不得成为可执行建议），采购收货生命周期，营业日历、促销归因、质量分级与能力模式（含 Demo/SKR 分开的基线字段）。
+- `retail_platform/DESIGN.md` 与 `PHASE0.md` 标记为历史快照，与 ADR/契约冲突时以后两者为准；未改运行代码、模型、POS API、数据库或业务数据。验证：文档与相对链接存在、`git diff --check` 通过；Dokploy `ai-services` 对精确提交显示 `1. Done`，`/healthz` 返回 HTTP 200 UP，租户级 runtime SHA 与实时契约符合性仍未验证；无业务写入。详见 [2026-12-31 V2 ADR/契约 session](../../../../test-sessions/2026-12-31-ai-services-v2-adr-contract.md)。
+
 2026-12-31 AI-services 提交 `b4b7d78c1c2d02f21881b30eae9b1d73b24d9e61` 补齐分位数预测与评估基础设施（POS 应用代码未改）：
 
 - 规范引擎 `retail_platform/engines/forecast.py` 输出 `daily_p80`，并沿序列化、冷启动/粗回退、季节缩放与闭店日转换传播；直接预测的 P80 被限制在 `[P50, P90]`，回退值采用既有 P50→P90 启发式在正态分位比上的插值。P50 仍为点预测，P80 作为不确定缓冲的候选分位，P90 仍用于上界复核。
@@ -66,6 +72,7 @@
 | AI-F06 | P1 | 浅层读取建议的线上点击与真实 SKR/SCA 数据验收仍待做 | OPEN | QA/数据 owner 待指定 | 部署后在两个真实门店只读打开补货页与详情，核对 shortReason、缺口、保护期、警告与库存覆盖行；不创建采购草稿、不写业务数据。 |
 | AI-F07 | P1 | 在途库存修复尚未在真实 SKR/SCA 上核对 | OPEN | 后端/数据 owner 待指定 | 部署后在两个门店只读核对在途量、已订未收采购单与箱规/单品换算；覆盖原生采购和 Shopfront 导入行，确认不重复下单。 |
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
+| AI-F09 | P1 | V2 唯一主线与 `retail-data.v1` 契约尚无 Demo/SKR 实时质量基线或适配器一致性验证 | OPEN | 数据/算法 owner 待指定 | 建立分门店基线（源版本、数据截止、覆盖/缺口/限制），实现销售/库存/交期/采购契约的适配器符合性测试（未知不归零、幂等、租户隔离），再决定是否进入 V2 决策 shadow；不写业务数据。 |
 
 ## 验证闭环
 
