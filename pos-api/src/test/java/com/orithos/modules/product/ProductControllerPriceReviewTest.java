@@ -129,10 +129,42 @@ class ProductControllerPriceReviewTest {
                 1L, new ProductController.SetPriceRequest(
                         new BigDecimal("12.00"), new BigDecimal("10.00"), "s-1", 0.30)));
 
-        assertEquals("Only a verified raise suggestion can be applied. This suggestion is in review and must be handled manually.",
+        assertEquals("Only a verified raise, lower, or clearance suggestion can be applied. This suggestion is in review and must be handled manually.",
                 error.getMessage());
         verify(mapper, never()).findDefaultPriceIdForOutlet(any(), any());
         verify(mapper, never()).updatePriceByIdForOutletIfExpected(any(), any(), any(), any());
+    }
+
+    @Test
+    void suggestionBackedLowerIsReevaluatedAndApplied() {
+        when(mapper.findByIdAndOutlet(1L, VENDOR_ID, OUTLET_ID)).thenReturn(mock(Product.class));
+        when(priceSuggestions.suggestionForProduct(VENDOR_ID, OUTLET_ID, 1L, 0.30))
+                .thenReturn(suggestion("s-lower", "lower", 9.5));
+        when(mapper.findDefaultPriceIdForOutlet(1L, OUTLET_ID)).thenReturn(55L);
+        when(mapper.updatePriceByIdForOutletIfExpected(55L, OUTLET_ID, new BigDecimal("9.50"), new BigDecimal("10.00")))
+                .thenReturn(1);
+
+        controller.setDefaultPrice(1L, new ProductController.SetPriceRequest(
+                new BigDecimal("9.50"), new BigDecimal("10.00"), "s-lower", 0.30));
+
+        verify(mapper).updatePriceByIdForOutletIfExpected(
+                55L, OUTLET_ID, new BigDecimal("9.50"), new BigDecimal("10.00"));
+    }
+
+    @Test
+    void suggestionBackedClearanceIsReevaluatedAndApplied() {
+        when(mapper.findByIdAndOutlet(1L, VENDOR_ID, OUTLET_ID)).thenReturn(mock(Product.class));
+        when(priceSuggestions.suggestionForProduct(VENDOR_ID, OUTLET_ID, 1L, 0.30))
+                .thenReturn(suggestion("s-clearance", "clearance", 9.0));
+        when(mapper.findDefaultPriceIdForOutlet(1L, OUTLET_ID)).thenReturn(55L);
+        when(mapper.updatePriceByIdForOutletIfExpected(55L, OUTLET_ID, new BigDecimal("9.00"), new BigDecimal("10.00")))
+                .thenReturn(1);
+
+        controller.setDefaultPrice(1L, new ProductController.SetPriceRequest(
+                new BigDecimal("9.00"), new BigDecimal("10.00"), "s-clearance", 0.30));
+
+        verify(mapper).updatePriceByIdForOutletIfExpected(
+                55L, OUTLET_ID, new BigDecimal("9.00"), new BigDecimal("10.00"));
     }
 
     @Test

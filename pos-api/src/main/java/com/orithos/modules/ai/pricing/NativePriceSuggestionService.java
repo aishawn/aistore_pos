@@ -48,6 +48,8 @@ public class NativePriceSuggestionService {
         double margin = page.marginTarget();
         List<PriceReviewItem> reviews = page.items().stream()
                 .filter(row -> PriceSuggestionPolicy.RAISE.equals(row.status())
+                        || PriceSuggestionPolicy.LOWER.equals(row.status())
+                        || PriceSuggestionPolicy.CLEARANCE.equals(row.status())
                         || row.status().startsWith("review_")
                         || PriceSuggestionPolicy.MISSING_COST.equals(row.status()))
                 .map(row -> new PriceReviewItem(row.id(), row.name(),

@@ -19,6 +19,8 @@ public final class PriceSuggestionPolicy {
     public static final String REVIEW_LOCKED = "review_locked";
     public static final String REVIEW_PROMOTION = "review_promotion";
     public static final String RAISE = "raise";
+    public static final String LOWER = "lower";
+    public static final String CLEARANCE = "clearance";
     public static final String OK = "ok";
 
     private PriceSuggestionPolicy() {

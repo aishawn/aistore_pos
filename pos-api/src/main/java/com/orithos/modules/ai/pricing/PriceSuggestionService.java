@@ -196,7 +196,8 @@ public class PriceSuggestionService {
                     outletId, pattern, pattern, pattern, pattern, pattern);
             total = value == null ? 0L : value;
         }
-        List<PriceSuggestionView> items = evaluateRows(rows, margin, vendorId, outletId, properties.getMaxRaisePct());
+        List<PriceSuggestionView> items = evaluateRows(rows, margin, vendorId, outletId,
+                properties.getMaxRaisePct(), null, strategyConfig());
         return new PriceSuggestionPage(margin, items, total, safeOffset / size + 1, size,
                 Instant.now().toString(), ENGINE_VERSION);
     }
@@ -234,7 +235,7 @@ public class PriceSuggestionService {
         for (int from = 0; from < rows.size(); from += batchSize) {
             int to = Math.min(rows.size(), from + batchSize);
             views.addAll(evaluateRows(rows.subList(from, to), margin, vendorId, outletId,
-                    properties.getMaxRaisePct(), verifiedMarketProductIds));
+                    properties.getMaxRaisePct(), verifiedMarketProductIds, strategyConfig()));
         }
         return PriceSuggestionMetricsReport.from(margin, views, verifiedMarketProductIds,
                 Instant.now().toString(), ENGINE_VERSION);
@@ -257,7 +258,8 @@ public class PriceSuggestionService {
         arguments.add(0);
         List<SuggestionRow> rows = jdbc.query(SUGGESTION_SQL + "  AND p.id = ?\n" + SUGGESTION_TAIL,
                 (rs, rowNum) -> mapRow(rs), arguments.toArray());
-        List<PriceSuggestionView> items = evaluateRows(rows, margin, vendorId, outletId, properties.getMaxRaisePct());
+        List<PriceSuggestionView> items = evaluateRows(rows, margin, vendorId, outletId,
+                properties.getMaxRaisePct(), null, strategyConfig());
         return items.isEmpty() ? null : items.getFirst();
     }
 
@@ -285,6 +287,12 @@ public class PriceSuggestionService {
 
     static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget, long vendorId, long outletId,
                                         MarketContext market, double maxRaisePct, GuardContext guard) {
+        return evaluate(row, marginTarget, vendorId, outletId, market, maxRaisePct, guard, null);
+    }
+
+    static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget, long vendorId, long outletId,
+                                        MarketContext market, double maxRaisePct, GuardContext guard,
+                                        PricingStrategyEngine.Config strategyConfig) {
         GuardContext safeGuard = guard == null ? GuardContext.legacy() : guard;
         PriceSuggestionPolicy.Evaluation evaluation = PriceSuggestionPolicy.evaluate(
                 new PriceSuggestionPolicy.Input(row.type(), row.categoryName(), row.currentPrice(), row.cost(),
@@ -474,6 +482,36 @@ public class PriceSuggestionService {
                 suggestedGst = null;
             }
         }
+        // Phase 1: if the margin path has no executable raise (the product is
+        // already at/above target), an optional strategy may propose a bounded
+        // lower or clearance. It never bypasses the cost-evidence check above
+        // and remains advisory until a person applies it.
+        if (PriceSuggestionPolicy.OK.equals(status) && suggestedPrice == null && strategyConfig != null) {
+            boolean cooldownActive = row.lastPriceChangedAt() != null && safeGuard.cooldownDays() > 0
+                    && safeGuard.now().isBefore(row.lastPriceChangedAt().plus(safeGuard.cooldownDays(), ChronoUnit.DAYS));
+            PricingStrategyEngine.Decision strategy = PricingStrategyEngine.decide(
+                    new PricingStrategyEngine.Input(vendorId, outletId, row.categoryName(), row.currentPrice(),
+                            row.cost(), row.taxPercent(), row.onHand(), row.soldUnits(),
+                            market == null ? null : new PricingStrategyEngine.Market(
+                                    market.referenceUnitPrice(), market.sourceCount(), market.status()),
+                            lockActive, safeGuard.activePromotions().containsKey(row.id()),
+                            safeGuard.promotionLookupFailed(), cooldownActive),
+                    strategyConfig);
+            if (strategy.actionable()) {
+                PriceSuggestionMath.TaxTotals reduced = PriceSuggestionMath.computeSimpleTaxTotals(
+                        strategy.suggestedPrice(),
+                        List.of(new SuggestionTax(0, row.taxPercent(), "percent", true, false)));
+                if (reduced != null) {
+                    status = strategy.status();
+                    suggestedPrice = strategy.suggestedPrice();
+                    suggestedMargin = strategy.suggestedMargin();
+                    reason = strategy.reason();
+                    reasonCodes = strategy.reasonCodes();
+                    suggestedNetPrice = reduced.totalExcluded();
+                    suggestedGst = roundCents(strategy.suggestedPrice() - reduced.totalExcluded());
+                }
+            }
+        }
         PriceSuggestionView withoutIdentity = new PriceSuggestionView(
                 row.id(), row.name(), row.sku() == null ? "" : row.sku(), row.abv(), row.volumeMl(), vintage,
                 "units", row.soldUnits(), row.onHand(), row.cost(), row.currentPrice(), evaluation.currentMargin(),
@@ -513,6 +551,14 @@ public class PriceSuggestionService {
     private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
                                                    long vendorId, long outletId, double maxRaisePct,
                                                    Set<Long> verifiedMarketProductIds) {
+        return evaluateRows(rows, marginTarget, vendorId, outletId, maxRaisePct,
+                verifiedMarketProductIds, null);
+    }
+
+    private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
+                                                   long vendorId, long outletId, double maxRaisePct,
+                                                   Set<Long> verifiedMarketProductIds,
+                                                   PricingStrategyEngine.Config strategyConfig) {
         if (rows.isEmpty()) return List.of();
         List<Long> productIds = rows.stream().map(SuggestionRow::id).toList();
         Map<Long, String> activePromotions = Map.of();
@@ -539,7 +585,7 @@ public class PriceSuggestionService {
                 verifiedMarketProductIds.add(row.id());
             }
             views.add(evaluate(row, marginTarget, vendorId, outletId,
-                    market, maxRaisePct, guard));
+                    market, maxRaisePct, guard, strategyConfig));
         }
         return views;
     }
@@ -583,6 +629,14 @@ public class PriceSuggestionService {
 
     private static double round4(double value) {
         return Math.round(value * 10_000d) / 10_000d;
+    }
+
+    private static double roundCents(double value) {
+        return Math.round(value * 100d) / 100d;
+    }
+
+    private PricingStrategyEngine.Config strategyConfig() {
+        return properties.isStrategyEnabled() ? properties.strategyConfig() : null;
     }
 
     private static List<String> withCode(List<String> codes, String code) {

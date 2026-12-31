@@ -22,25 +22,29 @@ class PriceSuggestionMetricsTest {
                 view(7, "review_market", List.of("MARKET_REFERENCE_UNAVAILABLE"), "UNAVAILABLE", 0),
                 view(8, "review_market", List.of("ABOVE_VERIFIED_MARKET"), "OK", 2),
                 view(9, "review_cost", List.of("RAISE_EXCEEDS_MAX_STEP"), null, null),
-                view(10, "missing_cost", List.of("MISSING_COST"), null, null));
+                view(10, "missing_cost", List.of("MISSING_COST"), null, null),
+                view(11, "lower", List.of("STRATEGY_SLOW_MOVING", "MARKET_REFERENCE_LOWER"), "OK", 2),
+                view(12, "clearance", List.of("STRATEGY_CLEARANCE", "DEAD_OR_EXCESS_STOCK"), null, null));
 
         PriceSuggestionMetricsReport report = PriceSuggestionMetricsReport.from(
-                0.30, views, Set.of(1L, 8L), "2026-12-31T00:00:00Z", "margin-review-v6");
+                0.30, views, Set.of(1L, 8L, 11L), "2026-12-31T00:00:00Z", "margin-review-v6");
 
-        assertEquals(10, report.total());
-        assertEquals(1, report.actionable());
+        assertEquals(12, report.total());
+        assertEquals(3, report.actionable());
         assertEquals(1, report.onTarget());
         assertEquals(7, report.needsReview());
         assertEquals(1, report.excluded());
-        assertEquals(3, report.marketEvaluated());
-        assertEquals(2, report.marketVerified());
-        assertEquals(66.7, report.marketCoveragePct());
+        assertEquals(4, report.marketEvaluated());
+        assertEquals(3, report.marketVerified());
+        assertEquals(75.0, report.marketCoveragePct());
         assertEquals(1, report.costEvidenceReviews());
         assertEquals(1, report.cooldownHits());
         assertEquals(1, report.lockHits());
         assertEquals(1, report.promotionReviews());
         assertEquals(1, report.maxStepReviews());
         assertEquals(1L, report.byStatus().get("raise"));
+        assertEquals(1L, report.byStatus().get("lower"));
+        assertEquals(1L, report.byStatus().get("clearance"));
         assertEquals(2L, report.byStatus().get("review_market"));
         assertEquals(1L, report.reviewReasons().get("MARGIN_BELOW_TARGET"));
         assertEquals(1L, report.reviewReasons().get("COST_STALE"));

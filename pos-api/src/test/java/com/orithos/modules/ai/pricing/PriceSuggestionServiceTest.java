@@ -588,6 +588,70 @@ class PriceSuggestionServiceTest {
         assertEquals(PriceSuggestionService.ENGINE_VERSION, report.engineVersion());
     }
 
+    @Test
+    void strategyLayerAddsBoundedClearanceOnlyWhenEnabledAndGuardsPass() {
+        PricingProperties properties = new PricingProperties();
+        properties.setStrategyEnabled(true);
+        PricingStrategyEngine.Config strategy = properties.strategyConfig();
+        PriceSuggestionService.GuardContext guard = new PriceSuggestionService.GuardContext(
+                Instant.parse("2026-12-31T00:00:00Z"), 90, 14);
+        PriceSuggestionService.SuggestionRow overstocked = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                20.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 100.0, 0.0, 1.0);
+
+        PriceSuggestionView disabled = PriceSuggestionService.evaluate(
+                overstocked, 0.30, 1L, 87L, verifiedMarket(), 0.30, guard, null);
+        assertEquals("ok", disabled.status());
+        assertNull(disabled.suggestedPrice());
+
+        PriceSuggestionView clearance = PriceSuggestionService.evaluate(
+                overstocked, 0.30, 1L, 87L, verifiedMarket(), 0.30, guard, strategy);
+        assertEquals("clearance", clearance.status());
+        assertEquals(15.0, clearance.suggestedPrice());
+        assertTrue(clearance.suggestedMargin() >= 0.12);
+        assertEquals(13.64, clearance.suggestedNetPrice());
+        assertEquals(1.36, clearance.suggestedGst());
+        assertTrue(clearance.reasonCodes().contains("STRATEGY_CLEARANCE"));
+
+        PriceSuggestionView locked = PriceSuggestionService.evaluate(
+                overstocked, 0.30, 1L, 87L, verifiedMarket(), 0.30,
+                new PriceSuggestionService.GuardContext(guard.now(), 90, 14,
+                        Map.of(1L, "Weekend Sale"), false), strategy);
+        assertEquals("ok", locked.status());
+        assertNull(locked.suggestedPrice());
+    }
+
+    @Test
+    void strategyLayerAddsControlledLowerOnlyWithVerifiedMarketReference() {
+        PricingProperties properties = new PricingProperties();
+        properties.setStrategyEnabled(true);
+        PricingStrategyEngine.Config strategy = properties.strategyConfig();
+        PriceSuggestionService.GuardContext guard = new PriceSuggestionService.GuardContext(
+                Instant.parse("2026-12-31T00:00:00Z"), 90, 14);
+        PriceSuggestionService.SuggestionRow slowMoving = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                20.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                25.0, 10.0, 15.0, 5.0, 1.0);
+
+        PriceSuggestionView lower = PriceSuggestionService.evaluate(
+                slowMoving, 0.30, 1L, 87L,
+                new PriceSuggestionService.MarketContext(15.0, -0.25, 2, "OK"),
+                0.30, guard, strategy);
+        assertEquals("lower", lower.status());
+        assertEquals(16.0, lower.suggestedPrice());
+        assertEquals(14.55, lower.suggestedNetPrice());
+        assertEquals(1.45, lower.suggestedGst());
+        assertTrue(lower.suggestedMargin() >= 0.12);
+        assertTrue(lower.reasonCodes().contains("STRATEGY_SLOW_MOVING"));
+        assertTrue(lower.reasonCodes().contains("MARKET_REFERENCE_LOWER"));
+
+        PriceSuggestionView noMarket = PriceSuggestionService.evaluate(
+                slowMoving, 0.30, 1L, 87L, null, 0.30, guard, strategy);
+        assertEquals("ok", noMarket.status());
+        assertNull(noMarket.suggestedPrice());
+    }
+
     private static Map<String, Object> marketTier(int quantity, double referenceUnitPrice,
                                                   double gapPct, int sourceCount, String status) {
         Map<String, Object> tier = new HashMap<>();

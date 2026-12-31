@@ -53,15 +53,16 @@ const number = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
 const MARGIN_OPTIONS = [0.2, 0.25, 0.3, 0.35, 0.4];
 
-const REVIEW_STATUSES: SuggestionStatus[] = ["raise", "review_stock", "review_cost", "review_tax", "review_market", "review_cooldown", "review_locked", "review_promotion", "missing_cost"];
+const REVIEW_STATUSES: SuggestionStatus[] = ["raise", "lower", "clearance", "review_stock", "review_cost", "review_tax", "review_market", "review_cooldown", "review_locked", "review_promotion", "missing_cost"];
 const NEEDS_REVIEW_STATUSES: SuggestionStatus[] = ["review_stock", "review_cost", "review_tax", "review_market", "review_cooldown", "review_locked", "review_promotion"];
 const EXCLUDED_STATUSES: SuggestionStatus[] = ["fixed_price", "unsaleable"];
 
-type FilterId = "review" | "raise" | "needs_review" | "missing_cost" | "excluded" | "all";
+type FilterId = "review" | "raise" | "reduce" | "needs_review" | "missing_cost" | "excluded" | "all";
 
 const FILTERS: { id: FilterId; label: string }[] = [
   { id: "review", label: "To review" },
   { id: "raise", label: "Below target" },
+  { id: "reduce", label: "Price cuts" },
   { id: "needs_review", label: "Needs review" },
   { id: "missing_cost", label: "Missing cost" },
   { id: "excluded", label: "Excluded" },
@@ -70,6 +71,8 @@ const FILTERS: { id: FilterId; label: string }[] = [
 
 function statusLabel(status: SuggestionStatus) {
   if (status === "raise") return "Below target";
+  if (status === "lower") return "Lower price";
+  if (status === "clearance") return "Clearance";
   if (status === "review_stock") return "Stock issue";
   if (status === "review_cost") return "Cost review";
   if (status === "review_tax") return "Tax review";
@@ -84,6 +87,8 @@ function statusLabel(status: SuggestionStatus) {
 }
 
 function suggestionHint(status: SuggestionStatus) {
+  if (status === "lower") return "Lower price";
+  if (status === "clearance") return "Clearance";
   if (status === "missing_cost") return "Set cost";
   if (status === "review_stock") return "Fix stock";
   if (status === "review_tax") return "Fix tax";
@@ -114,6 +119,7 @@ function blockedActionText(product: PriceSuggestionProduct, storeTimezone: strin
 function matchesFilter(product: PriceSuggestionProduct, filter: FilterId) {
   if (filter === "all") return true;
   if (filter === "raise") return product.status === "raise";
+  if (filter === "reduce") return product.status === "lower" || product.status === "clearance";
   if (filter === "needs_review") return NEEDS_REVIEW_STATUSES.includes(product.status);
   if (filter === "missing_cost") return product.status === "missing_cost";
   if (filter === "excluded") return EXCLUDED_STATUSES.includes(product.status);
@@ -122,7 +128,8 @@ function matchesFilter(product: PriceSuggestionProduct, filter: FilterId) {
 
 function bulkEditHref(product: PriceSuggestionProduct, marginTarget: number) {
   const search = encodeURIComponent(product.sku || product.name);
-  const suggestion = product.status === "raise" && product.suggestedListPrice != null
+  const canEdit = product.status === "raise" || product.status === "lower" || product.status === "clearance";
+  const suggestion = canEdit && product.suggestedListPrice != null
     ? `&productId=${product.id}&suggestedPrice=${product.suggestedListPrice}&expectedPrice=${product.currentListPrice}&marginTarget=${marginTarget}${product.suggestionId ? `&suggestionId=${encodeURIComponent(product.suggestionId)}` : ""}`
     : "";
   return `/stock/bulk-price-edit?search=${search}${suggestion}`;
@@ -179,6 +186,12 @@ function downloadSuggestions(products: PriceSuggestionProduct[]) {
 
 function percent(value: number | null | undefined) {
   return value == null ? "—" : `${(value * 100).toFixed(1)}%`;
+}
+
+function priceChange(value: number) {
+  if (!Number.isFinite(value)) return "—";
+  if (value === 0) return money.format(0);
+  return `${value > 0 ? "+" : "−"}${money.format(Math.abs(value))}`;
 }
 
 async function loadQueueHealth(marginTarget: number, search: string): Promise<
@@ -316,12 +329,12 @@ function PriceLockControl({
   }
 
   return (
-    <section aria-label="Automatic price increase lock" className="mt-3 border-t border-[var(--oh-border)] pt-3">
+    <section aria-label="Automatic price change lock" className="mt-3 border-t border-[var(--oh-border)] pt-3">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-[var(--oh-text-secondary)]">
             <Lock size={13} aria-hidden="true" />
-            Automatic price increases
+            Automatic price changes
           </p>
           {loading ? (
             <p role="status" className="mt-1 inline-flex items-center gap-1.5 text-xs text-[var(--oh-muted)]">
@@ -350,7 +363,7 @@ function PriceLockControl({
               {lock?.lockedUntil && Number.isFinite(expiryTime)
                 ? `until ${formatStoreEpoch(expiryTime, storeTimezone)}`
                 : "no expiry"}
-              . AI price increases are paused; direct ledger edits are not blocked.
+              . AI price changes are paused; direct ledger edits are not blocked.
             </p>
           ) : expired ? (
             <p className="mt-1 text-xs leading-5 text-[var(--oh-text-secondary)]">
@@ -358,7 +371,7 @@ function PriceLockControl({
             </p>
           ) : (
             <p className="mt-1 text-xs leading-5 text-[var(--oh-muted)]">
-              Not locked. A lock pauses AI price increases for this product in this outlet.
+              Not locked. A lock pauses AI price changes for this product in this outlet.
             </p>
           )}
         </div>
@@ -598,6 +611,8 @@ export function OdooPriceSuggestionsPage() {
     return {
       review: count(REVIEW_STATUSES),
       raise: count(["raise"]),
+      reduce: count(["lower", "clearance"]),
+      adjustments: count(["raise", "lower", "clearance"]),
       needs_review: count(NEEDS_REVIEW_STATUSES),
       missing_cost: count(["missing_cost"]),
       excluded: count(EXCLUDED_STATUSES),
@@ -742,12 +757,12 @@ export function OdooPriceSuggestionsPage() {
             className="flex flex-col gap-2 rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-3 shadow-[var(--oh-shadow-card)] xl:flex-row xl:items-center xl:justify-between"
           >
             <p className="text-sm leading-6 text-[var(--oh-text-secondary)]">
-              {counts.raise > 0 ? (
+              {counts.adjustments > 0 ? (
                 <>
-                  <span className="font-semibold tabular-nums text-[var(--oh-text)]">{whole.format(counts.raise)}</span>{" "}
-                  {counts.raise === 1 ? "product is" : "products are"} below the{" "}
+                  <span className="font-semibold tabular-nums text-[var(--oh-text)]">{whole.format(counts.adjustments)}</span>{" "}
+                  {counts.adjustments === 1 ? "product has" : "products have"} a bounded price change at the{" "}
                   <span className="font-semibold text-[var(--oh-text)]">{(marginTarget * 100).toFixed(0)}%</span> target
-                  {potentialGrossProfitGap > 0 ? (
+                  {counts.raise > 0 && potentialGrossProfitGap > 0 ? (
                     <>
                       {" · "}
                       <span
@@ -756,12 +771,12 @@ export function OdooPriceSuggestionsPage() {
                       >
                         {potentialGrossProfitGap >= 1000 ? moneyRound.format(potentialGrossProfitGap) : money.format(potentialGrossProfitGap)}
                       </span>{" "}
-                      illustrative gross-profit gap at 28-day volume
+                      illustrative raise gross-profit gap at 28-day volume
                     </>
                   ) : null}
                 </>
               ) : (
-                <>No price rises in the {whole.format(data?.products.length ?? 0)} products loaded so far.</>
+                <>No actionable price changes in the {whole.format(data?.products.length ?? 0)} products loaded so far.</>
               )}
             </p>
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--oh-muted)]">
@@ -944,7 +959,7 @@ export function OdooPriceSuggestionsPage() {
                     : query
                       ? "No match in the loaded products"
                       : filter === "review"
-                        ? "No price rises in this batch"
+                        ? "No price changes in this batch"
                         : "No items match this view"
                 }
                 action={
@@ -1103,7 +1118,7 @@ export function OdooPriceSuggestionsPage() {
                                 <span className="flex flex-col items-end">
                                   <span className="text-sm font-semibold tabular-nums text-[var(--oh-text)]">{money.format(product.suggestedPrice)}</span>
                                   <span className="text-xs font-semibold tabular-nums text-[var(--oh-orange-dark)]">
-                                    +{money.format(product.suggestedPrice - (product.currentPrice ?? 0))} · {percent(product.suggestedMargin)}
+                                    {priceChange(product.suggestedPrice - (product.currentPrice ?? 0))} · {percent(product.suggestedMargin)}
                                   </span>
                                 </span>
                               )}
@@ -1194,7 +1209,7 @@ export function OdooPriceSuggestionsPage() {
                             <>
                               <p className="text-sm font-semibold tabular-nums text-[var(--oh-text)]">{money.format(product.suggestedPrice)}</p>
                               <p className="text-xs font-semibold tabular-nums text-[var(--oh-orange-dark)]">
-                                +{money.format(product.suggestedPrice - (product.currentPrice ?? 0))}
+                                {priceChange(product.suggestedPrice - (product.currentPrice ?? 0))}
                               </p>
                             </>
                           )}
@@ -1251,7 +1266,7 @@ export function OdooPriceSuggestionsPage() {
 
             <div className="flex flex-col gap-2 border-t border-[var(--oh-border)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs leading-5 text-[var(--oh-muted)]">
-                Ranked by illustrative gross-profit gap. Missing costs are never estimated.
+                Price rises are ranked by illustrative gross-profit gap; other items by 28-day sales. Missing costs are never estimated.
               </p>
               <div className="flex items-center justify-end gap-3 text-xs text-[var(--oh-muted)]" aria-live="polite">
                 {loadingMore ? (

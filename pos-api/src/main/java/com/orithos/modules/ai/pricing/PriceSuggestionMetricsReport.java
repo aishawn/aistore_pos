@@ -11,9 +11,9 @@ import java.util.TreeMap;
  * <p>Counts are computed from the same {@link PriceSuggestionService#evaluate}
  * path that produces the page, so review statuses and reason codes here cannot
  * drift from the items an operator sees. Market coverage is measured only for
- * rows that reached the market guard (an executable raise or a
- * {@code review_market} item); a row is verified only when the guard actually
- * received a fresh reference with at least two sources.
+ * rows that reached the market guard (an executable raise, a controlled lower
+ * or a {@code review_market} item); a row is verified only when the guard
+ * actually received a fresh reference with at least two sources.
  */
 public record PriceSuggestionMetricsReport(
         double marginTarget,
@@ -58,6 +58,7 @@ public record PriceSuggestionMetricsReport(
             byStatus.merge(status, 1L, Long::sum);
             boolean review = status.startsWith("review_");
             boolean marketCandidate = PriceSuggestionPolicy.RAISE.equals(status)
+                    || PriceSuggestionPolicy.LOWER.equals(status)
                     || PriceSuggestionPolicy.REVIEW_MARKET.equals(status);
             if (marketCandidate) {
                 marketEvaluated++;
@@ -65,7 +66,9 @@ public record PriceSuggestionMetricsReport(
                     marketVerified++;
                 }
             }
-            if (PriceSuggestionPolicy.RAISE.equals(status)) {
+            if (PriceSuggestionPolicy.RAISE.equals(status)
+                    || PriceSuggestionPolicy.LOWER.equals(status)
+                    || PriceSuggestionPolicy.CLEARANCE.equals(status)) {
                 actionable++;
             } else if (PriceSuggestionPolicy.OK.equals(status)) {
                 onTarget++;

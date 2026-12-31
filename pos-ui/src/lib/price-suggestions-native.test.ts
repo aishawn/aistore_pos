@@ -26,10 +26,18 @@ test("only counts price rises with both net prices and positive volume", () => {
   assert.equal(suggestionGrossProfitGap({
     status: "raise", currentNetPrice: 11.45, suggestedNetPrice: 9.09, soldUnits: 40,
   }), 0);
+  assert.equal(suggestionGrossProfitGap({
+    status: "lower", currentNetPrice: 11.45, suggestedNetPrice: 9.09, soldUnits: 40,
+  }), 0);
+  assert.equal(suggestionGrossProfitGap({
+    status: "clearance", currentNetPrice: 11.45, suggestedNetPrice: 9.09, soldUnits: 40,
+  }), 0);
 });
 
-test("keeps the bulk price editor available for price rises but not negative stock", () => {
+test("keeps the bulk price editor available for bounded raises, lowers and clearance", () => {
     assert.equal(canBulkEditPriceSuggestion({ status: "raise" }), true);
+    assert.equal(canBulkEditPriceSuggestion({ status: "lower" }), true);
+    assert.equal(canBulkEditPriceSuggestion({ status: "clearance" }), true);
     assert.equal(canBulkEditPriceSuggestion({ status: "review_tax" }), false);
     assert.equal(canBulkEditPriceSuggestion({ status: "review_stock" }), false);
     assert.equal(canBulkEditPriceSuggestion({ status: "review_market" }), false);

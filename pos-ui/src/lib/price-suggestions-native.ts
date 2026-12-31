@@ -9,6 +9,8 @@ import {
 export type SuggestionStatus =
   | "ok"
   | "raise"
+  | "lower"
+  | "clearance"
   | "review_stock"
   | "review_cost"
   | "review_tax"
@@ -68,7 +70,7 @@ export type PriceSuggestionProduct = {
 type ServerPriceSuggestion = Omit<PriceSuggestionProduct, "competitorPrices" | "market">;
 
 export function canBulkEditPriceSuggestion(product: Pick<PriceSuggestionProduct, "status">) {
-  return product.status === "raise";
+  return product.status === "raise" || product.status === "lower" || product.status === "clearance";
 }
 
 /**
