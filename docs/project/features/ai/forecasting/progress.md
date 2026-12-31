@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 POS 只读预览已批准补货交接（POS 源码 `29bec20a`，POS 消费现有 AI 交接合同、无 AI 代码变更）：
+
+- POS 新增 `GET /api/ai/retail/replenishment/handoff/{recommendationId}`，要求管理员与 `stock.replenishment` 权限。经 `RetailShadowClient` 读取 AI `replenishment_draft_handoff_v1`，`RetailShadowMapper` 校验 schema、租户/门店范围、`readiness_mode=EXECUTABLE`、`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false`、`line_count` 及正数 SKU/件数；不符合的 payload 变为受控 `UNAVAILABLE`。`RetailShadowService` 将 404 映射为 `NOT_FOUND`、`APPROVAL_REQUIRED` 映射为未批准、非 `EXECUTABLE` 的 409 映射为 `NOT_EXECUTABLE`、无草稿合格行映射为 `NO_DRAFTABLE_LINES`，并通过 `posLookup` 仅在当前 outlet/tenant 内解析 POS 商品和供应商 id；缺映射时返回显式 `UNMAPPED_PRODUCT_LINES`/`UNMAPPED_SUPPLIER_LINES` 或 `POS_MAPPING_UNAVAILABLE` 警告，不猜测 id。
+- 本地验证：POS 定向 `mvn -B "-Dtest=RetailShadowServiceTest,RetailShadowControllerAccessTest,RetailShadowMapperTest,RetailShadowClientTest" test` → 33 tests, 0 failures/errors/skips（Temurin 21）；`git diff --check` 通过。覆盖客户端路径/令牌/租户头、READY 映射与 POS id 解析、未映射告警、跨租户 payload 拒绝、APPROVAL_REQUIRED/NOT_EXECUTABLE/NO_DRAFTABLE_LINES/NOT_FOUND/UNAVAILABLE 状态、非管理员拒绝和管理员委托。未在本地运行完整 `mvn clean verify`，也未执行认证线上 READY 端到端调用。
+- 部署与只读线上：`29bec20ab01dfa1d9a248bd0355fab4bd2d66882` 已推送 `origin/main`（`bdf1ac9b..29bec20a`）；Dokploy `orithos`/`production`/POS 对该精确提交 Done；SKR/SCA/Demo `/api/public/version` 前后端均为 `29bec20ab01dfa1d9a248bd0355fab4bd2d66882`，外部 `/healthz` HTTP 200 UP。未认证探测 `/api/ai/retail/replenishment/handoff/probe-not-found` 三店均 401，符合受保护 API 预期；这不能证明认证 preview 成功。
+- 边界与下一步：这是只读预览和 POS 原生 id 解析，不审批、不建草稿、不写采购单/库存/供应商，也没有 UI 或认证线上 READY 实测；原 `POST /replenishment/drafts` 仍为 409。所有门店仍 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`；下一步需在 POS 原生工作流内以显式操作员批准、审计与幂等实现独立写入切片，并待 AI gate 放开后做真实 READY 映射核对。详见[POS 交接预览 session](../../../../test-sessions/2026-12-31-retail-platform-pos-handoff-preview.md)。
+
 2026-12-31 retail-platform 实现版本清单（AI-services 源码 `c9c4b39`，POS 仅文档）：
 
 - 在 `retail_platform/decision_versions.py` 新增 `VERSION_MANIFEST_SCHEMA="retail_version_manifest_v1"` 与 `build_retail_version_manifest()`；`RetailPlatform.version_manifest()` 通过认证 `GET /v1/version-manifest` 返回确定性排序的 `components`（数据契约、决策元数据 schema、预测引擎、输入指纹算法、补货策略版本）、`segment_models` 和两条边界说明。该接口不读取租户/门店数据，不改变数量、门禁、策略、选模或持久化建议内容；它是实现版本清单，不是训练/校准模型注册表、数据血缘、激活记录、质量证明或运营允许。未认证请求为 401。

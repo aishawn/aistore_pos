@@ -12,6 +12,8 @@
 
 只读销售/库存采集、每日快照、Python 多候选模型、逐商品选模、滚动/分群回测、风险与建议、紧急风险筛选均有实现。当前补货工作区的读取与建议路径使用 Orithos 数据，不读取 Odoo；Odoo 仅作为已弃用域的历史文档出现。只读快照与模拟成本不能作为真实缺货或经营收益。
 
+2026-12-31 POS 只读预览已批准补货交接（POS 源码 `29bec20ab01dfa1d9a248bd0355fab4bd2d66882`，POS 仅消费现有 AI 合同、无 AI 代码改动）：新增 `GET /api/ai/retail/replenishment/handoff/{recommendationId}`，要求管理员与 `stock.replenishment` 权限；经现有 AI 客户端读取 `replenishment_draft_handoff_v1`，仅接受已批准、门店 `EXECUTABLE`、`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false` 的交接，并将平台 SKU/供应商标识解析为当前门店/租户的 POS 商品与供应商 id，映射缺口显式告警。没有审批、草稿、采购单或库存写入；原 `POST /replenishment/drafts` 仍返回 409。本地定向 Maven 33 tests 通过；`29bec20a` 部署 Done，SKR/SCA/Demo `/api/public/version` 前后端均为该提交；未认证请求 401，未进行认证只读 `READY` 端到端核对或业务写入。详见[POS 交接预览 session](../../../../test-sessions/2026-12-31-retail-platform-pos-handoff-preview.md)。
+
 2026-12-30 候选 `fc7ea89948d6139a28861250f9d71b4687160ba8` 增加：可解释的保护期（复核覆盖 + 已记录交期）建议、P80 不确定区间缓冲、商业数据阻断仅作用于真正需要下单的行、负库存不再静默归零，以及卡片简略原因和详情抽屉“Why this recommendation”。已实现并有本地 fixture 验证；生产线上验收与真实单据核对待后续，自动采购仍未放开。
 
 2026-12-30 后续代码提交 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f` 统一在途库存口径：不再读取未维护的 `product_inventory.on_order`，改为汇总未完成供应商采购单的剩余数量；原生采购行从箱换算为单品单位，Shopfront 导入行保持单品单位，并排除非采购单和已收货/取消单据。工作区、快照、预测风险与 shadow 读取共用该口径。本地 9 个定向测试类 54/54 通过；真实 PostgreSQL 执行、SKR/SCA 只读核验和业务写入均未在本轮进行。
