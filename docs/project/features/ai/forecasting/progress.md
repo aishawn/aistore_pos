@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 每日只读 shadow worker 记录 V2 策略对照摘要（SKR / SCA，AI-services 源码 `47cb1fe55aba32a723b704c3b8490f2563114351`，POS 仅文档）：
+
+- `retail-shadow` 在最终 readiness 调用之后新增只读 `/v1/replenishment/shadow-compare` 调用；仅保留 top-level 元数据与 aggregate `summary`，丢弃逐 SKU 明细。`SHADOW_POLICY_COMPARE` 默认 true（`0/false/no/off` 为 `DISABLED`），`SHADOW_POLICY_COVERAGE_DAYS` 为 1..180（默认 21），`SHADOW_POLICY_MAX_SKUS` 为 1..50,000（代码未设时省略；compose 默认 50000）。默认生产补货计划的 2,000 SKU 上限和策略不变，worker 不调用任何写入路径；比较失败记录为 `FAILED`/`UNEXPECTED`，不中止当日导出等步骤。
+- 本地验证：`python -m pytest tests/test_shadow_worker.py -q` 10 passed；`python -m pytest tests eval/test_report_manifest.py -q` 180 passed；`python -m compileall -q retail_platform tests` 与 `git diff --check` 通过。新增覆盖包括配置边界/禁用、payload 与逐 SKU 行剥离、HTTP/配置失败隔离、非预期 decision 以及最终 readiness 后的调用顺序。
+- 部署：Dokploy `orithos` / `production` / `ai-services` 对精确提交 `47cb1fe55aba32a723b704c3b8490f2563114351` 的部署 `3zXWaR7wVDHKKPImy1Lff` 显示 Done；`GET https://ai.orithos.com.au/healthz` 返回 HTTP 200 `{"status":"UP","service":"ai-gateway"}`。没有独立核验 worker 的 runtime-SHA，也没有观察到首个计划 worker 周期实际写入的 `policy_shadow` 报告，因此本切片只证明代码、测试与部署状态，不证明租户每日循环已完成或策略已获运营接受。无 POS 应用、模型、供应商/交期、草稿、采购单或业务数据写入。详见[每日 worker shadow session](../../../../test-sessions/2026-12-31-retail-platform-worker-policy-shadow.md)。
+
 2026-12-31 认证只读线上补货策略影子对照全目录（SKR / SCA，AI-services 源码 `0e30dcbf33841d049abe0650ed292836123c7bdf`，POS 仅文档）：
 
 - AI-services 在只读 `shadow-compare` 上新增可选 `max_skus`（1..50,000），默认生产计划仍使用 `forecast.max_skus_per_run=2,000`；报告新增 `forecastSkuLimit`。本次使用已有服务令牌及 `X-Orithos-Tenant: skr|sca`、`X-Orithos-Store: main`，显式传入 `max_skus=50000` 调用公网 `/v1/retail/replenishment/shadow-compare`（`store_id=main`、`coverage_days=21`、`include_unchanged=false`），两店均 HTTP 200。
@@ -156,7 +162,7 @@
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
 | AI-F09 | P1 | V2 `retail-data.v1` 契约与 Demo/SKR/SCA 只读质量基线已完成，但真实适配器回放和业务数据缺口修复未完成 | OPEN | 数据/算法 owner 待指定 | SCA 基线（2026-12-31）显示 13 项发现、forecast/replenishment 均为 `SHADOW`；SCA 需优先补齐供应商/价格/税/交期，SKR 需优先处理 451 个推导交期和 MOQ。下一步做最新只读导出的适配器回放、对比发现并按需下单 SKU 修复缺口，不写业务数据。 |
 | AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 8 窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | 8 窗口（2026-11-11 至 12-30）SCA production WAPE 1.5054、P50 pinball 0.1925，零需求 P50 pinball 0.1279；Demo/SKR production WAPE 1.4006、P50 0.2102，零需求 0.1501。production 的 P80/P90 pinball 总体最好，但 P50/WAPE 仍弱。P50 减法不改变固定 P80 的目标/建议量，未采用。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
-| AI-F11 | P1 | V2 M2 已完成认证只读线上影子对照（默认前 2,000 SKU 与显式有界全目录），但运营接受、预测认证和交期确认未完成 | OPEN | 产品/数据 owner 待指定 | 2026-12-31 认证调用公网 `/v1/retail/...` 返回 HTTP 200：显式 `max_skus=50000` 时两店均 `forecastSkuLimit=50000`、跳过预测 0、未覆盖库存 0；SKR 全目录 10,130 个 SKU、canonical REORDER 244、建议 4,927 件、目标 18,082.3004；SCA 5,084 个 SKU、REORDER 159、建议 11,563 件、目标 11,707.5123。`readinessMode=SHADOW`、`draftAllowed=true` 与已确认交期均为 0；默认生产上限仍为 2,000，全目录仅为有界只读影子请求。下一步由运营逐项审阅差异、提供可核验 `MANUAL_CONFIRMED` 交期并完成预测认证；在此之前不自动改 POS 补货规则、不建草稿或采购单。 |
+| AI-F11 | P1 | V2 M2 已完成认证只读线上影子对照（默认前 2,000 SKU 与显式有界全目录），每日只读 worker 已接入摘要记录，但运营接受、预测认证和交期确认未完成 | OPEN | 产品/数据 owner 待指定 | 2026-12-31 认证调用公网 `/v1/retail/...` 返回 HTTP 200：显式 `max_skus=50000` 时两店均 `forecastSkuLimit=50000`、跳过预测 0、未覆盖库存 0；SKR 全目录 10,130 个 SKU、canonical REORDER 244、建议 4,927 件、目标 18,082.3004；SCA 5,084 个 SKU、REORDER 159、建议 11,563 件、目标 11,707.5123。`readinessMode=SHADOW`、`draftAllowed=true` 与已确认交期均为 0；默认生产上限仍为 2,000，全目录仅为有界只读影子请求。`47cb1fe` 已让每日只读 worker 记录紧凑 `policy_shadow` 摘要，但尚未核验首个计划周期实际产物。下一步观察首轮报告，并由运营逐项审阅差异、提供可核验 `MANUAL_CONFIRMED` 交期并完成预测认证；在此之前不自动改 POS 补货规则、不建草稿或采购单。 |
 
 ## 验证闭环
 

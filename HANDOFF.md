@@ -1,5 +1,11 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI-services V2 daily shadow worker records policy-shadow summary (2026-12-31)
+
+- AI-services commit `47cb1fe55aba32a723b704c3b8490f2563114351` connects the existing daily `retail-shadow` worker to the read-only `/v1/replenishment/shadow-compare` endpoint after its final readiness call. Only top-level metadata and aggregate `summary` are stored in the worker report's `policy_shadow` field; per-SKU lines are discarded, and no write endpoint is called. `SHADOW_POLICY_COMPARE` defaults true, `SHADOW_POLICY_COVERAGE_DAYS` defaults 21 (1..180), and optional `SHADOW_POLICY_MAX_SKUS` is 1..50,000 (compose default 50,000; omitted by code when unset). The normal 2,000-SKU production limit and policy remain unchanged; comparison failures are isolated as `FAILED`/`UNEXPECTED` and do not abort the daily cycle.
+- Validation: `python -m pytest tests/test_shadow_worker.py -q` 10 passed; full offline `python -m pytest tests eval/test_report_manifest.py -q` 180 passed; compileall and `git diff --check` passed. Dokploy `orithos` / `production` / `ai-services` deployment `3zXWaR7wVDHKKPImy1Lff` reports Done for the exact commit title; `GET https://ai.orithos.com.au/healthz` returned HTTP 200 UP.
+- Not verified: the first scheduled worker cycle and its persisted `policy_shadow` report, tenant worker runtime-SHA, operator acceptance, forecast certification, confirmed lead times, model promotion, POS draft/purchase order or any business write. Deployment health alone does not show that the recurring worker has already run. Evidence: [worker policy-shadow session](docs/test-sessions/2026-12-31-retail-platform-worker-policy-shadow.md), [progress](docs/project/features/ai/forecasting/progress.md), [validation](docs/project/features/ai/forecasting/validation.md).
+
 ## AI-services V2 full-catalogue authenticated SKR/SCA shadow comparison (2026-12-31)
 
 - AI-services commit `0e30dcbf33841d049abe0650ed292836123c7bdf` adds optional bounded `max_skus` (1..50,000) only on read-only shadow comparison and reports the effective `forecastSkuLimit`; the normal 2,000-SKU production limit, readiness and policy semantics are unchanged.

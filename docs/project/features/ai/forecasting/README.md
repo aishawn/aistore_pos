@@ -26,6 +26,8 @@
 
 2026-12-31 认证线上 shadow 全目录（AI-services 源码 `0e30dcbf...`，有界只读覆盖）：shadow 接口新增可选 `max_skus`（1..50,000），本次显式传入 50,000 并报告 `forecastSkuLimit=50000`、`forecastSkippedSkuCount=0`、`inventoryUncoveredSkuCount=0`；SKR/SCA 分别比较并变更 10,130/5,084 个 SKU，canonical REORDER 为 244/159、建议件数 4,927/11,563、目标库存 18,082.3004/11,707.5123。readiness 仍为 `forecast=ADVISORY/PARTIAL`、`replenishment=SHADOW/BLOCKED`（`lead_time_coverage`），`draftAllowed=true` 与已确认交期均为 0；没有模型晋升或业务写入，租户 runtime-SHA 未核验。默认生产上限仍为 2,000；全目录是本次显式有界的只读请求，前 2,000 快照保留为历史证据。详见[全目录 shadow session](../../../../test-sessions/2026-12-31-retail-platform-full-catalogue-shadow-skr-sca.md)。
 
+2026-12-31 每日只读 shadow worker 记录 V2 策略对照摘要（AI-services 源码 `47cb1fe55aba32a723b704c3b8490f2563114351`，POS 仅文档）：`retail-shadow` 在最终 readiness 后调用只读 `/v1/replenishment/shadow-compare`，只保留 top-level 元数据与 aggregate `summary`，不保留逐 SKU 明细；配置 `SHADOW_POLICY_COMPARE`（默认 true）、`SHADOW_POLICY_COVERAGE_DAYS`（默认 21）、可选 `SHADOW_POLICY_MAX_SKUS`（compose 默认 50000），失败隔离为 `FAILED`/`UNEXPECTED` 不影响当日导出等步骤，不调用任何写入接口。定向 10 passed、完整离线 180 passed、compileall 与 diff 检查通过；Dokploy `orithos`/`production`/`ai-services` 对精确提交显示 Done，外部 `/healthz` HTTP 200 UP。尚未核验计划 worker 实际产生的 report 或租户 runtime-SHA，也没有模型晋升、供应商/交期编辑、草稿、采购单或业务写入。详见[每日 worker shadow session](../../../../test-sessions/2026-12-31-retail-platform-worker-policy-shadow.md)。
+
 已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
 ## 验证与效果

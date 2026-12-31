@@ -2,6 +2,13 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 Daily shadow worker records read-only V2 policy shadow (`47cb1fe`)
+
+- AI-services commit `47cb1fe55aba32a723b704c3b8490f2563114351` adds `_policy_shadow_config()` and `_record_policy_shadow(client, store_id)` to `retail_platform/shadow_worker.py`, and calls the read-only `/v1/replenishment/shadow-compare` endpoint after the final readiness check in `_run_tenant()`. Only top-level metadata and the aggregate `summary` are retained; per-SKU lines are discarded. `SHADOW_POLICY_COMPARE` defaults true, coverage defaults 21 (1..180), and optional `SHADOW_POLICY_MAX_SKUS` is 1..50,000 (compose default 50,000; omitted by the code when unset). The normal replenishment limit remains 2,000 and the comparison invokes no write endpoint. Failures are isolated as `FAILED` or `UNEXPECTED` and do not abort the rest of the cycle.
+- Local validation: `python -m pytest tests/test_shadow_worker.py -q` 10 passed; full offline `python -m pytest tests eval/test_report_manifest.py -q` 180 passed; `python -m compileall -q retail_platform tests` and `git diff --check` passed. A default Python 3.11 collection attempt lacked `redis`; the project conda Python produced the recorded passing run. This is a local environment limitation, not a product failure.
+- Deployment: Dokploy `orithos` / `production` / `ai-services` deployment `3zXWaR7wVDHKKPImy1Lff` shows `done` for the exact commit title `feat(retail-platform): record policy shadow in daily worker`; `GET https://ai.orithos.com.au/healthz` returned HTTP 200 `{"status":"UP","service":"ai-gateway"}`.
+- Verification boundary: no independent worker runtime-SHA was obtained and no scheduled production worker cycle or resulting `policy_shadow` report was inspected after deployment. Not verified: operator acceptance, forecast certification, confirmed lead times, model promotion, POS draft/purchase order or any business write. Evidence: [worker policy-shadow session](../../../../test-sessions/2026-12-31-retail-platform-worker-policy-shadow.md).
+
 ## 2026-12-31 Full-catalogue authenticated SKR/SCA shadow comparison (`0e30dcb`, data/docs only)
 
 - AI-services commit `0e30dcbf33841d049abe0650ed292836123c7bdf` adds an optional bounded `max_skus` (1..50,000) only to read-only `shadow-compare`; the normal 2,000-SKU production limit is unchanged. Local validation: shadow tests 10 passed, full offline `python -m pytest tests eval/test_report_manifest.py -q` 170 passed, compileall and `git diff --check` passed.

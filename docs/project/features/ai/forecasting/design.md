@@ -14,6 +14,7 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - 供应商交期来源进入领域模型、规范化、映射发现与 SQLite 存储；旧 SQLite 库在启动时幂等补列，不改变既有数值。裸历史数字不能证明人工确认，规范化为 `DERIVED`/`UNKNOWN`。V2 的 P80−P50 缓冲仍以 `retail-data.v1` 数据质量和 `SHADOW` 门禁为前置，不自动写 POS 或采购单。
 - 执行准入（`retail_platform/onboarding/readiness.py`）：补货 `EXECUTABLE` 不能只看数据质量 `status`；必须同时满足已确认交期覆盖为正、预测已针对请求期认证通过、要求的检查全部通过、库存快照与数据门满足。否则返回 `SHADOW`/`BLOCKED` 并标明 blocker。`orithos_export` 当前不携带交期来源，数字交期只能规范化为 `DERIVED`，因此真实门店在可核验的确认路径接通前保持 `SHADOW`。
 - 只读策略影子比较（`POST /v1/retail/replenishment/shadow-compare`）接受可选 `max_skus`（1..50,000），仅用于本次影子请求覆盖 `forecast.max_skus_per_run` 上限，并在报告中返回 `forecastSkuLimit`；默认生产补货计划与 `forecast.max_skus_per_run=2,000` 保持不变。2026-12-31 认证全目录请求显式传入 50,000，两店 `forecastSkippedSkuCount=0`，但结果仍为 `SHADOW_ONLY`、无草稿许可、无业务写入。
+- 每日 `retail-shadow` worker 在执行只读导出、同步、补货/定价、回测和最终 readiness 后，追加一次只读策略影子比较，并把紧凑摘要写入自身报告的 `policy_shadow` 字段（不保存逐 SKU 明细，不调用写入接口）。配置为 `SHADOW_POLICY_COMPARE`（默认 true，`0/false/no/off` 禁用）、`SHADOW_POLICY_COVERAGE_DAYS`（1..180，默认 21）、可选 `SHADOW_POLICY_MAX_SKUS`（1..50,000；代码未设时省略，compose 默认 50000，仅作用于该只读影子请求）。比较失败隔离为 `FAILED`/`UNEXPECTED`，不中止当日导出、同步、补货、定价、回测或 readiness；worker 摘要不是运营接受或模型晋升结论。
 
 ## 建议算法（2026-12-30）
 
