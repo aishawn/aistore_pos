@@ -20,7 +20,7 @@ import {
   type PurchaseQuantityParts,
 } from "@/lib/purchase-quantity";
 import { canReceivePurchaseOrder, canRecordPurchaseOrderSent, formatPurchaseOrderSentAt } from "@/lib/purchase-order-events";
-import { filterOrderLines, hasOrderLineSearch, orderLineLabel as orderProductLabel } from "@/lib/order-line-search";
+import { filterOrderLines, orderLineLabel as orderProductLabel } from "@/lib/order-line-search";
 
 interface OrderProduct {
   id: string;
@@ -117,7 +117,7 @@ function DetailField({ label, value }: { label: string; value: React.ReactNode }
   );
 }
 
-function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onReceived: (status: string) => void }) {
+function PurchaseReceiptPanel({ order, onReceived, onClose }: { order: OrderDetail; onReceived: (status: string) => void; onClose?: () => void }) {
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [batchesByLine, setBatchesByLine] = useState<Record<string, ReceiptBatchDraft[]>>({});
   const [busy, setBusy] = useState(false);
@@ -165,9 +165,21 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
 
   return (
     <section id="receive-stock" aria-labelledby="receive-stock-heading" className="scroll-mt-4 overflow-hidden rounded-lg border border-[var(--oh-border)] bg-white">
-      <div className="flex items-center gap-2 border-b border-[var(--oh-border)] px-4 py-3">
-        <PackageCheck size={17} className="text-[var(--oh-primary)]" />
-        <h2 id="receive-stock-heading" tabIndex={-1} className="text-sm font-semibold focus:outline-none">Receive stock</h2>
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--oh-border)] px-4 py-3">
+        <div className="flex items-center gap-2">
+          <PackageCheck size={17} className="text-[var(--oh-primary)]" />
+          <h2 id="receive-stock-heading" tabIndex={-1} className="text-sm font-semibold focus:outline-none">Receive stock</h2>
+        </div>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close receive stock"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--oh-muted)] transition-colors hover:bg-[var(--oh-surface)] hover:text-[var(--oh-text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+          >
+            <X size={18} aria-hidden />
+          </button>
+        )}
       </div>
       <div className="space-y-3 p-4">
         <p className="text-xs leading-5 text-[var(--oh-muted)]">Enter received quantities in cases. Receiving more than the ordered quantity records the extra stock.</p>
@@ -204,37 +216,23 @@ function PurchaseReceiptPanel({ order, onReceived }: { order: OrderDetail; onRec
 
 function OrderLineItemsSection({ products, quantityIsCases }: { products: OrderProduct[]; quantityIsCases: boolean }) {
   const [query, setQuery] = useState("");
-  const searching = hasOrderLineSearch(query);
   const visibleProducts = filterOrderLines(products, query);
   const trimmedQuery = query.trim();
-  const itemWord = products.length === 1 ? "item" : "items";
 
   return (
-    <section aria-labelledby="line-items-heading" className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
-      <div className="flex flex-col gap-3 border-b border-[var(--oh-border)] px-4 py-3.5 sm:px-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="min-w-0">
-          <h2 id="line-items-heading" className="text-sm font-semibold text-[var(--oh-text)]">Line items</h2>
-          <p className="mt-0.5 text-xs text-[var(--oh-muted)]">Products included in this order</p>
+    <section aria-label="Line items" className="overflow-hidden rounded-xl border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)]">
+      {products.length > 0 && (
+        <div className="flex justify-end border-b border-[var(--oh-border)] px-4 py-3 sm:px-5">
+          <div className="w-full min-w-0 sm:w-72">
+            <AdminSearchInput
+              label="Search line items"
+              value={query}
+              onChange={setQuery}
+              placeholder="Product, supplier code or ID"
+            />
+          </div>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          {products.length > 0 && (
-            <div className="w-full min-w-0 sm:w-72">
-              <AdminSearchInput
-                label="Search line items"
-                value={query}
-                onChange={setQuery}
-                placeholder="Product, supplier code or ID"
-              />
-            </div>
-          )}
-          <span
-            role="status"
-            className="inline-flex min-h-7 shrink-0 items-center self-start rounded-full bg-[var(--oh-surface)] px-2.5 py-1 text-xs font-semibold tabular-nums text-[var(--oh-text-secondary)] sm:self-end"
-          >
-            {searching ? `${visibleProducts.length} of ${products.length} ${itemWord}` : `${products.length} ${itemWord}`}
-          </span>
-        </div>
-      </div>
+      )}
       {products.length === 0 ? (
         <div className="px-4 py-10 text-center sm:py-12">
           <p className="text-sm font-medium text-[var(--oh-text-secondary)]">No line items on this order</p>
@@ -324,6 +322,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
   const [sendConfirmation, setSendConfirmation] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [receiveOpen, setReceiveOpen] = useState(false);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelConfirmation, setCancelConfirmation] = useState<string | null>(null);
@@ -340,20 +339,9 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
   const canReceiveOrder = !!order && order.type === "ORDER" && canReceivePurchaseOrder(order.status) && products.length > 0;
   const canCancelOrder = !!order && order.type === "ORDER" && (order.status === "OPEN" || order.status === "SENT") && hasPermission("stock.purchases");
 
-  function focusReceiveStock() {
-    document.getElementById("receive-stock")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    const heading = document.getElementById("receive-stock-heading");
-    if (heading instanceof HTMLElement) heading.focus({ preventScroll: true });
-  }
-
   useEffect(() => {
     if (!order || !canReceiveOrder || window.location.hash !== "#receive-stock") return;
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById("receive-stock")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      const heading = document.getElementById("receive-stock-heading");
-      if (heading instanceof HTMLElement) heading.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
+    setReceiveOpen(true);
   }, [order, canReceiveOrder]);
 
   async function recordPurchaseOrderSent() {
@@ -438,7 +426,7 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
           {canReceiveOrder && (
             <button
               type="button"
-              onClick={focusReceiveStock}
+              onClick={() => setReceiveOpen(true)}
               className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--oh-primary)] px-4 text-sm font-semibold text-white transition-colors hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
             >
               <PackageCheck size={16} aria-hidden />
@@ -549,15 +537,30 @@ export function OrderViewPage({ orderId }: { orderId: string }) {
                   </section>
                 )}
                 {receiptConfirmation && <p role="status" className="text-sm text-emerald-700">{receiptConfirmation}</p>}
-                <PurchaseReceiptPanel order={order} onReceived={(status) => {
-                  setReceiptConfirmation(status === "RECEIVED" ? "Purchase order fully received." : "Partial receipt recorded.");
-                  reload();
-                }} />
               </>
             )}
           </AsyncState>
         </div>
       </main>
+
+      {receiveOpen && order && canReceiveOrder && (
+        <div
+          className="fixed inset-0 z-50 grid place-items-start overflow-y-auto bg-slate-950/40 p-4 sm:place-items-center"
+          onMouseDown={(event) => { if (event.target === event.currentTarget) setReceiveOpen(false); }}
+        >
+          <div role="dialog" aria-modal="true" aria-labelledby="receive-stock-heading" className="w-full max-w-3xl">
+            <PurchaseReceiptPanel
+              order={order}
+              onClose={() => setReceiveOpen(false)}
+              onReceived={(status) => {
+                setReceiptConfirmation(status === "RECEIVED" ? "Purchase order fully received." : "Partial receipt recorded.");
+                setReceiveOpen(false);
+                reload();
+              }}
+            />
+          </div>
+        </div>
+      )}
 
       {cancelOpen && order && (
         <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-slate-950/40 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget && !cancelBusy) setCancelOpen(false); }}>

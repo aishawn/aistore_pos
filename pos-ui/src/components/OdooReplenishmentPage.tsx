@@ -1476,7 +1476,7 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
                         <ChevronRight size={13} aria-hidden="true" />
                       </button>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)] align-top">{number.format(product.soldUnits)}</td>
+                    <td className="px-4 py-3 text-right align-middle tabular-nums text-[var(--oh-text-secondary)]">{number.format(product.soldUnits)}</td>
                     {columns.forecast && (
                       <td className="px-4 py-3 text-right tabular-nums text-[var(--oh-text-secondary)]">{number.format(product.unitsPerDay)}</td>
                     )}

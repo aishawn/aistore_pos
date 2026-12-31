@@ -80,6 +80,9 @@ interface InventoryEvent {
   type?: string;
   reference?: string;
   quantity?: number | null;
+  userName?: string | null;
+  beforeQuantity?: number | null;
+  afterQuantity?: number | null;
 }
 
 /** Where the unit cost came from: received purchase lines, or the catalogue. */
@@ -109,55 +112,15 @@ interface PriceDisplayRow {
 
 const EMPTY_YEAR = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
-const NAV: { id: NavId; label: string; description: string; Icon: typeof LineChartIcon }[] = [
-  {
-    id: "home",
-    label: "Home",
-    description: "View product details and basic statistics",
-    Icon: LineChartIcon,
-  },
-  {
-    id: "sales-summary",
-    label: "Sales Summary",
-    description: "See a quick snapshot of this product's sales history",
-    Icon: LineChartIcon,
-  },
-  {
-    id: "sales-history",
-    label: "Sales History",
-    description: "View all sales for this product",
-    Icon: ReceiptIcon,
-  },
-  {
-    id: "purchase-history",
-    label: "Purchase History",
-    description: "View all purchases for this product",
-    Icon: TruckIcon,
-  },
-  {
-    id: "transfer-history",
-    label: "Transfer History",
-    description: "View all transfers for this product",
-    Icon: TransferIcon,
-  },
-  {
-    id: "promotions",
-    label: "Promotions",
-    description: "Check which promotions apply to the product",
-    Icon: ClipboardIcon,
-  },
-  {
-    id: "revision-history",
-    label: "Revision History",
-    description: "Check the recent changes made to this product",
-    Icon: RefreshIcon,
-  },
-  {
-    id: "inventory-log",
-    label: "Inventory Log",
-    description: "View the changes made to the inventory",
-    Icon: WarehouseIcon,
-  },
+const NAV: { id: NavId; label: string; Icon: typeof LineChartIcon }[] = [
+  { id: "home", label: "Home", Icon: LineChartIcon },
+  { id: "sales-summary", label: "Sales Summary", Icon: LineChartIcon },
+  { id: "sales-history", label: "Sales History", Icon: ReceiptIcon },
+  { id: "purchase-history", label: "Purchase History", Icon: TruckIcon },
+  { id: "transfer-history", label: "Transfer History", Icon: TransferIcon },
+  { id: "promotions", label: "Promotions", Icon: ClipboardIcon },
+  { id: "revision-history", label: "Revision History", Icon: RefreshIcon },
+  { id: "inventory-log", label: "Inventory Log", Icon: WarehouseIcon },
 ];
 
 const NAV_IDS = new Set<string>(NAV.map((item) => item.id));
@@ -167,6 +130,19 @@ const MONTHS = ["Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar", "
 function money(x?: number | null) {
   if (x === null || x === undefined) return "—";
   return `$${Number(x).toFixed(2)}`;
+}
+
+/** Shopfront-style inventory quantity, e.g. "3 Cases 20 Items" or "0 Cases -4 Items". */
+function formatStockQuantity(value: number | null | undefined, caseQuantity: number | null | undefined) {
+  if (value === null || value === undefined) return "—";
+  const quantity = Number(value);
+  if (!Number.isFinite(quantity)) return "—";
+  if (!caseQuantity || caseQuantity <= 0) return `${quantity} Items`;
+  const cases = Math.trunc(quantity / caseQuantity);
+  const items = quantity - cases * caseQuantity;
+  const caseWord = Math.abs(cases) === 1 ? "Case" : "Cases";
+  const itemWord = Math.abs(items) === 1 ? "Item" : "Items";
+  return `${cases} ${caseWord} ${items} ${itemWord}`;
 }
 
 function formatCostDate(value: string) {
@@ -343,6 +319,7 @@ function ActivityTable({
   onRetry,
   columns,
   rows,
+  rowSortValues,
 }: {
   loading: boolean;
   error: string | null;
@@ -351,11 +328,14 @@ function ActivityTable({
   onRetry: () => void;
   columns: { label: string; width?: string; align?: "left" | "right" | "center" }[];
   rows: React.ReactNode[][];
+  rowSortValues?: (string | number | null | undefined)[][];
 }) {
   return (
-    <AsyncState loading={loading} error={error} empty={empty} emptyText={emptyText} onRetry={onRetry}>
-      <ListTable columns={columns} rows={rows} defaultSort={{ column: 0, direction: "desc" }} />
-    </AsyncState>
+    <div className="overflow-hidden rounded-[var(--oh-radius)] border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] shadow-[var(--oh-shadow-card)] [&_[role=rowgroup]>[role=row]:last-child]:border-b-0">
+      <AsyncState loading={loading} error={error} empty={empty} emptyText={emptyText} onRetry={onRetry}>
+        <ListTable columns={columns} rows={rows} rowSortValues={rowSortValues} defaultSort={{ column: 0, direction: "desc" }} />
+      </AsyncState>
+    </div>
   );
 }
 
@@ -538,6 +518,7 @@ function ProductHomeReport({
                   { label: "Barcode" },
                 ]}
                 rows={barcodes.map((barcode) => ["1", barcode.code || "—"])}
+                tableMinWidth={0}
               />
             ) : (
               <p className="text-sm text-[var(--oh-muted)]">No barcodes recorded for this product.</p>
@@ -712,6 +693,7 @@ export function ProductViewPage({ productId }: { productId: string }) {
                       String(row.quantity ?? 0),
                       money(row.totalPrice),
                     ])}
+                    rowSortValues={(sales.data ?? []).map((row) => [row.soldAt ?? ""])}
                   />
                 </div>
               )}
@@ -738,6 +720,7 @@ export function ProductViewPage({ productId }: { productId: string }) {
                     money(row.unitPrice),
                     money(row.totalPrice),
                   ])}
+                  rowSortValues={(sales.data ?? []).map((row) => [row.soldAt ?? ""])}
                 />
               )}
               {nav === "purchase-history" && (
@@ -761,6 +744,7 @@ export function ProductViewPage({ productId }: { productId: string }) {
                     String(row.quantity ?? 0),
                     money(row.unitCost),
                   ])}
+                  rowSortValues={(purchases.data ?? []).map((row) => [row.occurredAt ?? ""])}
                 />
               )}
               {nav === "transfer-history" && (
@@ -782,6 +766,7 @@ export function ProductViewPage({ productId }: { productId: string }) {
                     display(row.status),
                     String(row.quantity ?? 0),
                   ])}
+                  rowSortValues={(transfers.data ?? []).map((row) => [row.occurredAt ?? ""])}
                 />
               )}
               {nav === "promotions" && (
@@ -825,27 +810,38 @@ export function ProductViewPage({ productId }: { productId: string }) {
                   emptyText="No inventory movements recorded for this product yet."
                   onRetry={inventoryLog.reload}
                   columns={[
-                    { label: "Date", width: "w-[180px]" },
-                    { label: "Type" },
-                    { label: "Reference" },
-                    { label: "Qty Change", align: "right" },
+                    { label: "Date", width: "w-[160px]" },
+                    { label: "Event", width: "w-[76px]" },
+                    { label: "Reference", width: "w-[110px]" },
+                    { label: "Before" },
+                    { label: "Changed" },
+                    { label: "After" },
+                    { label: "User" },
+                    { label: "Case Qty", align: "right" },
+                    { label: "Cost", align: "right" },
                   ]}
                   rows={(inventoryLog.data ?? []).map((row) => [
                     formatTimestamp(row.occurredAt),
-                    display(row.type),
+                    display(row.type === "Purchase" ? "Order" : row.type),
                     display(row.reference),
-                    String(row.quantity ?? 0),
+                    formatStockQuantity(row.beforeQuantity, product.caseQuantity),
+                    formatStockQuantity(row.quantity, product.caseQuantity),
+                    formatStockQuantity(row.afterQuantity, product.caseQuantity),
+                    display(row.userName),
+                    product.caseQuantity != null ? String(product.caseQuantity) : "—",
+                    money(product.cost),
                   ])}
+                  rowSortValues={(inventoryLog.data ?? []).map((row) => [row.occurredAt ?? ""])}
                 />
               )}
             </main>
 
-            <aside className="order-first shrink-0 border-b border-[var(--oh-border)] bg-[var(--oh-surface)] lg:order-last lg:w-[268px] lg:border-b-0 lg:border-l">
+            <aside className="order-first flex min-h-0 shrink-0 flex-col border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] lg:order-last lg:w-[268px] lg:border-b-0 lg:border-l">
               <nav
                 aria-label="Product sections"
-                className="flex shrink-0 gap-1 overflow-x-auto px-2 pb-2 pt-2 lg:flex-1 lg:flex-col lg:space-y-0.5 lg:px-3 lg:py-3"
+                className="flex shrink-0 gap-1 overflow-x-auto px-2 py-2 lg:min-h-0 lg:flex-1 lg:flex-col lg:space-y-0.5 lg:overflow-x-hidden lg:overflow-y-auto lg:px-3 lg:py-3"
               >
-                {NAV.map(({ id, label, description, Icon }) => {
+                {NAV.map(({ id, label, Icon }) => {
                   const active = nav === id;
                   return (
                     <button
@@ -855,10 +851,10 @@ export function ProductViewPage({ productId }: { productId: string }) {
                       aria-pressed={active}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "relative flex min-h-11 w-auto shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] lg:w-full lg:items-start lg:gap-2.5 lg:py-3",
+                        "relative flex min-h-11 w-auto shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--oh-primary)] lg:w-full lg:gap-2.5 lg:py-2.5",
                         active
-                          ? "bg-[var(--oh-surface-elevated)] text-[var(--oh-primary)] shadow-sm"
-                          : "text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface-muted)]",
+                          ? "bg-[var(--oh-orange-light)] text-[var(--oh-primary)]"
+                          : "text-[var(--oh-text-secondary)] hover:bg-[var(--oh-surface)]",
                       )}
                     >
                       {active && (
@@ -866,16 +862,11 @@ export function ProductViewPage({ productId }: { productId: string }) {
                       )}
                       <Icon
                         size={16}
-                        className={cn("shrink-0 lg:mt-0.5", active && "text-[var(--oh-primary)]")}
+                        className={cn("shrink-0", active && "text-[var(--oh-primary)]")}
                         strokeWidth={1.75}
                       />
-                      <div className="min-w-0">
-                        <div className={cn("whitespace-nowrap text-[13px] font-semibold lg:whitespace-normal", active && "text-[var(--oh-primary)]")}>
-                          {label}
-                        </div>
-                        <div className="mt-0.5 hidden text-[13px] leading-snug text-[var(--oh-muted)] lg:block">
-                          {description}
-                        </div>
+                      <div className={cn("min-w-0 whitespace-nowrap text-[13px] font-semibold", active && "text-[var(--oh-primary)]")}>
+                        {label}
                       </div>
                     </button>
                   );

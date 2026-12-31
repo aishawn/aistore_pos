@@ -71,6 +71,44 @@ function facetSelectOptions(options: ProductFilterOptions[keyof ProductFilterOpt
     .map((option) => ({ value: option.id, label: option.name }));
 }
 
+// Shopfront's Products → More Filters "Type" and tax-rate dropdowns list the
+// whole fixed lookup, not just the values that currently have products. Mirror
+// those lists (labels and order) so both systems show the same choices.
+const SHOPFRONT_TYPE_OPTIONS = [
+  { value: "NORMAL", label: "Normal" },
+  { value: "BASKET", label: "Basket" },
+  { value: "PACKAGE", label: "Package" },
+  { value: "COMPONENT", label: "Component" },
+  { value: "VOUCHER", label: "EFTPOS Refund Item" },
+] as const;
+const SHOPFRONT_TAX_RATE_OPTIONS = [
+  "0.0% GST",
+  "1.9% GST",
+  "10.0% GST",
+  "10.1% GST",
+  "132.4% GST",
+  "132.5% GST",
+  "132.7% GST",
+  "132.8% GST",
+  "132.9% GST",
+  "133.0% GST",
+  "2.5% GST",
+  "239.9% GST",
+  "240.7% GST",
+  "9.9% GST",
+  "Excluding GST",
+  "GST",
+] as const;
+
+// The product query filters by outlet tax_rate id, so map each Shopfront label
+// to the matching local lookup row. Labels without a local row use id "0" (no
+// tax_rate row has that id), which yields an empty result set like Shopfront's
+// unused rates.
+function shopfrontTaxRateOptions(options: ProductFilterOptions["taxRates"]): { value: string; label: string }[] {
+  const idByName = new Map((options ?? []).map((option) => [option.name.trim().toLowerCase(), option.id]));
+  return SHOPFRONT_TAX_RATE_OPTIONS.map((name) => ({ value: idByName.get(name.toLowerCase()) ?? "0", label: name }));
+}
+
 function productStatusBadge(product: RetailProductRecord) {
   const raw = String(product.shopfront_source_status || (product.active ? "ACTIVE" : "NOT_ACTIVE")).toUpperCase();
   const status = raw === "INACTIVE" || raw === "ARCHIVED" ? "NOT_ACTIVE" : raw;
@@ -550,7 +588,12 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
         downloadInventoryCsv(await loadAllInventoryMatches());
         return;
       }
-      await exportStoreProductsCsv();
+      await exportStoreProductsCsv({
+        query: debouncedQuery,
+        catalogueOnly: true,
+        productFilters: catalogueProductFilters,
+        sortDirection: sortBy === "name" ? sortDirection : "asc",
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not export products.");
     } finally {
@@ -1078,21 +1121,21 @@ export function OdooProductCataloguePage({ inventoryReport = false }: { inventor
                   <FilterMultiSelect
                     label="Type"
                     placeholder="Select..."
-                    options={facetSelectOptions(filterOptions?.types)}
+                    options={SHOPFRONT_TYPE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
                     values={typeFilters}
                     onChange={(values) => { requestRevision.current += 1; setLoading(true); setTypeFilters(values); }}
                   />
                   <FilterMultiSelect
                     label="Retail Tax Rate"
                     placeholder="Select..."
-                    options={facetSelectOptions(filterOptions?.taxRates)}
+                    options={shopfrontTaxRateOptions(filterOptions?.taxRates)}
                     values={taxRateFilterIds}
                     onChange={(values) => { requestRevision.current += 1; setLoading(true); setTaxRateFilterIds(values); }}
                   />
                   <FilterMultiSelect
                     label="Purchase Tax Rate"
                     placeholder="Select..."
-                    options={facetSelectOptions(filterOptions?.costTaxRates)}
+                    options={shopfrontTaxRateOptions(filterOptions?.costTaxRates)}
                     values={costTaxRateFilterIds}
                     onChange={(values) => { requestRevision.current += 1; setLoading(true); setCostTaxRateFilterIds(values); }}
                   />

@@ -189,22 +189,24 @@ export function SalesSummaryCard({
           busy={busy}
           onOpenLink={onOpenLink}
         />
-        <div className={cn("mt-4 grid gap-px overflow-hidden rounded-2xl border sm:grid-cols-[1.65fr_1fr_1fr]", LINE, SURFACE_SOFT)}>
-          <div className="min-w-0 px-4 py-4 sm:px-5">
+        {/* The assistant panel is ~420px wide on desktop, so the metrics use a
+            two-column grid that fits the panel rather than viewport breakpoints. */}
+        <div className={cn("mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border", LINE, SURFACE_SOFT)}>
+          <div className="col-span-2 min-w-0 px-4 py-4 sm:px-5">
             <p className={cn("text-[12px] font-medium leading-5", MUTED)}>{zh ? "销售额" : "Sales"}</p>
-            <p className="mt-1 text-[29px] font-semibold leading-9 tracking-[-0.025em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))] sm:text-[32px]">
+            <p className="mt-1 break-words text-[29px] font-semibold leading-9 tracking-[-0.025em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))] [overflow-wrap:anywhere]">
               {formatAud(view.revenue)}
             </p>
           </div>
           <div className="min-w-0 bg-[var(--ai-surface,var(--oh-surface-elevated))] px-4 py-4">
             <p className={cn("text-[12px] font-medium leading-5", MUTED)}>{zh ? "交易笔数" : "Transactions"}</p>
-            <p className="mt-1 text-[25px] font-semibold leading-8 tracking-[-0.02em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))]">
+            <p className="mt-1 break-words text-[23px] font-semibold leading-8 tracking-[-0.02em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))]">
               {transactionText}
             </p>
           </div>
           <div className="min-w-0 bg-[var(--ai-surface,var(--oh-surface-elevated))] px-4 py-4">
             <p className={cn("text-[12px] font-medium leading-5", MUTED)}>{zh ? "平均客单价" : "Avg. ticket"}</p>
-            <p className="mt-1 text-[25px] font-semibold leading-8 tracking-[-0.02em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))]">
+            <p className="mt-1 break-words text-[23px] font-semibold leading-8 tracking-[-0.02em] tabular-nums text-[var(--ai-ink-strong,var(--oh-text))]">
               {averageTicket === null ? "—" : formatAud(averageTicket)}
             </p>
           </div>

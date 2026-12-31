@@ -38,6 +38,8 @@ export function ListTable({
   rowClassName,
   ariaLabel = "Data table",
   defaultSort,
+  rowSortValues,
+  tableMinWidth: tableMinWidthOverride,
 }: {
   columns: ListColumn[];
   rows: React.ReactNode[][];
@@ -49,6 +51,10 @@ export function ListTable({
   ariaLabel?: string;
   /** Set false when the rows intentionally arrive in a meaningful time order. */
   defaultSort?: false | { column: number; direction?: "asc" | "desc" };
+  /** Optional sort keys aligned with `rows`, used instead of the visible cell text. */
+  rowSortValues?: (string | number | null | undefined)[][];
+  /** Override the default minimum table width (e.g. 0 for narrow two-column tables). */
+  tableMinWidth?: number;
 }) {
   const [sort, setSort] = useState<SortState | null>(() => defaultSort === false
     ? null
@@ -59,13 +65,18 @@ export function ListTable({
     if (!column || column.sortable === false) return rows;
     const direction = sort.direction === "asc" ? 1 : -1;
     return rows.map((row, index) => ({ row, index })).sort((a, b) => {
-      const aValue = column.sortValue ? column.sortValue(a.row) : cellText(a.row[sort.column]);
-      const bValue = column.sortValue ? column.sortValue(b.row) : cellText(b.row[sort.column]);
+      const sortableText = (row: React.ReactNode[], index: number) => {
+        const override = rowSortValues?.[index]?.[sort.column];
+        if (override !== undefined) return override;
+        return column.sortValue ? column.sortValue(row) : cellText(row[sort.column]);
+      };
+      const aValue = sortableText(a.row, a.index);
+      const bValue = sortableText(b.row, b.index);
       const compared = naturalCompare(aValue, bValue);
       const eitherMissing = aValue == null || aValue === "" || bValue == null || bValue === "";
       return (eitherMissing ? compared : compared * direction) || a.index - b.index;
     }).map(({ row }) => row);
-  }, [columns, rows, sort]);
+  }, [columns, rows, rowSortValues, sort]);
 
   const align = (a?: ListColumn["align"]) =>
     a === "right" ? "text-right" : a === "center" ? "text-center" : "text-left";
@@ -75,7 +86,7 @@ export function ListTable({
     ? { gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))` }
     : undefined;
   const rowLayout = equalColumns ? "grid" : "flex";
-  const tableMinWidth = Math.max(720, columns.length * 112);
+  const tableMinWidth = tableMinWidthOverride ?? Math.max(720, columns.length * 112);
 
   return (
     <div className="overflow-x-auto rounded-lg" role="table" aria-label={ariaLabel} aria-colcount={columns.length} aria-rowcount={rows.length + 1}>

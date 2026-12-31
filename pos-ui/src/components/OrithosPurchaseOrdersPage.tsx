@@ -2,16 +2,15 @@
 
 import Link from "next/link";
 import { ReceiptBatchEditor, receiptBatchPayload, type ReceiptBatchDraft } from "@/components/ReceiptBatchEditor";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Eye, FileText, PackageCheck, Plus, RefreshCw } from "lucide-react";
+import { AlertTriangle, Eye, FileText, LoaderCircle, PackageCheck, Plus, RefreshCw } from "lucide-react";
 import { formatAuDate } from "@/lib/au";
-import { useApi, useApiList, useDebouncedValue } from "@/hooks/useApi";
-import { api } from "@/lib/api";
+import { useApi, useDebouncedValue } from "@/hooks/useApi";
+import { api, ApiError, type Page } from "@/lib/api";
 import { Modal } from "@/components/admin/Modal";
 import { CreatePurchaseOrderModal } from "@/components/admin/CreatePurchaseOrderModal";
 import { OrderPdfPreviewModal } from "@/components/admin/OrderPdfPreviewModal";
-import { ListPagination } from "@/components/admin/Pagination";
 import {
   DEFAULT_ORDER_FILTERS,
   formatOrderListReference,
@@ -25,25 +24,22 @@ import { formatOrderPurchaseQuantity } from "@/lib/purchase-quantity";
 import { canReceivePurchaseOrder } from "@/lib/purchase-order-events";
 
 const PURCHASE_ORDER_FILTERS_KEY = "orithos.purchases.filters.v1";
+const PAGE_SIZE = 40;
 
 function readStoredPurchaseFilters(): {
   draft: OrderFilters;
   applied: OrderFilters;
-  page: number;
 } | null {
   if (typeof window === "undefined") return null;
   try {
     const parsed = JSON.parse(window.sessionStorage.getItem(PURCHASE_ORDER_FILTERS_KEY) ?? "null") as {
       draft?: Partial<OrderFilters>;
       applied?: Partial<OrderFilters>;
-      page?: number;
     } | null;
     if (!parsed) return null;
-    const page = Number(parsed.page);
     return {
       draft: { ...DEFAULT_ORDER_FILTERS, ...(parsed.draft ?? {}) },
       applied: { ...DEFAULT_ORDER_FILTERS, ...(parsed.applied ?? {}) },
-      page: Number.isInteger(page) && page > 0 ? page : 1,
     };
   } catch {
     return null;
@@ -97,18 +93,28 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
   const canReceive = hasPermission("stock.purchases") && hasPermission("stock.receive");
   const [draftFilters, setDraftFilters] = useState<OrderFilters>(() => ({ ...DEFAULT_ORDER_FILTERS }));
   const [appliedFilters, setAppliedFilters] = useState<OrderFilters>(() => ({ ...DEFAULT_ORDER_FILTERS }));
-  const [page, setPage] = useState(1);
   const persistFiltersRef = useRef(false);
+  const scrollRoot = useRef<HTMLDivElement>(null);
+  const sentinel = useRef<HTMLDivElement>(null);
+  const nextPage = useRef(1);
+  const request = useRef(0);
+  const requestBusy = useRef(false);
+  const [items, setItems] = useState<Order[]>([]);
+  const [total, setTotal] = useState(0);
+  const [hasNext, setHasNext] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   // Returning from an order detail used to reset the list to its defaults.
-  // Keep the applied filters and page in sessionStorage for this browser tab.
+  // Keep the applied filters in sessionStorage for this browser tab.
   useEffect(() => {
     const stored = readStoredPurchaseFilters();
     if (!stored) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- browser-only restore after mount
     setDraftFilters(stored.draft);
     setAppliedFilters(stored.applied);
-    setPage(stored.page);
   }, []);
   useEffect(() => {
     // The first persistence pass runs before restored values have rendered.
@@ -120,12 +126,11 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
       window.sessionStorage.setItem(PURCHASE_ORDER_FILTERS_KEY, JSON.stringify({
         draft: draftFilters,
         applied: appliedFilters,
-        page,
       }));
     } catch {
       // Filter persistence is a convenience; the list still works without storage.
     }
-  }, [draftFilters, appliedFilters, page]);
+  }, [draftFilters, appliedFilters]);
   // The search box is the only filter that applies without pressing Filter. Typing keeps
   // updating the draft so the input never lags; the trimmed value reaches the applied
   // filters after a short pause, so one keystroke burst issues one request.
@@ -149,39 +154,94 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
   // Match Shopfront: every line on a receivable order is shown, even when the
   // imported source quantities already show ordered == received.
   const receivingLines = receivingOrder.data?.products ?? [];
-  const result = useApiList<Order>("/api/orders", {
-    page,
-    size: 40,
-    type: "ORDER",
-    ...orderFiltersToQuery(appliedFilters),
-  });
+  const filterQuery = useMemo(() => orderFiltersToQuery(appliedFilters), [appliedFilters]);
+  const filterKey = JSON.stringify(filterQuery);
+  const loadPage = useCallback((reset = false) => {
+    if (!reset && requestBusy.current) return;
+    requestBusy.current = true;
+    const current = ++request.current;
+    const pageToLoad = reset ? 1 : nextPage.current;
+    if (reset) {
+      setLoading(true);
+      setLoadingMore(false);
+      setLoadMoreError(null);
+      nextPage.current = 1;
+    } else {
+      setLoadingMore(true);
+      setLoadMoreError(null);
+    }
+    setError(null);
+    api.get<Page<Order>>("/api/orders", { page: pageToLoad, size: PAGE_SIZE, type: "ORDER", ...filterQuery })
+      .then((page) => {
+        if (current !== request.current) return;
+        const rows = page.items ?? [];
+        const nextTotal = page.total ?? 0;
+        setItems((previous) => reset
+          ? rows
+          : [...previous, ...rows.filter((row) => !previous.some((existing) => String(existing.id) === String(row.id)))]);
+        setTotal(nextTotal);
+        setHasNext(rows.length > 0 && pageToLoad * PAGE_SIZE < nextTotal);
+        nextPage.current = pageToLoad + 1;
+      })
+      .catch((cause: unknown) => {
+        if (current !== request.current) return;
+        const message = cause instanceof ApiError ? cause.message : "Failed to load data";
+        if (reset) setError(message); else setLoadMoreError(message);
+      })
+      .finally(() => {
+        if (current !== request.current) return;
+        requestBusy.current = false;
+        setLoading(false);
+        setLoadingMore(false);
+      });
+  }, [filterQuery]);
+  const reload = useCallback(() => { loadPage(true); }, [loadPage]);
+  const loadMore = useCallback(() => {
+    if (loading || loadingMore || !hasNext) return;
+    loadPage(false);
+  }, [hasNext, loadPage, loading, loadingMore]);
+  const lastFilterKey = useRef("");
+  useEffect(() => {
+    if (lastFilterKey.current !== filterKey) {
+      lastFilterKey.current = filterKey;
+      scrollRoot.current?.scrollTo({ top: 0 });
+    }
+    loadPage(true);
+    return () => { request.current += 1; requestBusy.current = false; };
+  }, [filterKey, loadPage]);
+  useEffect(() => {
+    const node = sentinel.current;
+    const root = scrollRoot.current;
+    if (!node || !root || loadMoreError) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadMore();
+    }, { root, rootMargin: "480px 0px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [loadMore, loadMoreError]);
   const filtered = purchaseOrderFiltersActive(appliedFilters);
   const keywordOutstandingOnly =
     appliedFilters.keyword.trim() !== "" && appliedFilters.status === "OUTSTANDING";
 
   function applyFilters() {
     setAppliedFilters({ ...draftFilters });
-    setPage(1);
   }
 
   function applyStatusFilter(status: string) {
     // Status is a single-choice control, so apply it immediately without
     // also submitting other draft fields the operator has not confirmed yet.
     setAppliedFilters((current) => ({ ...current, status }));
-    setPage(1);
   }
 
   function showAllStatuses() {
     const next = { ...appliedFilters, status: "" };
     setDraftFilters((current) => ({ ...current, status: "" }));
     setAppliedFilters(next);
-    setPage(1);
   }
 
   function clearAppliedFilters(next: OrderFilters) {
     setDraftFilters(next);
     setAppliedFilters(next);
-    setPage(1);
   }
 
   async function receiveOrder() {
@@ -208,7 +268,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
       setReceivingOrderId(null);
       setQuantities({});
       setBatchesByLine({});
-      result.reload();
+      reload();
     } catch (cause) {
       setReceiveError(cause instanceof Error ? cause.message : "Receipt failed.");
     } finally {
@@ -216,7 +276,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
     }
   }
   const body = (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
+    <div ref={scrollRoot} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
       <section
         aria-label="Purchase order filters"
         className="shrink-0 rounded-xl border border-[var(--oh-border)] bg-white p-4 shadow-[var(--oh-shadow-card)] md:p-5"
@@ -226,7 +286,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           onChange={setDraftFilters}
           onFilter={applyFilters}
           hideType
-          filtering={result.loading}
+          filtering={loading}
           appliedFilters={appliedFilters}
           onAppliedClear={clearAppliedFilters}
           onStatusChange={applyStatusFilter}
@@ -235,7 +295,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
               {keywordOutstandingOnly
                 ? "Searching outstanding orders only — received and cancelled orders are hidden."
                 : "Searches all matching purchase orders, not just this page. Results respect the status and filters."}
-              {keywordOutstandingOnly && result.items.length > 0 && (
+              {keywordOutstandingOnly && items.length > 0 && (
                 <>
                   {" "}
                   <button
@@ -251,15 +311,15 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           }
         />
       </section>
-      {result.error && (
+      {error && (
         <div role="alert" className="flex shrink-0 items-center justify-between rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-          <span>{result.error}</span>
-          <button type="button" onClick={result.reload} className="font-semibold">
+          <span>{error}</span>
+          <button type="button" onClick={reload} className="font-semibold">
             Retry
           </button>
         </div>
       )}
-      {!result.loading && !result.error && result.items.length === 0 && (
+      {!loading && !error && items.length === 0 && (
         <div className="grid min-h-64 shrink-0 place-items-center rounded-xl border border-dashed border-[var(--oh-border-strong)] bg-white p-8 text-center">
           <div>
             <FileText className="mx-auto text-[var(--oh-primary)]" size={28} />
@@ -296,21 +356,21 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           </div>
         </div>
       )}
-      {result.items.length > 0 && (
+      {items.length > 0 && (
         <section className="shrink-0 overflow-hidden rounded-xl border border-[var(--oh-border)] bg-white shadow-[var(--oh-shadow-card)]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--oh-border)] px-4 py-3">
             <p className="text-sm text-[var(--oh-muted)]">
-              <span className="font-semibold tabular-nums text-[var(--oh-text)]">{result.total}</span>{" "}
-              {result.total === 1 ? "purchase order" : "purchase orders"}
+              <span className="font-semibold tabular-nums text-[var(--oh-text)]">{total}</span>{" "}
+              {total === 1 ? "purchase order" : "purchase orders"}
             </p>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={result.reload}
-                disabled={result.loading}
+                onClick={reload}
+                disabled={loading}
                 className="inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--oh-border)] bg-white px-4 text-sm font-semibold text-[var(--oh-text)] transition-colors hover:bg-[var(--oh-surface)] disabled:opacity-60"
               >
-                <RefreshCw size={16} className={result.loading ? "animate-spin" : ""} aria-hidden />
+                <RefreshCw size={16} className={loading ? "animate-spin" : ""} aria-hidden />
                 Refresh
               </button>
               <button
@@ -337,7 +397,7 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--oh-border)]">
-              {result.items.map((order) => {
+              {items.map((order) => {
                 const mismatch = headerMismatch(order);
                 const lineCount = order.lineCount ?? 0;
                 const reference = formatOrderListReference(order.reference);
@@ -438,16 +498,37 @@ export function OrithosPurchaseOrdersPage({ embedded = false }: { embedded?: boo
           </div>
         </section>
       )}
-      <ListPagination
-        page={page}
-        size={40}
-        total={result.total}
-        onPage={setPage}
-        itemLabel="orders"
-        disabled={result.loading}
-        ariaLabel="Purchase orders pagination"
-        className="shrink-0"
-      />
+      {items.length > 0 && (
+        <div className="shrink-0 py-1 text-center text-xs text-[var(--oh-muted)]">
+          <span role="status" aria-live="polite" className="inline-flex items-center gap-2">
+            {loadingMore && <LoaderCircle aria-hidden="true" size={14} className="animate-spin" />}
+            {loadingMore
+              ? "Loading more orders…"
+              : loading
+                ? (items.length ? "Updating orders…" : "Loading orders…")
+                : hasNext
+                  ? `Showing ${items.length.toLocaleString()} of ${total.toLocaleString()} orders`
+                  : `All ${total.toLocaleString()} orders loaded`}
+          </span>
+          {hasNext && !loadMoreError && (
+            <button
+              type="button"
+              disabled={loading || loadingMore}
+              onClick={loadMore}
+              className="ml-3 min-h-11 min-w-[7.5rem] rounded-md border border-[var(--oh-border)] px-3 font-semibold text-[var(--oh-primary)] disabled:opacity-50"
+            >
+              Load more
+            </button>
+          )}
+        </div>
+      )}
+      {loadMoreError && (
+        <div role="alert" className="flex shrink-0 items-center justify-center gap-3 py-3 text-xs text-[var(--oh-danger-text)]">
+          <span>{loadMoreError}</span>
+          <button type="button" onClick={() => loadPage(false)} className="font-semibold underline">Retry</button>
+        </div>
+      )}
+      <div ref={sentinel} aria-hidden="true" className="h-2 shrink-0" />
       {createOpen && <CreatePurchaseOrderModal onClose={() => setCreateOpen(false)} onCreated={(order) => router.push(`/orders/${order.id}/view`)} />}
       {pdfOrderId != null && (
         <OrderPdfPreviewModal
