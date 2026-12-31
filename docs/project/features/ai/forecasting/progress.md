@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89` 新增真实导出的滚动多模型基准（POS 应用代码未改，报告只读）：
+
+- `retail_platform/onboarding/pos_export_history.py` 从只读 `orithos_retail_evaluation_v1` 导出构造规范日历史：只纳入完成销售、保留负数量完成销售并生成发现、按请求窗口补齐日历、由库存记录标记售罄日，null 库存数量保留为 unknown 且不算售罄。`eval/run_model_benchmark.py` 提供离线运行入口，报告记录来源、库存覆盖期、删失语义和 `evaluationSeriesSha256`。
+- 本地验证：`tests/test_pos_export_history.py` 3/3 通过，完整离线命令 `python -m pytest tests eval/test_report_manifest.py -q` 148 passed，compileall 与 `git diff --check` 通过。Dokploy `orithos` / `production` / `ai-services` Compose 对精确提交显示 `1. Done`；`https://ai.orithos.com.au/healthz` 返回 HTTP 200 `UP`。未调用线上评估接口、未取得租户级 runtime SHA。
+- 真实 Demo/SKR 只读导出完成 103 天（2026-09-19 至 12-30，2,486 SKU）和 180 天（2026-07-04 至 12-30，2,757 SKU）各四个滚动窗口，均为 `COMPLETE`、`productionGate=false`、`REPORT_ONLY`。103 天主结果：production WAPE 1.3655、horizon WAPE 0.7484、P50 pinball 0.2136、P80 0.2062、P90 0.1714、P80 覆盖 92.78%、P90 95.23%；零需求基线 WAPE 1.0000、P50 pinball 0.1564。生产引擎 P80/P90 pinball 优于确定性基线，但 P50 pinball 差于零需求，WAPE 高于 1，说明零需求商品占比较高时存在过度预测；零需求基线与生产引擎均非可直接晋升结论。
+- 两店导出哈希不同，但评估序列 SHA-256 相同（103 天 `31ec1c5c...`，180 天 `9ab0805b...`），是同一镜像序列而不是两份独立样本。库存覆盖仅从 2026-09-19 开始，180 天请求在 9-19 前无法识别缺货删失，因此 103 天覆盖对齐结果为主。未训练/晋升模型、未改生产预测或补货规则、未写业务数据；两店 data-only gate 仍为 `SHADOW`。详见 [真实导出基准 session](../../../../test-sessions/2026-12-31-retail-platform-real-export-benchmark.md)。
+
 2026-12-31 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5` 新增 V2 M1 规范滚动多模型预测基准（POS 应用代码未改，报告只读）：
 
 - `retail_platform/evaluation/model_benchmark.py` 新增 `ForecastModelBenchmark.run(...)` 与 `forecast_model_benchmark_v1` 报告：在同一滚动起点和共享 SKU 队列上比较零需求、最后值、MA 7/14/28、WMA 14、指数平滑、周季节朴素和 Croston-SBA 等确定性基线以及 `production_engine`；所有模型对 holdout 闭店/缺货日统一删失，其他零需求日保留。报告覆盖 WAPE、horizon WAPE、偏差、P50/P80/P90 pinball 与经验覆盖率，以及按窗口、汇总、分群、分群最优和挑战者对比视图；规则基线的 P80/P90 区间只是训练误差诊断，不是经校准的服务水平。

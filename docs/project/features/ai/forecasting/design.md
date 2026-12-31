@@ -1,6 +1,6 @@
 # 销量预测与补货：设计与实现
 
-更新日期：2026-12-31；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），V2 M1 规范滚动多模型基准见 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5`，历史基线见[基线](../../../baseline.md)。负责人待指定。
+更新日期：2026-12-31；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），V2 M1 规范滚动多模型基准见 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5`，真实导出滚动基准见 AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89`，历史基线见[基线](../../../baseline.md)。负责人待指定。
 
 ## 业务与数据流
 
@@ -69,6 +69,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - `retail_platform/evaluation/model_benchmark.py` 提供 `ForecastModelBenchmark.run(...)` 与报告 `forecast_model_benchmark_v1`；`POST /v1/evaluation/model-benchmark` 通过 `RetailPlatform.benchmark_models(...)` 调用，和现有 backtest 共用滚动设置。它属于 AI-services V2 评估边界，不是 POS `/api/replenishment/plan` 的同步计算路径。
 - 基准在共享 SKU 队列、非重叠滚动起点上比较零需求、最后值、MA 7/14/28、WMA 14、指数平滑、周季节朴素、Croston-SBA 与 `production_engine`；所有模型统一删失 holdout 闭店/缺货日，保留其他零需求日。输出窗口/汇总/分群/挑战者视图，以及 WAPE、horizon WAPE、偏差、P50/P80/P90 pinball 和经验覆盖率。
 - 报告始终 `productionGate=false`，不晋升模型、不改写生产预测或补货规则；`COMPLETE` 要求每个窗口达到最小 SKU 数且所有模型都有正需求观测。没有真实 Demo/SKR 滚动结果和另行定义的校准/晋升门禁前，不得将离线比较或单一汇总胜出当作线上效果。
+
+## V2 真实导出滚动基准（AI-services，2026-12-31 后续）
+
+- AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89` 增加 `retail_platform/onboarding/pos_export_history.py` 和 `eval/run_model_benchmark.py`，从只读 `orithos_retail_evaluation_v1` 导出构造规范日历史。适配器只取完成销售、保留负数量行并产出发现、按请求窗口补日历、由库存数量标记售罄日；null 库存数量视为未知，不标记售罄也不当作有货。基准对所有模型统一删失闭店与缺货 holdout 日，保留其他零销售日。
+- 报告记录 `evaluationSeriesSha256`、库存覆盖期和删失限制。Demo/SKR 的导出文件哈希不同，但 103/180 天评估序列哈希分别相同，说明是镜像数据的同一序列；两个门店不能算独立重复样本。103 天覆盖对齐（2026-09-19 至 12-30）为主，180 天请求在 2026-09-19 之前没有库存覆盖，不能识别缺货删失。
+- 报告仍是 `forecast_model_benchmark_v1`、`REPORT_ONLY`、`productionGate=false`。真实 Demo/SKR 运行仅用于比较 `production_engine` 与零需求、MA、Croston-SBA 等基线，不训练、不提升、不修改生产预测或补货规则，不写业务数据；两店 data-only gate 仍为 `SHADOW`。
 
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 

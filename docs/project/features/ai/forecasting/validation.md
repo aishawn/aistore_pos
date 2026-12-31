@@ -2,6 +2,14 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 真实导出滚动多模型基准（`c3c287f1...`）
+
+- AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89` 新增真实导出适配器 `retail_platform/onboarding/pos_export_history.py` 与 CLI `eval/run_model_benchmark.py`；只纳入完成销售、保留负数量销售发现、从库存观测标记售罄、null 库存视为未知、所有模型共同删失闭店/缺货 holdout 日，并输出 `evaluationSeriesSha256` 与库存覆盖限制。报告只读（`productionGate=false`、`REPORT_ONLY`），不改变生产引擎、POS 应用、补货规则或业务数据。
+- 本地验证：`python -m pytest tests/test_pos_export_history.py -q` 3 passed；`python -m pytest tests eval/test_report_manifest.py -q` 148 passed；compileall 与 `git diff --check` 通过。Dokploy `ai-services` 对精确提交显示 `1. Done`；外部 `/healthz` HTTP 200 UP。未验证租户 runtime SHA 或线上评估接口，无业务写入。
+- 真实 Demo/SKR 运行（只读快照，报告在未跟踪的 `v1/.local/model-benchmark-*.json`）：103 天（2026-09-19 至 12-30，2,486 SKU）与 180 天销售窗口（2026-07-04 至 12-30，2,757 SKU）各四个窗口均 `COMPLETE`。103 天输入为 16,086 笔完成销售、31,379 行、253,219 行已售 SKU 库存记录、8 行窗口内 null 库存、10,836 个缺货 SKU-day、1 个闭店日、4 个负单位 SKU-day、55 条负数量完成销售行；180 天输入为 27,459 笔、53,344 行、281,029 行库存、19,861 个缺货 SKU-day、5 个负单位 SKU-day、158 条负数量行。两窗口的库存覆盖均仅 2026-09-19 至 12-30（各店库存历史仅 103 天），180 天在 9-19 前不能识别缺货删失，故 103 天覆盖对齐结果为主。评估 SKU-window 为 8,525 / 8,526，观察 SKU-day 为 57,278 / 57,280。
+- 103 天汇总指标：`production_engine` WAPE 1.3655、horizon WAPE 0.7484、P50 pinball 0.2136、P80 0.2062、P90 0.1714、P80 覆盖 92.78%、P90 95.23%；`zero_demand_v1` WAPE 1.0000、P50 pinball 0.1564、P80 0.2503、P90 0.2816；`moving_average_28_v1` WAPE 1.3823、P50 0.2162；`croston_sba_v1` WAPE 1.4428、P50 0.2257。生产引擎 P80/P90 pinball 优于基线，但 P50 差于零需求、WAPE 高于 1；零需求是 best_selling/ordinary/intermittent 评估分段内最佳 P50 基线，cold_start 无评估行。两店评估序列 SHA-256 分别同为 `31ec1c5c...`（103 天）和 `9ab0805b...`（180 天），是镜像数据的同一序列，不能算独立重复样本或合并计数。
+- 边界：这些是单次只读、报告式数据结果，不是模型晋升、校准后的服务水平、缺货率或持有成本改善。真实预测仍需处理 P50 过度预测、分位校准与覆盖限制；两店 data-only gate 保持 `SHADOW`。证据见 [真实导出基准 session](../../../../test-sessions/2026-12-31-retail-platform-real-export-benchmark.md)。
+
 ## 2026-12-31 规范滚动多模型预测基准（`383abac...`）
 
 - AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5` 新增 `retail_platform/evaluation/model_benchmark.py`、`POST /v1/evaluation/model-benchmark` 和 `RetailPlatform.benchmark_models(...)`。基准在同一滚动起点与共享 SKU 队列上比较零需求、最后值、MA 7/14/28、WMA 14、指数平滑、周季节朴素和 Croston-SBA 等基线与 `production_engine`；所有模型统一删失 holdout 闭店/缺货日，报告 WAPE、horizon WAPE、偏差、P50/P80/P90 pinball、经验覆盖率以及窗口/汇总/分群最优/挑战者视图。报告是 `forecast_model_benchmark_v1`，`productionGate=false`，只有每个窗口达到最小 SKU 数且所有模型有正需求观测时才为 `COMPLETE`；规则分位带是训练误差诊断，不是经校准的服务水平。
