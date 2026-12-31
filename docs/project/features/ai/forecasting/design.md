@@ -107,6 +107,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - 新增纯读取的 `replenishment_draft_handoff(...)` 与 `GET /v1/recommendations/{recommendation_id}/replenishment-handoff`。只有 `APPROVED` 的 `replenishment` 建议、门店 `replenishment` readiness 为 `EXECUTABLE`、且至少有一行 `REORDER` 且 `draft_allowed=true` 时才返回 `schema_version=replenishment_draft_handoff_v1`；输出含 tenant/store、建议/`as_of`/coverage/horizon、`readiness_mode`、`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false`、`line_count` 与行明细（SKU/供应商、建议件数、成本、箱规、交期来源/确认、预测模型、质量/风险/policy/issues）。合同不持久化草稿、不调用 POS、不发送或写采购单/收据/审计；POS 尚未消费，后续须在批准工作流内由 POS 建草稿并写审计。
 - 本地验证：定向 API+E2E 9 passed，完整离线 186 passed，compileall 与 `git diff --check` 通过。Dokploy `orithos` / `production` / `ai-services` 部署 `hi9hmcJ1eD0Riw8RRh55r` 对精确提交标题 Done；外部 `/healthz` HTTP 200 UP。认证只读线上调用 `GET /v1/retail/recommendations` 三店 200（SKR/SCA 最新补货建议 DRAFT，Demo PENDING_APPROVAL）；对现有建议调用新 handoff 路由三店 409（非 404），确认路由存在并因未批准被拒绝；无交接 payload、批准、草稿或业务写入。无租户 runtime-SHA、POS 消费、运营接受、模型晋升、交期确认或预测认证。详见[POS 草稿交接 session](../../../../test-sessions/2026-12-31-retail-platform-pos-draft-handoff.md)。
 
+## V2 每日 shadow worker 运行报告注册表（AI-services，2026-12-31）
+
+- `retail_platform/store/repository.py` 增加 `shadow_worker_run` 表（`run_id`、`tenant_id`、`store_id`、`report_version`、`status`、`generated_at`、`received_at`、`report_json` 及范围/时间索引）。`RetailPlatform.record_shadow_worker_run(...)` 由服务凭据绑定租户，要求写角色、门店存在且在范围内、报告版本等于 `shadow_worker_run_v1`、无顶层 `lines`、JSON 可序列化且不超过 512,000 字节；`policy_shadow.status` 为 `OK` 或 `DISABLED` 时记 `OK`，其余记 `PARTIAL`。`list_shadow_worker_runs(...)` 只读按范围返回最新记录，limit 1..200。
+- `retail_platform/shadow_worker.py` 在每日 `retail-shadow` 周期内通过 `POST /v1/shadow-worker/runs` 保存紧凑报告，再附加 `worker_report`（`STORED`/`run_id`/`platform_status` 或 `FAILED`）到本轮产物和日志；持久化失败不影响导出、同步、建议、定价、回测或 readiness。保存前报告不含顶层 `lines`；报告本身为只读对照摘要，不改策略输出、不创建建议草稿、不调用采购/库存写接口。HTTP 面为 `POST /v1/shadow-worker/runs` 与只读 `GET /v1/shadow-worker/runs?store_id=&limit=`。
+- 本地验证为定向 15 passed、完整离线 191 passed；Dokploy 精确提交部署 Done，外部 `/healthz` UP。认证只读 SKR/SCA 首轮实际 worker 报告均 `OK`（10,130 / 5,084 比较 SKU；`SHADOW_ONLY`、`SHADOW`、`draft_ready=0`），Demo 无报告。该注册表只证明只读 worker 报告可持久化并按租户/门店读回，不是预测认证、运营接受、POS 草稿/采购或业务写入；底层 SQLite 仍是本地/测试与当前服务持久卷，尚未迁移 PostgreSQL。详见[worker 运行报告 session](../../../../test-sessions/2026-12-31-retail-platform-worker-run-registry.md)。
+
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 
 ## 代码与原设计
