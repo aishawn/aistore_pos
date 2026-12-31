@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 JSONL 导出回放与本地 SCA 真实数据迁移链演练（AI-services 源码 `fdf7b40091c2ab3f6f79c4d971218f80ccc16cfa`，POS 仅文档）：
+
+- `orithos_export` 新增 `_dataset_path`/`_load` 的 `.jsonl` 回退（`.json` 仍优先），逐行解析对象；PostgreSQL 只读校准导出把大表 `inventory_history` 流写为 JSONL，因此无需离线转换即可经普通连接器回放。该路径仅用于本地只读校准/回放，不改变数据契约、补货策略、模型、门禁或持久化建议。
+- 本地验证：定向导出测试 6 passed；用一次性本地 PostgreSQL 18.7.0 运行完整离线 `pytest tests eval/test_report_manifest.py -q` → 223 passed（26.87s）；compileall 与 `git diff --check` 通过。提交 `fdf7b40` 已推送（`c9c4b39..fdf7b40`）；Dokploy `orithos`/`production`/`ai-services` 部署 `oX9WypUoAAh3H9NmXxdvC` 对精确提交 Done，外部 `/healthz` HTTP 200 UP。未核验租户 runtime-SHA，线上仍使用 SQLite。
+- 真实只读 SCA 导出本地演练：连接器 health OK（products 5,346 / sales 93,636 / sale_items 124,113 / inventory_history 501,808 / trading_closures 0）；普通本地 `RetailPlatform.sync`（显式 datasets）生成 615,677 行 / 26 表 / 176,730,112 字节 SQLite。随后在一次性本地 PostgreSQL 18.7.0（端口 55433）上完成 `BACKUP_VERIFIED` → `RESTORE_VERIFIED` → 两次 `COPIED_AND_VERIFIED` → 两次 `VERIFIED_MATCH`，0 mismatch，总耗时 208.43s。脱敏报告在 ignored `orithos-ai-services-v2/.local/rehearsal-sca-chain-report.json`。
+- 边界：这是本地真实数据工程演练，不是生产 PostgreSQL 切换/回滚、线上数据卷备份、RLS/租户隔离证明、预测认证、运营接受、POS 草稿/审批/采购/收据或业务写入；三店仍 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`。详见[本地导出回放与迁移链演练 session](../../../../test-sessions/2026-12-31-retail-platform-jsonl-replay-and-rehearsal.md)。
+
 2026-12-31 POS 只读预览已批准补货交接（POS 源码 `29bec20a`，POS 消费现有 AI 交接合同、无 AI 代码变更）：
 
 - POS 新增 `GET /api/ai/retail/replenishment/handoff/{recommendationId}`，要求管理员与 `stock.replenishment` 权限。经 `RetailShadowClient` 读取 AI `replenishment_draft_handoff_v1`，`RetailShadowMapper` 校验 schema、租户/门店范围、`readiness_mode=EXECUTABLE`、`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false`、`line_count` 及正数 SKU/件数；不符合的 payload 变为受控 `UNAVAILABLE`。`RetailShadowService` 将 404 映射为 `NOT_FOUND`、`APPROVAL_REQUIRED` 映射为未批准、非 `EXECUTABLE` 的 409 映射为 `NOT_EXECUTABLE`、无草稿合格行映射为 `NO_DRAFTABLE_LINES`，并通过 `posLookup` 仅在当前 outlet/tenant 内解析 POS 商品和供应商 id；缺映射时返回显式 `UNMAPPED_PRODUCT_LINES`/`UNMAPPED_SUPPLIER_LINES` 或 `POS_MAPPING_UNAVAILABLE` 警告，不猜测 id。

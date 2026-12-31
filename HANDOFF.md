@@ -1,5 +1,11 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI-services V2 JSONL export replay and local SCA backup/restore/migration rehearsal (2026-12-31)
+
+- AI-services commit `fdf7b40091c2ab3f6f79c4d971218f80ccc16cfa` makes `orithos_export` accept `.jsonl` when `.json` is absent (`.json` wins), so the read-only PostgreSQL calibration export can be replayed through the normal connector without offline conversion. Focused export tests 6 passed; full offline suite with disposable local PostgreSQL 18.7.0 223 passed; compileall and `git diff --check` passed. Pushed `c9c4b39..fdf7b40` to `origin/main`; Dokploy `orithos`/`production`/`ai-services` deployment `oX9WypUoAAh3H9NmXxdvC` Done for the exact commit title (record `commit=null`); external `/healthz` HTTP 200 UP. Live still uses SQLite; no tenant runtime-SHA was verified.
+- Local real-data rehearsal only: ignored SCA calibration export had connector health OK (products 5,346; sales 93,636; sale_items 124,113; inventory_history 501,808; trading_closures 0). Normal local `RetailPlatform.sync` produced a 615,677-row / 26-table / 176,730,112-byte SQLite staging DB. Existing backup/restore/migrate/verify functions ran against disposable local PostgreSQL 18.7.0 on port 55433: `BACKUP_VERIFIED`, `RESTORE_VERIFIED`, two `COPIED_AND_VERIFIED`, two `VERIFIED_MATCH`, 0 mismatches, total 208.43s. Sanitized report: `orithos-ai-services-v2/.local/rehearsal-sca-chain-report.json`.
+- Limits: local calibration/replay and engineering rehearsal only; not production PostgreSQL deployment, cutover/rollback, live-volume backup, RLS/tenant-isolation proof, forecast certification, operator acceptance, POS approval/draft/purchase/receipt, or business write. All stores remain `forecast=ADVISORY` / `replenishment=SHADOW/BLOCKED`. [Session](docs/test-sessions/2026-12-31-retail-platform-jsonl-replay-and-rehearsal.md).
+
 ## POS native V1 replenishment fallback read-only drill (2026-12-31)
 
 - No code change. Authenticated read-only `GET /api/replenishment/plan?coverageDays=21` (and `mode=exceptions`) on SKR/SCA returned HTTP 200 `READ_ONLY_PREVIEW` at `2026-12-31T12:02:59.962Z`; `/api/public/version` frontend+backend `032ce96f121f3b74af1d9bf94fd143d779174680`.

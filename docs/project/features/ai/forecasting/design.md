@@ -146,6 +146,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - POS `ShopfrontIntegrationController` 的 native-data 商品导出在每个商品的 `suppliers` JSON 中新增 `lead_time_days` 与 `lead_time_source`，仍来自已有的 outlet-scoped `supplier` join。AI `retail_platform/connectors/orithos_export.py` 将两者映射到原始供应商条款；显式来源原样保留，缺来源的旧行保持兼容，显式 `UNKNOWN`/null 不回退默认或 PO 推导。这是只读边界合同，不修改规范补货策略或交期确认规则；只有正值且 `MANUAL`/`MANUAL_CONFIRMED` 仍然是可执行保护期交期。
 - 本地验证为 POS 定向 Maven 95 tests 通过、AI 定向 10 passed、完整离线 193 passed；两侧部署与只读导出检查见[validation](validation.md)。SKR/SCA 只读 native-data 样本已出现 `DERIVED_PO_DUE_DATE` 来源，但仍没有已确认交期；所有门店保持 `SHADOW/BLOCKED`。AI 服务重部署后下一 worker 周期摄取尚未观察，不能把本地 fixture 通过等同于线上 AI 已接收新来源。无供应商编辑、确认、草稿、采购单或业务写入。详见[provenance session](../../../../test-sessions/2026-12-31-retail-platform-lead-time-provenance.md)。
 
+## V2 JSONL 导出回放与本地 SCA 迁移链演练（AI-services，2026-12-31）
+
+- `orithos_export` 的 `_dataset_path` 优先 `.json`、缺失时回退 `.jsonl`；`_load` 对 JSONL 逐行解析对象，`test_connection` 使用同一查找。动机是 PostgreSQL 只读校准导出将大表 `inventory_history` 写为 JSONL，连接器此前只接受 `.json`，真实基线无法经普通路径回放。该回退仅作为本地校准/回放输入，不是第二实时数据源；不改变 schema、策略、模型、门禁或线上服务配置。
+- 真实只读 SCA 导出经普通连接器健康检查（5,346 products / 93,636 sales / 124,113 sale_items / 501,808 inventory_history）并同步到本地一次性 SQLite（615,677 行 / 26 表 / 176,730,112 字节）。现有备份、恢复、迁移、校验函数在一次性本地 PostgreSQL 18.7.0（端口 55433）上完成 `BACKUP_VERIFIED`、`RESTORE_VERIFIED`、两次 `COPIED_AND_VERIFIED`、两次 `VERIFIED_MATCH`，0 mismatch，总耗时 208.43s。详见[本地导出回放与迁移链演练 session](../../../../test-sessions/2026-12-31-retail-platform-jsonl-replay-and-rehearsal.md)。
+- 这些结果只验证本地真实导出数据在现有工程链路上的可回放和可迁移一致性；不证明生产切库/回滚、线上数据卷备份、RLS/租户隔离、线上后端选择、租户 runtime-SHA、预测或补货认证、运营接受或业务写入。线上仍为 SQLite，三店仍 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`。
+
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 
 ## 代码与原设计
