@@ -2,6 +2,7 @@ package com.orithos.modules.ai.pricing;
 
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.product.CompetitorReferenceService;
+import com.orithos.modules.product.ShopfrontProductOfferService;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -9,6 +10,7 @@ import org.springframework.jdbc.core.RowMapper;
 
 import java.time.ZoneId;
 import java.time.Instant;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -254,6 +256,85 @@ class PriceSuggestionServiceTest {
         assertNotEquals(blocked.suggestionId(), settled.suggestionId());
     }
 
+    @Test
+    void manualPriceLockPausesRaiseUntilExpiryOrUnlock() {
+        Instant now = Instant.parse("2026-12-31T00:00:00Z");
+        PriceSuggestionService.GuardContext guard = new PriceSuggestionService.GuardContext(now, 90, 14);
+        PriceSuggestionService.SuggestionRow base = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0, null, false, null, null);
+        PriceSuggestionView unlocked = PriceSuggestionService.evaluate(base, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, guard);
+        assertEquals("raise", unlocked.status());
+
+        PriceSuggestionService.SuggestionRow locked = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0, null, true,
+                Instant.parse("2027-01-05T00:00:00Z"), "Wait for supplier meeting");
+        PriceSuggestionView held = PriceSuggestionService.evaluate(locked, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, guard);
+        assertEquals("review_locked", held.status());
+        assertTrue(held.reasonCodes().contains("MANUAL_PRICE_LOCK"));
+        assertTrue(held.reason().contains("Wait for supplier meeting"));
+        assertEquals(12.60, held.marginCandidatePrice());
+        assertNull(held.suggestedPrice());
+        assertNull(held.suggestedListPrice());
+        assertNotEquals(unlocked.suggestionId(), held.suggestionId());
+
+        PriceSuggestionService.GuardContext expired = new PriceSuggestionService.GuardContext(
+                Instant.parse("2027-01-05T00:00:00Z"), 90, 14);
+        PriceSuggestionView released = PriceSuggestionService.evaluate(locked, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, expired);
+        assertEquals("raise", released.status());
+        assertEquals(12.60, released.suggestedPrice());
+
+        PriceSuggestionService.SuggestionRow indefinite = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0, null, true, null, null);
+        PriceSuggestionView heldIndefinitely = PriceSuggestionService.evaluate(indefinite, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, guard);
+        assertEquals("review_locked", heldIndefinitely.status());
+        assertTrue(heldIndefinitely.reasonCodes().contains("MANUAL_PRICE_LOCK"));
+        assertTrue(heldIndefinitely.reason().contains("No reason recorded"));
+    }
+
+    @Test
+    void activePromotionOrFailedLookupPausesRaise() {
+        Instant now = Instant.parse("2026-12-31T00:00:00Z");
+        PriceSuggestionService.SuggestionRow row = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0);
+        PriceSuggestionService.GuardContext promoting = new PriceSuggestionService.GuardContext(
+                now, 90, 14, Map.of(1L, "Weekend Sale"), false);
+        PriceSuggestionView inPromotion = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, promoting);
+        assertEquals("review_promotion", inPromotion.status());
+        assertTrue(inPromotion.reasonCodes().contains("PROMOTION_ACTIVE"));
+        assertTrue(inPromotion.reason().contains("Weekend Sale"));
+        assertEquals(12.60, inPromotion.marginCandidatePrice());
+        assertNull(inPromotion.suggestedPrice());
+
+        PriceSuggestionService.GuardContext unavailable = new PriceSuggestionService.GuardContext(
+                now, 90, 14, Map.of(), true);
+        PriceSuggestionView failedLookup = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, unavailable);
+        assertEquals("review_promotion", failedLookup.status());
+        assertTrue(failedLookup.reasonCodes().contains("PROMOTION_STATUS_UNAVAILABLE"));
+        assertNull(failedLookup.suggestedPrice());
+        assertEquals(12.60, failedLookup.marginCandidatePrice());
+
+        PriceSuggestionService.GuardContext otherPromotion = new PriceSuggestionService.GuardContext(
+                now, 90, 14, Map.of(2L, "Other Sale"), false);
+        PriceSuggestionView unaffected = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, otherPromotion);
+        assertEquals("raise", unaffected.status());
+        assertEquals(12.60, unaffected.suggestedPrice());
+    }
+
     private static void assertCostBlocked(PriceSuggestionService.SuggestionRow row,
                                           PriceSuggestionService.GuardContext guard, String code) {
         PriceSuggestionView view = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
@@ -414,6 +495,37 @@ class PriceSuggestionServiceTest {
         PriceSuggestionView unavailable = service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst();
         assertEquals("review_market", unavailable.status());
         assertTrue(unavailable.reasonCodes().contains("MARKET_REFERENCE_UNAVAILABLE"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void pageFailsClosedWhenPromotionStatusCannotBeVerified() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CompetitorReferenceService market = mock(CompetitorReferenceService.class);
+        ShopfrontProductOfferService promotions = mock(ShopfrontProductOfferService.class);
+        BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
+        when(timezone.zoneForVendor(any())).thenReturn(ZoneId.of("Australia/Melbourne"));
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of(marketTestRow()));
+        when(jdbc.queryForObject(anyString(), eq(Long.class), any(Object[].class))).thenReturn(1L);
+        when(market.forProducts(1L, 87L, List.of(1L))).thenReturn(List.of());
+        PriceSuggestionService service = new PriceSuggestionService(
+                jdbc, timezone, market, new PricingProperties(), promotions);
+
+        when(promotions.activePromotions(1L, 87L, List.of(1L), Duration.ofHours(24)))
+                .thenReturn(Map.of(1L, "Weekend Sale"));
+        PriceSuggestionView promoted = service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst();
+        assertEquals("review_promotion", promoted.status());
+        assertTrue(promoted.reasonCodes().contains("PROMOTION_ACTIVE"));
+        assertEquals(12.60, promoted.marginCandidatePrice());
+        assertNull(promoted.suggestedPrice());
+
+        when(promotions.activePromotions(1L, 87L, List.of(1L), Duration.ofHours(24)))
+                .thenThrow(new IllegalStateException("promotion snapshot missing"));
+        PriceSuggestionView unavailable = service.page(1L, 87L, 0.30, 0, 80, null).items().getFirst();
+        assertEquals("review_promotion", unavailable.status());
+        assertTrue(unavailable.reasonCodes().contains("PROMOTION_STATUS_UNAVAILABLE"));
+        assertNull(unavailable.suggestedPrice());
     }
 
     @Test

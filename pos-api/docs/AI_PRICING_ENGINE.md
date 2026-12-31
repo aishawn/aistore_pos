@@ -1,4 +1,4 @@
-# AI 定价建议引擎（margin-review-v5）
+# AI 定价建议引擎（margin-review-v6）
 
 本文描述 Orithos POS 当前「AI 定价建议」的服务器端口径、安全门禁和验证方式。所有页面、助手摘要、决策预览和影子快照共用同一套查询与策略；浏览器只负责渲染，不再自行计算建议价。
 
@@ -25,20 +25,22 @@
 3. **负库存** → `review_stock`（`NEGATIVE_STOCK`）；本轮保持现有负库存口径，不做任何自动处理。
 4. **成本缺失 / 成本百分比** → `missing_cost`。
 5. **税率缺失或无法安全计算** → `review_tax`。
-6. **成本来源与新鲜度门禁**（仅对 `product_cost.landed_cost` 生效）：
+6. **人工锁价**：商品在门店存在生效中的 `product_price_lock` → `review_locked` + `MANUAL_PRICE_LOCK`。保留候选目标价 `marginCandidatePrice`，可执行建议价/净额/GST 置空；锁到期或被解除后自动恢复评估。人工直接改价不被该锁阻止。
+7. **成本来源与新鲜度门禁**（仅对 `product_cost.landed_cost` 生效）：
    - 来源不是 `product_cost.landed_cost` → `review_cost` + `COST_SOURCE_UNVERIFIED`；
    - `cost_basis` 不是 `AS_RECORDED` / `EXCLUDES_GST` → `COST_BASIS_UNVERIFIED`；
    - `observed_at` 缺失或无效 → `COST_OBSERVED_AT_MISSING` / `COST_OBSERVED_AT_INVALID`；
    - 观察时间超过 `app.pricing.max-cost-age-days`（默认 90 天）→ `COST_STALE`；
    - 样本数小于等于 0 或缺失 → `COST_PROVENANCE_INCOMPLETE`。
    - 以上任一情况均为 `review_cost`：保留 `marginCandidatePrice` 供人工查看，但可执行建议价、建议净额、建议 GST 全部置空。
-7. **单次涨幅上限**：候选价较当前售价涨幅超过 `app.pricing.max-raise-pct`（默认 0.20）→ `review_cost` + `RAISE_EXCEEDS_MAX_STEP`。
-8. **市场证据门禁**：
+8. **促销锁依赖**：读取 `shopfront_promotion_snapshot` 与商品门店映射，检查所有当前生效的促销（含多商品、express、mix-criteria、客户组、显式排除项）。命中有效促销 → `review_promotion` + `PROMOTION_ACTIVE`；促销快照缺失、过期（默认超过 24 小时）、格式错误或查询异常 → `review_promotion` + `PROMOTION_STATUS_UNAVAILABLE`（失败闭合）。保留候选目标价，可执行建议价置空。
+9. **调价冷却期**：最近一次真实默认价变更发生在 `app.pricing.cooldown-days`（默认 14 天）内 → `review_cooldown` + `PRICE_CHANGE_COOLDOWN`。返回 `cooldownUntil` 截止时间；候选价保留，可执行建议价置空。同价写入不重置冷却计时。
+10. **单次涨幅上限**：候选价较当前售价涨幅超过 `app.pricing.max-raise-pct`（默认 0.20）→ `review_cost` + `RAISE_EXCEEDS_MAX_STEP`。
+11. **市场证据门禁**：
    - 缺少新鲜、已验证的本地市场参考（状态非 `OK`、来源数不足 2 或参考价无效）→ `review_market` + `MARKET_REFERENCE_UNAVAILABLE` / `STALE` / `INSUFFICIENT` / `UNVERIFIED`；
    - 候选价或当前价相对市场参考高出 15% 以上 → `review_market` + `ABOVE_VERIFIED_MARKET`。
    - 市场数据异常按不可用处理（失败闭合），不因取数异常而放行加价。
-9. **调价冷却期**：最近一次真实默认价变更发生在 `app.pricing.cooldown-days`（默认 14 天）内 → `review_cooldown` + `PRICE_CHANGE_COOLDOWN`。返回 `cooldownUntil` 截止时间；候选价保留，可执行建议价置空。同价写入不重置冷却计时。
-10. 全部通过且净毛利低于目标 → `raise`；已达到/超过目标 → `ok`。
+12. 全部通过且净毛利低于目标 → `raise`；已达到/超过目标 → `ok`。
 
 ## 数据库层调价历史
 
@@ -47,6 +49,16 @@
 - 触发器 `trg_product_price_change`：`AFTER INSERT OR UPDATE OF price OR DELETE ON product_price`。更新价格仅在新旧价格不同时记录；删除记为 `old_price`；首次插入记为 `new_price`。
 - 在数据库层记录可覆盖单条编辑、批量编辑、导入和脚本等所有写入路径，不依赖调用方自行打时间戳。
 - 冷却查询按商品/门店取最近一条 `old_price IS NOT NULL` 的真实变更（包括删除价格点），任一价格点改价都会暂停当前建议；首次插入价格点（`old_price IS NULL`）不触发冷却。
+
+## 人工锁价与促销锁
+
+- 人工锁价迁移：`pos-api/src/main/resources/db/migration_price_lock.sql`，创建 `product_price_lock`（主键 `product_id, outlet_id`，含 `locked`、`reason`、`locked_by`、`locked_at`、`locked_until`），由 `CompetitorPriceSchemaMigrator` 启动时执行，幂等且使用独立事务 advisory lock。
+- 接口（需要 `ai.price_suggestions` 权限，商品/门店按当前登录 vendor/outlet 校验）：
+  - `GET /api/products/{productId}/price-lock` 查询当前锁；
+  - `PUT /api/products/{productId}/price-lock`，body：`{"locked": true, "reason": "Wait for supplier meeting", "lockedUntil": "2027-01-05T00:00:00Z"}`（`locked=false` 表示解除；`lockedUntil` 可选，必须晚于当前时间，不传表示直到手动解除）；
+  - `DELETE /api/products/{productId}/price-lock` 解除锁。
+- 锁只暂停 AI/自动建议价，不阻止人工在商品台账中直接改价。当前只有 API，尚无专门的前端锁价开关。
+- 促销锁读取最新 Shopfront 促销快照和商品映射；促销快照由 Shopfront 同步任务维护。没有商品映射时不视为“有促销”；存在映射但快照缺失、过期或异常时失败闭合，所有待加价商品进入 `review_promotion`。
 
 ## 配置
 
@@ -57,6 +69,7 @@
 | `PRICING_MAX_RAISE_PCT` | `0.20` | 单次建议加价上限（0 到 5 之间） |
 | `PRICING_MAX_COST_AGE_DAYS` | `90` | landed cost 观察时间最大允许天数（1–3650） |
 | `PRICING_COOLDOWN_DAYS` | `14` | 默认价变更后的冷却天数（0–365，0 关闭冷却） |
+| `PRICING_PROMOTION_SNAPSHOT_MAX_AGE_HOURS` | `24` | 促销快照最大允许年龄小时数（1–720），超龄视为不可用并暂停加价 |
 
 ## 可追溯性
 
@@ -66,9 +79,9 @@
 
 ## 验证
 
-- 单元/接口测试：`cd pos-api && mvn -B test`（至少覆盖 `PriceSuggestionServiceTest`、`PriceSuggestionPolicyTest`、`ProductControllerPriceReviewTest`、`NativePriceSuggestionServiceTest`、`PriceSuggestionOutcomeServiceTest`、`AiDecisionServiceTest`、`AiDecisionShadowSchedulerTest`、`CompetitorPriceSchemaMigratorTest`）。
-- 前端：`cd pos-ui && npx eslint src/lib/price-suggestions-native.ts src/components/OdooPriceSuggestionsPage.tsx && npx tsc --noEmit`，以及 `npx vitest run src/lib/__tests__/price-suggestions-native.test.ts`。
-- PostgreSQL 真实契约（需要**一次性测试库**，绝不能指向生产库）：先加载 `db/schema.sql`，再设置 `ORITHOS_PG_TEST_URL`（可选 `ORITHOS_PG_TEST_USER` / `ORITHOS_PG_TEST_PASSWORD`），执行 `mvn -Dtest=PriceSuggestionPostgresTest test`。测试会自行应用 `migration_product_cost_landed.sql` 与 `migration_price_change_cooldown.sql`，并验证成本门禁、28 天窗口、负库存、市场异常与冷却行为。本机没有可用 PostgreSQL 时该测试会被条件跳过，不能把「跳过」当作契约已通过。
+- 单元/接口测试：`cd pos-api && mvn -B test`（至少覆盖 `PriceSuggestionServiceTest`、`PriceSuggestionPolicyTest`、`ProductPriceLockControllerTest`、`ShopfrontProductOfferPromotionGuardTest`、`ProductControllerPriceReviewTest`、`NativePriceSuggestionServiceTest`、`PriceSuggestionOutcomeServiceTest`、`AiDecisionServiceTest`、`AiDecisionShadowSchedulerTest`、`CompetitorPriceSchemaMigratorTest`）。
+- 前端：`cd pos-ui && npx eslint src/lib/price-suggestions-native.ts src/components/OdooPriceSuggestionsPage.tsx && npx tsc --noEmit`，以及 `npx tsx --test src/lib/price-suggestions-native.test.ts`。
+- PostgreSQL 真实契约（需要**一次性测试库**，绝不能指向生产库）：先加载 `db/schema.sql`，再设置 `ORITHOS_PG_TEST_URL`（可选 `ORITHOS_PG_TEST_USER` / `ORITHOS_PG_TEST_PASSWORD`），执行 `mvn -Dtest=PriceSuggestionPostgresTest test`。测试会自行应用 `migration_product_cost_landed.sql`、`migration_price_change_cooldown.sql` 与 `migration_price_lock.sql`，并验证成本门禁、28 天窗口、负库存、市场异常、冷却与人工锁行为。本机没有可用 PostgreSQL 时该测试会被条件跳过，不能把「跳过」当作契约已通过。
 
 ## 已知限制
 
@@ -76,4 +89,5 @@
 - 冷却暂停对商品默认最低数量档位的建议；任一价格点的真实变更或删除都会触发该商品的冷却，首次插入不触发。
 - 成本来源/新鲜度门禁目前只作用于 `product_cost.landed_cost`；其余成本来源按「非可执行」处理（`COST_SOURCE_UNVERIFIED`），不直接给出加价建议。
 - 当前只覆盖成本驱动加价，尚未实现竞争者驱动降价、需求/动销驱动的双向建议；这些属于后续 Phase 改进范围。
-- 人工锁价、促销锁依赖、统一写入门禁的扩展与 PostgreSQL 契约的自动 CI 执行仍是后续 Phase 0 工作。
+- 人工锁价目前仅提供后端 API，前端锁价开关尚未实现；促销锁基于 24 小时内的快照（可配置），不会实时查询 Shopfront。
+- 统一写入门禁的扩展（所有价格写入接口都强制校验建议状态/幂等/审计）与 PostgreSQL 契约的自动 CI 执行仍是后续 Phase 0 工作。

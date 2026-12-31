@@ -56,7 +56,7 @@ class AiDecisionShadowSchedulerTest {
         when(replenishment.replenishmentSnapshot(any(TenantContext.class))).thenReturn(new ReplenishmentPlan(
                 21, 4, List.of(), "DATA_INCOMPLETE", List.of("stock incomplete"), Instant.now()));
         PriceSuggestionPage page = new PriceSuggestionPage(0.3, List.of(), 120, 1, 80,
-                "2026-12-22T15:00:00Z", "margin-review-v5");
+                "2026-12-22T15:00:00Z", "margin-review-v6");
         when(pricing.detailedReview(any(TenantContext.class))).thenReturn(
                 new NativePriceSuggestionService.DetailedReview(new PriceReviewBrief(0.3, List.of(), 80), page));
         when(repository.insertShadow(any(TenantContext.class), anyString(), any(Instant.class), anyString(),
@@ -113,7 +113,7 @@ class AiDecisionShadowSchedulerTest {
         org.junit.jupiter.api.Assertions.assertEquals(0, decisionMap.get("itemsEvaluated"));
         org.junit.jupiter.api.Assertions.assertEquals(120L, decisionMap.get("catalogTotal"));
         org.junit.jupiter.api.Assertions.assertEquals(
-                Map.of("status", "NATIVE_LEDGER", "version", "margin-review-v5"), decisionMap.get("engine"));
+                Map.of("status", "NATIVE_LEDGER", "version", "margin-review-v6"), decisionMap.get("engine"));
         verify(pricing, org.mockito.Mockito.never()).review(any(TenantContext.class));
     }
 }

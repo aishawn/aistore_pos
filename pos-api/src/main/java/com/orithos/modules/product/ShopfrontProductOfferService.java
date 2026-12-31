@@ -14,14 +14,18 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Collection;
+import java.util.Set;
 
 @Service
 public class ShopfrontProductOfferService {
     private static final Duration CHECKOUT_SNAPSHOT_MAX_AGE = Duration.ofHours(2);
+    private static final Duration DEFAULT_PROMOTION_SNAPSHOT_MAX_AGE = Duration.ofHours(24);
     private final NamedParameterJdbcTemplate jdbc;
     private final ObjectMapper json;
 
@@ -36,6 +40,131 @@ public class ShopfrontProductOfferService {
 
     public CheckoutOffers checkoutOffers(long vendorId, long outletId, Collection<Long> productIds) {
         return loadOffers(vendorId, outletId, productIds, true);
+    }
+
+    /**
+     * Every currently active promotion that names one of the mapped products,
+     * returned as product id to promotion name. Unlike checkout offers this is
+     * a protective dependency for price increases: it includes multi-item,
+     * express, mix-criteria and customer-group promotions, and excludes products
+     * explicitly removed from the promotion's item list. Missing mappings
+     * produce no entries; malformed, missing or stale snapshots throw so the
+     * caller can fail closed instead of assuming there are no promotions.
+     */
+    public Map<Long, String> activePromotions(long vendorId, long outletId, Collection<Long> productIds) {
+        return activePromotions(vendorId, outletId, productIds, DEFAULT_PROMOTION_SNAPSHOT_MAX_AGE);
+    }
+
+    public Map<Long, String> activePromotions(long vendorId, long outletId, Collection<Long> productIds,
+                                              Duration maxSnapshotAge) {
+        if (productIds.isEmpty()) return Map.of();
+        Duration maxAge = maxSnapshotAge == null ? DEFAULT_PROMOTION_SNAPSHOT_MAX_AGE : maxSnapshotAge;
+        return jdbc.query("""
+                WITH mappings AS (
+                    SELECT p.id, m.source_product_id, sm.shopfront_outlet
+                    FROM product p
+                    JOIN shopfront_product_mapping m ON m.pos_product_id = p.id AND m.status = 'MAPPED'
+                    JOIN shopfront_store_mapping sm ON sm.store_key = m.store_key AND sm.enabled
+                      AND sm.outlet_id = p.outlet_id::text
+                    WHERE p.outlet_id = :outlet AND p.id IN (:products) AND p.status = 'ACTIVE' AND p.deleted_at IS NULL
+                )
+                SELECT s.snapshot_at, s.promotions::text AS promotions,
+                       (SELECT jsonb_agg(to_jsonb(m)) FROM mappings m)::text AS mappings
+                FROM (SELECT 1) anchor
+                JOIN outlet o ON o.id = :outlet AND o.vendor_id = :vendor AND o.deleted_at IS NULL
+                LEFT JOIN shopfront_promotion_snapshot s ON s.outlet_id = o.id
+                WHERE EXISTS (SELECT 1 FROM mappings)
+                """, Map.of("vendor", vendorId, "outlet", outletId, "products", productIds), rs -> {
+            if (!rs.next()) return Map.of();
+            OffsetDateTime snapshotAtValue = rs.getObject("snapshot_at", OffsetDateTime.class);
+            if (snapshotAtValue == null) {
+                throw new IllegalStateException("No Shopfront promotion snapshot");
+            }
+            Instant now = Instant.now();
+            Instant snapshotAt = snapshotAtValue.toInstant();
+            if (snapshotAt.isAfter(now) || snapshotAt.isBefore(now.minus(maxAge))) {
+                throw new IllegalStateException("Shopfront promotion snapshot is stale");
+            }
+            JsonNode snapshot;
+            JsonNode mappings;
+            try {
+                snapshot = json.readTree(rs.getString("promotions"));
+                mappings = json.readTree(rs.getString("mappings"));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                throw new IllegalStateException("Invalid Shopfront promotion snapshot", e);
+            }
+            if (snapshot == null || !snapshot.isArray()) {
+                throw new IllegalStateException("Invalid Shopfront promotion snapshot");
+            }
+            return activePromotions(snapshot, mappings, now);
+        });
+    }
+
+    static Map<Long, String> activePromotions(JsonNode snapshot, JsonNode mappings, Instant now) {
+        Map<String, Map<String, Map<String, String>>> included = new HashMap<>();
+        Map<String, Map<String, Set<String>>> excluded = new HashMap<>();
+        int index = 0;
+        for (JsonNode promotion : snapshot) {
+            index++;
+            if (!promotion.path("active").asBoolean()) continue;
+            Instant start;
+            Instant end;
+            try {
+                start = date(promotion.get("start"));
+                end = date(promotion.get("end"));
+            } catch (DateTimeParseException invalid) {
+                throw new IllegalStateException("Unrecognised date in Shopfront promotion snapshot", invalid);
+            }
+            if ((start != null && now.isBefore(start)) || (end != null && now.isAfter(end))) continue;
+            String key = promotion.path("id").asText();
+            if (key.isBlank()) key = "promotion-" + index;
+            String name = promotion.path("name").asText("").strip();
+            if (name.isEmpty()) name = "Active promotion";
+            List<String> sourceOutlets = new ArrayList<>();
+            for (JsonNode sourceOutlet : promotion.path("outlets")) {
+                String id = sourceOutlet.path("id").asText();
+                if (!id.isBlank()) sourceOutlets.add(id);
+            }
+            if (sourceOutlets.isEmpty()) continue;
+            for (JsonNode criteria : promotion.path("criteria")) {
+                for (JsonNode entry : criteria.path("items")) {
+                    JsonNode product = entry.path("item");
+                    if (!"Product".equals(product.path("__typename").asText())) continue;
+                    String sourceId = product.path("id").asText();
+                    if (sourceId.isBlank()) continue;
+                    boolean removed = entry.path("exclude").asBoolean();
+                    for (String sourceOutlet : sourceOutlets) {
+                        if (removed) {
+                            excluded.computeIfAbsent(sourceOutlet, ignored -> new HashMap<>())
+                                    .computeIfAbsent(sourceId, ignored -> new HashSet<>()).add(key);
+                        } else {
+                            included.computeIfAbsent(sourceOutlet, ignored -> new HashMap<>())
+                                    .computeIfAbsent(sourceId, ignored -> new LinkedHashMap<>())
+                                    .putIfAbsent(key, name);
+                        }
+                    }
+                }
+            }
+        }
+        Map<Long, String> result = new LinkedHashMap<>();
+        if (mappings == null || !mappings.isArray()) return result;
+        for (JsonNode mapping : mappings) {
+            long posId = mapping.path("id").asLong();
+            String sourceId = mapping.path("source_product_id").asText();
+            String sourceOutlet = mapping.path("shopfront_outlet").asText();
+            Map<String, String> names = included.getOrDefault(sourceOutlet, Map.of())
+                    .getOrDefault(sourceId, Map.of());
+            if (names.isEmpty()) continue;
+            Set<String> removed = excluded.getOrDefault(sourceOutlet, Map.of())
+                    .getOrDefault(sourceId, Set.of());
+            for (Map.Entry<String, String> candidate : names.entrySet()) {
+                if (!removed.contains(candidate.getKey())) {
+                    result.put(posId, candidate.getValue());
+                    break;
+                }
+            }
+        }
+        return result;
     }
 
     private CheckoutOffers loadOffers(long vendorId, long outletId, Collection<Long> productIds, boolean forCheckout) {

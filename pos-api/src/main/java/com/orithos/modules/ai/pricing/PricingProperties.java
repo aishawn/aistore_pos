@@ -17,6 +17,7 @@ public class PricingProperties {
     private double maxRaisePct = 0.20;
     private int maxCostAgeDays = 90;
     private int cooldownDays = 14;
+    private int promotionSnapshotMaxAgeHours = 24;
 
     public double getMaxRaisePct() {
         return maxRaisePct;
@@ -45,6 +46,16 @@ public class PricingProperties {
     public void setCooldownDays(int cooldownDays) {
         if (cooldownDays >= 0 && cooldownDays <= 365) {
             this.cooldownDays = cooldownDays;
+        }
+    }
+
+    public int getPromotionSnapshotMaxAgeHours() {
+        return promotionSnapshotMaxAgeHours;
+    }
+
+    public void setPromotionSnapshotMaxAgeHours(int promotionSnapshotMaxAgeHours) {
+        if (promotionSnapshotMaxAgeHours >= 1 && promotionSnapshotMaxAgeHours <= 720) {
+            this.promotionSnapshotMaxAgeHours = promotionSnapshotMaxAgeHours;
         }
     }
 }

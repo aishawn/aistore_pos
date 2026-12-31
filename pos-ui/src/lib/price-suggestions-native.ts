@@ -14,6 +14,8 @@ export type SuggestionStatus =
   | "review_tax"
   | "review_market"
   | "review_cooldown"
+  | "review_locked"
+  | "review_promotion"
   | "missing_cost"
   | "fixed_price"
   | "unsaleable";

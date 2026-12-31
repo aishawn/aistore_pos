@@ -42,8 +42,8 @@ const number = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat("en-AU", { maximumFractionDigits: 0 });
 const MARGIN_OPTIONS = [0.2, 0.25, 0.3, 0.35, 0.4];
 
-const REVIEW_STATUSES: SuggestionStatus[] = ["raise", "review_stock", "review_cost", "review_tax", "review_market", "review_cooldown", "missing_cost"];
-const NEEDS_REVIEW_STATUSES: SuggestionStatus[] = ["review_stock", "review_cost", "review_tax", "review_market", "review_cooldown"];
+const REVIEW_STATUSES: SuggestionStatus[] = ["raise", "review_stock", "review_cost", "review_tax", "review_market", "review_cooldown", "review_locked", "review_promotion", "missing_cost"];
+const NEEDS_REVIEW_STATUSES: SuggestionStatus[] = ["review_stock", "review_cost", "review_tax", "review_market", "review_cooldown", "review_locked", "review_promotion"];
 const EXCLUDED_STATUSES: SuggestionStatus[] = ["fixed_price", "unsaleable"];
 
 type FilterId = "review" | "raise" | "needs_review" | "missing_cost" | "excluded" | "all";
@@ -64,6 +64,8 @@ function statusLabel(status: SuggestionStatus) {
   if (status === "review_tax") return "Tax review";
   if (status === "review_market") return "Market review";
   if (status === "review_cooldown") return "Price cooldown";
+  if (status === "review_locked") return "Price locked";
+  if (status === "review_promotion") return "Promotion review";
   if (status === "fixed_price") return "Fixed price";
   if (status === "missing_cost") return "Missing cost";
   if (status === "unsaleable") return "No shelf price";
@@ -77,6 +79,8 @@ function suggestionHint(status: SuggestionStatus) {
   if (status === "review_cost") return "Review cost";
   if (status === "review_market") return "Review market";
   if (status === "review_cooldown") return "Cooling down";
+  if (status === "review_locked") return "Locked";
+  if (status === "review_promotion") return "Review promotion";
   if (status === "fixed_price") return "Fixed price";
   if (status === "unsaleable") return "Set price";
   return "—";
@@ -85,6 +89,8 @@ function suggestionHint(status: SuggestionStatus) {
 function blockedActionText(product: PriceSuggestionProduct, storeTimezone: string) {
   if (product.status === "review_market") return "Review market first";
   if (product.status === "review_stock") return "Fix stock first";
+  if (product.status === "review_locked") return "Price lock active";
+  if (product.status === "review_promotion") return "Review promotion first";
   if (product.status === "review_cooldown") {
     const until = product.cooldownUntil ? Date.parse(product.cooldownUntil) : Number.NaN;
     return Number.isFinite(until)

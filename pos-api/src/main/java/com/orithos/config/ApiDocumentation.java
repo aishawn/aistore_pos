@@ -175,7 +175,7 @@ final class ApiDocumentation {
                 "StoreSalesForecastExplanationController", "StoreSalesForecastFinalizationController",
                 "SkuDemandShadowController",
                 "GroceryRecommendController", "InvoiceScanIngestController", "InvoiceScanSessionController",
-        "PriceSuggestionController", "ReplenishmentWorkspaceController", "ReplenishmentApprovalController",
+        "PriceSuggestionController", "ProductPriceLockController", "ReplenishmentWorkspaceController", "ReplenishmentApprovalController",
         "ReplenishmentDecisionShadowController", "RetailShadowController", "RetailShadowMarksController",
                 "SommelierController", "WineCatalogueController", "WineKnowledgeController");
         assign(map, "Integrations & sync",

@@ -53,6 +53,7 @@ class PriceSuggestionPostgresTest {
         try (Connection connection = DataSourceUtils.getConnection(jdbc.getDataSource())) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_product_cost_landed.sql"));
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_price_change_cooldown.sql"));
+            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_price_lock.sql"));
             jdbc.execute("ALTER TABLE product ADD COLUMN IF NOT EXISTS shopfront_source_updated_at VARCHAR(80) NULL");
         }
 
@@ -136,6 +137,18 @@ class PriceSuggestionPostgresTest {
         // Writing the same value is a no-op and must not reset the cooldown clock.
         jdbc.update("UPDATE product_price SET price = 11.00 WHERE product_id = ? AND quantity = 1",
                 cooldownProduct);
+        long lockedProduct = product(jdbc, outletId, categoryId, taxId, "Locked " + suffix, 5, 0, null);
+        jdbc.update("""
+                INSERT INTO product_cost (product_id, outlet_id, cost, average_cost, landed_cost,
+                    cost_basis, observed_at, sample_units)
+                VALUES (?, ?, 6, 7, 8, 'AS_RECORDED', ?, 10)
+                """, lockedProduct, outletId, Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS)));
+        price(jdbc, outletId, lockedProduct, 1, "10.00");
+        inventory(jdbc, outletId, lockedProduct, 5);
+        jdbc.update("""
+                INSERT INTO product_price_lock (product_id, outlet_id, locked, reason, locked_by, locked_until)
+                VALUES (?, ?, TRUE, 'Wait for supplier meeting', 7, ?)
+                """, lockedProduct, outletId, Timestamp.from(Instant.now().plus(2, ChronoUnit.DAYS)));
         Long changeRows = jdbc.queryForObject(
                 "SELECT COUNT(*) FROM product_price_change WHERE product_id = ?", Long.class, cooldownProduct);
         assertEquals(2L, changeRows);
@@ -159,9 +172,9 @@ class PriceSuggestionPostgresTest {
                 new PricingProperties());
 
         PriceSuggestionPage page = service.page(vendorId, outletId, TARGET, 0, 100, null);
-        assertEquals(8, page.items().size());
-        assertEquals(8, page.total());
-        assertEquals("margin-review-v5", page.engineVersion());
+        assertEquals(9, page.items().size());
+        assertEquals(9, page.total());
+        assertEquals("margin-review-v6", page.engineVersion());
         Map<Long, PriceSuggestionView> byId = page.items().stream()
                 .collect(Collectors.toMap(PriceSuggestionView::id, Function.identity()));
 
@@ -199,6 +212,11 @@ class PriceSuggestionPostgresTest {
         assertTrue(cooling.reasonCodes().contains("PRICE_CHANGE_COOLDOWN"));
         assertNull(cooling.suggestedPrice());
         assertNotNull(cooling.cooldownUntil());
+        PriceSuggestionView locked = byId.get(lockedProduct);
+        assertEquals("review_locked", locked.status());
+        assertTrue(locked.reasonCodes().contains("MANUAL_PRICE_LOCK"));
+        assertNull(locked.suggestedPrice());
+        assertEquals(12.60, locked.marginCandidatePrice());
 
         PriceSuggestionPage again = service.page(vendorId, outletId, TARGET, 0, 100, null);
         assertEquals(land.suggestionId(), again.items().stream()

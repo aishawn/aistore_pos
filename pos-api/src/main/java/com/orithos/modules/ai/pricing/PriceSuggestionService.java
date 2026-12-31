@@ -3,14 +3,17 @@ package com.orithos.modules.ai.pricing;
 import com.orithos.common.BusinessTimezoneService;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.product.CompetitorReferenceService;
+import com.orithos.modules.product.ShopfrontProductOfferService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -31,7 +34,7 @@ import java.util.Map;
 public class PriceSuggestionService {
     public static final double DEFAULT_MARGIN = 0.30;
     public static final double DEFAULT_MAX_RAISE_PCT = 0.20;
-    public static final String ENGINE_VERSION = "margin-review-v5";
+    public static final String ENGINE_VERSION = "margin-review-v6";
     public static final int MAX_LIMIT = 100;
     private static final Logger log = LoggerFactory.getLogger(PriceSuggestionService.class);
 
@@ -91,10 +94,14 @@ public class PriceSuggestionService {
                    (SELECT MAX(ppc.changed_at)
                     FROM product_price_change ppc
                     WHERE ppc.product_id = p.id AND ppc.outlet_id = p.outlet_id
-                      AND ppc.old_price IS NOT NULL) AS last_price_changed_at
+                      AND ppc.old_price IS NOT NULL) AS last_price_changed_at,
+                   COALESCE(ppl.locked, FALSE) AS price_locked,
+                   ppl.locked_until AS price_locked_until,
+                   ppl.reason AS price_lock_reason
             FROM product p
             LEFT JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id
             LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
+            LEFT JOIN product_price_lock ppl ON ppl.product_id = p.id AND ppl.outlet_id = p.outlet_id
             LEFT JOIN tax_rate tr ON tr.id = p.tax_rate_id AND tr.outlet_id = p.outlet_id AND tr.deleted_at IS NULL
             LEFT JOIN (
                 SELECT product_id, outlet_id, SUM(GREATEST(quantity, 0)) AS total_qty
@@ -128,13 +135,22 @@ public class PriceSuggestionService {
     private final BusinessTimezoneService businessTimezone;
     private final CompetitorReferenceService marketReference;
     private final PricingProperties properties;
+    private final ShopfrontProductOfferService promotions;
 
     public PriceSuggestionService(JdbcTemplate jdbc, BusinessTimezoneService businessTimezone,
                                   CompetitorReferenceService marketReference, PricingProperties properties) {
+        this(jdbc, businessTimezone, marketReference, properties, null);
+    }
+
+    @Autowired
+    public PriceSuggestionService(JdbcTemplate jdbc, BusinessTimezoneService businessTimezone,
+                                  CompetitorReferenceService marketReference, PricingProperties properties,
+                                  ShopfrontProductOfferService promotions) {
         this.jdbc = jdbc;
         this.businessTimezone = businessTimezone;
         this.marketReference = marketReference;
         this.properties = properties == null ? new PricingProperties() : properties;
+        this.promotions = promotions;
     }
 
     public PriceSuggestionPage page(TenantContext tenant, double marginTarget, int offset, int limit,
@@ -252,6 +268,28 @@ public class PriceSuggestionService {
         Double marketCandidateGap = null;
         Integer marketSourceCount = null;
         String cooldownUntil = null;
+        // An explicit store-scoped manual hold pauses automatic increases. The
+        // target price stays visible as a review candidate; a person may still
+        // edit the product price directly in the ledger.
+        boolean lockActive = row.priceLocked()
+                && (row.priceLockUntil() == null || safeGuard.now().isBefore(row.priceLockUntil()));
+        if (PriceSuggestionPolicy.RAISE.equals(status) && suggestedPrice != null && lockActive) {
+            status = PriceSuggestionPolicy.REVIEW_LOCKED;
+            marginCandidatePrice = suggestedPrice;
+            reasonCodes = withCode(reasonCodes, "MANUAL_PRICE_LOCK");
+            String lockReason = row.priceLockReason() == null || row.priceLockReason().isBlank()
+                    ? "No reason recorded" : row.priceLockReason().strip();
+            String lockExpiry = row.priceLockUntil() == null
+                    ? "until it is released" : "until " + row.priceLockUntil();
+            reason = String.format(Locale.ROOT,
+                    "%s A manual price lock is active %s (%s). Release the lock before applying an AI price "
+                            + "suggestion; direct manual edits in the product ledger are not blocked.",
+                    reason, lockExpiry, lockReason);
+            suggestedPrice = null;
+            suggestedMargin = null;
+            suggestedNetPrice = null;
+            suggestedGst = null;
+        }
         // Cost evidence must be complete and fresh before a margin-based result
         // can be executable. The legacy fallback columns have no observation
         // provenance, so they remain visible for diagnostics but cannot raise a
@@ -264,6 +302,37 @@ public class PriceSuggestionService {
                 if (candidate != null) marginCandidatePrice = candidate;
                 reasonCodes = withCode(reasonCodes, costIssue.code());
                 reason = reason + " " + costIssue.message();
+                suggestedPrice = null;
+                suggestedMargin = null;
+                suggestedNetPrice = null;
+                suggestedGst = null;
+            }
+        }
+        // A price that is part of a live promotion needs the promotion reviewed
+        // before an automatic raise. Promotion lookup failures fail closed: we
+        // cannot prove the price is safe to raise, so every raise waits for a
+        // person instead of silently bypassing the promotion guard.
+        if (PriceSuggestionPolicy.RAISE.equals(status) && suggestedPrice != null) {
+            if (safeGuard.promotionLookupFailed()) {
+                status = PriceSuggestionPolicy.REVIEW_PROMOTION;
+                marginCandidatePrice = suggestedPrice;
+                reasonCodes = withCode(reasonCodes, "PROMOTION_STATUS_UNAVAILABLE");
+                reason = String.format(Locale.ROOT,
+                        "%s The promotion status could not be verified, so automatic increases are paused. "
+                                + "Check the Shopfront promotion snapshot before changing this price.",
+                        reason);
+                suggestedPrice = null;
+                suggestedMargin = null;
+                suggestedNetPrice = null;
+                suggestedGst = null;
+            } else if (safeGuard.activePromotions().containsKey(row.id())) {
+                status = PriceSuggestionPolicy.REVIEW_PROMOTION;
+                marginCandidatePrice = suggestedPrice;
+                reasonCodes = withCode(reasonCodes, "PROMOTION_ACTIVE");
+                reason = String.format(Locale.ROOT,
+                        "%s The product is in an active promotion (%s). Review the promotion price before raising "
+                                + "the shelf price.",
+                        reason, safeGuard.activePromotions().get(row.id()));
                 suggestedPrice = null;
                 suggestedMargin = null;
                 suggestedNetPrice = null;
@@ -403,9 +472,23 @@ public class PriceSuggestionService {
     private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
                                                    long vendorId, long outletId, double maxRaisePct) {
         if (rows.isEmpty()) return List.of();
-        GuardContext guard = new GuardContext(Instant.now(), properties.getMaxCostAgeDays(), properties.getCooldownDays());
-        Map<Long, Map<Double, MarketContext>> markets = marketContexts(vendorId, outletId,
-                rows.stream().map(SuggestionRow::id).toList());
+        List<Long> productIds = rows.stream().map(SuggestionRow::id).toList();
+        Map<Long, String> activePromotions = Map.of();
+        boolean promotionLookupFailed = false;
+        if (promotions != null) {
+            try {
+                Map<Long, String> found = promotions.activePromotions(vendorId, outletId, productIds,
+                        Duration.ofHours(properties.getPromotionSnapshotMaxAgeHours()));
+                activePromotions = found == null ? Map.of() : found;
+            } catch (RuntimeException unavailable) {
+                promotionLookupFailed = true;
+                log.warn("Promotion lookup failed for vendor {} outlet {}; raises will require promotion review",
+                        vendorId, outletId, unavailable);
+            }
+        }
+        GuardContext guard = new GuardContext(Instant.now(), properties.getMaxCostAgeDays(),
+                properties.getCooldownDays(), activePromotions, promotionLookupFailed);
+        Map<Long, Map<Double, MarketContext>> markets = marketContexts(vendorId, outletId, productIds);
         List<PriceSuggestionView> views = new ArrayList<>(rows.size());
         for (SuggestionRow row : rows) {
             views.add(evaluate(row, marginTarget, vendorId, outletId,
@@ -508,6 +591,7 @@ public class PriceSuggestionService {
     private static SuggestionRow mapRow(ResultSet rs) throws SQLException {
         Timestamp observedAt = rs.getTimestamp("cost_observed_at");
         Timestamp lastPriceChangedAt = rs.getTimestamp("last_price_changed_at");
+        Timestamp priceLockedUntil = rs.getTimestamp("price_locked_until");
         String vintage = rs.getString("vintage");
         return new SuggestionRow(
                 rs.getLong("id"),
@@ -529,7 +613,10 @@ public class PriceSuggestionService {
                 number(rs.getObject("sold_units")) == null ? 0d : number(rs.getObject("sold_units")),
                 number(rs.getObject("current_tier_quantity")) == null
                         ? 1d : number(rs.getObject("current_tier_quantity")),
-                lastPriceChangedAt == null ? null : lastPriceChangedAt.toInstant()
+                lastPriceChangedAt == null ? null : lastPriceChangedAt.toInstant(),
+                rs.getBoolean("price_locked"),
+                priceLockedUntil == null ? null : priceLockedUntil.toInstant(),
+                rs.getString("price_lock_reason")
         );
     }
 
@@ -541,7 +628,18 @@ public class PriceSuggestionService {
                           Double abv, Integer volumeMl, String vintage, Double currentPrice,
                           Double cost, String costSource, String costBasis, String costObservedAt,
                           Double costSampleUnits, Double taxPercent, double onHand, double soldUnits,
-                          double tierQuantity, Instant lastPriceChangedAt) {
+                          double tierQuantity, Instant lastPriceChangedAt,
+                          boolean priceLocked, Instant priceLockUntil, String priceLockReason) {
+        SuggestionRow(long id, String name, String type, String categoryName, String sku,
+                      Double abv, Integer volumeMl, String vintage, Double currentPrice,
+                      Double cost, String costSource, String costBasis, String costObservedAt,
+                      Double costSampleUnits, Double taxPercent, double onHand, double soldUnits,
+                      double tierQuantity, Instant lastPriceChangedAt) {
+            this(id, name, type, categoryName, sku, abv, volumeMl, vintage, currentPrice, cost,
+                    costSource, costBasis, costObservedAt, costSampleUnits, taxPercent, onHand,
+                    soldUnits, tierQuantity, lastPriceChangedAt, false, null, null);
+        }
+
         SuggestionRow(long id, String name, String type, String categoryName, String sku,
                       Double abv, Integer volumeMl, String vintage, Double currentPrice,
                       Double cost, String costSource, String costBasis, String costObservedAt,
@@ -561,9 +659,15 @@ public class PriceSuggestionService {
      * unit tests deterministic; production always supplies the configured
      * freshness and cooldown windows with the current clock.
      */
-    public record GuardContext(Instant now, int maxCostAgeDays, int cooldownDays) {
+    public record GuardContext(Instant now, int maxCostAgeDays, int cooldownDays,
+                               Map<Long, String> activePromotions, boolean promotionLookupFailed) {
         public GuardContext {
             if (now == null) now = Instant.now();
+            activePromotions = activePromotions == null ? Map.of() : Map.copyOf(activePromotions);
+        }
+
+        public GuardContext(Instant now, int maxCostAgeDays, int cooldownDays) {
+            this(now, maxCostAgeDays, cooldownDays, Map.of(), false);
         }
 
         static GuardContext legacy() {
