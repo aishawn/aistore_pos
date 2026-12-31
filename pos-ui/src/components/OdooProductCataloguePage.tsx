@@ -101,12 +101,16 @@ const SHOPFRONT_TAX_RATE_OPTIONS = [
 ] as const;
 
 // The product query filters by outlet tax_rate id, so map each Shopfront label
-// to the matching local lookup row. Labels without a local row use id "0" (no
-// tax_rate row has that id), which yields an empty result set like Shopfront's
-// unused rates.
+// to the matching local lookup row. Labels without a local row get their own
+// negative sentinel id (no tax_rate row has one): the option stays selectable and
+// distinct in the dropdown, and the query returns an empty result set for it.
 function shopfrontTaxRateOptions(options: ProductFilterOptions["taxRates"]): { value: string; label: string }[] {
   const idByName = new Map((options ?? []).map((option) => [option.name.trim().toLowerCase(), option.id]));
-  return SHOPFRONT_TAX_RATE_OPTIONS.map((name) => ({ value: idByName.get(name.toLowerCase()) ?? "0", label: name }));
+  let missing = 0;
+  return SHOPFRONT_TAX_RATE_OPTIONS.map((name) => ({
+    value: idByName.get(name.toLowerCase()) ?? String(-(++missing)),
+    label: name,
+  }));
 }
 
 function productStatusBadge(product: RetailProductRecord) {
