@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 retail-platform 补货决策版本与输入指纹（AI-services 源码 `5add09b`，POS 仅文档）：
+
+- 新增 `retail_platform/decision_versions.py` 与 `build_replenishment_decision_versions(...)`，对范围、`as_of`、覆盖/预测窗口、策略版本、`SEGMENT_MODELS`、预测/补货配置和按 SKU 排序的补货输入（去除易变 `now`）做规范 JSON 的 SHA-256，输出 `replenishment_decision_versions_v1`、`retail-data.v1`、`retail_platform.forecast_engine/v1`、`canonical_v2`、`sha256:<digest>`、指纹算法和分群模型。`RetailPlatform.replenishment_plan(...)` 把它放入计划结果和新建议 payload，`replenishment_draft_handoff(...)` 从已存 payload 读取；旧建议的 `versions` 为 `null`，不回填。数量、readiness、门禁、策略和选模未改。
+- 本地验证：定向 `tests/retail_platform/test_canonical_replenishment.py` + `test_end_to_end.py` 13 passed；未设置 PostgreSQL 测试 URL 时完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 204 passed / 15 skipped；compileall 与 `git diff --check` 通过。测试覆盖摘要确定性、输入/策略变化导致摘要变化及计划、持久化建议、handoff 的版本传递。
+- 部署与只读线上：推送 `5add09ba5dd4c5911a64f4f7247e2005d63a8f7d`（`aa189d6..5add09b`）；Dokploy `orithos`/`production`/`ai-services` 部署 `2rMtUnh5o07EeaBYpX2rW` 对精确提交标题 Done（记录 `commit=null`），`https://ai.orithos.com.au/healthz` HTTP 200 UP。认证只读 `POST /v1/retail/replenishment/recommend`（`store_id=main`、`coverage_days=21`、`persist=false`）对 SKR/SCA 均 HTTP 200，均含 `schema_version=replenishment_decision_versions_v1`、`policy_version=canonical_v2`；SKR 251 行、摘要 `21634fe6…`，SCA 222 行、摘要 `15f888aa…`。证据在 ignored `.local/live-recommend-version-{skr,sca}.json`。未请求持久化或业务写入。
+- 边界：这是审计/重放指纹，不是模型注册表、训练/校准血缘、质量门禁或晋升证明；`model_version` 仅标识引擎代码线，摘要变化不代表质量变化。现有历史建议没有版本，不回填。线上仍为 SQLite；SKR/SCA 只读计算已验证，Demo 未单独调用；三店仍 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`，无交期确认、预测认证、POS 草稿/审批/采购/收据、运营接受、模型晋升或业务写入。详见[决策版本 session](../../../../test-sessions/2026-12-31-retail-platform-decision-versions.md)。
+
 2026-12-31 retail-platform 经验证的 SQLite 恢复（AI-services 源码 `aa189d6`，POS 仅文档）：
 
 - 在 `retail_platform/store/migrate_sqlite_to_postgres.py` 增加 `restore_sqlite_backup(backup_path, target_path)` 与 CLI `--restore-to PATH`（与 `--backup-to`/`--preflight`/`--verify` 互斥、无需目标 URL）：备份库只读打开并校验完整性、`user_version=1`、表列集合、行数与顺序无关 SHA-256 摘要；拒绝同路径或任何已存在目标；通过 SQLite backup API 以独占新建文件恢复，随后只读重开并要求与源备份快照完全一致，成功返回 `RESTORE_VERIFIED`、`source_integrity_check=ok`、`target_integrity_check=ok` 与逐表 `digest_match`。失败只删除本次新建目标并抛脱敏 `MigrationError`；它是恢复到新路径的原语，不是原地恢复、线上数据卷替换、轮换或切库。

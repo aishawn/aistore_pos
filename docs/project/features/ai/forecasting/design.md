@@ -85,6 +85,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 
 缺货导致的销量删失不能当零需求；模型会给出 `CENSORED_DEMAND` 标记但长期缺货仍限制置信度。缺少成本/售价/供应商的行在需要下单时 REVIEW；缺交期只作为警告披露，不能据此声称交期准确。历史 qty_available(to_date) 是研究代理，不能冒充独立实盘。模型选择不得看到 holdout；较长历史不自动消除数据质量问题。RFQ 草稿、确认和自动采购分别门禁，默认人工审阅。
 
+## V2 补货决策版本与输入指纹（AI-services，2026-12-31）
+
+- `retail_platform/decision_versions.py::build_replenishment_decision_versions(...)` 为规范补货决策生成 `versions`：把租户/门店范围、`as_of`、覆盖/预测窗口、策略版本（`canonical_v2`）、分群模型、预测/补货配置以及按 `sku_id` 排序的补货输入（去除易变 `now`）组成规范 JSON，并用 SHA-256 得到 `source_version="sha256:<digest>"`。同时输出 `replenishment_decision_versions_v1`、`retail-data.v1`、`retail_platform.forecast_engine/v1` 和输入指纹算法。
+- `RetailPlatform.replenishment_plan(...)` 将同一块附加到计划结果（含非持久化计算）与新建议 payload；`replenishment_draft_handoff(...)` 返回已存 payload 的 `versions`。旧建议 payload 没有该字段时不回填，handoff 返回 `null`。该元数据不改变保护期、目标/建议数量、readiness 门禁、策略或选模。
+- 这是可重复的审计/重放指纹，不是模型注册表、训练/校准血缘或质量/晋升证据；`model_version` 只标识预测引擎代码线，摘要变化也可能来自输入或配置变化。后续效果对照必须连同版本块读取，不能把历史未版本化建议当作已版本化证据。
+
 ## V2 多模型滚动基准（AI-services，2026-12-31）
 
 - `retail_platform/evaluation/model_benchmark.py` 提供 `ForecastModelBenchmark.run(...)` 与报告 `forecast_model_benchmark_v1`；`POST /v1/evaluation/model-benchmark` 通过 `RetailPlatform.benchmark_models(...)` 调用，和现有 backtest 共用滚动设置。它属于 AI-services V2 评估边界，不是 POS `/api/replenishment/plan` 的同步计算路径。

@@ -51,6 +51,8 @@
 
 2026-12-31 retail-platform 经验证的 SQLite → PostgreSQL 数据迁移工具（AI-services 源码 `eee4d52aa8c0e68a5553ae2917bbcce69b83106b`，POS 仅文档）：新增 `retail_platform/store/migrate_sqlite_to_postgres.py` 函数与 CLI，操作者需停写并备份，源库只读且要求 `user_version=1`，目标表必须为空且列匹配，源表加锁后单事务复制除 `schema_meta` 外的全部表，校验行数和不依赖顺序的 SHA-256 行摘要，结果 `COPIED_AND_VERIFIED`，失败回滚；不自动切换或回退，错误不泄露数据库 URL。本地 PostgreSQL 17.11 定向 9 passed，完整离线 202 passed，compileall 与 diff 检查通过。Dokploy `ai-services` 部署 `qVhCZyzLL1mMqswJIuMJ_` 对精确提交 Done，`/healthz` 200 UP；部署环境未设置 `RETAIL_PLATFORM_DATABASE_URL`，仍为 SQLite，没有生产迁移/切换或业务写入，也没有核验租户 runtime-SHA。详见[PostgreSQL 迁移 session](../../../../test-sessions/2026-12-31-retail-platform-postgres-migration.md)。
 
+2026-12-31 补货决策版本与输入指纹（AI-services 源码 `5add09ba5dd4c5911a64f4f7247e2005d63a8f7d`，POS 仅文档）：新增 `retail_platform/decision_versions.py::build_replenishment_decision_versions(...)`，把范围、`as_of`、覆盖/预测窗口、策略版本、分群模型、预测/补货配置及按 SKU 排序的补货输入（不含易变 `now`）做 SHA-256，生成 `versions` 元数据（`replenishment_decision_versions_v1`、`retail-data.v1`、`retail_platform.forecast_engine/v1`、`canonical_v2`、`sha256:<digest>`），随计划结果、持久化建议 payload 和 handoff 返回；旧建议没有该字段、不回填。它只是审计/重放标识，不是模型注册表、校准或质量证明，也不改变数量、门禁或选模。本地定向 13 passed、完整离线 204 passed / 15 skipped；推送 `5add09b`，Dokploy `orithos`/`production`/`ai-services` 部署 `2rMtUnh5o07EeaBYpX2rW` 对精确提交 Done，`/healthz` HTTP 200 UP；认证只读 SKR/SCA 补货计算（`persist=false`）HTTP 200 且均返回预期 `versions`，无持久化或业务写入，部署仍为 SQLite、三店仍 `forecast=ADVISORY`/`replenishment=SHADOW/BLOCKED`。详见[决策版本 session](../../../../test-sessions/2026-12-31-retail-platform-decision-versions.md)。
+
 ## 验证与效果
 
 E-FC730：730 天、500 个高销量商品，7/14/28 天回测，间歇需求 TSB 相对基线改善 11.6%/11.3%/10.3%，但 WAPE 为 1.404/1.408/1.442，全部绝对门失败。研究未接可信缺货、原生库存、交期和实际采购成本。E-RO 原生快照仅 Demo 2 天、SKR 3 天，交期覆盖均为 0%。E-URGENT 已记录风险筛选 UI 的历史部署验证，但不开放自动采购。
