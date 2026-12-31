@@ -2,6 +2,14 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 Retail-platform execution readiness safety gate (`fdb567d`, POS docs only)
+
+- AI-services commit `fdb567d8326805c24167561eff3931e65550959a` changes `retail_platform/onboarding/readiness.py`, `engines/canonical_replenishment.py` and platform supplier-term selection. `replenishment.mode=EXECUTABLE` now requires confirmed `lead_time_coverage > 0`, a passing forecast certification covering the requested horizon, passing required data checks and sufficient inventory days; otherwise the capability is `SHADOW` or `BLOCKED` with the failing check. `MANUAL` and `MANUAL_CONFIRMED` are both treated as confirmed lead-time sources.
+- Local validation: focused tests 35 passed (readiness, canonical engine, API and connector); full offline command `python -m pytest tests eval/test_report_manifest.py -q` 167 passed; `python -m compileall -q retail_platform tests` and `git diff --check` passed. No business database or model training was used.
+- Deployment: Dokploy `orithos` / `production` / `ai-services` shows Done for exact code commit `fdb567d...` (auto and manual), and Done for docs commit `9f7ed2fe44d9ea9ce0bf69ea682a0efea2c368fd`; `GET https://ai.orithos.com.au/healthz` returned HTTP 200 `{"status":"UP","service":"ai-gateway"}`. No independent tenant runtime-SHA endpoint was used.
+- Live read-only check (`GET /v1/retail/data/readiness?store_id=main`, authenticated gateway call with `X-Orithos-Tenant: skr|sca|demo` and `X-Orithos-Store: main`): all three return `forecast.mode=ADVISORY`, `replenishment.status=BLOCKED`, `replenishment.mode=SHADOW`, blocker `lead_time_coverage`. SKR 10,868 products / 1,066 sales days / 0 confirmed leads / 10,426 raw leads / raw coverage 0.972; SCA 5,084 / 1,015 / 0 / 1,790 / 1.0; Demo matches SKR source metrics. This is read-only behavior, not business acceptance.
+- Boundary/limitation: the live `orithos_export` omits lead-time provenance, so positive numeric terms normalise to `DERIVED` and the gate deliberately prevents `EXECUTABLE`. No supplier master edit, model promotion, POS draft, purchase order, inventory write or POS application change was made. Evidence: [readiness gate session](../../../../test-sessions/2026-12-31-retail-platform-readiness-gate.md).
+
 ## 2026-12-31 SCA read-only baseline and 103-day rolling benchmark (`c1ab20f...`, data only)
 
 - Correction and scope: `sca.orithos.com.au` is an active Orithos store (vendor 152, outlet 205) and has real replenishment data. An earlier verbal check incorrectly excluded SCA; this session records the missing read-only SCA baseline and compares it with SKR. No application code changed; AI-services remained at `c1ab20f658d40b6846e96b8c02fbda51a1e64036`.

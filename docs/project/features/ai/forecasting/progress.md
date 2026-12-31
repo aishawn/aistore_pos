@@ -8,6 +8,14 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 执行准入安全门：交期确认与预测认证同时作为 `EXECUTABLE` 前置（AI-services `fdb567d8326805c24167561eff3931e65550959a`，POS 仅更新事实文档）：
+
+- 修复就绪门漏洞：此前 `lead_time_coverage` 只影响数据质量 `status`、`forecast_certified` 非 required，门店即使交期确认覆盖为 0、预测仅为 `ADVISORY`，补货仍可能显示 `EXECUTABLE`。现在补货 `EXECUTABLE` 需要交期确认覆盖 > 0、预测对请求期的认证、数据检查通过且库存/数据门满足；否则保持 `SHADOW`/`BLOCKED` 并给出 blocker。`retail_platform` 与 `CanonicalReplenishmentEngine` 均把 `MANUAL` 与 `MANUAL_CONFIRMED` 视为已确认，缺失/推导/旧/收货推导交期仍不可执行。
+- 真实运行边界：`orithos_export` 供应商导出不带交期来源，正数交期规范化后只能是 `DERIVED`，因此线上三店当前都不能进入 `EXECUTABLE`；已写入 `retail_platform/README.md`。
+- 本地验证：定向测试 35 passed，完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 167 passed；compileall 与 `git diff --check` 通过。Dokploy `orithos` / `production` / `ai-services` 对精确提交 `fdb567d`（部署记录显示 Done，人工/自动各一次）及 docs 提交 `9f7ed2fe44d9ea9ce0bf69ea682a0efea2c368fd`（Done）完成部署；外部 `/healthz` HTTP 200 UP。
+- 线上只读核验（认证调用 `GET /v1/retail/data/readiness?store_id=main`，租户头 `skr`/`sca`/`demo`）：三店均 `forecast=ADVISORY`、`replenishment.status=BLOCKED`、`replenishment.mode=SHADOW`、唯一 blocker `lead_time_coverage`。SKR 商品 10,868 / 销售日 1,066 / 已确认交期 0 / 原始交期 10,426 / 原始覆盖 0.972；SCA 5,084 / 1,015 / 0 / 1,790 / 1.0；Demo 与 SKR 同源指标。未写业务数据，未做模型晋升或 POS 应用变更。
+- 边界：门禁安全已验证，但没有改变数据质量或预测效果；模型 P50/WAPE 结论仍与 SCA/SKR 真实导出基准一致。下一步是在导出或运营确认路径中提供可核验的 `MANUAL_CONFIRMED` 交期，并继续 P50/分位校准与认证；不要在真实认证前把 `SHADOW` 输出当可执行建议。详见 [readiness gate session](../../../../test-sessions/2026-12-31-retail-platform-readiness-gate.md)。
+
 2026-12-31 SCA 真实只读基线与 103 天滚动预测基准（AI-services 源码未改，固定 `c1ab20f658d40b6846e96b8c02fbda51a1e64036`；POS 仅更新事实文档）：
 
 - 更正上一轮口头检查“没有 SCA 基线”的范围错误：`sca.orithos.com.au`（vendor 152、outlet 205）是活跃门店，有真实销售、库存、采购和补货计划。新增只读导出、认证只读计划摘要、契约基线和四窗口基准，未改应用代码、模型、补货规则、供应商主数据或业务数据。

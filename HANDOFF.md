@@ -1,5 +1,12 @@
 # Handoff — Orithos Native Ledger Cutover
 
+## AI-services V2 execution readiness safety gate (2026-12-31)
+
+- AI-services code commit `fdb567d8326805c24167561eff3931e65550959a` (docs `9f7ed2fe44d9ea9ce0bf69ea682a0efea2c368fd`) makes confirmed lead-time coverage and forecast certification required for `replenishment.mode=EXECUTABLE`. Missing or unconfirmed leads, uncertified/insufficient-horizon forecasts and any required check failure keep the capability `SHADOW` or `BLOCKED`; `MANUAL` and `MANUAL_CONFIRMED` are both accepted as confirmed. The live `orithos_export` omits supplier lead-time provenance, so numeric terms normalise to `DERIVED` and remain non-executable.
+- Local checks: focused 35 tests passed, full offline `python -m pytest tests eval/test_report_manifest.py -q` 167 passed, compileall and `git diff --check` passed. Dokploy `orithos` / `production` / `ai-services` shows Done for exact code commit `fdb567d` (auto and manual deployments) and docs commit `9f7ed2fe`; `https://ai.orithos.com.au/healthz` returned HTTP 200 `{"status":"UP","service":"ai-gateway"}`.
+- Authenticated read-only live check (`GET /v1/retail/data/readiness?store_id=main` with `X-Orithos-Tenant: skr|sca|demo`, `X-Orithos-Store: main`): all three stores return `forecast=ADVISORY`, `replenishment.status=BLOCKED`, `replenishment.mode=SHADOW`, sole blocker `lead_time_coverage`. Confirmed leads 0 for all; raw lead coverage SKR/Demo 0.972, SCA 1.0. This verifies safety behavior, not model quality or business acceptance.
+- Not done / still open: supplier lead-time provenance or operator-confirmation path in the live export, independent tenant runtime-SHA exchange, model calibration/promotion, authenticated real policy-shadow comparison and any business write. No POS application code, supplier master data, draft or purchase order changed. See [session](docs/test-sessions/2026-12-31-retail-platform-readiness-gate.md), [design](docs/project/features/ai/forecasting/design.md), [validation](docs/project/features/ai/forecasting/validation.md) and [progress](docs/project/features/ai/forecasting/progress.md).
+
 ## AI-services V2 SCA read-only baseline and forecast benchmark (2026-12-31)
 
 - Scope correction: `sca.orithos.com.au` is an active store with real replenishment data. An earlier verbal check incorrectly stated there was no SCA baseline. This session adds point-in-time read-only SCA evidence while keeping AI-services source at `c1ab20f658d40b6846e96b8c02fbda51a1e64036` (no application code change, model promotion or business write).
