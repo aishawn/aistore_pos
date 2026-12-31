@@ -23,10 +23,14 @@ test("Stock exposes its current workspaces and Purchasing is visible with any on
   const admin = getSidebarNavigation({ isAdmin: true });
   const group = admin.find((entry) => entry.label === "Stock");
   assert.ok(group && "items" in group);
-  assert.deepEqual(group.items.map((item) => item.label), ["Products", "Competitor prices", "Purchasing", "Replenishment", "Price suggestions"]);
+  assert.deepEqual(group.items.map((item) => item.label), ["Products", "Purchasing", "Replenishment", "Price suggestions"]);
   const priceSuggestions = group.items.find((item) => item.label === "Price suggestions");
   assert.ok(priceSuggestions && "href" in priceSuggestions);
   assert.equal(priceSuggestions.href, "/stock/price-suggestions");
+  assert.equal(
+    group.items.some((item) => "href" in item && item.href === "/stock/competitor-prices"),
+    false,
+  );
   assert.equal(
     group.items.some((item) => "href" in item && item.href === "/stock/pricing-suggestions"),
     false,

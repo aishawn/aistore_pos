@@ -81,13 +81,6 @@ export const SIDEBAR_MAIN: (SidebarItem | SidebarGroup)[] = [
         // this stock workspace; keep its sidebar destination selected.
         matchHrefs: ["/reports/inventory"],
       },
-      {
-        label: "Competitor prices",
-        href: "/stock/competitor-prices",
-        permission: "stock.products.view",
-        adminOnly: true,
-        hint: "Daily retail prices, market gaps, and collection health",
-      },
       { label: "Purchasing", href: "/purchases", matchHrefs: ["/invoices"], anyPermissions: ["stock.purchases", "stock.invoices", "stock.suppliers"] },
       {
         label: "Replenishment",
