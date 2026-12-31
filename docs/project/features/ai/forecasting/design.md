@@ -21,7 +21,7 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 
 - 持久化后端（2026-12-31，AI-services `0cadd7215a67be985e46de835891562755adaf63`）：`Repository` 支持可选 `database_url`；未设置时保留 SQLite 默认路径，设置 `RETAIL_PLATFORM_DATABASE_URL` 时 API/worker 可使用 PostgreSQL。PostgreSQL 使用同一套租户/门店表结构、应用层范围检查、`schema_meta` 数据迁移与共享连接锁；URL 不保存到实例属性。它是可选迁移步骤，不是生产切换：当前部署仍使用 SQLite，RLS、按租户分库、连接池、备份/恢复演练、SQLite→PostgreSQL 数据迁移/对账与回滚演练均未实现；本地一次性 PostgreSQL 17.11 测试已验证仓储行为和租户/store 隔离。
 
-- 迁移工具（2026-12-31，AI-services `eee4d52aa8c0e68a5553ae2917bbcce69b83106b`）：`retail_platform/store/migrate_sqlite_to_postgres.py` 提供 `migrate_sqlite_to_postgres(...)` 与 CLI，目标是操作者控制的停写窗口：源 SQLite 只读、要求 `user_version=1`，目标先初始化 schema 并拒绝任何非空业务表，源表 `EXCLUSIVE` 锁、列集合一致后单事务复制除 `schema_meta` 外的所有表，校验每表行数及不依赖顺序的 SHA-256 行摘要，失败回滚，成功返回 `COPIED_AND_VERIFIED`；错误文本不含数据库 URL。它不自动选择后端、不停止 worker、不备份、不重试或自动切换/回退；生产切换仍需独立备份、停写、真实数据复制对账、后端选择验证与回滚 runbook。当前部署仍未设置 `RETAIL_PLATFORM_DATABASE_URL`，继续使用 SQLite。
+- 迁移工具（2026-12-31，AI-services `eee4d52aa8c0e68a5553ae2917bbcce69b83106b`）：`retail_platform/store/migrate_sqlite_to_postgres.py` 提供 `migrate_sqlite_to_postgres(...)` 与 CLI，目标是操作者控制的停写窗口：源 SQLite 只读、要求 `user_version=1`，目标先初始化 schema 并拒绝任何非空业务表，源表 `EXCLUSIVE` 锁、列集合一致后单事务复制除 `schema_meta` 外的所有表，校验每表行数及不依赖顺序的 SHA-256 行摘要，失败回滚，成功返回 `COPIED_AND_VERIFIED`；错误文本不含数据库 URL。它不自动选择后端、不停止 worker、不备份、不重试或自动切换/回退；生产切换仍需独立备份、停写、真实数据复制对账、后端选择验证与回滚 runbook。当前部署仍未设置 `RETAIL_PLATFORM_DATABASE_URL`，继续使用 SQLite。 2026-12-31 `440e754` 增加只读源库完整性预检 `preflight_sqlite_migration(source_path)` 和 CLI `--preflight`：`PRAGMA integrity_check`、`user_version=1`、逐表计数，不需要目标 URL，损坏/不可读源库返回脱敏 `MigrationError`；实际复制前同样预检，报告含 `source_integrity_check=ok`。
 
 ## 建议算法（2026-12-30）
 

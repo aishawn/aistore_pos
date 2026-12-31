@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 retail-platform SQLite→PostgreSQL 迁移前源库完整性预检（AI-services 源码 `440e754`，POS 仅文档）：
+
+- 在 `retail_platform/store/migrate_sqlite_to_postgres.py` 增加只读 `preflight_sqlite_migration(source_path)` 和 CLI `--preflight`：对源 SQLite 执行 `PRAGMA integrity_check`、校验 `user_version=1` 并统计各表行数，不要求目标 URL、不改写任何行；损坏或不可读的源库统一映射为脱敏 `MigrationError`。真正复制前也会再次执行同一完整性检查，复制报告新增 `source_integrity_check=ok`；原有停写、空目标、单事务、行数与 SHA-256 摘要校验和回滚语义不变。
+- 本地验证：离线预检定向 3 passed；一次性 PostgreSQL 17.11（`127.0.0.1:55432`）仓库测试 12 passed；完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 205 passed；`python -m compileall -q retail_platform eval` 与 `git diff --check` 通过。
+- 已推送 `440e754`；Dokploy `orithos`/`production`/`ai-services` 部署 `tX4Ah1_fHnDfrUflMRE0h` 对精确提交标题 Done（记录 `commit=null`），`https://ai.orithos.com.au/healthz` HTTP 200 UP。部署环境仍未设置 `RETAIL_PLATFORM_DATABASE_URL`，继续使用 SQLite；没有生产 PostgreSQL、迁移/切换/回滚演练、真实数据复制对账或业务写入。详见[迁移预检 session](../../../../test-sessions/2026-12-31-retail-platform-migration-preflight.md)。
+
 2026-12-31 retail-platform 经验证的 SQLite → PostgreSQL 数据迁移工具（AI-services 源码 `eee4d52aa8c0e68a5553ae2917bbcce69b83106b`，POS 仅文档）：
 
 - 新增 `retail_platform/store/migrate_sqlite_to_postgres.py` 的 `migrate_sqlite_to_postgres(...)`、`MigrationError` 与 CLI：源 SQLite 只读打开并要求 `user_version=1`，通过 `Repository(database_url=...)` 初始化目标 schema，拒绝任何非空的目标业务表，要求源/目标列一致，源表 `EXCLUSIVE` 锁，单事务分批复制除 `schema_meta` 外的全部表，校验每表行数和不依赖顺序的 SHA-256 行摘要，失败回滚并返回 `COPIED_AND_VERIFIED`；错误信息不包含数据库 URL。该工具要求停写并先备份，不是运行时自动切换或回退。
