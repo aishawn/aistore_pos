@@ -25,6 +25,8 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 
 - 经验证 SQLite 备份（2026-12-31，AI-services `70c09a4858473b37d5fa65e48bc9f718200f126f`）：新增 `backup_sqlite_database(source_path, backup_path)` 与 CLI `--backup-to PATH`（与 `--preflight`/`--verify` 互斥、无需目标 URL）。源库只读并先生成完整性/版本/表列/行数/顺序无关摘要快照；拒绝与源同路径或覆盖已有备份；使用 SQLite backup API 新建文件，随后只读重开并核对与源快照完全一致，返回 `BACKUP_VERIFIED`、`source_integrity_check=ok`、`backup_integrity_check=ok` 和逐表 `digest_match`。失败只删除本次新建的不完整备份并抛脱敏 `MigrationError`。它是操作者停写窗口内的备份原语，不恢复、不替换现有库、不轮换、不上传、不自动切库；真实数据卷备份、恢复/回滚演练与生产切换仍未进行，部署环境未改、仍用 SQLite。
 
+- 经验证 SQLite 恢复（2026-12-31，AI-services `aa189d6`）：新增 `restore_sqlite_backup(backup_path, target_path)` 与 CLI `--restore-to PATH`（与 `--backup-to`/`--preflight`/`--verify` 互斥、无需目标 URL）。备份库只读并先校验完整性/版本/表列/行数/顺序无关摘要，拒绝同路径或任何已存在目标；以独占新建目标通过 SQLite backup API 恢复，随后只读重开要求与源备份快照完全一致，返回 `RESTORE_VERIFIED`、`source_integrity_check=ok`、`target_integrity_check=ok` 与逐表 `digest_match`；失败仅删除本次新建目标并抛脱敏 `MigrationError`。它恢复到新路径，用于停写窗口/演练；不原地恢复、不替换/停止线上数据卷、不轮换、不上传、不自动切库。一次性 PostgreSQL 17.11 测试验证了恢复后数据状态、将恢复副本作为真实迁移源并 `VERIFIED_MATCH`、拒绝已有/同路径与 CLI 退出码；同一环境离线完整 203 passed / 15 skipped。线上环境未改、仍为 SQLite，且未对真实数据卷执行恢复，真实数据/生产切换/回滚演练仍待进行。
+
 ## 建议算法（2026-12-30）
 
 - `coverageDays` 是用户选择的复核覆盖 `C`（默认 21 天），不是总保护期。只有来源为人工确认（`lead_time_source=MANUAL`）的交期 `L` 才计入，保护期 `P = C + L`；交期缺失或来源未确认时有效 `L = 0`，该行会带 `LEAD_TIME_MISSING` 及适用的 `LEAD_TIME_UNCONFIRMED` 警告，并明确说明只使用复核覆盖，不会把缺失/推导交期偷偷当“足够”。
