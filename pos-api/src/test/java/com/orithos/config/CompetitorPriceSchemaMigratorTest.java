@@ -6,6 +6,8 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.util.StreamUtils;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
@@ -13,6 +15,10 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 class CompetitorPriceSchemaMigratorTest {
     @Test
@@ -111,5 +117,20 @@ class CompetitorPriceSchemaMigratorTest {
         assertTrue(sql.contains("pg_advisory_xact_lock(731245, 21809)"));
         assertTrue(sql.contains("create table if not exists product_price_lock"));
         assertTrue(sql.endsWith("commit;"));
+    }
+
+    @Test
+    void executesTheDollarQuotedCooldownScriptWithoutStatementSplitting() throws Exception {
+        DataSource dataSource = mock(DataSource.class);
+        Connection connection = mock(Connection.class);
+        Statement statement = mock(Statement.class);
+        when(dataSource.getConnection()).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+
+        CompetitorPriceSchemaMigrator.executeRawScript(dataSource, "db/migration_price_change_cooldown.sql");
+
+        verify(statement).execute(contains("CREATE OR REPLACE FUNCTION record_product_price_change() RETURNS trigger AS $$"));
+        verify(statement).execute(contains("$$ LANGUAGE plpgsql;"));
+        verify(connection).close();
     }
 }

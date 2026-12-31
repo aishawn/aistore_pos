@@ -6,9 +6,13 @@ import org.springframework.core.annotation.Order;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.init.DatabasePopulatorUtils;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StreamUtils;
 
 import javax.sql.DataSource;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
 
@@ -45,8 +49,27 @@ public class CompetitorPriceSchemaMigrator implements CommandLineRunner {
         populator.addScript(new ClassPathResource("db/migration_competitor_price_terms_review.sql"));
         populator.addScript(new ClassPathResource("db/migration_price_suggestion_audit.sql"));
         populator.addScript(new ClassPathResource("db/migration_price_suggestion_outcome.sql"));
-        populator.addScript(new ClassPathResource("db/migration_price_change_cooldown.sql"));
-        populator.addScript(new ClassPathResource("db/migration_price_lock.sql"));
         DatabasePopulatorUtils.execute(populator, target);
+
+        // The cooldown script defines a dollar-quoted PL/pgSQL function. The
+        // default ScriptUtils parser splits on every ';' and cannot see the
+        // $$ body, so execute the whole script as one PostgreSQL statement
+        // batch instead of adding it to ResourceDatabasePopulator.
+        executeRawScript(target, "db/migration_price_change_cooldown.sql");
+
+        ResourceDatabasePopulator lockPopulator = new ResourceDatabasePopulator();
+        lockPopulator.setContinueOnError(false);
+        lockPopulator.setSeparator(";");
+        lockPopulator.addScript(new ClassPathResource("db/migration_price_lock.sql"));
+        DatabasePopulatorUtils.execute(lockPopulator, target);
+    }
+
+    static void executeRawScript(DataSource target, String location) {
+        try (var input = new ClassPathResource(location).getInputStream()) {
+            String sql = StreamUtils.copyToString(input, StandardCharsets.UTF_8);
+            new JdbcTemplate(target).execute(sql);
+        } catch (IOException ex) {
+            throw new IllegalStateException("Failed to read " + location, ex);
+        }
     }
 }
