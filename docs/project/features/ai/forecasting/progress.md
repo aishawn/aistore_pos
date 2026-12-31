@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 retail-platform 经验证的 SQLite → PostgreSQL 数据迁移工具（AI-services 源码 `eee4d52aa8c0e68a5553ae2917bbcce69b83106b`，POS 仅文档）：
+
+- 新增 `retail_platform/store/migrate_sqlite_to_postgres.py` 的 `migrate_sqlite_to_postgres(...)`、`MigrationError` 与 CLI：源 SQLite 只读打开并要求 `user_version=1`，通过 `Repository(database_url=...)` 初始化目标 schema，拒绝任何非空的目标业务表，要求源/目标列一致，源表 `EXCLUSIVE` 锁，单事务分批复制除 `schema_meta` 外的全部表，校验每表行数和不依赖顺序的 SHA-256 行摘要，失败回滚并返回 `COPIED_AND_VERIFIED`；错误信息不包含数据库 URL。该工具要求停写并先备份，不是运行时自动切换或回退。
+- 本地一次性 PostgreSQL 17.11（`127.0.0.1:55432`）验证：定向 `python -m pytest tests/retail_platform/test_repository_postgres.py -q` 9 passed；完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 202 passed；`python -m compileall -q retail_platform tests` 与 `git diff --check` 通过。新增 4 个迁移测试覆盖成功复制与摘要校验、非空目标拒绝、旧 schema 版本拒绝、CLI/环境错误脱敏。
+- 部署与只读线上：AI-services 已推送 `eee4d52`；Dokploy `orithos`/`production`/`ai-services` 部署 `qVhCZyzLL1mMqswJIuMJ_` 对精确提交标题 Done（记录 `commit=null`），`https://ai.orithos.com.au/healthz` HTTP 200 `{"status":"UP","service":"ai-gateway"}`。部署环境键名只读核对 `hasPlatformDatabaseUrl=false`，实际继续使用 SQLite；未配置生产 PostgreSQL、未运行迁移、未切换或回退，也没有公共 HTTP 路由可核验该 CLI。仍缺 RLS、按租户分库、连接池、备份/恢复演练、真实数据复制对账演练、后端选择证据与切换/回滚 runbook。本轮无业务写入。详见[PostgreSQL 迁移 session](../../../../test-sessions/2026-12-31-retail-platform-postgres-migration.md)。
+
 2026-12-31 retail-platform 可选 PostgreSQL 持久化后端（AI-services 源码 `0cadd7215a67be985e46de835891562755adaf63`，POS 仅文档）：
 
 - `retail_platform/store/repository.py` 的 `Repository` 支持可选 `database_url`；API 由 `RETAIL_PLATFORM_DATABASE_URL` 选择 PostgreSQL，未设置时仍用 `RETAIL_PLATFORM_DB_PATH` 的 SQLite 默认值；Compose 透传该可选变量。PostgreSQL 使用兼容 DDL、`information_schema`/`schema_meta` 迁移、共享连接锁与 SQLSTATE 23 完整性错误映射；SQLite 的 `PRAGMA user_version` 与启动补列逻辑保留。README/DESIGN 明确该后端为可选，尚未生产切换。
