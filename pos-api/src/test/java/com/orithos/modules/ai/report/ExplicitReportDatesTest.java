@@ -1,5 +1,6 @@
 package com.orithos.modules.ai.report;
 
+import com.orithos.common.AustraliaTime;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
@@ -13,7 +14,8 @@ class ExplicitReportDatesTest {
     void parsesTwoEnglishDatesWithAndWithoutYear() {
         assertEquals(List.of(LocalDate.of(2026, 10, 14), LocalDate.of(2026, 10, 15)),
                 ExplicitReportDates.parsePair("Compare sales on 14 Oct 2026 with 15 Oct 2026").orElseThrow());
-        assertEquals(List.of(LocalDate.of(2026, 10, 14), LocalDate.of(2026, 10, 15)),
+        int currentYear = LocalDate.now(AustraliaTime.ZONE).getYear();
+        assertEquals(List.of(LocalDate.of(currentYear, 10, 14), LocalDate.of(currentYear, 10, 15)),
                 ExplicitReportDates.parsePair("Compare sales on 14 Oct with 15 Oct").orElseThrow());
     }
 

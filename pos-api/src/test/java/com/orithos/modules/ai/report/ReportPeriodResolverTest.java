@@ -253,20 +253,22 @@ class ReportPeriodResolverTest {
 
     @Test
     void supportsExplicitDateRanges() {
-        ReportPeriodResolver.Window english = resolver.resolve(Map.of(), "sales from 14 Oct 2026 to 16 Oct 2026");
+        Clock clock = Clock.fixed(Instant.parse("2026-12-26T02:00:00Z"), ZoneOffset.UTC);
+        ReportPeriodResolver fixedResolver = new ReportPeriodResolver(clock);
+        ReportPeriodResolver.Window english = fixedResolver.resolve(Map.of(), "sales from 14 Oct 2026 to 16 Oct 2026");
         assertEquals(LocalDate.of(2026, 10, 14), english.from().toLocalDate());
         assertEquals(LocalDate.of(2026, 10, 17), english.toExclusive().toLocalDate());
         assertEquals(3, english.days());
 
-        ReportPeriodResolver.Window numeric = resolver.resolve(Map.of(), "销售额从 14/10/2026 到 16/10/2026");
+        ReportPeriodResolver.Window numeric = fixedResolver.resolve(Map.of(), "销售额从 14/10/2026 到 16/10/2026");
         assertEquals(LocalDate.of(2026, 10, 14), numeric.from().toLocalDate());
         assertEquals(LocalDate.of(2026, 10, 17), numeric.toExclusive().toLocalDate());
 
-        ReportPeriodResolver.Window monthDay = resolver.resolve(Map.of(), "sales from Oct 14 to Oct 16");
+        ReportPeriodResolver.Window monthDay = fixedResolver.resolve(Map.of(), "sales from Oct 14 to Oct 16");
         assertEquals(LocalDate.of(2026, 10, 14), monthDay.from().toLocalDate());
         assertEquals(LocalDate.of(2026, 10, 17), monthDay.toExclusive().toLocalDate());
 
-        ReportPeriodResolver.Window chinese = resolver.resolve(Map.of(), "销售额从10月14日到10月16日");
+        ReportPeriodResolver.Window chinese = fixedResolver.resolve(Map.of(), "销售额从10月14日到10月16日");
         assertEquals(LocalDate.of(2026, 10, 14), chinese.from().toLocalDate());
         assertEquals(LocalDate.of(2026, 10, 17), chinese.toExclusive().toLocalDate());
     }
