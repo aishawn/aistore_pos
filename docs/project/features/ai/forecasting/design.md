@@ -83,6 +83,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - 报告记录 `evaluationSeriesSha256`、库存覆盖期和删失限制。Demo/SKR 的导出文件哈希不同，但 103/180 天评估序列哈希分别相同，说明是镜像数据的同一序列；两个门店不能算独立重复样本。103 天覆盖对齐（2026-09-19 至 12-30）为主，180 天请求在 2026-09-19 之前没有库存覆盖，不能识别缺货删失。
 - 报告仍是 `forecast_model_benchmark_v1`、`REPORT_ONLY`、`productionGate=false`。真实 Demo/SKR 运行仅用于比较 `production_engine` 与零需求、MA、Croston-SBA 等基线，不训练、不提升、不修改生产预测或补货规则，不写业务数据；两店 data-only gate 仍为 `SHADOW`。
 
+## V2 补货策略只读影子比较（AI-services，2026-12-31 后续）
+
+- AI-services 提交 `c1ab20f658d40b6846e96b8c02fbda51a1e64036` 新增 `retail_platform/evaluation/policy_shadow.py`、平台 `shadow_compare_replenishment(...)` 和 `POST /v1/replenishment/shadow-compare`。同一批补货输入与同一策略配置分别运行规范 V2 引擎和历史统计原型，报告为 `replenishment_policy_shadow_v1`、`SHADOW_ONLY`、`productionGate=false`；逐 SKU 给出双方保护期、目标库存、建议数量、草稿许可、状态/问题，以及确定性差异原因（交期来源、负库存阻断、商业/数据门禁、目标与建议数量等）。
+- 比较仅用于 M2 门禁和运营审阅：默认省略无差异行，可显式包含全部行；不持久化建议、不创建草稿、不写或发送采购单。POS `pos-api` 仍是账本、草稿、审批、审计和执行门禁的唯一 owner；这份报告不是 POS 页面计算路径，也不改变预测引擎或生产补货规则。
+- 报告不含预测效果、缺货率、成本节省或服务水平结论；真实 Demo/SKR 对照需先验证认证入口和租户 runtime，再由运营核对数量/交期/门禁变化，两店 data-only gate 仍为 `SHADOW`。
+
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 
 ## 代码与原设计

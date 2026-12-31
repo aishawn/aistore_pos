@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 提交 `c1ab20f658d40b6846e96b8c02fbda51a1e64036` 新增只读补货策略影子比较（POS 应用代码未改，不写业务数据）：
+
+- `retail_platform/evaluation/policy_shadow.py` 在同一批 `ReplenishmentInput` 和同一策略配置上运行 V2 规范策略与历史统计原型，输出报告 `replenishment_policy_shadow_v1`、`decision=SHADOW_ONLY` 与 `productionGate=false`；默认隐藏无差异行，可直接查看保护期/交期来源、负库存阻断、状态、目标库存、建议数量、草稿许可、问题集合与商业/数据门禁差异及原因。
+- 新增 `RetailPlatform.shadow_compare_replenishment(...)` 与 `POST /v1/replenishment/shadow-compare`（`tenant_id`/`store_id`），返回 `kind=replenishment_policy_shadow`、比较结果与就绪模式；不持久化建议、不建草稿、不创建采购单。
+- 本地验证：影子测试 7 passed；影子+规范策略定向测试 15 passed；完整离线命令 `python -m pytest tests eval/test_report_manifest.py -q` 163 passed；compileall 与 `git diff --check` 通过。Dokploy `orithos` / `production` / `ai-services` 对精确提交显示 `1. Done`；`https://ai.orithos.com.au/healthz` 返回 HTTP 200 UP。
+- 边界：仅有离线夹具测试与部署/进程健康证据；未认证调用线上影子接口、未取得租户 runtime SHA、未用真实 Demo/SKR 数据比较策略或做运营验收，未改变预测效果、服务水平和业务数据；两店 data-only gate 仍为 `SHADOW`。详见 [影子比较 session](../../../../test-sessions/2026-12-31-retail-platform-policy-shadow.md)。
+
 2026-12-31 AI-services 提交 `9d0deccb5c89ed97e756ae9225e70abc2516bf8d` 将 V2 `retail_platform` 补货建议切换到与 POS 工作区一致的规范策略（POS 应用代码未改）：
 
 - 新增 `retail_platform/engines/canonical_replenishment.py`，`/v1/replenishment/recommend` 改为调用 `CanonicalReplenishmentEngine`。保护期仅为复核覆盖 `C` 加显式 `MANUAL` 交期 `L`；目标为保护期 P50 加同期 `P80−P50`；可用量为现有加在途。缺失或未确认交期只使用覆盖期并输出 `LEAD_TIME_UNKNOWN`/`LEAD_TIME_UNCONFIRMED`；负库存保留在计算中并以 `REVIEW_DATA` 阻断，不再静默截零；供应商/成本门禁仅在正需求形成缺口时生效。
@@ -108,6 +115,7 @@
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
 | AI-F09 | P1 | V2 唯一主线与 `retail-data.v1` 契约已建立 Demo/SKR 实时质量基线和适配器夹具验证，但真实导出回放仍未完成 | OPEN | 数据/算法 owner 待指定 | Demo/SKR 基线（`359f1f93...`）显示两店 forecast/replenishment 均为 `SHADOW`；适配器符合性夹具已验证，下一步用最新只读导出重新映射并对比发现，继续修复基线缺口，不写业务数据。 |
 | AI-F10 | P1 | V2 M1 多模型滚动基准只有 fixture 验证，真实 Demo/SKR 校准和晋升门禁未完成 | OPEN | 算法/数据 owner 待指定 | 使用脱敏真实导出与固定滚动窗口运行 `forecast_model_benchmark_v1`，核验 COMPLETE/INCOMPLETE、WAPE/horizon WAPE/偏差/pinball/覆盖率、分群表现和删失口径；另行定义校准与晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
+| AI-F11 | P1 | V2 M2 补货策略影子比较仅有离线夹具验证，真实 Demo/SKR 对照与运营接受未完成 | OPEN | 产品/数据 owner 待指定 | 通过认证的租户入口只读运行两店影子比较，逐项核对数量/交期/负库存/商业门禁变化及原因，让运营确认变化；不自动改 POS 补货规则、不建草稿或采购单、不写业务数据。 |
 
 ## 验证闭环
 
