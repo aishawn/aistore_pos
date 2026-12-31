@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 retail-platform 可选 PostgreSQL 持久化后端（AI-services 源码 `0cadd7215a67be985e46de835891562755adaf63`，POS 仅文档）：
+
+- `retail_platform/store/repository.py` 的 `Repository` 支持可选 `database_url`；API 由 `RETAIL_PLATFORM_DATABASE_URL` 选择 PostgreSQL，未设置时仍用 `RETAIL_PLATFORM_DB_PATH` 的 SQLite 默认值；Compose 透传该可选变量。PostgreSQL 使用兼容 DDL、`information_schema`/`schema_meta` 迁移、共享连接锁与 SQLSTATE 23 完整性错误映射；SQLite 的 `PRAGMA user_version` 与启动补列逻辑保留。README/DESIGN 明确该后端为可选，尚未生产切换。
+- 本地验证使用一次性 PostgreSQL 17.11（`127.0.0.1:55432`，独立测试数据库与每次运行独立 schema），定向仓储测试 5 passed；设置 `RETAIL_PLATFORM_TEST_POSTGRES_URL` 时完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 为 198 passed，未设置时为 193 passed / 5 skipped；compileall 与 `git diff --check` 通过。测试覆盖租户/门店隔离、冲突回滚连接复用、建议/API 客户端/worker 报告读写、90 日统计、幂等晋升快照、重开持久化、并发读及历史负库存迁移。
+- 部署与边界：AI-services 已推送 `0cadd72`；Dokploy `orithos`/`production`/`ai-services` 部署 `QXJnM9rHK6tE2knIZS0NW` 对精确提交标题 Done（记录 `commit=null`），`https://ai.orithos.com.au/healthz` HTTP 200 `{"status":"UP","service":"ai-gateway"}`。部署栈仍未设置 URL，实际继续使用 SQLite；没有生产 PostgreSQL 实例、数据迁移、备份/恢复演练、RLS 或按租户分库，也未核验租户/worker 选用的后端或 runtime-SHA。本轮无模型/策略/供应商交期/草稿/采购/收据或业务写入。详见[PostgreSQL 后端 session](../../../../test-sessions/2026-12-31-retail-platform-postgresql-repository.md)。
+
 2026-12-31 POS → AI 供应商交期来源透传（SKR / SCA / Demo；POS 源码 `a74880b961d0e7b9067ec914d5c8a2fb32f8033e`，AI-services 源码 `954bf6e4751a54687af83e23b7890b5e616db375`）：
 
 - POS `ShopfrontIntegrationController` 的 native-data 商品导出在既有 outlet-scoped `supplier` join 中输出 `lead_time_days` 与 `lead_time_source`；AI `retail_platform/connectors/orithos_export.py` 保留显式来源，兼容无来源的旧行，但显式 `UNKNOWN`/null 不回退到默认或 PO 推导。只改两侧只读边界，不改变规范策略、确认规则或业务写入路径；仍然只有正值且来源为 `MANUAL`/`MANUAL_CONFIRMED` 才算已确认交期。

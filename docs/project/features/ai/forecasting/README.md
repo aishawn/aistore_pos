@@ -40,6 +40,8 @@
 
 已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 retail-platform 可选 PostgreSQL 持久化后端（AI-services 源码 `0cadd7215a67be985e46de835891562755adaf63`，POS 仅文档）：`Repository` 支持可选 `database_url`，`RETAIL_PLATFORM_DATABASE_URL` 选择 PostgreSQL，未设置保留 SQLite；Compose 透传可选变量。部署栈仍使用 SQLite，未进行生产 PostgreSQL 切换或数据迁移；RLS、按租户分库、连接池、备份/恢复演练及对账回滚仍未实现。一次性本地 PostgreSQL 17.11 定向 5 passed；设置测试 URL 的完整离线 `pytest tests eval/test_report_manifest.py` 198 passed（未设置为 193 passed / 5 skipped），compileall 与 diff 检查通过。Dokploy `ai-services` 部署 `QXJnM9rHK6tE2knIZS0NW` 对精确提交 Done，`/healthz` 200 UP；未核验租户/worker 实际后端或 runtime-SHA，无业务写入。详见[PostgreSQL 后端 session](../../../../test-sessions/2026-12-31-retail-platform-postgresql-repository.md)。
+
 ## 验证与效果
 
 E-FC730：730 天、500 个高销量商品，7/14/28 天回测，间歇需求 TSB 相对基线改善 11.6%/11.3%/10.3%，但 WAPE 为 1.404/1.408/1.442，全部绝对门失败。研究未接可信缺货、原生库存、交期和实际采购成本。E-RO 原生快照仅 Demo 2 天、SKR 3 天，交期覆盖均为 0%。E-URGENT 已记录风险筛选 UI 的历史部署验证，但不开放自动采购。

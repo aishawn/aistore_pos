@@ -19,6 +19,8 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 
 - 交期确认待办：`GET /v1/data/lead-time-backlog?store_id=...&limit=...`（`retail_platform/onboarding/lead_time_backlog.py`，报告 `lead_time_backlog_v1`）按租户/门店只读列出 ACTIVE 商品有供应商条款的聚合。只有正值且来源为 `MANUAL`/`MANUAL_CONFIRMED` 的条款记为 `CONFIRMED`，其他正值为 `UNCONFIRMED`，非正值为 `MISSING`；供应商状态相应为 `CONFIRMED`/`PARTIAL`/`UNCONFIRMED`/`MISSING`。排序优先未解决条款、最近 90 个门店销售日已售且未解决的条款、总条款和供应商 id；最近销售按请求门店过滤，供应商条款为租户级。`limit` 默认 50、最大 200，仅截断供应商行，汇总覆盖全量；`suppliersTruncated` 明确截断，供应商行附最多 5 个未解决示例 SKU。接口只读，确认动作仍由 POS 供应商主数据的人工流程完成，不自动回填派生/未知值。
 
+- 持久化后端（2026-12-31，AI-services `0cadd7215a67be985e46de835891562755adaf63`）：`Repository` 支持可选 `database_url`；未设置时保留 SQLite 默认路径，设置 `RETAIL_PLATFORM_DATABASE_URL` 时 API/worker 可使用 PostgreSQL。PostgreSQL 使用同一套租户/门店表结构、应用层范围检查、`schema_meta` 数据迁移与共享连接锁；URL 不保存到实例属性。它是可选迁移步骤，不是生产切换：当前部署仍使用 SQLite，RLS、按租户分库、连接池、备份/恢复演练、SQLite→PostgreSQL 数据迁移/对账与回滚演练均未实现；本地一次性 PostgreSQL 17.11 测试已验证仓储行为和租户/store 隔离。
+
 ## 建议算法（2026-12-30）
 
 - `coverageDays` 是用户选择的复核覆盖 `C`（默认 21 天），不是总保护期。只有来源为人工确认（`lead_time_source=MANUAL`）的交期 `L` 才计入，保护期 `P = C + L`；交期缺失或来源未确认时有效 `L = 0`，该行会带 `LEAD_TIME_MISSING` 及适用的 `LEAD_TIME_UNCONFIRMED` 警告，并明确说明只使用复核覆盖，不会把缺失/推导交期偷偷当“足够”。
