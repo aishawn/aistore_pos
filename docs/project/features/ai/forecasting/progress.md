@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 retail-platform 经验证的 SQLite 备份（AI-services 源码 `70c09a4`，POS 仅文档）：
+
+- 在 `retail_platform/store/migrate_sqlite_to_postgres.py` 增加 `backup_sqlite_database(source_path, backup_path)` 与 CLI `--backup-to PATH`（与 `--preflight`/`--verify` 互斥，无需目标 URL）：源库只读，源快照校验完整性、`user_version=1`、表列集合、行数与顺序无关 SHA-256 摘要；拒绝与源同路径或覆盖已有文件；通过 SQLite backup API 新建备份后只读重开，要求与源快照完全一致，成功返回 `BACKUP_VERIFIED`、`source_integrity_check=ok`、`backup_integrity_check=ok` 与逐表 `digest_match`。失败仅删除本次新建的不完整备份并抛脱敏 `MigrationError`；它不恢复、不轮换、不切库。
+- 本地验证：一次性 PostgreSQL 17.11（`127.0.0.1:55432`）定向仓储测试 21 passed（新增 5 个备份测试）；同一环境完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 214 passed；`python -m compileall -q retail_platform eval` 与 `git diff --check` 通过。测试覆盖备份可作为 `--source` 完成实际复制与复制后对账、拒绝已有路径且不改写其字节、拒绝同路径、损坏源不生成备份、无目标 URL 的 CLI 成功/失败退出码。
+- 已推送 `70c09a4`；Dokploy `orithos`/`production`/`ai-services` 部署 `e3cnPLKrSi2hKr51Zf1sy` 对精确提交标题 Done（记录 `commit=null`），`https://ai.orithos.com.au/healthz` HTTP 200 UP。部署环境未改动，此前只读检查确认未设置 `RETAIL_PLATFORM_DATABASE_URL`，线上继续使用 SQLite；没有对真实数据卷执行备份，没有恢复/切换/回滚、备份轮换、加密、异地保存、生产 PostgreSQL 或业务写入。详见[经验证 SQLite 备份 session](../../../../test-sessions/2026-12-31-retail-platform-verified-sqlite-backup.md)。
+
 2026-12-31 retail-platform SQLite→PostgreSQL 迁移后对账校验（AI-services 源码 `e94015b`，POS 仅文档）：
 
 - 在 `retail_platform/store/migrate_sqlite_to_postgres.py` 增加只读 `verify_sqlite_to_postgres(source_path, database_url)` 与 CLI `--verify`（与 `--preflight` 互斥）：独立重读 SQLite 完整性/版本/表列/行数与摘要，PostgreSQL 端以 `REPEATABLE READ READ ONLY` 事实读快照比较表列集合、逐表行数和顺序无关 SHA-256 行摘要；一致返回 `VERIFIED_MATCH`，行数/摘要差异返回 `VERIFIED_MISMATCH` 且 CLI 退出 1，表列缺失或连接失败返回脱敏 `MigrationError`。该命令不复制或修复数据，不停止 worker，不切换后端。
