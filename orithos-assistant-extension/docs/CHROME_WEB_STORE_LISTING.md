@@ -1,6 +1,6 @@
 # Chrome Web Store — Store listing填写单（Orithos Assistant for POS）
 
-对照对象：`extension/manifest.json` v0.5.5（扩展 ID `injgkkghdcgkooopnlmohdgabneccmkg`，状态 Draft）。
+对照对象：`extension/manifest.json` v0.5.11（扩展 ID `injgkkghdcgkooopnlmohdgabneccmkg`，状态 Draft；商店文案字段沿用 v0.5.5 核对稿，上传前按当前 manifest 复核）。
 核对时间：2026-12-29（本次更新上架截图与 Description；权限、隐私答案沿用原核对稿）。
 Chrome Web Store 后台字段以官方文档
 <https://developer.chrome.com/docs/webstore/cws-dashboard-listing> 为准。

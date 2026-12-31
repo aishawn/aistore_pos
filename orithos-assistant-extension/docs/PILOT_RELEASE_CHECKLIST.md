@@ -1,5 +1,11 @@
 # v0.5.4 试点发布验证清单
 
+> 更新（2026-12-31）：本文件是 v0.5.4 试点阶段的历史清单。v0.5.11 发布校验以
+> [`RELEASE_VALIDATION_0.5.11.md`](RELEASE_VALIDATION_0.5.11.md) 为准。下文中 P0-9 的
+> “zip 只含 `extension/`”是旧打包口径，**Chrome Web Store 上传要求 zip 根直接是
+> `manifest.json`**；当前 `npm run package` 已改为平铺打包，`npm run package:verify`
+> 会阻止回归。
+
 用途：在把扩展交给测试人员前，先确认“不会再白等 3–5 天”的阻断项；测试人员用真实店铺
 按本清单留证。这里写的是**需要执行和签收的验证**，不是已通过的声明。
 

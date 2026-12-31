@@ -39,14 +39,14 @@ export function locateChromium() {
  * exercise the already-enabled overlay path without a native Chrome permission bubble.
  * The shipped manifest keeps every POS host optional.
  */
-export async function launchExtensionContext(userDataDir, { headless = true, extraHostPermissions = [] } = {}) {
-  let loadedExtensionPath = extensionPath;
+export async function launchExtensionContext(userDataDir, { headless = true, extraHostPermissions = [], extensionDir = extensionPath } = {}) {
+  let loadedExtensionPath = extensionDir;
   let stagedRoot = null;
   if (extraHostPermissions.length) {
     stagedRoot = mkdtempSync(path.join(os.tmpdir(), "orithos-ext-staged-"));
     const stagedExtension = path.join(stagedRoot, "extension");
     const { cpSync } = await import("node:fs");
-    cpSync(extensionPath, stagedExtension, { recursive: true });
+    cpSync(extensionDir, stagedExtension, { recursive: true });
     const manifestFile = path.join(stagedExtension, "manifest.json");
     const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
     manifest.host_permissions = [...new Set([...(manifest.host_permissions || []), ...extraHostPermissions])];
@@ -117,8 +117,14 @@ function parseDotenv(text) {
 export function liveCredentials() {
   let user = process.env.ORITHOS_SKR_USER || "";
   let password = process.env.ORITHOS_SKR_PASS || "";
-  const envPath = path.resolve(projectRoot, "..", "orithopos-master", ".env");
-  if ((!user || !password) && existsSync(envPath)) {
+  const envCandidates = [
+    // Extension lives inside orithopos-master in the maintained checkout.
+    path.resolve(projectRoot, "..", ".env"),
+    // Legacy sibling layout (extension and POS repo side by side).
+    path.resolve(projectRoot, "..", "orithopos-master", ".env"),
+  ];
+  const envPath = envCandidates.find((candidate) => existsSync(candidate));
+  if ((!user || !password) && envPath) {
     const local = parseDotenv(readFileSync(envPath, "utf8"));
     user = user || local.ORITHOS_SKR_USER || "";
     password = password || local.ORITHOS_SKR_PASS || "";

@@ -21,7 +21,11 @@ try {
   });
   const errors = [];
   panel.on("pageerror", (error) => errors.push(error.message));
-  panel.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  panel.on("console", (message) => {
+    if (message.type() !== "error") return;
+    const location = message.location();
+    errors.push(`${message.text()} [${location.url || "unknown"}:${location.lineNumber ?? ""}]`);
+  });
 
   let mode = "none";
   let intercepted = 0;
@@ -51,6 +55,20 @@ try {
         inventoryAdvice: { ready: false, level: "PARTIAL", reasons: ["Need sales"] },
         pricingAdvice: { ready: false, level: "BLOCKED", reasons: [] },
         generatedAt: "2026-12-26T05:00:00Z",
+        sync: {
+          stage: "snapshot",
+          step: 1,
+          totalSteps: 3,
+          initialSnapshotDone: false,
+          initialSalesDone: false,
+          salesCoverageDays: 0,
+          targetCoverageDays: 90,
+          stages: [
+            { key: "snapshot", state: "running", startedAt: "2026-12-26T05:00:00Z", eta: { minutesMin: 2, minutesMax: 4 } },
+            { key: "sales90d", state: "waiting" },
+            { key: "fullHistory", state: "waiting" },
+          ],
+        },
       };
       const ready = {
         products: { mapped: 100, staged: 100, costed: 95 },
@@ -59,7 +77,20 @@ try {
         inventoryAdvice: { ready: true, level: "READY", reasons: [] },
         pricingAdvice: { ready: true, level: "READY", reasons: [] },
         generatedAt: "2026-12-26T05:00:00Z",
-        sync: { stage: "ready", step: 2, totalSteps: 2, initialSnapshotDone: true, initialSalesDone: true, salesCoverageDays: 90, targetCoverageDays: 90 },
+        sync: {
+          stage: "ready",
+          step: 2,
+          totalSteps: 2,
+          initialSnapshotDone: true,
+          initialSalesDone: true,
+          salesCoverageDays: 90,
+          targetCoverageDays: 90,
+          stages: [
+            { key: "snapshot", state: "ready", completedAt: "2026-12-26T05:00:00Z" },
+            { key: "sales90d", state: "ready", completedAt: "2026-12-26T05:00:00Z" },
+            { key: "fullHistory", state: "waiting" },
+          ],
+        },
       };
       const preview = {
         products: { mapped: 100, staged: 100, costed: 0 },
@@ -67,11 +98,31 @@ try {
         sales: { importedSales: 420, coverageDays: 7, lastImportAt: "2026-12-26T05:00:00Z" },
         inventoryAdvice: { ready: false, level: "PARTIAL", reasons: ["Sales history covers 7 days; inventory advice needs at least 56 days."] },
         pricingAdvice: { ready: false, level: "PARTIAL", reasons: ["100 mapped product(s) have no cost yet."] },
-        sync: { stage: "backfilling", step: 2, totalSteps: 2, initialSnapshotDone: true, initialSalesDone: false, salesCoverageDays: 7, targetCoverageDays: 90 },
+        sync: {
+          stage: "backfilling",
+          step: 2,
+          totalSteps: 2,
+          initialSnapshotDone: true,
+          initialSalesDone: false,
+          salesCoverageDays: 7,
+          targetCoverageDays: 90,
+          stages: [
+            { key: "snapshot", state: "ready", completedAt: "2026-12-26T05:00:00Z" },
+            { key: "sales90d", state: "running", eta: { minutesMin: 5, minutesMax: 8 } },
+            { key: "fullHistory", state: "waiting" },
+          ],
+        },
         generatedAt: "2026-12-26T05:00:00Z",
       };
       const data = mode === "partial" ? partial : mode === "preview" ? preview : ready;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ code: 0, data }) });
+    }
+    if (url.endsWith("/api/ai/config/client")) {
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ code: 0, data: { enabled: true, assistantAvailable: true, transcriptionAvailable: false } }),
+      });
     }
     if (url.endsWith("/api/ai/first-look")) {
       const data = {
@@ -139,23 +190,24 @@ try {
 
   mode = "partial";
   await panel.locator(".readiness-actions button").filter({ hasText: "Check again" }).click();
-  await panel.waitForFunction(() => document.querySelector(".readiness-title")?.textContent === "Your store data is arriving.");
-  assert.equal(await panel.locator(".readiness-check.is-done").count(), 2);
+  await panel.waitForFunction(() => document.querySelector(".readiness-title")?.textContent === "Preparing your store snapshot");
+  assert.equal(await panel.locator(".readiness-check").count(), 0, "the legacy checklist UI is gone; one quiet sync card remains");
+  assert.equal(await panel.locator(".readiness-timing").isVisible(), true, "the running snapshot stage shows a measured ETA");
   assert.equal(await panel.locator(".quick-card").count(), 0, "no starter prompt is clickable until AI access is allowed");
   assert.equal(await panel.locator(".readiness-partial-ask").count(), 0, "no question is advertised before the snapshot is ready");
   await panel.screenshot({ path: path.join(out, "10-readiness-partial.png") });
 
+  // Partial state has no manual refresh button; polling and a panel reload both re-read readiness.
   mode = "preview";
-  await panel.locator(".readiness-actions button").filter({ hasText: "Check again" }).click();
-  await panel.waitForFunction(() => document.querySelector(".readiness-title")?.textContent === "Your first snapshot is ready.");
+  await panel.reload();
+  await panel.waitForFunction(() => !document.body.classList.contains("booting"));
+  await panel.waitForFunction(() => document.querySelector(".readiness-title")?.textContent === "Finishing your 90-day sales history…");
   assert.equal(await panel.locator(".quick-card").count(), 0, "preview offers a report, not answerable starters");
   assert.match(await panel.locator(".readiness-snapshot").innerText(), /\$3,201\.71/);
   assert.match(await panel.locator(".readiness-snapshot").innerText(), /62/);
   assert.match(await panel.locator(".readiness-snapshot").innerText(), /C\/DRY 330ML/);
-  assert.match(await panel.locator(".readiness-wait").innerText(), /about 5-8 more minutes/);
+  assert.match(await panel.locator(".readiness-wait").innerText(), /90-day sales history: about 5-8 minutes remaining/);
   assert.equal(await panel.locator(".readiness-actions .primary-button").innerText(), "Read my snapshot");
-  assert.match(await panel.locator(".readiness-progress-detail").innerText(), /7 of 90 days/);
-  assert.match(await panel.locator(".readiness-progress-note").innerText(), /history import/);
   await panel.screenshot({ path: path.join(out, "11-readiness-preview.png") });
 
   // The key new behavior: a boss can still ask, but gets the honest wait (not
@@ -164,9 +216,12 @@ try {
   await panel.locator("#composer-input").fill("What should I reorder?");
   await panel.locator("#composer-input").press("Enter");
   await panel.waitForSelector(".message--waiting");
-  assert.match(await panel.locator(".message--waiting .md").innerText(), /about 5-8 more minutes/);
-  assert.match(await panel.locator(".message--waiting .md").innerText(), /will not guess from a single day/);
-  assert.equal(await panel.locator(".first-look-wait-action").innerText(), "Read my snapshot");
+  const waitCard = await panel.locator(".message--waiting .capability-wait-card").innerText();
+  assert.match(waitCard, /This analysis needs 90 days of sales history/);
+  assert.match(waitCard, /90-day sales history: about 5-8 minutes remaining/);
+  assert.match(waitCard, /Your question stays in the message box/);
+  assert.equal(await panel.locator('.first-look-wait-action[data-action="open-first-snapshot"]').innerText(), "Read my snapshot");
+  assert.equal(await panel.locator('.first-look-wait-action[data-action="remind-first-look"]').isVisible(), true);
   assert.equal(waitingRequests.length, 1);
   assert.equal(waitingRequests[0].question, "What should I reorder?");
   await panel.screenshot({ path: path.join(out, "11b-readiness-wait-reply.png") });
@@ -175,14 +230,14 @@ try {
   await panel.evaluate(() => chrome.storage.session.remove("orithos.chat.v1.demo-ai"));
   await panel.reload();
   await panel.waitForFunction(() => !document.body.classList.contains("booting"));
-  await panel.waitForFunction(() => document.querySelector(".readiness-title")?.textContent === "Your full store picture is ready.");
+  await panel.waitForFunction(() => document.querySelector(".readiness-title")?.textContent === "Your 90-day answers are ready.");
   assert.equal(await panel.locator("#readiness-card").isVisible(), true);
   assert.equal(await panel.locator("#hero-title").isVisible(), true);
   assert.equal(await panel.locator(".quick-card").count(), 4);
-  assert.equal(await panel.locator(".readiness-actions .primary-button").innerText(), "Open your first report");
+  assert.equal(await panel.locator(".readiness-actions .primary-button").innerText(), "Open your detailed report");
   assert.equal(errors.length, 0, errors.join(" | "));
   assert.equal(intercepted >= 8, true);
-  console.log("Readiness E2E passed: no-source → partial → first snapshot + honest Q&A wait → deep ready, 0 console errors.");
+  console.log("Readiness E2E passed: no-source → partial sync → first snapshot + honest Q&A wait → deep ready, 0 console errors.");
 } finally {
   if (context) await context.close().catch(() => {});
   await fs.rm(dir, { recursive: true, force: true }).catch(() => {});

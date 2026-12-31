@@ -19,7 +19,7 @@ await fs.mkdir(OUT, { recursive: true });
 
 const report = {
   startedAt: new Date().toISOString(),
-  extensionVersion: "0.5.4",
+  extensionVersion: JSON.parse(readFileSync(path.join(projectRoot, "extension", "manifest.json"), "utf8")).version,
   checks: [],
   screenshots: [],
   aiQuestions: 0,

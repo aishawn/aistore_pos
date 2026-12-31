@@ -13,7 +13,9 @@
     "test:brand-start": "node tests/e2e/brand-start.visual.mjs",
     "test:ux": "node tests/e2e/ux.e2e.mjs",
     "test:voice-permission": "node tests/e2e/voice-permission.e2e.mjs",
+    "test:release": "node tests/e2e/release.e2e.mjs",
     "package": "node scripts/package.mjs",
+    "package:verify": "node scripts/verify-package.mjs",
     "check": "node scripts/check.mjs"
   },
   "devDependencies": {

@@ -2,7 +2,7 @@
 
 **Orithos AI in Chrome's side panel — for retailers who are not ready to migrate their POS.**
 
-This is the v0.5.4 pilot Chrome extension. It puts the same Orithos assistant behind
+This is the v0.5.11 Chrome extension. It puts the same Orithos assistant behind
 `orithos.com.au/assistant` beside the checkout your team already uses. Keep your POS,
 sign in with your Orithos store, ask about sales, stock and what needs attention next.
 The extension is a read-only view: it does not change stock, prices or sales, and it
@@ -13,7 +13,7 @@ does not read the POS page.
 > The legacy POS above is a local test fixture. The right-hand panel is the real
 > extension UI. The demo store/account labels in the concept image are illustrative.
 
-## What works in v0.5.4
+## What works in v0.5.11
 
 - **Chrome side panel** that opens from the toolbar and stays beside your POS.
 - **Fast first run**: the first screen offers **Create my AI workspace** (opens the hosted
@@ -111,12 +111,12 @@ does not read the POS page.
 ## Install the pilot build (unpacked)
 
 1. Download
-   [`dist/orithos-assistant-extension-0.5.10.zip`](dist/orithos-assistant-extension-0.5.10.zip)
-   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.10.zip` after
-   the new artifact is uploaded),
-   then unzip it. The archive contains an `extension/` folder.
+   [`dist/orithos-assistant-extension-0.5.11.zip`](dist/orithos-assistant-extension-0.5.11.zip)
+   (or the copy at `orithos.com.au/downloads/orithos-assistant-extension-0.5.11.zip` after
+   the new artifact is uploaded), then unzip it. The archive root contains
+   `manifest.json`; do not nest it under an extra `extension/` folder.
 2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and
-   select that `extension/` folder.
+   select the unzipped folder that contains `manifest.json`.
 3. Pin **Orithos Assistant for POS** and click its icon on any POS tab. The side panel
    opens.
 4. New users choose **Create my AI workspace** and finish the 2-step hosted set-up
@@ -183,8 +183,11 @@ See [`PRIVACY.md`](PRIVACY.md) for the permission-by-permission privacy statemen
 
 ```powershell
 npm install
-npm test              # 101 unit tests: answer briefs, voice helpers, API, retries, readiness, actions, milestones, formatting, i18n, session sync
+npm test              # 138 unit tests: answer briefs, voice helpers, API, retries, readiness, actions, milestones, formatting, i18n, session sync, packaging
 npm run check         # manifest/privacy/safety invariants + JS source checks
+npm run package       # build dist/orithos-assistant-extension-0.5.11.zip + .sha256
+npm run package:verify # verify the zip has manifest.json at its root, no forbidden files, matching hash
+npm run test:release  # release gate: packaged zip loads in Chrome, live SKR Q&A matrix, mocked edge cases
 npm run test:e2e      # real Chromium + unpacked extension + live SKR assistant
 npm run test:ux       # mocked AI answers + fake microphone: structured briefs, voice, 491/320px layout checks
 npm run test:voice-permission # microphone prompt in an extension tab: allow, deny, close and retry paths
@@ -192,7 +195,6 @@ npm run test:readiness  # mocked AI-only no-source → partial → snapshot repo
 npm run test:handoff    # real orithos.com.au → external message handoff (skips offline)
 npm run test:brand-page # optional: brand /assistant on http://127.0.0.1:3211
 npm run test:brand-start # optional: brand /assistant/start on http://127.0.0.1:3211
- npm run package       # dist/orithos-assistant-extension-0.5.10.zip
 ```
 
 `npm run test:e2e` reads `ORITHOS_SKR_USER` / `ORITHOS_SKR_PASS` from the environment,
@@ -230,6 +232,13 @@ PRIVACY.md                 Privacy / permission statement
 ```
 
 ## Version
+
+`0.5.11` — adds the side-panel **Answer language** preference (Follow question / English /
+简体中文 → `responseLanguage` auto/en/zh) and ships the Chinese/English answer-language
+and follow-up fixes validated against live SKR and Demo assistant answers. The release
+archive is flat (`manifest.json` at the zip root) and verified by `npm run package:verify`.
+See `docs/RELEASE_VALIDATION_0.5.11.md` for the release test matrix and evidence.
+Artifact: `dist/orithos-assistant-extension-0.5.11.zip`.
 
 `0.5.10` — brings the web POS AI change flow into the side panel. Explicit edit
 requests ("Update product price to 20", "把红酒补货到 12") are parsed through the same
