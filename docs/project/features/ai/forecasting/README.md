@@ -30,6 +30,8 @@
 
 2026-12-31 只读补货建议后销售观察（M4，SKR / SCA / Demo，AI-services 源码 `5ffb211468250737a12dbf36223b52bc0c08c912`，POS 仅文档）：新增只读 `GET /v1/evaluation/replenishment-outcomes?store_id=...&limit=...`，仅统计持久化的补货 `REORDER` 且建议件数为正的行，在建议 `as_of` 后的 7/28 天观察有记录的销售；无覆盖或未开始的时间窗保持 `PARTIAL` / `NOT_STARTED` 等明确状态，不把缺失销售当零。报告 `replenishment_recommendation_outcomes_v1` 固定 `OBSERVATIONAL_ONLY` / `productionGate=false`，不代表采纳、因果、毛利、节省或服务率。本地 5 个定向测试、完整离线 185 passed；Dokploy 对精确提交部署 `kiEgp2PJbgkW7TSrgDxtS` Done，`/healthz` 200 UP。认证只读线上调用三店 HTTP 200，返回最新 5 条建议共 494 / 1,015 / 550 个可观察行，暂无完整 7/28 天窗口；无业务写入。详见[建议后观察 session](../../../../test-sessions/2026-12-31-retail-platform-replenishment-outcomes.md)。
 
+2026-12-31 V2 采购执行归属边界与只读 POS 草稿交接（AI-services 源码 `c378acc95992f13fe6b08b29ee400be2785485b2`，POS 仅文档）：删除 V2 本地创建采购单的 `execute_recommendation` 旁路与 `RETAIL_PLATFORM_ALLOW_EXECUTION` 开关，执行调用始终返回 `Conflict` 并指向 POS ownership；新增只读 `GET /v1/recommendations/{recommendation_id}/replenishment-handoff`，仅对已批准、门店 `EXECUTABLE` 且存在可草稿 `REORDER` 行的补货建议返回 `replenishment_draft_handoff_v1`（`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false` 和明细），不持久化草稿、不调用 POS、不写采购单/收据/审计。本地定向 9 passed、完整离线 186 passed；Dokploy 对精确提交 Done，`/healthz` UP；认证只读线上查询建议 HTTP 200，对现有补货建议调用新交接路由三店均 HTTP 409（批准前被门禁拒绝，证明路由已部署）。POS 尚未消费该合同，未核验租户 runtime-SHA，无批准/草稿/采购或业务写入。详见[POS 草稿交接 session](../../../../test-sessions/2026-12-31-retail-platform-pos-draft-handoff.md)。
+
 已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
 ## 验证与效果

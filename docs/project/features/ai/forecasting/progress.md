@@ -8,6 +8,12 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 V2 采购执行归属边界与只读 POS 草稿交接（AI-services 源码 `c378acc95992f13fe6b08b29ee400be2785485b2`，POS 仅文档）：
+
+- 删除 V2 本地采购执行旁路：`retail_platform/platform.py` 移除 `PlatformSettings.allow_execution` 和 `RETAIL_PLATFORM_ALLOW_EXECUTION` 环境开关，`execute_recommendation(...)` 在租户/范围检查后始终抛出 `Conflict`（`execution_owner=pos-api`、`handoff` 路径），不创建本地采购单、不把建议改成 `EXECUTED`、不写 `executed_at` 或执行审计。新增只读 `replenishment_draft_handoff(...)` 和 `GET /v1/recommendations/{recommendation_id}/replenishment-handoff`：仅对 `APPROVED` 的 `replenishment` 建议、门店 `EXECUTABLE` readiness 和至少一行 `REORDER` + `draft_allowed=true` 返回 `schema_version=replenishment_draft_handoff_v1` 的交接；包含来源/门店/建议/覆盖信息、`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false` 与行明细。它是纯读取合同，不保存草稿、不调用 POS、不写采购单/收据/审计；POS 仍是草稿、审批、执行和账本唯一 owner。`retail_platform/tools/registry.py` 更新审批工具描述，删除 compose 执行开关，同步 V2 README/DESIGN/PHASE1；POS 应用代码未变。
+- 本地验证：定向 `python -m pytest tests/retail_platform/test_api.py tests/retail_platform/test_end_to_end.py -q` → 9 passed；完整离线 `python -m pytest tests eval/test_report_manifest.py -q` → 186 passed；`python -m compileall -q retail_platform tests` 和 `git diff --check` 通过。Dokploy `orithos` / `production` / `ai-services` 部署 `hi9hmcJ1eD0Riw8RRh55r` 对精确提交标题显示 Done（部署记录的 `commit` 字段为 null）；`GET https://ai.orithos.com.au/healthz` HTTP 200 UP。认证只读网关检查（`GET /v1/retail/recommendations`，服务令牌与租户/门店头）：三店 HTTP 200，SKR/SCA 最新补货建议为 `DRAFT`、Demo 为 `PENDING_APPROVAL`；用现有补货建议调用新交接路由，三店均 HTTP 409（不是 404），证明路由已部署且在批准前被门禁拒绝；未生成交接 payload、未批准、未建草稿/采购单或写业务数据。
+- 边界与后续：POS 尚未消费该只读交接；未核验租户 runtime-SHA，未做运营接受、交期确认、预测认证、模型晋升、建议批准/执行、采购/收据联动。三店 `forecast` 仍 `ADVISORY`、`replenishment` 仍 `SHADOW/BLOCKED`。后续仅在明确批准的测试环境中由 POS 消费已批准建议的 handoff，持久化审批/审计并创建草稿；执行与收货须另经门禁。[POS 草稿交接 session](../../../../test-sessions/2026-12-31-retail-platform-pos-draft-handoff.md)。
+
 2026-12-31 只读补货建议后销售观察（M4，SKR / SCA / Demo，AI-services 源码 `5ffb211468250737a12dbf36223b52bc0c08c912`，POS 仅文档）：
 
 - 新增 `retail_platform/evaluation/replenishment_outcomes.py`、仓储 `list_recommendations(kind=...)`、平台 `replenishment_outcomes(...)` 与 `GET /v1/evaluation/replenishment-outcomes`（`store_id`、`limit` 1..200，默认 50）。报告 `replenishment_recommendation_outcomes_v1` 固定 `OBSERVATIONAL_ONLY`、`productionGate=false`，只读、租户/门店隔离；仅统计 `kind=replenishment` 的 `REORDER` 且 `suggested_units > 0` 的行，窗口为 `as_of+1..as_of+7/28`，返回已记录销售数量与含 GST 净销售额，不计算毛利/因果/节省。
@@ -170,6 +176,7 @@
 | AI-F09 | P1 | V2 `retail-data.v1` 契约与 Demo/SKR/SCA 只读质量基线已完成，但真实适配器回放和业务数据缺口修复未完成 | OPEN | 数据/算法 owner 待指定 | SCA 基线（2026-12-31）显示 13 项发现、forecast/replenishment 均为 `SHADOW`；SCA 需优先补齐供应商/价格/税/交期，SKR 需优先处理 451 个推导交期和 MOQ。下一步做最新只读导出的适配器回放、对比发现并按需下单 SKU 修复缺口，不写业务数据。 |
 | AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 8 窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | 8 窗口（2026-11-11 至 12-30）SCA production WAPE 1.5054、P50 pinball 0.1925，零需求 P50 pinball 0.1279；Demo/SKR production WAPE 1.4006、P50 0.2102，零需求 0.1501。production 的 P80/P90 pinball 总体最好，但 P50/WAPE 仍弱。P50 减法不改变固定 P80 的目标/建议量，未采用。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
 | AI-F11 | P1 | V2 M2 已完成认证只读线上影子对照（默认前 2,000 SKU 与显式有界全目录），每日只读 worker 已接入摘要记录，但运营接受、预测认证和交期确认未完成 | OPEN | 产品/数据 owner 待指定 | 2026-12-31 认证调用公网 `/v1/retail/...` 返回 HTTP 200：显式 `max_skus=50000` 时两店均 `forecastSkuLimit=50000`、跳过预测 0、未覆盖库存 0；SKR 全目录 10,130 个 SKU、canonical REORDER 244、建议 4,927 件、目标 18,082.3004；SCA 5,084 个 SKU、REORDER 159、建议 11,563 件、目标 11,707.5123。`readinessMode=SHADOW`、`draftAllowed=true` 与已确认交期均为 0；默认生产上限仍为 2,000，全目录仅为有界只读影子请求。`47cb1fe` 已让每日只读 worker 记录紧凑 `policy_shadow` 摘要，但尚未核验首个计划周期实际产物。下一步观察首轮报告，并由运营逐项审阅差异、提供可核验 `MANUAL_CONFIRMED` 交期并完成预测认证；在此之前不自动改 POS 补货规则、不建草稿或采购单。 |
+| AI-F12 | P1 | V2 补货建议到 POS 采购草稿的交接仅实现只读合同，POS 尚未消费，批准后的审批/草稿/采购/收据链路未实现 | OPEN | 产品/后端 owner 待指定 | V2 的 `execute_recommendation` 已固定拒绝本地采购单，`GET /v1/recommendations/{id}/replenishment-handoff` 返回门禁校验后的只读 handoff（需 `APPROVED`、门店 `EXECUTABLE`、可草稿 `REORDER` 行）。下一步由 POS 在批准的测试环境消费该 handoff，持久化审批/审计并创建采购草稿；执行、采购单和收据另经测试环境门禁与证据，不绕过 V2 交期/预测门禁。 |
 
 ## 验证闭环
 

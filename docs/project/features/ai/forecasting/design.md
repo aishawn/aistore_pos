@@ -1,6 +1,6 @@
 # 销量预测与补货：设计与实现
 
-更新日期：2026-12-31；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），V2 M1 规范滚动多模型基准见 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5`，真实导出滚动基准见 AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89`，V2 规范补货策略见 AI-services 提交 `9d0deccb5c89ed97e756ae9225e70abc2516bf8d`，执行准入安全门见 AI-services 提交 `fdb567d8326805c24167561eff3931e65550959a`，有界全目录只读影子上限见 AI-services 提交 `0e30dcbf33841d049abe0650ed292836123c7bdf`，历史基线见[基线](../../../baseline.md)。负责人待指定。
+更新日期：2026-12-31；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），V2 M1 规范滚动多模型基准见 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5`，真实导出滚动基准见 AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89`，V2 规范补货策略见 AI-services 提交 `9d0deccb5c89ed97e756ae9225e70abc2516bf8d`，执行准入安全门见 AI-services 提交 `fdb567d8326805c24167561eff3931e65550959a`，有界全目录只读影子上限见 AI-services 提交 `0e30dcbf33841d049abe0650ed292836123c7bdf`，POS 执行边界与只读草稿交接见 AI-services 提交 `c378acc95992f13fe6b08b29ee400be2785485b2`，历史基线见[基线](../../../baseline.md)。负责人待指定。
 
 ## 业务与数据流
 
@@ -100,6 +100,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - AI-services 提交 `5ffb211468250737a12dbf36223b52bc0c08c912` 增加 `retail_platform/evaluation/replenishment_outcomes.py`、仓储建议 `kind` 过滤、平台 `replenishment_outcomes(...)` 与 `GET /v1/evaluation/replenishment-outcomes`。它补的是 M4 的观察输入：把已持久化建议与后续已记录的销售并列，而不是生成采购执行或宣称效果。
 - 窗口从建议 `as_of` 的次日开始，7/28 天；销售覆盖不足或尚未开始时不伪造零销售或完整观察。`lead_time_coverage` 等补货门禁、建议草稿许可和业务流程均不因该报告改变；报告不持久化新建议、不调用任何业务写接口。
 - 真实线上三店只读核对（SKR/SCA/Demo）均 HTTP 200；最新 5 条建议的窗口仍 `NOT_STARTED`，较旧建议为 `PARTIAL`。没有 `COMPLETE` 窗口、采纳/执行记录、采购收据、毛利或因果证据；查看完整窗口和建立审批/执行/收据链路是后续独立工作。
+
+## V2 POS 采购执行边界与只读草稿交接（AI-services，2026-12-31）
+
+- AI-services 提交 `c378acc95992f13fe6b08b29ee400be2785485b2` 修复 V2 与 ADR-0001 执行归属的矛盾：删除 `PlatformSettings.allow_execution`、compose 的 `RETAIL_PLATFORM_ALLOW_EXECUTION` 和本地创建采购单的实现。`RetailPlatform.execute_recommendation(...)` 在租户/范围检查后始终抛出 `Conflict`（`execution_owner=pos-api`、`handoff` 路径），不创建采购单、不改建议状态/`executed_at`、不写执行审计；POS 继续独占账本、草稿、审批、审计和执行门禁。
+- 新增纯读取的 `replenishment_draft_handoff(...)` 与 `GET /v1/recommendations/{recommendation_id}/replenishment-handoff`。只有 `APPROVED` 的 `replenishment` 建议、门店 `replenishment` readiness 为 `EXECUTABLE`、且至少有一行 `REORDER` 且 `draft_allowed=true` 时才返回 `schema_version=replenishment_draft_handoff_v1`；输出含 tenant/store、建议/`as_of`/coverage/horizon、`readiness_mode`、`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false`、`line_count` 与行明细（SKU/供应商、建议件数、成本、箱规、交期来源/确认、预测模型、质量/风险/policy/issues）。合同不持久化草稿、不调用 POS、不发送或写采购单/收据/审计；POS 尚未消费，后续须在批准工作流内由 POS 建草稿并写审计。
+- 本地验证：定向 API+E2E 9 passed，完整离线 186 passed，compileall 与 `git diff --check` 通过。Dokploy `orithos` / `production` / `ai-services` 部署 `hi9hmcJ1eD0Riw8RRh55r` 对精确提交标题 Done；外部 `/healthz` HTTP 200 UP。认证只读线上调用 `GET /v1/retail/recommendations` 三店 200（SKR/SCA 最新补货建议 DRAFT，Demo PENDING_APPROVAL）；对现有建议调用新 handoff 路由三店 409（非 404），确认路由存在并因未批准被拒绝；无交接 payload、批准、草稿或业务写入。无租户 runtime-SHA、POS 消费、运营接受、模型晋升、交期确认或预测认证。详见[POS 草稿交接 session](../../../../test-sessions/2026-12-31-retail-platform-pos-draft-handoff.md)。
 
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 
