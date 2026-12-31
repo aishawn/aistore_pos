@@ -2,6 +2,12 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 V2 规范补货策略（`9d0decc...`）
+
+- AI-services 提交 `9d0deccb5c89ed97e756ae9225e70abc2516bf8d` 新增 `retail_platform/engines/canonical_replenishment.py`，将 `/v1/replenishment/recommend` 从历史统计原型切换为规范 POS 策略：保护期 `coverage + MANUAL lead`，目标为保护期 P50 加同期 P80−P50，缺失/未确认交期仅使用覆盖期并显式标记，负库存保留且阻断，供应商/成本门禁仅在正需求形成缺口时生效。供应商条款 provenance 进入模型、规范化、映射与 SQLite；旧库启动时幂等补列。
+- 本地验证：`tests/retail_platform/test_canonical_replenishment.py` 8 passed（公式、P80 缓冲、交期来源、负库存、商业门禁范围、平台端到端与旧库迁移）；完整离线命令 `python -m pytest tests eval/test_report_manifest.py -q` 156 passed；compileall 与 `git diff --check` 通过。测试仅使用离线夹具/合成数据，未调用外部模型或业务数据库。
+- 部署与边界：Dokploy `orithos` / `production` / `ai-services` Compose 对精确提交显示 `1. Done`；`https://ai.orithos.com.au/healthz` 返回 HTTP 200 `{"status":"UP","service":"ai-gateway"}`。未用真实 Demo/SKR 数据重新跑补货、未取得租户级 runtime SHA、未调用线上补货接口，未改 POS 应用、模型、业务数据或 gate；两店 data-only gate 保持 `SHADOW`。这是策略语义对齐，不是预测效果或业务收益证明。证据见 [规范补货 session](../../../../test-sessions/2026-12-31-retail-platform-canonical-replenishment.md)。
+
 ## 2026-12-31 真实导出滚动多模型基准（`c3c287f1...`）
 
 - AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89` 新增真实导出适配器 `retail_platform/onboarding/pos_export_history.py` 与 CLI `eval/run_model_benchmark.py`；只纳入完成销售、保留负数量销售发现、从库存观测标记售罄、null 库存视为未知、所有模型共同删失闭店/缺货 holdout 日，并输出 `evaluationSeriesSha256` 与库存覆盖限制。报告只读（`productionGate=false`、`REPORT_ONLY`），不改变生产引擎、POS 应用、补货规则或业务数据。

@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 提交 `9d0deccb5c89ed97e756ae9225e70abc2516bf8d` 将 V2 `retail_platform` 补货建议切换到与 POS 工作区一致的规范策略（POS 应用代码未改）：
+
+- 新增 `retail_platform/engines/canonical_replenishment.py`，`/v1/replenishment/recommend` 改为调用 `CanonicalReplenishmentEngine`。保护期仅为复核覆盖 `C` 加显式 `MANUAL` 交期 `L`；目标为保护期 P50 加同期 `P80−P50`；可用量为现有加在途。缺失或未确认交期只使用覆盖期并输出 `LEAD_TIME_UNKNOWN`/`LEAD_TIME_UNCONFIRMED`；负库存保留在计算中并以 `REVIEW_DATA` 阻断，不再静默截零；供应商/成本门禁仅在正需求形成缺口时生效。
+- 供应商条款增加 `lead_time_source`：仅显式 `MANUAL`/`MANUAL_CONFIRMED` 视为已确认，`DERIVED`/`UNKNOWN`/`RECEIPT_CONFIRMED` 不被当作有效人工交期，历史裸数字不会被自动确认；SQLite 旧库启动时幂等补列。平台计划返回 `policy_version=canonical_v2`、保护期和 P80−P50 依据。原有统计原型保留但不再被平台调用。
+- 本地验证：`tests/retail_platform/test_canonical_replenishment.py` 8 passed；完整离线命令 `python -m pytest tests eval/test_report_manifest.py -q` 156 passed；compileall 与 `git diff --check` 通过。Dokploy `ai-services` 对精确提交显示 `1. Done`，`https://ai.orithos.com.au/healthz` 返回 HTTP 200 UP。
+- 边界：此次仅对齐确定性策略语义，未用真实 Demo/SKR 数据重新跑补货，因此不声称改善预测准确度、缺货率或持有成本；未验证租户级 runtime SHA 或线上补货接口，未改 POS 应用、模型或业务数据；两店 data-only gate 仍为 `SHADOW`。详见 [规范补货 session](../../../../test-sessions/2026-12-31-retail-platform-canonical-replenishment.md)。
+
 2026-12-31 AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89` 新增真实导出的滚动多模型基准（POS 应用代码未改，报告只读）：
 
 - `retail_platform/onboarding/pos_export_history.py` 从只读 `orithos_retail_evaluation_v1` 导出构造规范日历史：只纳入完成销售、保留负数量完成销售并生成发现、按请求窗口补齐日历、由库存记录标记售罄日，null 库存数量保留为 unknown 且不算售罄。`eval/run_model_benchmark.py` 提供离线运行入口，报告记录来源、库存覆盖期、删失语义和 `evaluationSeriesSha256`。

@@ -1,10 +1,17 @@
 # 销量预测与补货：设计与实现
 
-更新日期：2026-12-31；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），V2 M1 规范滚动多模型基准见 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5`，真实导出滚动基准见 AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89`，历史基线见[基线](../../../baseline.md)。负责人待指定。
+更新日期：2026-12-31；保护期与可解释性实现见提交 `fc7ea89948d6139a28861250f9d71b4687160ba8`，在途库存修正见 `5ae0ccd3ad03196e19f19e4308d8cd3bc061ea2f`，覆盖情景与交期缺口提示见 `c778e39fa6345b76228bcf2a753bd1f0e5b1c1a5`，缺失交期 SKU 明细见 `b6c41a299bcd77113c1538645b0e90875f5e166a`（UI token 对齐 `ed982d65bc6a27ff1b2ee32c1d81cbb4e4e5b587`），交期来源与显式确认见 `fece8e24b338e6167830acef2a0d51a0d15d7773`（fixture 修正 `50b9a2098898c68a31d00ecf804d67539bf5c969`），建议量链条与缺交期审批确认见 `d8365861d5c89ab6779eb357345b933de33523d8`（映射供应商回填修正 `aef18e8bd05d6370f88dbb6b6019f77b2020af02`），V2 M1 规范滚动多模型基准见 AI-services 提交 `383abace5ad43b3f07aa7df5e9daeeb133d3ccb5`，真实导出滚动基准见 AI-services 提交 `c3c287f1d7e82849830c1ffc369ce26664942e89`，V2 规范补货策略见 AI-services 提交 `9d0deccb5c89ed97e756ae9225e70abc2516bf8d`，历史基线见[基线](../../../baseline.md)。负责人待指定。
 
 ## 业务与数据流
 
 Orithos 后端按门店/货品读取原生销售、库存、成本、售价、供应商、箱规/MOQ → 在预测服务可用且该商品预测可用时调用 forecast-service；否则显式使用近期加权需求规则 → 计算保护期目标库存并扣除现有与在途 → 人工审核。当前补货工作区接口是 `GET /api/replenishment/plan`。它不读取 Odoo，也不创建采购单；RFQ/采购草稿仍由单独门禁和人工确认控制。
+
+## V2 规范补货内核（AI-services，2026-12-31）
+
+- V2 `retail_platform` 是唯一智能内核；POS `pos-api` 仍拥有账本、草稿、审批、审计与执行门禁。`/v1/replenishment/recommend` 现调用 `CanonicalReplenishmentEngine`，不再调用历史 `ReplenishmentEngine` 原型。
+- 目标语义与 POS 一致：保护期 `P = coverageDays + L`，仅显式 `lead_time_source=MANUAL` 的供应商条款计入 `L`；缺失/未确认/推导/收货推导交期均按 `L=0` 处理，并在行上输出 `LEAD_TIME_UNKNOWN` 或 `LEAD_TIME_UNCONFIRMED`。目标为保护期 P50 需求加同期 `max(P80−P50,0)`，不作为经校准的 80% 服务水平。
+- 负库存不截零，保留在可用量/缺口中并以 `REVIEW_DATA` 阻断；建议行同时给出缺口 `gap`、按箱规/MOQ 取整后的候选量 `candidate`、以及门禁后的最终 `suggested`。供应商/成本门禁只在正需求形成缺口时触发；无缺口库存充足行不会因缺供应商或成本被误判为异常。
+- 供应商交期来源进入领域模型、规范化、映射发现与 SQLite 存储；旧 SQLite 库在启动时幂等补列，不改变既有数值。裸历史数字不能证明人工确认，规范化为 `DERIVED`/`UNKNOWN`。V2 的 P80−P50 缓冲仍以 `retail-data.v1` 数据质量和 `SHADOW` 门禁为前置，不自动写 POS 或采购单。
 
 ## 建议算法（2026-12-30）
 
