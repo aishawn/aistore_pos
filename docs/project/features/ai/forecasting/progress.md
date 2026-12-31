@@ -8,6 +8,14 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 认证只读线上补货策略影子对照（SKR / SCA，AI-services 源码 `4416c54152e050a354aadbb8da3c81353a5e27cd`，无应用代码变更）：
+
+- 通过公网 AI 网关的零售路径完成只读调用：`GET /v1/retail/data/readiness?store_id=main` 和 `POST /v1/retail/replenishment/shadow-compare`（`store_id=main`、`coverage_days=21`、`include_unchanged=false`），使用已有服务令牌及 `X-Orithos-Tenant: skr|sca`、`X-Orithos-Store: main`；两店两个调用均为 HTTP 200，没有绕过访问控制或记录凭证。此前使用网关根路径的探测返回 403，该历史探测不代表认证租户入口不可用。
+- 两店 readiness 均为 `forecast=ADVISORY` / `status=PARTIAL`、`replenishment=SHADOW` / `status=BLOCKED`，唯一 blocker 为 `lead_time_coverage`；预测认证均未通过（SKR：103 个畅销 SKU 四窗口 WAPE 0.435，目标 0.4；SCA：11 个畅销 SKU WAPE 0.471，目标 0.4）。这是门禁拦截，不是可执行建议或运营接受。
+- 线上 shadow 报告均为 `replenishment_policy_shadow_v1`、`readinessMode=SHADOW`、`decision=SHADOW_ONLY`、`productionGate=false`，保护期 21 天、预测视野 14 天。两店仅评估需求排序前 2,000 个 SKU（`max_skus_per_run`）；SKR 跳过预测 8,130 个、SCA 跳过 3,084 个，两店库存未覆盖均为 0；两店 `changedSkuCount=2000`，canonical `REORDER` 分别为 243 / 159，canonical `draftAllowed=true` 和 `leadTimeConfirmed=true` 均为 0。
+- 同一输入下 legacy → canonical：SKR 建议件数 1,748 → 4,903（+3,155），目标库存 15,283.42 → 18,036.6632（+2,753.2433）；SCA 9,294 → 11,563（+2,269），目标库存 9,919.585 → 11,707.5123（+1,787.9273）。差异原因包含问题集合（两店各 2,000）、状态（SKR 140 / SCA 1,388）、商业或数据门禁（SKR 2 / SCA 1,384）、目标库存、建议件数、草稿许可和交期来源；报告还给出逐 SKU 示例与状态迁移计数。
+- 边界：这是对同一批输入的只读策略比较，不是预测效果、缺货率、服务水平或节省金额结论；线上只覆盖前 2,000 个需求排序 SKU，SCA 的 159 个 canonical REORDER 与更早广覆盖计划快照的 378 个不是同一范围。没有供应商主数据编辑、交期确认、POS 草稿或采购单写入，没有模型或阈值晋升；租户级 runtime-SHA 端点未在响应中提供，部署身份依据为 Dokploy 记录与 `/healthz`。详见[认证线上 shadow session](../../../../test-sessions/2026-12-31-retail-platform-live-shadow-skr-sca.md)。
+
 2026-12-31 Shadow 草稿安全门一致性与真实 8 窗口校准（AI-services `4416c54152e050a354aadbb8da3c81353a5e27cd`，POS 仅更新事实文档）：
 
 - 修复 `SHADOW` 比较中的许可不一致：`retail_platform/evaluation/policy_shadow.py` 的 `compare_replenishment_policies(..., allow_canonical_draft=True)` 在 readiness 非 `EXECUTABLE` 时只把 canonical `draftAllowed` 清为 false，状态、目标库存、建议量、保护期和问题集合保持不变；`RetailPlatform.shadow_compare_replenishment(...)` 使用同一次读取的 readiness 模式传入该开关。没有改变预测、补货策略或采购规则。
@@ -140,7 +148,7 @@
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
 | AI-F09 | P1 | V2 `retail-data.v1` 契约与 Demo/SKR/SCA 只读质量基线已完成，但真实适配器回放和业务数据缺口修复未完成 | OPEN | 数据/算法 owner 待指定 | SCA 基线（2026-12-31）显示 13 项发现、forecast/replenishment 均为 `SHADOW`；SCA 需优先补齐供应商/价格/税/交期，SKR 需优先处理 451 个推导交期和 MOQ。下一步做最新只读导出的适配器回放、对比发现并按需下单 SKU 修复缺口，不写业务数据。 |
 | AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 8 窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | 8 窗口（2026-11-11 至 12-30）SCA production WAPE 1.5054、P50 pinball 0.1925，零需求 P50 pinball 0.1279；Demo/SKR production WAPE 1.4006、P50 0.2102，零需求 0.1501。production 的 P80/P90 pinball 总体最好，但 P50/WAPE 仍弱。P50 减法不改变固定 P80 的目标/建议量，未采用。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
-| AI-F11 | P1 | V2 M2 补货策略影子比较已有修复前真实 SCA 报告，但认证线上对照与运营接受未完成 | OPEN | 产品/数据 owner 待指定 | 修复前真实 SCA shadow 报告（2,000 SKU）暴露 7 个 REORDER 行交期未确认仍 draftAllowed=true，`4416c54` 已在非 EXECUTABLE 时清除 canonical 草稿许可；认证 shadow 入口仍 HTTP 403。下一步通过认证租户入口只读运行 SKR/SCA shadow，逐项核对数量/交期/负库存/商业门禁变化及原因，让运营确认；不自动改 POS 补货规则、不建草稿或采购单、不写业务数据。 |
+| AI-F11 | P1 | V2 M2 已完成认证只读线上影子对照（SKR/SCA 前 2,000 SKU），但全量覆盖与运营接受未完成 | OPEN | 产品/数据 owner 待指定 | 2026-12-31 认证调用公网 `/v1/retail/...` 返回 HTTP 200：两店 `readinessMode=SHADOW`、canonical `draftAllowed=true` 为 0；SKR canonical REORDER 243、建议 4,903 件、目标 18,036.6632；SCA 159、11,563 件、11,707.5123。结果仅为评估前 2,000 个需求排序 SKU，不是完整门店范围；无确认交期、无运营接受、无业务写入。下一步由运营逐项审阅差异（交期来源、库存/商业门禁、数量），并决定是否提供可核验交期和完整目录对照；在此之前不自动改 POS 补货规则、不建草稿或采购单。 |
 
 ## 验证闭环
 

@@ -22,6 +22,8 @@
 
 2026-12-31 补充 SCA 真实只读基线（AI-services 源码 `c1ab20f...`，仅数据与文档）：`sca.orithos.com.au` 是活跃门店，此前口头检查漏掉。SCA 21 天计划建议 378 SKU / 10,590 件、263 个数据缺口，交期确认 0 / 推导 2 / 未知 639；5,084 活跃商品中 3,295 缺供应商、593 缺正售价。103 天滚动基准 WAPE 1.4661、P50 pinball 0.1930，差于零需求基线；P80/P90 pinball 较好但非校准服务水平。SCA、SKR、Demo 的 forecast/replenishment 均为 `SHADOW`，不自动采购。详见[进展与问题](progress.md)与[验证](validation.md)。
 
+2026-12-31 认证只读线上 shadow（AI-services 源码 `4416c54...`，无应用代码变更）：通过公网网关 `/v1/retail/replenishment/shadow-compare`（服务令牌、`X-Orithos-Tenant`、`X-Orithos-Store: main`）对 SKR/SCA 各评估需求排序前 2,000 个 SKU，HTTP 200；readiness 两店均为 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`（`lead_time_coverage`），报告为 `SHADOW_ONLY`/`productionGate=false`，canonical `draftAllowed=true` 为 0。SKR/SCA 的 canonical REORDER 为 243/159、建议件数 4,903/11,563、目标库存 18,036.6632/11,707.5123，legacy 建议件数为 1,748/9,294；跳过预测 SKU 为 8,130/3,084。这里只比较前 2,000 SKU，不是完整目录、预测质量或运营接受，没有业务写入。详见[认证线上 shadow session](../../../../test-sessions/2026-12-31-retail-platform-live-shadow-skr-sca.md)。
+
 已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
 ## 验证与效果

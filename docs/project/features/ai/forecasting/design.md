@@ -89,7 +89,8 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - AI-services 提交 `c1ab20f658d40b6846e96b8c02fbda51a1e64036` 新增 `retail_platform/evaluation/policy_shadow.py`、平台 `shadow_compare_replenishment(...)` 和 `POST /v1/replenishment/shadow-compare`。同一批补货输入与同一策略配置分别运行规范 V2 引擎和历史统计原型，报告为 `replenishment_policy_shadow_v1`、`SHADOW_ONLY`、`productionGate=false`；逐 SKU 给出双方保护期、目标库存、建议数量、草稿许可、状态/问题，以及确定性差异原因（交期来源、负库存阻断、商业/数据门禁、目标与建议数量等）。
 - 比较仅用于 M2 门禁和运营审阅：默认省略无差异行，可显式包含全部行；不持久化建议、不创建草稿、不写或发送采购单。POS `pos-api` 仍是账本、草稿、审批、审计和执行门禁的唯一 owner；这份报告不是 POS 页面计算路径，也不改变预测引擎或生产补货规则。
 - AI-services 提交 `4416c54152e050a354aadbb8da3c81353a5e27cd` 将 shadow 的 canonical `draftAllowed` 与 readiness 门对齐：`compare_replenishment_policies(..., allow_canonical_draft=...)` 在非 `EXECUTABLE` 时只清空草稿许可，不重写状态、目标、建议量或原因；平台比较使用同一次读取的 readiness 模式。真实 8 窗口只读基准（SCA 966 SKU；Demo/SKR 同源 2,486 SKU）显示 production P80/P90 pinball 总体较好、P50/WAPE 仍差，因此不晋升模型；P50 减法诊断因规范目标等于 `P80*保护天` 而不改变建议量，未采用。所有报告仍为 `REPORT_ONLY`/`productionGate=false`，真实对照需认证入口和运营接受。
-- 报告不含预测效果、缺货率、成本节省或服务水平结论；真实 Demo/SKR 对照需先验证认证入口和租户 runtime，再由运营核对数量/交期/门禁变化，两店 data-only gate 仍为 `SHADOW`。
+- 2026-12-31 认证只读线上核对已通过公网网关 `GET /v1/retail/data/readiness?store_id=main` 和 `POST /v1/retail/replenishment/shadow-compare`（服务令牌、租户头和门店头）完成 SKR/SCA 两店 HTTP 200 调用。两店 readiness 为 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`（唯一 blocker `lead_time_coverage`）；shadow 各比较需求排序前 2,000 个 SKU，canonical `draftAllowed=true` 为 0，SKR/SCA 的 canonical REORDER 为 243/159，建议件数为 4,903/11,563，目标库存为 18,036.6632/11,707.5123。跳过预测 SKU 为 8,130/3,084，库存未覆盖为 0。
+- 认证调用的是公网网关 `/v1/retail/...` 路径，不能再用网关根路径的 403 判断入口不可用。报告不含预测效果、缺货率、成本节省或服务水平结论；线上只覆盖前 2,000 个需求排序 SKU，不等于完整目录，仍需运营逐项接受数量/交期/门禁差异并决定是否扩大范围。两店（及 Demo）当前 data-only gate 保持 `SHADOW`，没有供应商写入、交期确认、POS 草稿、采购单或模型晋升。
 
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 
