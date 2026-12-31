@@ -8,6 +8,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 
 import java.time.ZoneId;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +61,8 @@ class PriceSuggestionServiceTest {
         assertTrue(query.contains("BETWEEN b.today - 27 AND b.today"));
         assertTrue(query.contains("ORDER BY COALESCE(sold.units, 0) DESC, p.name, p.id"));
         assertTrue(query.contains("COALESCE(inv.total_qty, 0) AS on_hand"));
+        assertTrue(query.contains("product_price_change ppc"));
+        assertTrue(query.contains("ppc.old_price IS NOT NULL"));
         assertEquals(2L, page.total());
         assertEquals(1, page.page());
         assertEquals(80, page.size());
@@ -177,6 +180,89 @@ class PriceSuggestionServiceTest {
         assertEquals("missing_cost", missing.status());
         assertNotNull(missing.reasonCodes());
         assertTrue(missing.reasonCodes().contains("COST_PERCENTAGE_UNSUPPORTED"));
+    }
+
+    @Test
+    void unverifiedStaleOrIncompleteCostEvidenceCannotProduceAnExecutableRaise() {
+        PriceSuggestionService.GuardContext current = new PriceSuggestionService.GuardContext(
+                Instant.parse("2026-12-31T00:00:00Z"), 90, 14);
+        PriceSuggestionService.SuggestionRow landed = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0);
+        PriceSuggestionView fresh = PriceSuggestionService.evaluate(landed, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, current);
+        assertEquals("raise", fresh.status());
+        assertEquals(12.60, fresh.suggestedPrice());
+        assertNull(fresh.cooldownUntil());
+
+        PriceSuggestionService.SuggestionRow fallback = new PriceSuggestionService.SuggestionRow(
+                2L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.average_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0);
+        assertCostBlocked(fallback, current, "COST_SOURCE_UNVERIFIED");
+
+        PriceSuggestionService.SuggestionRow unverifiedBasis = new PriceSuggestionService.SuggestionRow(
+                3L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "INCLUDES_GST", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0);
+        assertCostBlocked(unverifiedBasis, current, "COST_BASIS_UNVERIFIED");
+
+        PriceSuggestionService.SuggestionRow noObservationTime = new PriceSuggestionService.SuggestionRow(
+                4L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", null,
+                10.0, 10.0, 5.0, 40.0, 1.0);
+        assertCostBlocked(noObservationTime, current, "COST_OBSERVED_AT_MISSING");
+
+        PriceSuggestionService.SuggestionRow stale = new PriceSuggestionService.SuggestionRow(
+                5L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-09-01T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0);
+        assertCostBlocked(stale, current, "COST_STALE");
+
+        PriceSuggestionService.SuggestionRow noSample = new PriceSuggestionService.SuggestionRow(
+                6L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                0.0, 10.0, 5.0, 40.0, 1.0);
+        assertCostBlocked(noSample, current, "COST_PROVENANCE_INCOMPLETE");
+    }
+
+    @Test
+    void recentDefaultPriceChangeEntersCooldownAndReturnsItsDeadline() {
+        PriceSuggestionService.SuggestionRow changed = new PriceSuggestionService.SuggestionRow(
+                1L, "Shiraz", "STANDARD", "Wine", "932", null, 750, null,
+                10.0, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                10.0, 10.0, 5.0, 40.0, 1.0, Instant.parse("2026-12-25T03:00:00Z"));
+        PriceSuggestionService.GuardContext during = new PriceSuggestionService.GuardContext(
+                Instant.parse("2026-12-31T00:00:00Z"), 90, 14);
+        PriceSuggestionView blocked = PriceSuggestionService.evaluate(changed, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, during);
+
+        assertEquals("review_cooldown", blocked.status());
+        assertTrue(blocked.reasonCodes().contains("PRICE_CHANGE_COOLDOWN"));
+        assertEquals(12.60, blocked.marginCandidatePrice());
+        assertNull(blocked.suggestedPrice());
+        assertEquals("2027-01-08T03:00:00Z", blocked.cooldownUntil());
+
+        PriceSuggestionService.GuardContext after = new PriceSuggestionService.GuardContext(
+                Instant.parse("2027-01-08T03:00:01Z"), 90, 14);
+        PriceSuggestionView settled = PriceSuggestionService.evaluate(changed, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, after);
+        assertEquals("raise", settled.status());
+        assertEquals(12.60, settled.suggestedPrice());
+        assertNull(settled.cooldownUntil());
+        assertNotEquals(blocked.suggestionId(), settled.suggestionId());
+    }
+
+    private static void assertCostBlocked(PriceSuggestionService.SuggestionRow row,
+                                          PriceSuggestionService.GuardContext guard, String code) {
+        PriceSuggestionView view = PriceSuggestionService.evaluate(row, 0.30, 1L, 87L,
+                verifiedMarket(), 0.30, guard);
+        assertEquals("review_cost", view.status());
+        assertTrue(view.reasonCodes().contains(code), "expected " + code + " in " + view.reasonCodes());
+        assertNull(view.suggestedPrice());
+        assertNull(view.suggestedListPrice());
+        assertEquals(12.60, view.marginCandidatePrice());
     }
 
     @Test

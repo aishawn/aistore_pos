@@ -184,6 +184,6 @@ class ProductControllerPriceReviewTest {
                 suggestedPrice, suggestedPrice == null ? null : 0.30, status, "reason", List.of(),
                 null, null, null, null, 10.0, suggestedPrice,
                 null, null, null, null, null, null, null, id, "hash",
-                null, "OK", 11.0, null, 2);
+                null, "OK", 11.0, null, 2, null);
     }
 }

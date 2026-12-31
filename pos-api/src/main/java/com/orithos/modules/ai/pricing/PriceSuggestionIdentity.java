@@ -47,7 +47,8 @@ public final class PriceSuggestionIdentity {
                 String.valueOf(view.marketStatus()),
                 decimal(view.marketReferenceUnitPrice()),
                 decimal(view.marketCandidateGapPct()),
-                String.valueOf(view.marketSourceCount()));
+                String.valueOf(view.marketSourceCount()),
+                String.valueOf(view.cooldownUntil()));
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8));

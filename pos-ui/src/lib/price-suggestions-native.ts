@@ -13,6 +13,7 @@ export type SuggestionStatus =
   | "review_cost"
   | "review_tax"
   | "review_market"
+  | "review_cooldown"
   | "missing_cost"
   | "fixed_price"
   | "unsaleable";
@@ -50,6 +51,8 @@ export type PriceSuggestionProduct = {
   costBasis?: string | null;
   costObservedAt?: string | null;
   costSampleUnits?: number | null;
+  /** End of the post-change cooldown when a recent price change blocked a raise. */
+  cooldownUntil?: string | null;
   taxPercent?: number | null;
   type?: string | null;
   categoryName?: string | null;

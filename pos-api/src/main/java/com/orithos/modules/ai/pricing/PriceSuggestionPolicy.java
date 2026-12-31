@@ -15,6 +15,7 @@ public final class PriceSuggestionPolicy {
     public static final String REVIEW_TAX = "review_tax";
     public static final String REVIEW_COST = "review_cost";
     public static final String REVIEW_MARKET = "review_market";
+    public static final String REVIEW_COOLDOWN = "review_cooldown";
     public static final String RAISE = "raise";
     public static final String OK = "ok";
 

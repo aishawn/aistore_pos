@@ -82,4 +82,20 @@ class CompetitorPriceSchemaMigratorTest {
         assertTrue(sql.contains("pg_advisory_xact_lock(731245, 21802)"));
         assertTrue(sql.endsWith("commit;"));
     }
+
+    @Test
+    void appliesThePriceChangeCooldownMigrationWithItsOwnAdvisoryLock() throws Exception {
+        ClassPathResource resource = new ClassPathResource("db/migration_price_change_cooldown.sql");
+        assertTrue(resource.exists());
+        String sql;
+        try (var input = resource.getInputStream()) {
+            sql = StreamUtils.copyToString(input, StandardCharsets.UTF_8).trim().toLowerCase();
+        }
+        assertTrue(sql.startsWith("begin;"));
+        assertTrue(sql.contains("pg_advisory_xact_lock(731245, 21808)"));
+        assertTrue(sql.contains("create table if not exists product_price_change"));
+        assertTrue(sql.contains("create trigger trg_product_price_change"));
+        assertTrue(sql.contains("after insert or update of price or delete on product_price"));
+        assertTrue(sql.endsWith("commit;"));
+    }
 }

@@ -17,6 +17,7 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -26,6 +27,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -50,6 +52,7 @@ class PriceSuggestionPostgresTest {
         JdbcTemplate jdbc = new JdbcTemplate(new DriverManagerDataSource(url, user, password));
         try (Connection connection = DataSourceUtils.getConnection(jdbc.getDataSource())) {
             ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_product_cost_landed.sql"));
+            ScriptUtils.executeSqlScript(connection, new ClassPathResource("db/migration_price_change_cooldown.sql"));
             jdbc.execute("ALTER TABLE product ADD COLUMN IF NOT EXISTS shopfront_source_updated_at VARCHAR(80) NULL");
         }
 
@@ -73,7 +76,7 @@ class PriceSuggestionPostgresTest {
                 INSERT INTO product_cost (product_id, outlet_id, cost, average_cost, landed_cost,
                     cost_basis, observed_at, sample_units)
                 VALUES (?, ?, 6, 7, 8, 'EXCLUDES_GST', ?, 10)
-                """, landed, outletId, Timestamp.from(Instant.parse("2026-12-01T00:00:00Z")));
+                """, landed, outletId, Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS)));
         price(jdbc, outletId, landed, 1, "10.00");
         price(jdbc, outletId, landed, 6, "54.00");
         inventory(jdbc, outletId, landed, 12);
@@ -119,6 +122,24 @@ class PriceSuggestionPostgresTest {
         price(jdbc, outletId, catalogueFallback, 1, "6.00");
         inventory(jdbc, outletId, catalogueFallback, 5);
 
+        long cooldownProduct = product(jdbc, outletId, categoryId, taxId, "Cooldown " + suffix, 5, 0, null);
+        jdbc.update("""
+                INSERT INTO product_cost (product_id, outlet_id, cost, average_cost, landed_cost,
+                    cost_basis, observed_at, sample_units)
+                VALUES (?, ?, 6, 7, 8, 'AS_RECORDED', ?, 10)
+                """, cooldownProduct, outletId, Timestamp.from(Instant.now().minus(1, ChronoUnit.DAYS)));
+        price(jdbc, outletId, cooldownProduct, 1, "10.00");
+        inventory(jdbc, outletId, cooldownProduct, 5);
+        // A real price write records the change through the database trigger.
+        jdbc.update("UPDATE product_price SET price = 11.00 WHERE product_id = ? AND quantity = 1",
+                cooldownProduct);
+        // Writing the same value is a no-op and must not reset the cooldown clock.
+        jdbc.update("UPDATE product_price SET price = 11.00 WHERE product_id = ? AND quantity = 1",
+                cooldownProduct);
+        Long changeRows = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM product_price_change WHERE product_id = ?", Long.class, cooldownProduct);
+        assertEquals(2L, changeRows);
+
         BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
         when(timezone.zoneForVendor(any())).thenReturn(MELBOURNE);
         CompetitorReferenceService market = mock(CompetitorReferenceService.class);
@@ -138,9 +159,9 @@ class PriceSuggestionPostgresTest {
                 new PricingProperties());
 
         PriceSuggestionPage page = service.page(vendorId, outletId, TARGET, 0, 100, null);
-        assertEquals(7, page.items().size());
-        assertEquals(7, page.total());
-        assertEquals("margin-review-v4", page.engineVersion());
+        assertEquals(8, page.items().size());
+        assertEquals(8, page.total());
+        assertEquals("margin-review-v5", page.engineVersion());
         Map<Long, PriceSuggestionView> byId = page.items().stream()
                 .collect(Collectors.toMap(PriceSuggestionView::id, Function.identity()));
 
@@ -173,6 +194,11 @@ class PriceSuggestionPostgresTest {
         assertEquals(List.of("COST_PERCENTAGE_UNSUPPORTED"), percentage.reasonCodes());
         assertEquals("product_cost.average_cost", byId.get(averageFallback).costSource());
         assertEquals("product.cost", byId.get(catalogueFallback).costSource());
+        PriceSuggestionView cooling = byId.get(cooldownProduct);
+        assertEquals("review_cooldown", cooling.status());
+        assertTrue(cooling.reasonCodes().contains("PRICE_CHANGE_COOLDOWN"));
+        assertNull(cooling.suggestedPrice());
+        assertNotNull(cooling.cooldownUntil());
 
         PriceSuggestionPage again = service.page(vendorId, outletId, TARGET, 0, 100, null);
         assertEquals(land.suggestionId(), again.items().stream()

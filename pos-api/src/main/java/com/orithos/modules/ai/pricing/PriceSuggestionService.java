@@ -12,6 +12,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -30,7 +31,7 @@ import java.util.Map;
 public class PriceSuggestionService {
     public static final double DEFAULT_MARGIN = 0.30;
     public static final double DEFAULT_MAX_RAISE_PCT = 0.20;
-    public static final String ENGINE_VERSION = "margin-review-v4";
+    public static final String ENGINE_VERSION = "margin-review-v5";
     public static final int MAX_LIMIT = 100;
     private static final Logger log = LoggerFactory.getLogger(PriceSuggestionService.class);
 
@@ -86,7 +87,11 @@ public class PriceSuggestionService {
                    COALESCE(sold.units, 0) AS sold_units,
                    (SELECT pb.code FROM product_barcode pb
                     WHERE pb.product_id = p.id AND pb.code IS NOT NULL AND BTRIM(pb.code) <> ''
-                    ORDER BY pb.id LIMIT 1) AS sku
+                    ORDER BY pb.id LIMIT 1) AS sku,
+                   (SELECT MAX(ppc.changed_at)
+                    FROM product_price_change ppc
+                    WHERE ppc.product_id = p.id AND ppc.outlet_id = p.outlet_id
+                      AND ppc.old_price IS NOT NULL) AS last_price_changed_at
             FROM product p
             LEFT JOIN category c ON c.id = p.category_id AND c.outlet_id = p.outlet_id
             LEFT JOIN product_cost pc ON pc.product_id = p.id AND pc.outlet_id = p.outlet_id
@@ -223,6 +228,12 @@ public class PriceSuggestionService {
 
     static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget, long vendorId, long outletId,
                                         MarketContext market, double maxRaisePct) {
+        return evaluate(row, marginTarget, vendorId, outletId, market, maxRaisePct, GuardContext.legacy());
+    }
+
+    static PriceSuggestionView evaluate(SuggestionRow row, double marginTarget, long vendorId, long outletId,
+                                        MarketContext market, double maxRaisePct, GuardContext guard) {
+        GuardContext safeGuard = guard == null ? GuardContext.legacy() : guard;
         PriceSuggestionPolicy.Evaluation evaluation = PriceSuggestionPolicy.evaluate(
                 new PriceSuggestionPolicy.Input(row.type(), row.categoryName(), row.currentPrice(), row.cost(),
                         row.taxPercent(), row.onHand(), row.costSource()), marginTarget);
@@ -240,6 +251,46 @@ public class PriceSuggestionService {
         Double marketReferencePrice = null;
         Double marketCandidateGap = null;
         Integer marketSourceCount = null;
+        String cooldownUntil = null;
+        // Cost evidence must be complete and fresh before a margin-based result
+        // can be executable. The legacy fallback columns have no observation
+        // provenance, so they remain visible for diagnostics but cannot raise a
+        // price automatically.
+        if (PriceSuggestionPolicy.RAISE.equals(status) || PriceSuggestionPolicy.OK.equals(status)) {
+            CostEvidenceIssue costIssue = costEvidenceIssue(row, safeGuard);
+            if (costIssue != null) {
+                Double candidate = suggestedPrice;
+                status = PriceSuggestionPolicy.REVIEW_COST;
+                if (candidate != null) marginCandidatePrice = candidate;
+                reasonCodes = withCode(reasonCodes, costIssue.code());
+                reason = reason + " " + costIssue.message();
+                suggestedPrice = null;
+                suggestedMargin = null;
+                suggestedNetPrice = null;
+                suggestedGst = null;
+            }
+        }
+        // A recently changed default shelf price must settle before another
+        // automatic raise is proposed. This is a review state, not a silent
+        // suppression: the candidate price and cooldown deadline stay visible.
+        if (PriceSuggestionPolicy.RAISE.equals(status) && suggestedPrice != null
+                && row.lastPriceChangedAt() != null && safeGuard.cooldownDays() > 0) {
+            Instant until = row.lastPriceChangedAt().plus(safeGuard.cooldownDays(), ChronoUnit.DAYS);
+            if (safeGuard.now().isBefore(until)) {
+                status = PriceSuggestionPolicy.REVIEW_COOLDOWN;
+                marginCandidatePrice = suggestedPrice;
+                cooldownUntil = until.toString();
+                reasonCodes = withCode(reasonCodes, "PRICE_CHANGE_COOLDOWN");
+                reason = String.format(Locale.ROOT,
+                        "%s The default shelf price was last changed at %s; automatic increases are paused until %s "
+                                + "(%d-day cooldown).",
+                        reason, row.lastPriceChangedAt(), until, safeGuard.cooldownDays());
+                suggestedPrice = null;
+                suggestedMargin = null;
+                suggestedNetPrice = null;
+                suggestedGst = null;
+            }
+        }
         // A single review may not leap straight to a margin-target price far above
         // today's shelf price. Oversized steps stay in a review state with the
         // target price preserved for a person to inspect.
@@ -329,7 +380,8 @@ public class PriceSuggestionService {
                 costsProvenance ? row.costObservedAt() : null,
                 costsProvenance ? row.costSampleUnits() : null,
                 row.taxPercent(), row.type(), row.categoryName(), null, null,
-                marginCandidatePrice, marketStatus, marketReferencePrice, marketCandidateGap, marketSourceCount);
+                marginCandidatePrice, marketStatus, marketReferencePrice, marketCandidateGap, marketSourceCount,
+                cooldownUntil);
         String inputsHash = PriceSuggestionIdentity.inputsHash(vendorId, outletId, marginTarget, withoutIdentity);
         return new PriceSuggestionView(
                 withoutIdentity.id(), withoutIdentity.name(), withoutIdentity.sku(), withoutIdentity.abv(),
@@ -345,18 +397,21 @@ public class PriceSuggestionService {
                 withoutIdentity.categoryName(), PriceSuggestionIdentity.suggestionId(inputsHash), inputsHash,
                 withoutIdentity.marginCandidatePrice(), withoutIdentity.marketStatus(),
                 withoutIdentity.marketReferenceUnitPrice(), withoutIdentity.marketCandidateGapPct(),
-                withoutIdentity.marketSourceCount());
+                withoutIdentity.marketSourceCount(), withoutIdentity.cooldownUntil());
     }
 
     private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
                                                    long vendorId, long outletId, double maxRaisePct) {
         if (rows.isEmpty()) return List.of();
+        GuardContext guard = new GuardContext(Instant.now(), properties.getMaxCostAgeDays(), properties.getCooldownDays());
         Map<Long, Map<Double, MarketContext>> markets = marketContexts(vendorId, outletId,
                 rows.stream().map(SuggestionRow::id).toList());
-        return rows.stream()
-                .map(row -> evaluate(row, marginTarget, vendorId, outletId,
-                        markets.getOrDefault(row.id(), Map.of()).get(round4(row.tierQuantity())), maxRaisePct))
-                .toList();
+        List<PriceSuggestionView> views = new ArrayList<>(rows.size());
+        for (SuggestionRow row : rows) {
+            views.add(evaluate(row, marginTarget, vendorId, outletId,
+                    markets.getOrDefault(row.id(), Map.of()).get(round4(row.tierQuantity())), maxRaisePct, guard));
+        }
+        return views;
     }
 
     /**
@@ -400,8 +455,59 @@ public class PriceSuggestionService {
         return Math.round(value * 10_000d) / 10_000d;
     }
 
+    private static List<String> withCode(List<String> codes, String code) {
+        if (codes.contains(code)) return codes;
+        List<String> result = new ArrayList<>(codes);
+        result.add(code);
+        return List.copyOf(result);
+    }
+
+    private static CostEvidenceIssue costEvidenceIssue(SuggestionRow row, GuardContext guard) {
+        if (!"product_cost.landed_cost".equals(row.costSource())) {
+            return new CostEvidenceIssue("COST_SOURCE_UNVERIFIED",
+                    "The selected cost source has no verified landed-cost provenance. Review the cost source before changing this price.");
+        }
+        String basis = row.costBasis();
+        // AS_RECORDED is the canonical basis ProductCostLedger writes for
+        // purchase-derived landed cost; EXCLUDES_GST is a known valid basis.
+        // Any other basis (for example INCLUDES_GST or an unknown value) is
+        // unsafe to feed directly into a margin calculation.
+        if (basis == null || basis.isBlank()
+                || (!"AS_RECORDED".equals(basis) && !"EXCLUDES_GST".equals(basis))) {
+            return new CostEvidenceIssue("COST_BASIS_UNVERIFIED",
+                    "The landed cost has no verified tax basis. Correct the cost basis before changing this price.");
+        }
+        if (row.costObservedAt() == null || row.costObservedAt().isBlank()) {
+            return new CostEvidenceIssue("COST_OBSERVED_AT_MISSING",
+                    "The landed cost has no observation time. Verify recent supplier cost before changing this price.");
+        }
+        Instant observedAt;
+        try {
+            observedAt = Instant.parse(row.costObservedAt());
+        } catch (RuntimeException invalid) {
+            return new CostEvidenceIssue("COST_OBSERVED_AT_INVALID",
+                    "The landed cost observation time is invalid. Verify recent supplier cost before changing this price.");
+        }
+        if (observedAt.isAfter(guard.now().plus(1, ChronoUnit.DAYS))) {
+            return new CostEvidenceIssue("COST_OBSERVED_AT_INVALID",
+                    "The landed cost observation time is in the future. Verify the supplier cost before changing this price.");
+        }
+        if (guard.maxCostAgeDays() > 0
+                && observedAt.isBefore(guard.now().minus(guard.maxCostAgeDays(), ChronoUnit.DAYS))) {
+            return new CostEvidenceIssue("COST_STALE",
+                    "The landed cost evidence is older than " + guard.maxCostAgeDays()
+                            + " days. Verify current supplier cost before changing this price.");
+        }
+        if (row.costSampleUnits() == null || row.costSampleUnits() <= 0) {
+            return new CostEvidenceIssue("COST_PROVENANCE_INCOMPLETE",
+                    "The landed cost has no positive sample quantity. Review the cost evidence before changing this price.");
+        }
+        return null;
+    }
+
     private static SuggestionRow mapRow(ResultSet rs) throws SQLException {
         Timestamp observedAt = rs.getTimestamp("cost_observed_at");
+        Timestamp lastPriceChangedAt = rs.getTimestamp("last_price_changed_at");
         String vintage = rs.getString("vintage");
         return new SuggestionRow(
                 rs.getLong("id"),
@@ -422,7 +528,8 @@ public class PriceSuggestionService {
                 number(rs.getObject("on_hand")) == null ? 0d : number(rs.getObject("on_hand")),
                 number(rs.getObject("sold_units")) == null ? 0d : number(rs.getObject("sold_units")),
                 number(rs.getObject("current_tier_quantity")) == null
-                        ? 1d : number(rs.getObject("current_tier_quantity"))
+                        ? 1d : number(rs.getObject("current_tier_quantity")),
+                lastPriceChangedAt == null ? null : lastPriceChangedAt.toInstant()
         );
     }
 
@@ -434,9 +541,36 @@ public class PriceSuggestionService {
                           Double abv, Integer volumeMl, String vintage, Double currentPrice,
                           Double cost, String costSource, String costBasis, String costObservedAt,
                           Double costSampleUnits, Double taxPercent, double onHand, double soldUnits,
-                          double tierQuantity) {
+                          double tierQuantity, Instant lastPriceChangedAt) {
+        SuggestionRow(long id, String name, String type, String categoryName, String sku,
+                      Double abv, Integer volumeMl, String vintage, Double currentPrice,
+                      Double cost, String costSource, String costBasis, String costObservedAt,
+                      Double costSampleUnits, Double taxPercent, double onHand, double soldUnits,
+                      double tierQuantity) {
+            this(id, name, type, categoryName, sku, abv, volumeMl, vintage, currentPrice, cost,
+                    costSource, costBasis, costObservedAt, costSampleUnits, taxPercent, onHand,
+                    soldUnits, tierQuantity, null);
+        }
     }
 
     record MarketContext(double referenceUnitPrice, double gapPct, int sourceCount, String status) {
+    }
+
+    /**
+     * Runtime inputs for guard checks. The legacy factory keeps direct policy
+     * unit tests deterministic; production always supplies the configured
+     * freshness and cooldown windows with the current clock.
+     */
+    public record GuardContext(Instant now, int maxCostAgeDays, int cooldownDays) {
+        public GuardContext {
+            if (now == null) now = Instant.now();
+        }
+
+        static GuardContext legacy() {
+            return new GuardContext(Instant.now(), 365000, 0);
+        }
+    }
+
+    private record CostEvidenceIssue(String code, String message) {
     }
 }

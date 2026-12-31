@@ -43,6 +43,8 @@ public record PriceSuggestionView(
         Double marketReferenceUnitPrice,
         /** Gap at the margin candidate: candidate / reference - 1. */
         Double marketCandidateGapPct,
-        Integer marketSourceCount
+        Integer marketSourceCount,
+        /** End of the post-change cooldown when a recent price change blocked a raise. */
+        String cooldownUntil
 ) {
 }

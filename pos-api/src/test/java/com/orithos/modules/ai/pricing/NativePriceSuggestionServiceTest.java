@@ -25,7 +25,7 @@ class NativePriceSuggestionServiceTest {
                 soldUnits, 5, 8.0, currentPrice, null, suggestedPrice, null, status, "reason " + status,
                 List.of(), null, null, null, null, currentPrice, suggestedPrice, "product_cost.landed_cost",
                 null, null, null, 10.0, "STANDARD", "Wine", "pr-test-" + id, "hash-" + id,
-                null, null, null, null, null);
+                null, null, null, null, null, null);
     }
 
     @Test

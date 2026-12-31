@@ -91,6 +91,10 @@ app:
     # Service token used only by the daily competitor price collector. Blank disables
     # /api/competition-prices/automation/* with 503.
     integration-token: ${COMPETITOR_INTEGRATION_TOKEN:}
+  pricing:
+    max-raise-pct: ${PRICING_MAX_RAISE_PCT:0.20}
+    max-cost-age-days: ${PRICING_MAX_COST_AGE_DAYS:90}
+    cooldown-days: ${PRICING_COOLDOWN_DAYS:14}
   invoice:
     # Reserved for future supplier-provided invoice APIs. Keep false until an adapter exists.
     supplier-ingest-enabled: ${SUPPLIER_INVOICE_INGEST_ENABLED:false}
