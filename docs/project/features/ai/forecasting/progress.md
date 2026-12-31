@@ -8,6 +8,14 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 Shadow 草稿安全门一致性与真实 8 窗口校准（AI-services `4416c54152e050a354aadbb8da3c81353a5e27cd`，POS 仅更新事实文档）：
+
+- 修复 `SHADOW` 比较中的许可不一致：`retail_platform/evaluation/policy_shadow.py` 的 `compare_replenishment_policies(..., allow_canonical_draft=True)` 在 readiness 非 `EXECUTABLE` 时只把 canonical `draftAllowed` 清为 false，状态、目标库存、建议量、保护期和问题集合保持不变；`RetailPlatform.shadow_compare_replenishment(...)` 使用同一次读取的 readiness 模式传入该开关。没有改变预测、补货策略或采购规则。
+- 真实 8 窗口基准（同一 103 天只读导出，非重叠 7 天窗口，2026-11-11 至 12-30；`COMPLETE` / `REPORT_ONLY` / `productionGate=false`）：SCA 966 个 SKU、每窗 284–348，production WAPE 1.5054、P50/P80/P90 pinball 0.1925/0.1805/0.1598、P80/P90 覆盖 94.94%/95.93%；零需求 WAPE 1.0000 / P50 pinball 0.1279，production P50/WAPE 仍差。Demo/SKR 同源 2,486 个 SKU、每窗 1,983–2,142，production WAPE 1.4006、P50/P80/P90 pinball 0.2102/0.2005/0.1670、P80/P90 覆盖 92.50%/94.98%；零需求 P50 pinball 0.1501。production 的 P80/P90 pinball 总体最好（SCA 间歇需求 P80 零需求更低），但不据此晋升模型。
+- 只读 P50 减法诊断：SCA 生产 P50 pinball 0.1930，减 0.3/天为 0.1480，减 1.0/天为 0.1325（零需求 0.1316）；Demo/SKR 为 0.2136 → 0.1702 / 0.1590（零需求 0.1564）。未采用该调整：规范目标为 `P50*保护天 + (P80-P50)*保护天 = P80*保护天`，固定 P80 时降低 P50 只改变展示的缓冲拆分，不改变目标库存或建议量；数量驱动仍需单独校准 P80/P90 与数据/交期门。
+- 一份修复前保存的 SCA shadow 报告（2,000 个 SKU，legacy 建议 8,800 件 vs canonical 11,023 件，目标库存 9,425.27 vs 11,214.98，7 个 `REORDER` 行在 `LEAD_TIME_UNCONFIRMED` 下仍 `draftAllowed=true`）证明该不一致存在；它是历史证据，不作为线上当前行为或运营接受。认证 shadow 端点探测得到 HTTP 403，未做线上影子对照或租户 runtime SHA 核验。
+- 本地验证：shadow 测试 8 passed，完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 168 passed；compileall 与 `git diff --check` 通过。Dokploy `orithos` / `production` / `ai-services` 对精确提交 `4416c54` 部署 `u2gEzTcqSde5SkT0C-rvI` 为 Done；外部 `https://ai.orithos.com.au/healthz` HTTP 200 UP。未改 POS 应用、供应商主数据、模型、采购草稿或任何业务数据；三店 data-only gates 仍为 `SHADOW`。详见 [shadow gate session](../../../../test-sessions/2026-12-31-retail-platform-shadow-gate-calibration.md)。
+
 2026-12-31 AI-services 执行准入安全门：交期确认与预测认证同时作为 `EXECUTABLE` 前置（AI-services `fdb567d8326805c24167561eff3931e65550959a`，POS 仅更新事实文档）：
 
 - 修复就绪门漏洞：此前 `lead_time_coverage` 只影响数据质量 `status`、`forecast_certified` 非 required，门店即使交期确认覆盖为 0、预测仅为 `ADVISORY`，补货仍可能显示 `EXECUTABLE`。现在补货 `EXECUTABLE` 需要交期确认覆盖 > 0、预测对请求期的认证、数据检查通过且库存/数据门满足；否则保持 `SHADOW`/`BLOCKED` 并给出 blocker。`retail_platform` 与 `CanonicalReplenishmentEngine` 均把 `MANUAL` 与 `MANUAL_CONFIRMED` 视为已确认，缺失/推导/旧/收货推导交期仍不可执行。
@@ -131,8 +139,8 @@
 | AI-F07 | P1 | 在途库存修复尚未在真实 SKR/SCA 上核对 | OPEN | 后端/数据 owner 待指定 | 部署后在两个门店只读核对在途量、已订未收采购单与箱规/单品换算；覆盖原生采购和 Shopfront 导入行，确认不重复下单。 |
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
 | AI-F09 | P1 | V2 `retail-data.v1` 契约与 Demo/SKR/SCA 只读质量基线已完成，但真实适配器回放和业务数据缺口修复未完成 | OPEN | 数据/算法 owner 待指定 | SCA 基线（2026-12-31）显示 13 项发现、forecast/replenishment 均为 `SHADOW`；SCA 需优先补齐供应商/价格/税/交期，SKR 需优先处理 451 个推导交期和 MOQ。下一步做最新只读导出的适配器回放、对比发现并按需下单 SKU 修复缺口，不写业务数据。 |
-| AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 四窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | SCA 103 天基准 production WAPE 1.4661、P50 pinball 0.1930，均差于零需求基线，P80/P90 pinball 较好；SKR 同样 P50 差于零需求。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
-| AI-F11 | P1 | V2 M2 补货策略影子比较仅有离线夹具验证，真实 Demo/SKR 对照与运营接受未完成 | OPEN | 产品/数据 owner 待指定 | 通过认证的租户入口只读运行两店影子比较，逐项核对数量/交期/负库存/商业门禁变化及原因，让运营确认变化；不自动改 POS 补货规则、不建草稿或采购单、不写业务数据。 |
+| AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 8 窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | 8 窗口（2026-11-11 至 12-30）SCA production WAPE 1.5054、P50 pinball 0.1925，零需求 P50 pinball 0.1279；Demo/SKR production WAPE 1.4006、P50 0.2102，零需求 0.1501。production 的 P80/P90 pinball 总体最好，但 P50/WAPE 仍弱。P50 减法不改变固定 P80 的目标/建议量，未采用。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
+| AI-F11 | P1 | V2 M2 补货策略影子比较已有修复前真实 SCA 报告，但认证线上对照与运营接受未完成 | OPEN | 产品/数据 owner 待指定 | 修复前真实 SCA shadow 报告（2,000 SKU）暴露 7 个 REORDER 行交期未确认仍 draftAllowed=true，`4416c54` 已在非 EXECUTABLE 时清除 canonical 草稿许可；认证 shadow 入口仍 HTTP 403。下一步通过认证租户入口只读运行 SKR/SCA shadow，逐项核对数量/交期/负库存/商业门禁变化及原因，让运营确认；不自动改 POS 补货规则、不建草稿或采购单、不写业务数据。 |
 
 ## 验证闭环
 
