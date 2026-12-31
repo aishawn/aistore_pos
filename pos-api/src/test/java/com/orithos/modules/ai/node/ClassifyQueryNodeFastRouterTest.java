@@ -419,6 +419,31 @@ class ClassifyQueryNodeFastRouterTest {
     }
 
     @Test
+    void colloquialSoldWellIsNotMistakenForRelativePeriodComparison() {
+        ChatClient chatClient = mock(ChatClient.class);
+        IntentConfigService config = mock(IntentConfigService.class);
+        IntentSanitizeService sanitizer = mock(IntentSanitizeService.class);
+        AiProperties properties = mock(AiProperties.class);
+        AiGateway gateway = mock(AiGateway.class);
+        FastIntentRouter fast = mock(FastIntentRouter.class);
+        String question = "昨天卖的比较好的是？";
+        when(fast.isConfigured()).thenReturn(true);
+        when(fast.classify(any(), eq(question), eq(""), eq(""))).thenReturn(Optional.of(raw("report_top_product")));
+        when(config.getSnapshot()).thenReturn(snapshot());
+        when(sanitizer.sanitize(any())).thenReturn(new IntentSanitizeService.SanitizedIntent(
+                "report_top_product", "Top product",
+                Map.of("from", "2026-12-29", "to", "2026-12-29", "limit", "1"), "", "", "", ""));
+        ClassifyQueryNode node = new ClassifyQueryNode(chatClient, config, sanitizer, properties,
+                null, null, null, null, null, gateway, fast);
+
+        Map<String, Object> result = node.apply(state(question));
+
+        assertEquals("report_top_product", result.get("intent"));
+        assertTrue(!"relative_period_comparison_clarification".equals(result.get("fast_path_id")));
+        verifyNoInteractions(chatClient, gateway);
+    }
+
+    @Test
     void paymentMixShareSuperlativeFollowUpKeepsThePriorPeriod() {
         ChatClient chatClient = mock(ChatClient.class);
         IntentConfigService config = mock(IntentConfigService.class);
