@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 只读补货建议后销售观察（M4，SKR / SCA / Demo，AI-services 源码 `5ffb211468250737a12dbf36223b52bc0c08c912`，POS 仅文档）：
+
+- 新增 `retail_platform/evaluation/replenishment_outcomes.py`、仓储 `list_recommendations(kind=...)`、平台 `replenishment_outcomes(...)` 与 `GET /v1/evaluation/replenishment-outcomes`（`store_id`、`limit` 1..200，默认 50）。报告 `replenishment_recommendation_outcomes_v1` 固定 `OBSERVATIONAL_ONLY`、`productionGate=false`，只读、租户/门店隔离；仅统计 `kind=replenishment` 的 `REORDER` 且 `suggested_units > 0` 的行，窗口为 `as_of+1..as_of+7/28`，返回已记录销售数量与含 GST 净销售额，不计算毛利/因果/节省。
+- 本地验证：`python -m pytest tests/retail_platform/test_replenishment_outcomes.py -q` 5 passed；完整离线 `python -m pytest tests eval/test_report_manifest.py -q` 185 passed；compileall 与 `git diff --check` 通过。覆盖范围过滤、非补货/非 REORDER 排除、7/28 天求和、PARTIAL/NOT_STARTED/NOT_COVERED/NO_DATA/UNOBSERVABLE、错误作用域与 422/403 等。
+- 部署与只读线上：Dokploy `orithos` / `production` / `ai-services` 部署 `kiEgp2PJbgkW7TSrgDxtS` 对精确提交显示 Done；外部 `https://ai.orithos.com.au/healthz` HTTP 200 UP。认证只读调用 HTTP 200，SKR/SCA/Demo 各返回最新 5 条建议、494/1,015/550 个可观察行；最新 `as_of=2026-12-31` 建议为 `NOT_STARTED`，较旧建议部分覆盖；没有 `COMPLETE` 窗口。证据见[建议后观察 session](../../../../test-sessions/2026-12-31-retail-platform-replenishment-outcomes.md)。
+- 边界：这是与已记录销售的只读关联，不是采纳、预测准确率、毛利、节省、因果或服务率；尚无批准/执行工作流和采购/收据链路，未核验租户 runtime-SHA；无 POS 应用、模型晋升、供应商/交期、草稿或业务写入。
+
 2026-12-31 每日只读 shadow worker 记录 V2 策略对照摘要（SKR / SCA，AI-services 源码 `47cb1fe55aba32a723b704c3b8490f2563114351`，POS 仅文档）：
 
 - `retail-shadow` 在最终 readiness 调用之后新增只读 `/v1/replenishment/shadow-compare` 调用；仅保留 top-level 元数据与 aggregate `summary`，丢弃逐 SKU 明细。`SHADOW_POLICY_COMPARE` 默认 true（`0/false/no/off` 为 `DISABLED`），`SHADOW_POLICY_COVERAGE_DAYS` 为 1..180（默认 21），`SHADOW_POLICY_MAX_SKUS` 为 1..50,000（代码未设时省略；compose 默认 50000）。默认生产补货计划的 2,000 SKU 上限和策略不变，worker 不调用任何写入路径；比较失败记录为 `FAILED`/`UNEXPECTED`，不中止当日导出等步骤。

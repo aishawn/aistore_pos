@@ -15,6 +15,7 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - 执行准入（`retail_platform/onboarding/readiness.py`）：补货 `EXECUTABLE` 不能只看数据质量 `status`；必须同时满足已确认交期覆盖为正、预测已针对请求期认证通过、要求的检查全部通过、库存快照与数据门满足。否则返回 `SHADOW`/`BLOCKED` 并标明 blocker。`orithos_export` 当前不携带交期来源，数字交期只能规范化为 `DERIVED`，因此真实门店在可核验的确认路径接通前保持 `SHADOW`。
 - 只读策略影子比较（`POST /v1/retail/replenishment/shadow-compare`）接受可选 `max_skus`（1..50,000），仅用于本次影子请求覆盖 `forecast.max_skus_per_run` 上限，并在报告中返回 `forecastSkuLimit`；默认生产补货计划与 `forecast.max_skus_per_run=2,000` 保持不变。2026-12-31 认证全目录请求显式传入 50,000，两店 `forecastSkippedSkuCount=0`，但结果仍为 `SHADOW_ONLY`、无草稿许可、无业务写入。
 - 每日 `retail-shadow` worker 在执行只读导出、同步、补货/定价、回测和最终 readiness 后，追加一次只读策略影子比较，并把紧凑摘要写入自身报告的 `policy_shadow` 字段（不保存逐 SKU 明细，不调用写入接口）。配置为 `SHADOW_POLICY_COMPARE`（默认 true，`0/false/no/off` 禁用）、`SHADOW_POLICY_COVERAGE_DAYS`（1..180，默认 21）、可选 `SHADOW_POLICY_MAX_SKUS`（1..50,000；代码未设时省略，compose 默认 50000，仅作用于该只读影子请求）。比较失败隔离为 `FAILED`/`UNEXPECTED`，不中止当日导出、同步、补货、定价、回测或 readiness；worker 摘要不是运营接受或模型晋升结论。
+- M4 只读观察接口：`GET /v1/evaluation/replenishment-outcomes?store_id=...&limit=...`（`retail_platform/evaluation/replenishment_outcomes.py`，报告 `replenishment_recommendation_outcomes_v1`，决策 `OBSERVATIONAL_ONLY`，`productionGate=false`）。平台按租户/门店权限读取持久化建议，仅纳入 `kind=replenishment`、`status=REORDER` 且 `suggested_units` 为正的行，并对每个 `as_of` 之后的 7 天和 28 天窗口汇总已记录销售数量和含 GST 的净销售额。窗口以可用销售覆盖计算 `COMPLETE` / `PARTIAL` / `NOT_STARTED` / `NOT_COVERED` / `NO_DATA` / `UNOBSERVABLE`；缺失日期不补零，`COMPLETE` 只表示销售记录覆盖完整，不代表建议被采纳。接口只读，不计算毛利/因果/节省，不创建草稿、采购单或收据。当前只有最新建议的观察窗尚未开始、旧建议部分覆盖的证据，不能据此评估策略效果。
 
 ## 建议算法（2026-12-30）
 
@@ -93,6 +94,12 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - AI-services 提交 `4416c54152e050a354aadbb8da3c81353a5e27cd` 将 shadow 的 canonical `draftAllowed` 与 readiness 门对齐：`compare_replenishment_policies(..., allow_canonical_draft=...)` 在非 `EXECUTABLE` 时只清空草稿许可，不重写状态、目标、建议量或原因；平台比较使用同一次读取的 readiness 模式。真实 8 窗口只读基准（SCA 966 SKU；Demo/SKR 同源 2,486 SKU）显示 production P80/P90 pinball 总体较好、P50/WAPE 仍差，因此不晋升模型；P50 减法诊断因规范目标等于 `P80*保护天` 而不改变建议量，未采用。所有报告仍为 `REPORT_ONLY`/`productionGate=false`，真实对照需认证入口和运营接受。
 - 2026-12-31 认证只读线上核对已通过公网网关 `GET /v1/retail/data/readiness?store_id=main` 和 `POST /v1/retail/replenishment/shadow-compare`（服务令牌、租户头和门店头）完成 SKR/SCA 两店 HTTP 200 调用。两店 readiness 为 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`（唯一 blocker `lead_time_coverage`）；shadow 各比较需求排序前 2,000 个 SKU，canonical `draftAllowed=true` 为 0，SKR/SCA 的 canonical REORDER 为 243/159，建议件数为 4,903/11,563，目标库存为 18,036.6632/11,707.5123。跳过预测 SKU 为 8,130/3,084，库存未覆盖为 0。
 - 认证调用的是公网网关 `/v1/retail/...` 路径，不能再用网关根路径的 403 判断入口不可用。报告不含预测效果、缺货率、成本节省或服务水平结论；线上只覆盖前 2,000 个需求排序 SKU，不等于完整目录，仍需运营逐项接受数量/交期/门禁差异并决定是否扩大范围。两店（及 Demo）当前 data-only gate 保持 `SHADOW`，没有供应商写入、交期确认、POS 草稿、采购单或模型晋升。
+
+## V2 只读建议后销售观察（AI-services，2026-12-31）
+
+- AI-services 提交 `5ffb211468250737a12dbf36223b52bc0c08c912` 增加 `retail_platform/evaluation/replenishment_outcomes.py`、仓储建议 `kind` 过滤、平台 `replenishment_outcomes(...)` 与 `GET /v1/evaluation/replenishment-outcomes`。它补的是 M4 的观察输入：把已持久化建议与后续已记录的销售并列，而不是生成采购执行或宣称效果。
+- 窗口从建议 `as_of` 的次日开始，7/28 天；销售覆盖不足或尚未开始时不伪造零销售或完整观察。`lead_time_coverage` 等补货门禁、建议草稿许可和业务流程均不因该报告改变；报告不持久化新建议、不调用任何业务写接口。
+- 真实线上三店只读核对（SKR/SCA/Demo）均 HTTP 200；最新 5 条建议的窗口仍 `NOT_STARTED`，较旧建议为 `PARTIAL`。没有 `COMPLETE` 窗口、采纳/执行记录、采购收据、毛利或因果证据；查看完整窗口和建立审批/执行/收据链路是后续独立工作。
 
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 

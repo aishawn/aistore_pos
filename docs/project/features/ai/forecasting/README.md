@@ -28,6 +28,8 @@
 
 2026-12-31 每日只读 shadow worker 记录 V2 策略对照摘要（AI-services 源码 `47cb1fe55aba32a723b704c3b8490f2563114351`，POS 仅文档）：`retail-shadow` 在最终 readiness 后调用只读 `/v1/replenishment/shadow-compare`，只保留 top-level 元数据与 aggregate `summary`，不保留逐 SKU 明细；配置 `SHADOW_POLICY_COMPARE`（默认 true）、`SHADOW_POLICY_COVERAGE_DAYS`（默认 21）、可选 `SHADOW_POLICY_MAX_SKUS`（compose 默认 50000），失败隔离为 `FAILED`/`UNEXPECTED` 不影响当日导出等步骤，不调用任何写入接口。定向 10 passed、完整离线 180 passed、compileall 与 diff 检查通过；Dokploy `orithos`/`production`/`ai-services` 对精确提交显示 Done，外部 `/healthz` HTTP 200 UP。尚未核验计划 worker 实际产生的 report 或租户 runtime-SHA，也没有模型晋升、供应商/交期编辑、草稿、采购单或业务写入。详见[每日 worker shadow session](../../../../test-sessions/2026-12-31-retail-platform-worker-policy-shadow.md)。
 
+2026-12-31 只读补货建议后销售观察（M4，SKR / SCA / Demo，AI-services 源码 `5ffb211468250737a12dbf36223b52bc0c08c912`，POS 仅文档）：新增只读 `GET /v1/evaluation/replenishment-outcomes?store_id=...&limit=...`，仅统计持久化的补货 `REORDER` 且建议件数为正的行，在建议 `as_of` 后的 7/28 天观察有记录的销售；无覆盖或未开始的时间窗保持 `PARTIAL` / `NOT_STARTED` 等明确状态，不把缺失销售当零。报告 `replenishment_recommendation_outcomes_v1` 固定 `OBSERVATIONAL_ONLY` / `productionGate=false`，不代表采纳、因果、毛利、节省或服务率。本地 5 个定向测试、完整离线 185 passed；Dokploy 对精确提交部署 `kiEgp2PJbgkW7TSrgDxtS` Done，`/healthz` 200 UP。认证只读线上调用三店 HTTP 200，返回最新 5 条建议共 494 / 1,015 / 550 个可观察行，暂无完整 7/28 天窗口；无业务写入。详见[建议后观察 session](../../../../test-sessions/2026-12-31-retail-platform-replenishment-outcomes.md)。
+
 已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
 ## 验证与效果
