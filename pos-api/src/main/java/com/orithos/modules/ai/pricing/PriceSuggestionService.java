@@ -231,11 +231,15 @@ public class PriceSuggestionService {
                 (rs, rowNum) -> mapRow(rs), arguments.toArray());
         List<PriceSuggestionView> views = new ArrayList<>(rows.size());
         Set<Long> verifiedMarketProductIds = new HashSet<>();
+        // Parse the active-promotion snapshot once for the whole queue instead
+        // of repeating the same lookup and JSON scan for every 200-row batch.
+        PromotionSnapshot promotionSnapshot = loadPromotions(vendorId, outletId,
+                rows.stream().map(SuggestionRow::id).toList());
         int batchSize = 200;
         for (int from = 0; from < rows.size(); from += batchSize) {
             int to = Math.min(rows.size(), from + batchSize);
             views.addAll(evaluateRows(rows.subList(from, to), margin, vendorId, outletId,
-                    properties.getMaxRaisePct(), verifiedMarketProductIds, strategyConfig()));
+                    properties.getMaxRaisePct(), verifiedMarketProductIds, strategyConfig(), promotionSnapshot));
         }
         return PriceSuggestionMetricsReport.from(margin, views, verifiedMarketProductIds,
                 Instant.now().toString(), ENGINE_VERSION);
@@ -559,23 +563,22 @@ public class PriceSuggestionService {
                                                    long vendorId, long outletId, double maxRaisePct,
                                                    Set<Long> verifiedMarketProductIds,
                                                    PricingStrategyEngine.Config strategyConfig) {
+        return evaluateRows(rows, marginTarget, vendorId, outletId, maxRaisePct,
+                verifiedMarketProductIds, strategyConfig, null);
+    }
+
+    private List<PriceSuggestionView> evaluateRows(List<SuggestionRow> rows, double marginTarget,
+                                                   long vendorId, long outletId, double maxRaisePct,
+                                                   Set<Long> verifiedMarketProductIds,
+                                                   PricingStrategyEngine.Config strategyConfig,
+                                                   PromotionSnapshot preloadedPromotions) {
         if (rows.isEmpty()) return List.of();
         List<Long> productIds = rows.stream().map(SuggestionRow::id).toList();
-        Map<Long, String> activePromotions = Map.of();
-        boolean promotionLookupFailed = false;
-        if (promotions != null) {
-            try {
-                Map<Long, String> found = promotions.activePromotions(vendorId, outletId, productIds,
-                        Duration.ofHours(properties.getPromotionSnapshotMaxAgeHours()));
-                activePromotions = found == null ? Map.of() : found;
-            } catch (RuntimeException unavailable) {
-                promotionLookupFailed = true;
-                log.warn("Promotion lookup failed for vendor {} outlet {}; raises will require promotion review",
-                        vendorId, outletId, unavailable);
-            }
-        }
+        PromotionSnapshot snapshot = preloadedPromotions != null
+                ? preloadedPromotions
+                : loadPromotions(vendorId, outletId, productIds);
         GuardContext guard = new GuardContext(Instant.now(), properties.getMaxCostAgeDays(),
-                properties.getCooldownDays(), activePromotions, promotionLookupFailed);
+                properties.getCooldownDays(), snapshot.activePromotions(), snapshot.lookupFailed());
         Map<Long, Map<Double, MarketContext>> markets = marketContexts(vendorId, outletId, productIds);
         List<PriceSuggestionView> views = new ArrayList<>(rows.size());
         for (SuggestionRow row : rows) {
@@ -588,6 +591,19 @@ public class PriceSuggestionService {
                     market, maxRaisePct, guard, strategyConfig));
         }
         return views;
+    }
+
+    private PromotionSnapshot loadPromotions(long vendorId, long outletId, List<Long> productIds) {
+        if (promotions == null || productIds.isEmpty()) return new PromotionSnapshot(Map.of(), false);
+        try {
+            Map<Long, String> found = promotions.activePromotions(vendorId, outletId, productIds,
+                    Duration.ofHours(properties.getPromotionSnapshotMaxAgeHours()));
+            return new PromotionSnapshot(found == null ? Map.of() : found, false);
+        } catch (RuntimeException unavailable) {
+            log.warn("Promotion lookup failed for vendor {} outlet {}; raises will require promotion review",
+                    vendorId, outletId, unavailable);
+            return new PromotionSnapshot(Map.of(), true);
+        }
     }
 
     /**
@@ -753,6 +769,12 @@ public class PriceSuggestionService {
     }
 
     record MarketContext(double referenceUnitPrice, double gapPct, int sourceCount, String status) {
+    }
+
+    private record PromotionSnapshot(Map<Long, String> activePromotions, boolean lookupFailed) {
+        private PromotionSnapshot {
+            activePromotions = activePromotions == null ? Map.of() : Map.copyOf(activePromotions);
+        }
     }
 
     /**

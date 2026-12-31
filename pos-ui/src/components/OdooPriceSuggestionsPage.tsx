@@ -21,8 +21,10 @@ import { formatStoreEpoch } from "@/lib/retail-date";
 import { friendlyProductName } from "@/lib/product-display-name";
 import { cn } from "@/lib/utils";
 import {
-  fetchPriceSuggestions,
+  applyPriceSuggestionEvidence,
   canBulkEditPriceSuggestion,
+  fetchPriceSuggestionCore,
+  fetchPriceSuggestionEvidence,
   suggestionGrossProfitGap,
   type PriceSuggestionData,
   type PriceSuggestionProduct,
@@ -524,55 +526,62 @@ export function OdooPriceSuggestionsPage() {
   const [storeTimezone, setStoreTimezone] = useState("Australia/Melbourne");
   const [outcomeReport, setOutcomeReport] = useState<PriceSuggestionOutcomeReport | null>(null);
   const [metrics, setMetrics] = useState<PriceSuggestionMetrics | null>(null);
-  const [metricsLoading, setMetricsLoading] = useState(true);
+  const [metricsLoading, setMetricsLoading] = useState(false);
   const [metricsError, setMetricsError] = useState<string | null>(null);
+  const [pendingEvidenceIds, setPendingEvidenceIds] = useState<Set<number>>(() => new Set());
   const requestRevision = useRef(0);
+  const metricsRevision = useRef(0);
 
   const load = useCallback(async (refresh = false, append = false) => {
     if (append && (requestBusy.current || nextOffset.current === null)) return;
     requestBusy.current = true;
     const offset = append ? nextOffset.current! : 0;
-    if (!append) { nextOffset.current = 0; setLoadingMore(false); scrollRoot.current?.scrollTo({ top: 0 }); }
+    if (!append) {
+      nextOffset.current = 0;
+      metricsRevision.current += 1;
+      setLoadingMore(false);
+      setMetrics(null);
+      setMetricsError(null);
+      setMetricsLoading(false);
+      setPendingEvidenceIds(new Set());
+      scrollRoot.current?.scrollTo({ top: 0 });
+    }
     const revision = ++requestRevision.current;
     if (refresh) setRefreshing(true);
     if (append) setLoadingMore(true);
     else if (!refresh) setLoading(true);
-    if (!append) {
-      setMetrics(null);
-      setMetricsLoading(true);
-      setMetricsError(null);
-    }
     setError(null);
     setRequestId(null);
     try {
       const correlationId = crypto.randomUUID();
       setRequestId(correlationId);
-      const suggestionRequest = fetchPriceSuggestions(marginTarget, offset, serverSearch)
-        .then((payload) => ({ ok: true as const, payload }))
-        .catch((cause) => ({ ok: false as const, cause }));
-      const metricsRequest = append ? Promise.resolve(null) : loadQueueHealth(marginTarget, serverSearch);
-      const [suggestionResult, metricsResult] = await Promise.all([suggestionRequest, metricsRequest]);
+      const payload = await fetchPriceSuggestionCore(marginTarget, offset, serverSearch);
       if (revision !== requestRevision.current) return;
-      if (metricsResult) {
-        if (metricsResult.ok) {
-          setMetrics(metricsResult.value);
-          setMetricsError(null);
-        } else {
-          setMetrics(null);
-          setMetricsError(metricsResult.message);
-        }
-      }
-      if (!suggestionResult.ok) throw suggestionResult.cause;
-      const payload = suggestionResult.payload;
       setNeedsConnection(false);
       if (payload.nextOffset != null && payload.nextOffset <= offset) throw new Error("Suggestions did not advance. Retry to continue.");
       nextOffset.current = payload.nextOffset ?? null;
       setData((previous) => append && previous ? { ...payload, products: [...previous.products, ...payload.products.filter(row => !previous.products.some(item => item.id === row.id))] } : payload);
+      const evidenceIds = payload.products.map((product) => Number(product.id));
+      if (evidenceIds.length > 0) setPendingEvidenceIds(new Set(evidenceIds));
       void loadStoreCompanyProfile().then((profile) => {
         if (revision !== requestRevision.current) return;
         if (profile.timezone) setStoreTimezone(profile.timezone);
       }).catch(() => undefined);
       setLastLoadedAt(payload.generatedAt ? Date.parse(payload.generatedAt) : Date.now());
+      // The review queue is usable now. Competitor evidence is display-only
+      // enrichment and must not keep the first paint behind a spinner.
+      setLoading(false);
+      setLoadingMore(false);
+      setRefreshing(false);
+      if (evidenceIds.length > 0) {
+        try {
+          const evidence = await fetchPriceSuggestionEvidence(evidenceIds);
+          if (revision !== requestRevision.current) return;
+          setData((previous) => previous ? applyPriceSuggestionEvidence(previous, evidence) : previous);
+        } catch {
+          // Leave the review areas empty rather than making the suggestions unavailable.
+        }
+      }
     } catch (cause) {
       if (revision !== requestRevision.current) return;
       failedAppend.current = append;
@@ -584,15 +593,35 @@ export function OdooPriceSuggestionsPage() {
         setLoading(false);
         setLoadingMore(false);
         setRefreshing(false);
-        setMetricsLoading(false);
+        setPendingEvidenceIds(new Set());
       }
     }
+  }, [marginTarget, serverSearch]);
+
+  const loadMetrics = useCallback(async () => {
+    const revision = ++metricsRevision.current;
+    setMetricsLoading(true);
+    setMetricsError(null);
+    const result = await loadQueueHealth(marginTarget, serverSearch);
+    if (revision !== metricsRevision.current) return;
+    if (result.ok) {
+      setMetrics(result.value);
+      setMetricsError(null);
+    } else {
+      setMetrics(null);
+      setMetricsError(result.message);
+    }
+    setMetricsLoading(false);
   }, [marginTarget, serverSearch]);
 
   useEffect(() => {
     setData(null);
     void load(false);
-    return () => { requestRevision.current += 1; requestBusy.current = false; };
+    return () => {
+      requestRevision.current += 1;
+      metricsRevision.current += 1;
+      requestBusy.current = false;
+    };
   }, [load]);
 
   useEffect(() => { void getCompetitorSources().then(setCompetitorSources).catch(() => setCompetitorSources([])); }, []);
@@ -801,7 +830,7 @@ export function OdooPriceSuggestionsPage() {
                   {metricsLoading ? <LoaderCircle size={14} className="animate-spin text-[var(--oh-muted)]" aria-label="Refreshing queue health" /> : null}
                 </h2>
                 <p className="mt-0.5 text-xs leading-5 text-[var(--oh-muted)]">
-                  Whole queue for this margin target and catalogue search, not just the loaded rows.
+                  Calculated on request across the whole queue for this margin target and catalogue search, not just the loaded rows.
                 </p>
               </div>
               {metrics ? (
@@ -821,11 +850,11 @@ export function OdooPriceSuggestionsPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => void load(true)}
-                  disabled={refreshing}
+                  onClick={() => void loadMetrics()}
+                  disabled={metricsLoading}
                   className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-tile-red-border)] bg-[var(--oh-surface-elevated)] px-3 font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
                 >
-                  {refreshing ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
+                  {metricsLoading ? <LoaderCircle size={13} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={13} aria-hidden="true" />}
                   Retry queue health
                 </button>
               </div>
@@ -854,11 +883,26 @@ export function OdooPriceSuggestionsPage() {
                   a row reaches that guard. Review flags can overlap.
                 </p>
               </>
-            ) : (
+            ) : metricsLoading ? (
               <p role="status" className="flex items-center gap-2 border-t border-[var(--oh-border)] px-4 py-3 text-xs text-[var(--oh-muted)]">
                 <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
                 Loading queue health…
               </p>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--oh-border)] px-4 py-3">
+                <p className="text-xs leading-5 text-[var(--oh-muted)]">
+                  Queue-wide guard statistics are calculated only when requested, so they never delay your price suggestions.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void loadMetrics()}
+                  disabled={metricsLoading}
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
+                >
+                  <RefreshCw size={13} aria-hidden="true" />
+                  Load queue health
+                </button>
+              </div>
             )}
           </section>
 
@@ -973,7 +1017,7 @@ export function OdooPriceSuggestionsPage() {
                       <button
                         type="button"
                         onClick={() => void load(false, true)}
-                        disabled={loadingMore}
+                        disabled={loadingMore || pendingEvidenceIds.size > 0}
                         className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--oh-primary)] px-3 text-sm font-semibold text-white hover:bg-[var(--oh-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60"
                       >
                         {loadingMore ? <LoaderCircle size={14} className="animate-spin" /> : null}
@@ -1053,6 +1097,12 @@ export function OdooPriceSuggestionsPage() {
                                 <span className="truncate">{product.sku || "No SKU"}</span>
                                 <span aria-hidden="true">·</span>
                                 <span>On hand {number.format(product.onHand)}</span>
+                                {pendingEvidenceIds.has(Number(product.id)) && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span>Checking market…</span>
+                                  </>
+                                )}
                                 {verified > 0 && (
                                   <>
                                     <span aria-hidden="true">·</span>
@@ -1200,6 +1250,7 @@ export function OdooPriceSuggestionsPage() {
                           </div>
                           <p className="mt-0.5 truncate text-xs text-[var(--oh-muted)]">
                             {product.sku || "No SKU"} · On hand {number.format(product.onHand)}
+                            {pendingEvidenceIds.has(Number(product.id)) ? " · Checking market…" : ""}
                           </p>
                         </div>
                         <div className="shrink-0 text-right">
@@ -1272,7 +1323,7 @@ export function OdooPriceSuggestionsPage() {
                 {loadingMore ? (
                   <span className="inline-flex items-center gap-1.5"><LoaderCircle size={14} className="animate-spin" /> Loading more…</span>
                 ) : data?.nextOffset != null ? (
-                  <button type="button" disabled={loading || refreshing || loadingMore} onClick={() => void load(Boolean(error), true)} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
+                  <button type="button" disabled={loading || refreshing || loadingMore || pendingEvidenceIds.size > 0} onClick={() => void load(Boolean(error), true)} className="inline-flex min-h-11 items-center rounded-lg border border-[var(--oh-border)] px-3 text-xs font-semibold text-[var(--oh-text)] hover:bg-[var(--oh-surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)] disabled:opacity-60">
                     {error ? "Retry loading" : "Load more"}
                   </button>
                 ) : (

@@ -15,6 +15,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Aggregates verified competitor observations into a market reference and a bounded
@@ -30,6 +32,13 @@ public class CompetitorReferenceService {
     private final int hotStaleDays;
     private final int coreStaleDays;
     private final int tailStaleDays;
+    private static final long RANK_CACHE_TTL_NANOS = TimeUnit.SECONDS.toNanos(60);
+    private static final int MAX_CACHED_OUTLETS = 256;
+    /**
+     * The sales-rank snapshot is independent of the requested product ids. Keep
+     * the complete outlet ranking briefly so batch evaluations reuse one query.
+     */
+    private final Map<Long, CachedRanks> rankCache = new ConcurrentHashMap<>();
 
     public CompetitorReferenceService(
             JdbcTemplate jdbc,
@@ -60,7 +69,7 @@ public class CompetitorReferenceService {
 
     public List<Map<String, Object>> forProducts(long vendorId, long outletId, List<Long> productIds) {
         if (productIds == null || productIds.isEmpty()) return List.of();
-        List<Long> ids = productIds.stream().filter(Objects::nonNull).distinct().limit(100).toList();
+        List<Long> ids = productIds.stream().filter(Objects::nonNull).distinct().toList();
         List<CompetitorPriceObservation> observations =
                 mapper.verifiedForProducts(vendorId, outletId, ids, false);
         Products products = loadProducts(outletId, ids);
@@ -256,9 +265,24 @@ public class CompetitorReferenceService {
      * watchlist so a product keeps one freshness window everywhere.
      */
     private Map<Long, String> tierRanks(long outletId, List<Long> ids) {
+        if (ids.isEmpty()) return Map.of();
+        long now = System.nanoTime();
+        CachedRanks cached = rankCache.get(outletId);
+        if (cached == null || now - cached.loadedAtNanos() >= RANK_CACHE_TTL_NANOS) {
+            cached = new CachedRanks(loadTierRanks(outletId), now);
+            if (rankCache.size() >= MAX_CACHED_OUTLETS) rankCache.clear();
+            rankCache.put(outletId, cached);
+        }
         Map<Long, String> ranks = new HashMap<>();
-        if (ids.isEmpty()) return ranks;
-        String placeholders = String.join(",", java.util.Collections.nCopies(ids.size(), "?"));
+        for (Long id : ids) {
+            String tier = cached.ranks().get(id);
+            if (tier != null) ranks.put(id, tier);
+        }
+        return ranks;
+    }
+
+    private Map<Long, String> loadTierRanks(long outletId) {
+        Map<Long, String> ranks = new HashMap<>();
         String sql = """
                 WITH sold AS (
                     SELECT si.product_id, SUM(si.quantity) AS units
@@ -276,20 +300,16 @@ public class CompetitorReferenceService {
                     WHERE p.outlet_id = ? AND p.deleted_at IS NULL AND p.status = 'ACTIVE'
                       AND (p.shopfront_catalog_confirmed IS TRUE OR NOT EXISTS (
                           SELECT 1 FROM product catalogue_scope
-                          WHERE catalogue_scope.outlet_id = p.outlet_id
+                    WHERE catalogue_scope.outlet_id = p.outlet_id
                             AND catalogue_scope.deleted_at IS NULL
                             AND catalogue_scope.shopfront_catalog_confirmed IS TRUE))
                 )
-                SELECT id, rn FROM ranked WHERE id IN (%s)
-                """.formatted(placeholders);
-        List<Object> args = new ArrayList<>();
-        args.add(outletId);
-        args.add(outletId);
-        args.addAll(ids);
+                SELECT id, rn FROM ranked
+                """;
         jdbc.query(sql, (RowCallbackHandler) rs -> {
             long rank = rs.getLong("rn");
             ranks.put(rs.getLong("id"), rank <= hotTier ? "T0" : rank <= coreTier ? "T1" : "T2");
-        }, args.toArray());
+        }, outletId, outletId);
         return ranks;
     }
 
@@ -337,5 +357,8 @@ public class CompetitorReferenceService {
     }
 
     private record Products(Map<Long, ProductRow> rows, Map<Long, List<PriceTier>> tiers) {
+    }
+
+    private record CachedRanks(Map<Long, String> ranks, long loadedAtNanos) {
     }
 }

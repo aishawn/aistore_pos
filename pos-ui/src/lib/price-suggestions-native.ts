@@ -104,6 +104,12 @@ export type PriceSuggestionData = {
   offset?: number;
 };
 
+export type PriceSuggestionEvidence = {
+  productIds: number[];
+  observations: CompetitorObservation[];
+  references: CompetitorReference[];
+};
+
 type PriceSuggestionPage = {
   marginTarget: number;
   items: ServerPriceSuggestion[];
@@ -119,7 +125,19 @@ type PriceSuggestionPage = {
 // that sit just outside the top sellers.
 const PAGE_SIZE = 80;
 
-export async function fetchPriceSuggestions(
+function suggestionError(cause: unknown) {
+  if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
+    return Object.assign(new Error(cause.message), { needsConnection: true });
+  }
+  return cause;
+}
+
+/**
+ * Loads the server-computed review queue without waiting for the optional
+ * competitor evidence shown in the same rows. The caller can paint these
+ * suggestions first and enrich them when the competitor lookups finish.
+ */
+export async function fetchPriceSuggestionCore(
   marginTarget: number,
   offset: number,
   search = "",
@@ -135,15 +153,10 @@ export async function fetchPriceSuggestions(
         ...(trimmed ? { q: trimmed } : {}),
       }),
     ]);
-    const ids = page.items.map((product) => Number(product.id));
-    const [observations, references] = await Promise.all([
-      getCompetitorObservations(ids, true).catch(() => [] as CompetitorObservation[]),
-      getCompetitorReference(ids).catch(() => [] as CompetitorReference[]),
-    ]);
     const items: PriceSuggestionProduct[] = page.items.map((product) => ({
       ...product,
-      competitorPrices: observations.filter((observation) => observation.productId === Number(product.id)),
-      market: references.find((reference) => reference.productId === Number(product.id)) ?? null,
+      competitorPrices: [],
+      market: null,
     }));
     const loaded = offset + items.length;
     const nextOffset = loaded < page.total ? loaded : null;
@@ -161,9 +174,64 @@ export async function fetchPriceSuggestions(
       offset,
     };
   } catch (cause) {
-    if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) {
-      throw Object.assign(new Error(cause.message), { needsConnection: true });
-    }
-    throw cause;
+    throw suggestionError(cause);
   }
+}
+
+/**
+ * Competitor lookups are best-effort display evidence. A failure here must not
+ * hide the server's price suggestions or block their review actions.
+ */
+export async function fetchPriceSuggestionEvidence(productIds: number[]): Promise<PriceSuggestionEvidence> {
+  const ids = Array.from(new Set(productIds.map(Number).filter(Number.isFinite)));
+  if (ids.length === 0) return { productIds: [], observations: [], references: [] };
+  const [observations, references] = await Promise.all([
+    getCompetitorObservations(ids, true).catch(() => [] as CompetitorObservation[]),
+    getCompetitorReference(ids).catch(() => [] as CompetitorReference[]),
+  ]);
+  return { productIds: ids, observations: observations ?? [], references: references ?? [] };
+}
+
+/** Merge evidence for the requested page only, leaving already-loaded pages intact. */
+export function applyPriceSuggestionEvidence(
+  data: PriceSuggestionData,
+  evidence: PriceSuggestionEvidence,
+): PriceSuggestionData {
+  const targetIds = new Set(evidence.productIds.map(Number));
+  if (targetIds.size === 0) return data;
+  const observationsByProduct = new Map<number, CompetitorObservation[]>();
+  for (const observation of evidence.observations) {
+    const productId = Number(observation.productId);
+    if (!targetIds.has(productId)) continue;
+    const existing = observationsByProduct.get(productId);
+    if (existing) existing.push(observation);
+    else observationsByProduct.set(productId, [observation]);
+  }
+  const referenceByProduct = new Map<number, CompetitorReference>();
+  for (const reference of evidence.references) {
+    const productId = Number(reference.productId);
+    if (targetIds.has(productId)) referenceByProduct.set(productId, reference);
+  }
+  return {
+    ...data,
+    products: data.products.map((product) => {
+      const productId = Number(product.id);
+      if (!targetIds.has(productId)) return product;
+      return {
+        ...product,
+        competitorPrices: observationsByProduct.get(productId) ?? [],
+        market: referenceByProduct.get(productId) ?? null,
+      };
+    }),
+  };
+}
+
+export async function fetchPriceSuggestions(
+  marginTarget: number,
+  offset: number,
+  search = "",
+): Promise<PriceSuggestionData> {
+  const core = await fetchPriceSuggestionCore(marginTarget, offset, search);
+  const evidence = await fetchPriceSuggestionEvidence(core.products.map((product) => Number(product.id)));
+  return applyPriceSuggestionEvidence(core, evidence);
 }

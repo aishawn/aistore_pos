@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -586,6 +588,33 @@ class PriceSuggestionServiceTest {
         assertEquals(1, report.marketEvaluated());
         assertEquals(100.0, report.marketCoveragePct());
         assertEquals(PriceSuggestionService.ENGINE_VERSION, report.engineVersion());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void metricsParsesPromotionsOnceAcrossAllEvaluationBatches() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        CompetitorReferenceService market = mock(CompetitorReferenceService.class);
+        ShopfrontProductOfferService promotions = mock(ShopfrontProductOfferService.class);
+        BusinessTimezoneService timezone = mock(BusinessTimezoneService.class);
+        when(timezone.zoneForVendor(any())).thenReturn(ZoneId.of("Australia/Melbourne"));
+        List<PriceSuggestionService.SuggestionRow> rows = IntStream.rangeClosed(1, 201)
+                .mapToObj(id -> new PriceSuggestionService.SuggestionRow(
+                        (long) id, "Shiraz " + id, "STANDARD", "Wine", "932", null, 750, null,
+                        10.5, 8.0, "product_cost.landed_cost", "AS_RECORDED", "2026-12-20T00:00:00Z",
+                        25.0, 10.0, 5.0, 40.0, 1.0))
+                .toList();
+        when(jdbc.query(anyString(), any(RowMapper.class), any(Object[].class))).thenReturn(rows);
+        when(promotions.activePromotions(eq(1L), eq(87L), any(), any(Duration.class)))
+                .thenReturn(Map.of());
+        PriceSuggestionService service = new PriceSuggestionService(
+                jdbc, timezone, market, new PricingProperties(), promotions);
+
+        PriceSuggestionMetricsReport report = service.metrics(1L, 87L, 0.30, null);
+
+        assertEquals(201, report.total());
+        verify(promotions).activePromotions(eq(1L), eq(87L),
+                argThat(ids -> ids.size() == 201), eq(Duration.ofHours(24)));
     }
 
     @Test
