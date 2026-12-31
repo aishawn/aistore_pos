@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 AI-services 提交 `359f1f93a573c8a2071460144723a9bfb3a072b8` 新增 `retail-data.v1` 只读基线与 PostgreSQL 只读导出适配器（V2 M0，POS 应用代码未改）：
+
+- `retail_platform/onboarding/contract_baseline.py` 从脱敏导出、聚合计划摘要与来源限制生成 `retail_data_contract_baseline_v1`：记录门店数据范围、销售/库存/采购/交期覆盖、成本/售价/税/供应商/MOQ 缺口、负数量销售行、在途确认状态和快照年龄，并分别给出 `forecast`、`replenishment` 能力上限。报告仅能限制能力，不会授予 `REVIEW_EXECUTABLE`；未知保持 `null`，并保留原始发现。`eval/export_orithos_postgres_readonly.py` 通过 `REPEATABLE READ READ ONLY` 导出数据，仅作为 API 深分页超时时的只读校准/基线例外，不是运行时数据源或写路径。
+- 本地验证：`tests/retail_platform/test_contract_baseline.py` 8/8 通过；完整本地命令 `PYTHONPATH=. python -m pytest -q tests eval/test_report_manifest.py eval/test_forecast_backtest.py` 136 passed、1 skipped（缺少可选 StatsForecast/LightGBM）；compileall 与 `git diff --check` 通过。未连接外部模型或业务写入。
+- 真实 Demo/SKR 导出与基线（数据截止 `2026-12-30T12:45Z` 左右，生成于 2026-12-31 上午 Asia/Shanghai）：两店库存历史均 103 个业务日（低于 180 天基线）、1,113,465 行、当前库存 10,871 行；销售业务日均为 1,066 天，完成销售明细条数 Demo 320,433 / SKR 320,439，均有 620 条负数量完成销售行；完成销售行均不携带逐 SKU 可得/缺货或营业状态，采购单 2,488 张但收货记录 0。Demo 计划范围 1,323 个商品、建议 6 SKU / 42 件，交期确认 0 / 推导 0 / 未知 1,323；SKR 计划范围 681 个商品、建议 244 SKU / 5,822 件，交期确认 0 / 推导 451 / 未知 230。两店计划范围均无已确认交期，SKR 仍有 451 个推导交期未确认。
+- 两店 `forecast` 与 `replenishment` 的 data-only gate 均为 `SHADOW`（`review_executable=false`），无 CRITICAL，发现数 Demo 11（8 HIGH / 2 MEDIUM / 1 LOW）与 SKR 12（9 HIGH / 2 MEDIUM / 1 LOW）。代码/数据边界：这些是 2026-12-31 读取时点的真实数据发现，不证明单事务快照、模型准确度或经营收益；基线只作能力上限，不代表已修复数据。部署状态见 session 记录。
+
 2026-12-31 AI-services 提交 `51a1da85b09b39e6a13de2530d3a65449b058e9a`（docs-only）确认 V2 唯一主线与统一零售数据契约：
 
 - `docs/decisions/0001-replenishment-v2-mainline.md` 明确 `retail_platform` 为唯一 V2 智能内核，`eval/` 仅研究，POS `pos-api` 继续独占账本/工作流/审批/草稿/审计且不新增 V2 公式，`forecast_service` 保持 V1 兼容分位服务，V1 冻结为回退；SQLite 仅限本地/测试；决定记录必须带版本、时区、分位、交期状态、成本/取整、缺口/候选/最终量、门禁与执行结果；V2 不自动写业务，按 M0→M4 递进。
@@ -72,7 +79,7 @@
 | AI-F06 | P1 | 浅层读取建议的线上点击与真实 SKR/SCA 数据验收仍待做 | OPEN | QA/数据 owner 待指定 | 部署后在两个真实门店只读打开补货页与详情，核对 shortReason、缺口、保护期、警告与库存覆盖行；不创建采购草稿、不写业务数据。 |
 | AI-F07 | P1 | 在途库存修复尚未在真实 SKR/SCA 上核对 | OPEN | 后端/数据 owner 待指定 | 部署后在两个门店只读核对在途量、已订未收采购单与箱规/单品换算；覆盖原生采购和 Shopfront 导入行，确认不重复下单。 |
 | AI-F08 | P1 | 缺交期确认/审批审计仅在 fixture/mock 验证，真实草稿写入与线上迁移后的持久化未验收 | OPEN | QA/后端 owner 待指定 | 在批准的测试环境创建含 coverage-only 行的补货草稿，核对缺确认被拒、显式确认后 SKU/件数/操作人与审计备注正确落库，并复查权限隔离；不写生产业务数据。 |
-| AI-F09 | P1 | V2 唯一主线与 `retail-data.v1` 契约尚无 Demo/SKR 实时质量基线或适配器一致性验证 | OPEN | 数据/算法 owner 待指定 | 建立分门店基线（源版本、数据截止、覆盖/缺口/限制），实现销售/库存/交期/采购契约的适配器符合性测试（未知不归零、幂等、租户隔离），再决定是否进入 V2 决策 shadow；不写业务数据。 |
+| AI-F09 | P1 | V2 唯一主线与 `retail-data.v1` 契约已建立 Demo/SKR 实时质量基线，但适配器一致性验证仍未完成 | OPEN | 数据/算法 owner 待指定 | Demo/SKR 基线（`359f1f93...`）显示两店 forecast/replenishment 均为 `SHADOW`；下一步实现销售/库存/交期/采购契约的适配器符合性测试（未知不归零、幂等、租户隔离），并修复基线发现后重跑，不写业务数据。 |
 
 ## 验证闭环
 

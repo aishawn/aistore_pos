@@ -2,6 +2,14 @@
 
 更新日期：2026-12-31。本页区分本地 fixture 验证、部署身份/只读线上核对和历史离线研究；补货页面 authenticated 只读浏览器核对已有记录，线上业务写入仍 NOT RUN。
 
+## 2026-12-31 Retail data v1 read-only baselines（Demo / SKR，`359f1f93...`）
+
+- AI-services 提交 `359f1f93a573c8a2071460144723a9bfb3a072b8` 新增只读 PostgreSQL 导出适配器与 `retail_data_contract_baseline_v1` 构造器；两者不写业务数据、不授予 `REVIEW_EXECUTABLE`，只把真实数据发现转成各能力上限。未知保持 `null`；`forecast`/`replenishment` 分别按 `applies_to` 计算 data-only gate。
+- 本地验证：基线测试 8/8；完整本地命令 `PYTHONPATH=. python -m pytest -q tests eval/test_report_manifest.py eval/test_forecast_backtest.py` 136 passed、1 skipped（可选 StatsForecast/LightGBM 未安装）；compileall、`git diff --check` 通过。测试仅使用临时/夹具数据。
+- 真实导出与基线：由于 API 深分页超时，使用 `POSTGRESQL_URL` 经 `REPEATABLE READ READ ONLY` 会话导出脱敏数据；结果存放在未跟踪的 `.local/retail-v2-baseline-20261231-pg/`。Demo：库存 103 天 / 1,113,465 行 / 当前 10,871 行；销售 164,782 行、完成 163,686 行 / 320,433 条、1,066 个业务日；采购单 2,488、收货记录 0、在途 304 行 / 6,651 件；计划 1,323 个商品、建议 6 SKU / 42 件，交期确认 0 / 推导 0 / 未知 1,323；11 项发现（8 HIGH / 2 MEDIUM / 1 LOW）。SKR：库存同为 103 天 / 1,113,465 行；销售 164,787 / 163,691 行、320,439 条；在途 312 行 / 6,664 件；计划 681 个商品、建议 244 SKU / 5,822 件，交期确认 0 / 推导 451 / 未知 230；12 项发现（9 HIGH / 2 MEDIUM / 1 LOW）。两店销售完成行均有 620 条负数量，均有 38 个活跃商品缺售价、149 缺供应商、9 缺税码、13,799 个供应商关联缺正数 MOQ。
+- 两店 `forecast` 与 `replenishment` data-only gate 均为 `SHADOW`（`review_executable=false`）；预测受负数量完成销售行、缺少逐行可得/缺货及营业状态限制；补货还受交期未确认/未知、在途确认状态、采购收货记录缺失、售价/供应商/税码及 MOQ 限制。报告数据截止 `2026-12-30T12:45Z` 左右；不是跨域单事务快照，也不是模型效果或经营结果。
+- 部署/在线边界：Dokploy `ai-services` Compose 对 `359f1f93...` 显示 `1. Done`，外部 `https://ai.orithos.com.au/healthz` 返回 HTTP 200 `UP`。本 session 无租户 runtime SHA、无在线模型评估调用、无 POS 应用部署、无业务写入。证据见 [baseline session](../../../../test-sessions/2026-12-31-retail-data-v1-baselines.md)；未完成项包括适配器符合性测试、收敛真实发现和真实数据滚动回测。
+
 ## 2026-12-31 AI-services V2 主线 ADR 与零售数据契约（`51a1da85...`，docs-only）
 
 - AI-services 提交 `51a1da85b09b39e6a13de2530d3a65449b058e9a` 新增 ADR-0001（`retail_platform` 唯一 V2 内核；POS 独占账本/工作流/审批/草稿/审计；`forecast_service` 为 V1 兼容分位服务；V1 冻结回退）与 `retail-data.v1` 数据契约（观测状态、可用/在途库存、交期来源与确认状态、采购收货、日历、促销、质量分级和能力模式），并将 `retail_platform/DESIGN.md`、`PHASE0.md` 标为历史快照。规则：未知不静默归零，未确认交期不可成为可执行建议，V2 不自动写业务。
