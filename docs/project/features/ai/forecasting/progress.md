@@ -8,6 +8,13 @@
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
+2026-12-31 POS → AI 供应商交期来源透传（SKR / SCA / Demo；POS 源码 `a74880b961d0e7b9067ec914d5c8a2fb32f8033e`，AI-services 源码 `954bf6e4751a54687af83e23b7890b5e616db375`）：
+
+- POS `ShopfrontIntegrationController` 的 native-data 商品导出在既有 outlet-scoped `supplier` join 中输出 `lead_time_days` 与 `lead_time_source`；AI `retail_platform/connectors/orithos_export.py` 保留显式来源，兼容无来源的旧行，但显式 `UNKNOWN`/null 不回退到默认或 PO 推导。只改两侧只读边界，不改变规范策略、确认规则或业务写入路径；仍然只有正值且来源为 `MANUAL`/`MANUAL_CONFIRMED` 才算已确认交期。
+- 本地验证：POS `mvn -q -Dtest=ShopfrontIntegrationControllerTest test` → 95 tests, 0 failures（Temurin 21）；AI 定向 `pytest tests/retail_platform/test_orithos_export.py tests/retail_platform/test_mapping.py -q` → 10 passed；完整离线 `python -m pytest tests eval/test_report_manifest.py -q` → 193 passed；AI compileall 与两侧 `git diff --check` 通过。fixture 覆盖人工来源覆盖 PO 派生样本、显式 unknown/null 不回落。
+- 部署与只读线上：Dokploy AI 精确提交部署 `7l6lqa_Q_zkIMGg9BhCIA` Done（记录 `commit=null`，标题对应 `954bf6e`），POS `a74880b9` 部署 Done；demo/skr/sca `/api/public/version` 前后端均为 `a74880b961d0e7b9067ec914d5c8a2fb32f8033e`（built `2026-12-31T08:45:46Z`）；外部 `/healthz` HTTP 200 UP。只读 native-data 前三页：SKR 1,500 商品中 1,607 个供应商关联全部含两个字段，`DERIVED_PO_DUE_DATE` 860 行（正值）、null/null 747 行、`MANUAL`/`MANUAL_CONFIRMED` 0；SCA 1,500 商品中 357 个关联全部含两个字段，derived 8、null/null 349、manual 0。脱敏证据 `orithopos-master/.local/provenance-live-20261231.json`。
+- 边界与下一步：这只是只读边界透传和 POS 导出现场证据，不是交期确认。三店 confirmed 覆盖仍为 0，readiness 仍 `forecast=ADVISORY`、`replenishment=SHADOW/BLOCKED`（`lead_time_coverage`）。AI 人工重部署 `FED2KziVr7ZTIUPwP4iyx` Done 后尚无新 worker 周期：最新 SKR `swr_1b836270fb8c`、SCA `swr_d900736f574b` 均在 POS 本次部署前生成，backlog 仍显示旧 `DERIVED`/`UNKNOWN`；下一计划周期（23:55 Australia/Melbourne）摄取后需复核显式来源。无供应商编辑、交期确认、草稿/采购单/收据、模型晋升、运营接受或业务写入。[provenance session](../../../../test-sessions/2026-12-31-retail-platform-lead-time-provenance.md)
+
 2026-12-31 只读供应商交期确认待办（AI-services 源码 `d8c6b297a7e18726ce062fd2bfd201d0aff867b1`，POS 仅文档）：
 
 - 新增 `retail_platform/onboarding/lead_time_backlog.py`、仓储 `supplier_lead_time_rows(tenant_id, store_id)`、平台 `lead_time_backlog(...)` 与 `GET /v1/data/lead-time-backlog?store_id=...&limit=...`（默认 50，最大 200），返回 `lead_time_backlog_v1`。只读按租户/门店范围列出有供应商条款的 ACTIVE 商品，按供应商聚合已确认/未确认/缺失条款数、最近 90 个门店销售日的已售条款与未解决数、来源和正值原始交期天数，并附最多 5 个未解决示例 SKU；`limit` 只截断供应商行，汇总覆盖全部供应商。
@@ -193,7 +200,7 @@
 | AI-F11 | P1 | V2 M2 已完成认证只读线上影子对照（默认前 2,000 SKU 与显式有界全目录），每日只读 worker 已接入摘要记录，worker-run registry 与 SKR/SCA/Demo 首轮持久化报告已只读核验，但运营接受、预测认证和交期确认未完成 | OPEN | 产品/数据 owner 待指定 | 2026-12-31 认证调用公网 `/v1/retail/...` 返回 HTTP 200：显式 `max_skus=50000` 时两店均 `forecastSkuLimit=50000`、跳过预测 0、未覆盖库存 0；SKR 全目录 10,130 个 SKU、canonical REORDER 244、建议 4,927 件、目标 18,082.3004；SCA 5,084 个 SKU、REORDER 159、建议 11,563 件、目标 11,707.5123。`readinessMode=SHADOW`、`draftAllowed=true` 与已确认交期均为 0；默认生产上限仍为 2,000，全目录仅为有界只读影子请求。`0e21790` 已为每日只读 worker 增加紧凑 `shadow_worker_run` 持久化与租户/门店范围读取 API；SKR `swr_ecef78c00624`、SCA `swr_e775d4b8c1ee`、Demo `swr_9b2f68ec1a32` 三店首轮实际报告均为 `OK`。下一步继续观察后续周期报告，并由运营逐项审阅差异、提供可核验 `MANUAL_CONFIRMED` 交期并完成预测认证；在此之前不自动改 POS 补货规则、不建草稿或采购单。 |
 | AI-F12 | P1 | V2 补货建议到 POS 采购草稿的交接仅实现只读合同，POS 尚未消费，批准后的审批/草稿/采购/收据链路未实现 | OPEN | 产品/后端 owner 待指定 | V2 的 `execute_recommendation` 已固定拒绝本地采购单，`GET /v1/recommendations/{id}/replenishment-handoff` 返回门禁校验后的只读 handoff（需 `APPROVED`、门店 `EXECUTABLE`、可草稿 `REORDER` 行）。下一步由 POS 在批准的测试环境消费该 handoff，持久化审批/审计并创建采购草稿；执行、采购单和收据另经测试环境门禁与证据，不绕过 V2 交期/预测门禁。 |
 
-| AI-F13 | P0 | 三店已确认交期覆盖仍为 0，交期确认待办已可只读查看但供应商主数据尚未人工确认 | OPEN | 采购/供应商/数据 owner 待指定 | 使用 `GET /v1/data/lead-time-backlog` 审阅 SKR/Demo/SCA 的未解决供应商和条款，优先处理最近 90 天已售条款；由 owner 在 POS 供应商主数据核验后人工确认，禁止把派生/未知值直接抄成确认。确认后重跑 readiness/shadow 并核对门禁变化；本项关闭需真实确认证据，不写生产业务数据。 |
+| AI-F13 | P0 | 三店已确认交期覆盖仍为 0，交期确认待办已可只读查看，POS 导出与 AI 适配器已透传来源但供应商主数据尚未人工确认 | OPEN | 采购/供应商/数据 owner 待指定 | 使用 `GET /v1/data/lead-time-backlog` 审阅 SKR/Demo/SCA 的未解决供应商和条款，优先处理最近 90 天已售条款；由 owner 在 POS 供应商主数据核验后人工确认，禁止把派生/未知值直接抄成确认。POS `a74880b9` 与 AI `954bf6e` 已让 `lead_time_days`/`lead_time_source` 跨只读导出与适配器保留，但实测仍 0 确认；待下一 worker 周期核验显式来源。确认后重跑 readiness/shadow 并核对门禁变化；本项关闭需真实确认证据，不写生产业务数据。 |
 
 ## 验证闭环
 

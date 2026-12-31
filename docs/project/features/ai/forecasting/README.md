@@ -36,6 +36,8 @@
 
 2026-12-31 只读供应商交期确认待办（AI-services 源码 `d8c6b297a7e18726ce062fd2bfd201d0aff867b1`，POS 仅文档）：新增只读 `GET /v1/data/lead-time-backlog?store_id=...&limit=...`，按租户/门店列出仅 ACTIVE 商品的供应商条款、未解决条款数、最近 90 个门店销售日的已售未确认条款和每供应商最多 5 个示例 SKU；只有正值且来源为 `MANUAL`/`MANUAL_CONFIRMED` 才算 `CONFIRMED`，其他正值为 `UNCONFIRMED`，非正值为 `MISSING`，不会自动确认或写供应商主数据。本地定向 1 passed、完整离线 192 passed；Dokploy `orithos`/`production`/`ai-services` 部署 `Esg17iM22QpcXPDVsR4RA` 对精确提交 Done，`/healthz` HTTP 200 UP。认证只读三店 HTTP 200：SKR/Demo 各 108 个供应商/108 未解决（97 `UNCONFIRMED`、11 `MISSING`；13,826 条款、0 已确认、4,328 已售条款均未解决），SCA 36 个供应商/36 未解决（2,114 条款、0 已确认、1,091 已售条款均未解决）。无交期确认、供应商编辑、POS 草稿/采购/收据、预测认证、模型晋升或业务写入。详见[交期确认待办 session](../../../../test-sessions/2026-12-31-retail-platform-lead-time-backlog.md)。
 
+2026-12-31 POS → AI 供应商交期来源透传（POS 源码 `a74880b961d0e7b9067ec914d5c8a2fb32f8033e`，AI-services 源码 `954bf6e4751a54687af83e23b7890b5e616db375`）：POS native-data 商品导出新增 `lead_time_days` 与 `lead_time_source`，AI `orithos_export` 在原始供应商条款中保留显式来源（显式 unknown/null 不回退默认或 PO 推导）。本地 POS 定向 95 tests 通过、AI 定向 10 passed、完整离线 193 passed；Dokploy AI 对精确提交 Done，POS 三店前后端 runtime SHA 均为 `a74880b9`。只读导出 SKR 前三页 1,607 个 / SCA 357 个供应商关联均含两个字段，但已确认交期仍为 0，readiness 仍 `SHADOW/BLOCKED`；AI 重部署后下一 worker 周期尚未核验，无交期确认或业务写入。详见[provenance session](../../../../test-sessions/2026-12-31-retail-platform-lead-time-provenance.md)。
+
 已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
 
 ## 验证与效果

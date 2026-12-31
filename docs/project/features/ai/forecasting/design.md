@@ -115,6 +115,11 @@ Orithos 后端按门店/货品读取原生销售、库存、成本、售价、�
 - `retail_platform/shadow_worker.py` 在每日 `retail-shadow` 周期内通过 `POST /v1/shadow-worker/runs` 保存紧凑报告，再附加 `worker_report`（`STORED`/`run_id`/`platform_status` 或 `FAILED`）到本轮产物和日志；持久化失败不影响导出、同步、建议、定价、回测或 readiness。保存前报告不含顶层 `lines`；报告本身为只读对照摘要，不改策略输出、不创建建议草稿、不调用采购/库存写接口。HTTP 面为 `POST /v1/shadow-worker/runs` 与只读 `GET /v1/shadow-worker/runs?store_id=&limit=`。
 - 本地验证为定向 15 passed、完整离线 191 passed；Dokploy 精确提交部署 Done，外部 `/healthz` UP。认证只读 SKR/SCA/Demo 首轮实际 worker 报告均 `OK`（10,130 / 5,084 / 10,130 比较 SKU；`SHADOW_ONLY`、`SHADOW`、`draft_ready=0`）。该注册表只证明只读 worker 报告可持久化并按租户/门店读回，不是预测认证、运营接受、POS 草稿/采购或业务写入；底层 SQLite 仍是本地/测试与当前服务持久卷，尚未迁移 PostgreSQL。详见[worker 运行报告 session](../../../../test-sessions/2026-12-31-retail-platform-worker-run-registry.md)。
 
+## V2 POS → AI 供应商交期来源透传（POS + AI-services，2026-12-31）
+
+- POS `ShopfrontIntegrationController` 的 native-data 商品导出在每个商品的 `suppliers` JSON 中新增 `lead_time_days` 与 `lead_time_source`，仍来自已有的 outlet-scoped `supplier` join。AI `retail_platform/connectors/orithos_export.py` 将两者映射到原始供应商条款；显式来源原样保留，缺来源的旧行保持兼容，显式 `UNKNOWN`/null 不回退默认或 PO 推导。这是只读边界合同，不修改规范补货策略或交期确认规则；只有正值且 `MANUAL`/`MANUAL_CONFIRMED` 仍然是可执行保护期交期。
+- 本地验证为 POS 定向 Maven 95 tests 通过、AI 定向 10 passed、完整离线 193 passed；两侧部署与只读导出检查见[validation](validation.md)。SKR/SCA 只读 native-data 样本已出现 `DERIVED_PO_DUE_DATE` 来源，但仍没有已确认交期；所有门店保持 `SHADOW/BLOCKED`。AI 服务重部署后下一 worker 周期摄取尚未观察，不能把本地 fixture 通过等同于线上 AI 已接收新来源。无供应商编辑、确认、草稿、采购单或业务写入。详见[provenance session](../../../../test-sessions/2026-12-31-retail-platform-lead-time-provenance.md)。
+
 模型、prompt/config 和线上开关未由本次盘点确认。每轮变更记录版本，不将当前源码默认值回填到旧测试。统一配额、降级和数据契约见[AI 架构](../architecture.md)。
 
 ## 代码与原设计
