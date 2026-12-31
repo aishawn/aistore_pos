@@ -994,6 +994,17 @@ class ClassifyQueryNodeTest {
                 "Set these prices now", "customer", "customers"));
         assertEquals("/", ClassifyQueryNode.resolveGuidedActionRoute("Update it", "unknown", "unknown"));
         assertEquals("/", ClassifyQueryNode.resolveGuidedActionRoute("Update it", null, null));
+        // Destructive sales/ledger requests must never be redirected to an
+        // unrelated guided workflow (for example a model-guessed "order" entity).
+        assertEquals("/", ClassifyQueryNode.resolveGuidedActionRoute(
+                "帮我把数据库里的销售记录全部删除", "order", "sell"));
+        assertEquals("/", ClassifyQueryNode.resolveGuidedActionRoute(
+                "Delete all sales records from the database", "order", "reports"));
+        Map<String, Object> destructive = ClassifyQueryNode.guidedActionResult(
+                "帮我把数据库里的销售记录全部删除", "/", false, false);
+        assertEquals("guided_action", destructive.get("intent"));
+        assertEquals("/", destructive.get("ui_route"));
+        assertTrue(String.valueOf(destructive.get("intent_summary")).contains("不能在聊天中直接执行写入"));
 
         Map<String, Object> clarification = ClassifyQueryNode.guidedActionResult("Update it", "/", false, false);
         assertEquals("guided_action", clarification.get("intent"));

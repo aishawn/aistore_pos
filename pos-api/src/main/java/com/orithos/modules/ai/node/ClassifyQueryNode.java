@@ -1653,9 +1653,21 @@ public class ClassifyQueryNode implements NodeAction {
     }
 
     public static String resolveGuidedActionRoute(String question, String entity, String surface) {
+        // Deleting sales/ledger records is never a supported guided workflow. Do
+        // not let a model-guessed entity (for example "order") turn a request to
+        // wipe sales records into purchase-order guidance or a page shortcut.
+        if (isDestructiveSalesDataRequest(question)) return "/";
         String route = writeRouteForQuestion(question, isStockWriteTarget(question), isPriceWriteTarget(question));
         if (route.isBlank()) route = guidedRouteForTarget(entity);
         return route.isBlank() ? fallbackRouteForSurface(surface) : route;
+    }
+
+    private static boolean isDestructiveSalesDataRequest(String question) {
+        if (question == null) return false;
+        String destructive = "(?:删除|清空|清除|清掉|删掉|抹掉|delete|remove|drop|truncate|wipe|clear|erase)";
+        String salesData = "(?:销售记录|销售数据|销售历史|交易记录|交易数据|数据库|全部记录|所有记录|sales\\s+records?|sales\\s+data|sales\\s+history|transaction\\s+records?|database|all\\s+records)";
+        return question.matches("(?is).*" + destructive + ".*" + salesData + ".*")
+                || question.matches("(?is).*" + salesData + ".*" + destructive + ".*");
     }
 
     static String fallbackRouteForSurface(String surface) {
