@@ -88,6 +88,10 @@ public class ReplenishmentApprovalService {
         if (request == null || request.supplierId() == null || request.supplierId() <= 0) {
             throw new BusinessException(40010, "Choose a supplier for this draft RFQ.");
         }
+        String origin = trimToNull(request.origin());
+        if (origin != null && !"POS_V1".equals(origin)) {
+            throw new BusinessException(40010, "This approval flow only accepts POS replenishment suggestions.");
+        }
         if (request.lines() == null || request.lines().isEmpty()) {
             throw new BusinessException(40010, "Keep at least one product with a quantity above zero.");
         }
@@ -221,7 +225,8 @@ public class ReplenishmentApprovalService {
                 created.getId(), approvalId == null ? 0L : approvalId, created.getId(),
                 created.getInvoiceNumber() == null ? invoiceNumber : created.getInvoiceNumber(),
                 created.getInvoiceNumber() == null ? invoiceNumber : created.getInvoiceNumber(),
-                supplierName, "/orders/" + created.getId() + "/view", true, true, false, null);
+                supplierName, "/orders/" + created.getId() + "/view", true, true, false, null,
+                "POS_V1", null);
     }
 
     public List<ReplenishmentApprovalDtos.ApprovalView> recent(TenantContext tenant, int requestedLimit) {
@@ -231,7 +236,7 @@ public class ReplenishmentApprovalService {
                        plan_generated_at, supplier_id, supplier_name, purchase_order_id, purchase_order_name,
                        included_lines, total_units, lines_json, lead_time_acknowledged, lead_time_policy,
                        lead_time_acknowledged_at, lead_time_acknowledged_lines, lead_time_acknowledged_units,
-                       created_at
+                created_at, origin, recommendation_id, handoff_sha256
                 FROM ai_replenishment_approval
                 WHERE vendor_id = ? AND outlet_id = ?
                 ORDER BY created_at DESC, id DESC
@@ -246,7 +251,8 @@ public class ReplenishmentApprovalService {
                 rs.getTimestamp("lead_time_acknowledged_at") == null ? null
                         : rs.getTimestamp("lead_time_acknowledged_at").toInstant().toString(),
                 rs.getInt("lead_time_acknowledged_lines"), rs.getBigDecimal("lead_time_acknowledged_units"),
-                rs.getTimestamp("created_at").toInstant().toString()),
+                rs.getTimestamp("created_at").toInstant().toString(),
+                rs.getString("origin"), rs.getString("recommendation_id"), rs.getString("handoff_sha256")),
                 tenant.vendorId(), tenant.requireOutletId(), limit);
         List<ReplenishmentApprovalDtos.ApprovalView> result = new ArrayList<>();
         for (ApprovalRow row : rows) result.add(view(row));
@@ -259,7 +265,7 @@ public class ReplenishmentApprovalService {
                        plan_generated_at, supplier_id, supplier_name, purchase_order_id, purchase_order_name,
                        included_lines, total_units, lines_json, lead_time_acknowledged, lead_time_policy,
                        lead_time_acknowledged_at, lead_time_acknowledged_lines, lead_time_acknowledged_units,
-                       created_at
+                created_at, origin, recommendation_id, handoff_sha256
                 FROM ai_replenishment_approval WHERE vendor_id = ? AND request_id = ?
                 """, (rs, rowNum) -> row(
                 rs.getLong("id"), rs.getString("request_hash"), rs.getString("approved_by_name"),
@@ -271,7 +277,8 @@ public class ReplenishmentApprovalService {
                 rs.getTimestamp("lead_time_acknowledged_at") == null ? null
                         : rs.getTimestamp("lead_time_acknowledged_at").toInstant().toString(),
                 rs.getInt("lead_time_acknowledged_lines"), rs.getBigDecimal("lead_time_acknowledged_units"),
-                rs.getTimestamp("created_at").toInstant().toString()),
+                rs.getTimestamp("created_at").toInstant().toString(),
+                rs.getString("origin"), rs.getString("recommendation_id"), rs.getString("handoff_sha256")),
                 vendorId, requestId);
         return matches.isEmpty() ? null : matches.getFirst();
     }
@@ -281,7 +288,7 @@ public class ReplenishmentApprovalService {
         return new ReplenishmentApprovalDtos.CreateResponse(
                 row.purchaseOrderId(), row.id(), row.purchaseOrderId(), row.purchaseOrderName(),
                 row.purchaseOrderName(), row.supplierName(), "/orders/" + row.purchaseOrderId() + "/view",
-                true, true, true, null);
+                true, true, true, null, row.origin(), row.recommendationId());
     }
 
     private ReplenishmentApprovalDtos.ApprovalView view(ApprovalRow row) {
@@ -297,7 +304,8 @@ public class ReplenishmentApprovalService {
                 row.coverageDays(), row.forecastVersion(), row.modelSelection(), row.planGeneratedAt(), lines,
                 new ReplenishmentApprovalDtos.LeadTimeAcknowledgment(
                         row.leadTimeAcknowledged(), row.leadTimeAcknowledgedLines(), row.leadTimeAcknowledgedUnits(),
-                        row.leadTimePolicy(), row.leadTimeAcknowledgedAt()));
+                        row.leadTimePolicy(), row.leadTimeAcknowledgedAt()),
+                row.origin(), row.recommendationId(), row.handoffSha256());
     }
 
     private ApprovalRow row(long id, String requestHash, String approvedByName, int coverageDays,
@@ -306,11 +314,12 @@ public class ReplenishmentApprovalService {
                             int includedLines, BigDecimal totalUnits, String linesJson,
                             boolean leadTimeAcknowledged, String leadTimePolicy, String leadTimeAcknowledgedAt,
                             int leadTimeAcknowledgedLines, BigDecimal leadTimeAcknowledgedUnits,
-                            String createdAt) {
+                            String createdAt, String origin, String recommendationId, String handoffSha256) {
         return new ApprovalRow(id, requestHash, approvedByName, coverageDays, forecastVersion, modelSelection,
                 planGeneratedAt, supplierId, supplierName, purchaseOrderId, purchaseOrderName, includedLines,
                 totalUnits, linesJson, leadTimeAcknowledged, leadTimePolicy, leadTimeAcknowledgedAt,
-                leadTimeAcknowledgedLines, leadTimeAcknowledgedUnits, createdAt);
+                leadTimeAcknowledgedLines, leadTimeAcknowledgedUnits, createdAt, origin, recommendationId,
+                handoffSha256);
     }
 
     private String json(Object value) {
@@ -358,5 +367,5 @@ public class ReplenishmentApprovalService {
                                int includedLines, BigDecimal totalUnits, String linesJson,
                                boolean leadTimeAcknowledged, String leadTimePolicy, String leadTimeAcknowledgedAt,
                                int leadTimeAcknowledgedLines, BigDecimal leadTimeAcknowledgedUnits,
-                               String createdAt) { }
+                               String createdAt, String origin, String recommendationId, String handoffSha256) { }
 }

@@ -64,6 +64,34 @@ public class RetailShadowController {
         return ApiResult.ok(service.handoffPreview(context.vendorId(), context.currentOutletId(), recommendationId));
     }
 
+    /**
+     * Explicit operator approval of a pending platform recommendation. It only
+     * changes the recommendation status in the platform; POS ordering remains a
+     * separate action in the replenishment approval flow.
+     */
+    @PostMapping("/replenishment/handoff/{recommendationId}/approve")
+    public ApiResult<RetailReplenishmentHandoffDtos.Preview> approveReplenishmentRecommendation(
+            @PathVariable("recommendationId") String recommendationId) {
+        AdminAccess.requireAdmin();
+        permissions.requirePermission("stock.replenishment");
+        TenantContext context = tenantFactory.fromSecurity();
+        RetailShadowService.ApproveOutcome outcome =
+                service.approveRecommendation(context.vendorId(), recommendationId);
+        if (!outcome.ok() && outcome.status() != 409) {
+            int code = outcome.status() == 0 ? 50301 : outcome.status() == 404 ? 40400 : 50210;
+            throw new BusinessException(code, outcome.message());
+        }
+        RetailReplenishmentHandoffDtos.Preview preview =
+                service.handoffPreview(context.vendorId(), context.currentOutletId(), recommendationId);
+        if (RetailReplenishmentHandoffDtos.STATE_READY.equals(preview.state())) {
+            return ApiResult.ok(preview);
+        }
+        if (!outcome.ok()) {
+            throw new BusinessException(40900, outcome.message());
+        }
+        return ApiResult.ok(preview);
+    }
+
     @PostMapping("/replenishment/drafts")
     public ApiResult<AiReplenishmentDraftDtos.Result> createDraft(
             @RequestHeader("Idempotency-Key") String idempotencyKey,

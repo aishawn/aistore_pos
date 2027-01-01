@@ -62,6 +62,23 @@ class RetailShadowServiceTest {
             {"code": "APPROVAL_REQUIRED", "message": "recommendation must be approved", "detail": {}}
             """;
 
+    private static final String BACKLOG = """
+            {"reportVersion": "lead_time_backlog_v1", "readOnly": true,
+             "tenantId": "skr", "storeId": "main", "generatedAt": "2027-01-01T00:00:00+00:00",
+             "limit": 50, "suppliersTruncated": false,
+             "summary": {"supplierCount": 8, "unresolvedSupplierCount": 8,
+               "supplierStatusCounts": {"UNCONFIRMED": 8}, "productTerms": 13826,
+               "confirmedProductTerms": 0, "unconfirmedProductTerms": 100,
+               "missingLeadTimeProductTerms": 13726, "recentlySoldProductTerms": 200,
+               "recentlySoldUnresolvedProductTerms": 150},
+             "suppliers": [{"supplierId": "SUP-1", "supplierName": "SUP-1", "status": "UNCONFIRMED",
+               "productTerms": 100, "confirmedProductTerms": 0, "unconfirmedProductTerms": 100,
+               "missingLeadTimeProductTerms": 0, "unresolvedProductTerms": 100,
+               "recentlySoldProductTerms": 10, "recentlySoldUnresolvedProductTerms": 10,
+               "leadTimeSources": {"UNCONFIRMED": 100}, "rawLeadTimeDays": [],
+               "sampleUnresolvedSkus": ["SKU-1"]}]}
+            """;
+
     private final RetailShadowClient client = mock(RetailShadowClient.class);
     private final RetailShadowPosLookup posLookup = mock(RetailShadowPosLookup.class);
     private final RetailShadowMapper mapper = new RetailShadowMapper(new ObjectMapper());
@@ -283,6 +300,76 @@ class RetailShadowServiceTest {
 
         assertThat(service(true, "token", "55:skr").handoffPreview(55, 87L, "rec_1").state())
                 .isEqualTo(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE);
+    }
+
+    @Test
+    void leadTimeBacklogResolvesNativeSupplierIdsAndNames() {
+        when(client.leadTimeBacklog("token", "skr", "main", 50))
+                .thenReturn(CompletableFuture.completedFuture(new RetailShadowClient.Upstream(200, BACKLOG)));
+        when(posLookup.supplierIds(anyLong(), anyString(), anyList())).thenReturn(Map.of("SUP-1", 9L));
+        when(posLookup.supplierNames(anyLong(), anyString(), anyList())).thenReturn(Map.of("SUP-1", "Metcash"));
+
+        RetailLeadTimeBacklogDtos.Backlog backlog =
+                service(true, "token", "55:skr").leadTimeBacklog(55, 87L, 50);
+
+        assertThat(backlog.state()).isEqualTo(RetailLeadTimeBacklogDtos.STATE_READY);
+        assertThat(backlog.summary().supplierCount()).isEqualTo(8);
+        assertThat(backlog.summary().supplierStatusCounts()).containsEntry("UNCONFIRMED", 8);
+        RetailLeadTimeBacklogDtos.Supplier supplier = backlog.suppliers().get(0);
+        assertThat(supplier.mapped()).isTrue();
+        assertThat(supplier.posSupplierId()).isEqualTo(9L);
+        assertThat(supplier.supplierName()).isEqualTo("Metcash");
+        assertThat(supplier.leadTimeSources()).containsEntry("UNCONFIRMED", 100);
+        assertThat(supplier.sampleUnresolvedSkus()).containsExactly("SKU-1");
+    }
+
+    @Test
+    void leadTimeBacklogFailureReportsUnavailable() {
+        when(client.leadTimeBacklog("token", "skr", "main", 50))
+                .thenReturn(CompletableFuture.completedFuture(new RetailShadowClient.Upstream(503, "{}")));
+
+        var backlog = service(true, "token", "55:skr").leadTimeBacklog(55, 87L, 50);
+
+        assertThat(backlog.state()).isEqualTo(RetailLeadTimeBacklogDtos.STATE_UNAVAILABLE);
+        assertThat(backlog.suppliers()).isEmpty();
+        verifyNoInteractions(posLookup);
+    }
+
+    @Test
+    void leadTimeBacklogIsDisabledWithoutCallingThePlatform() {
+        var backlog = service(false, "token", "55:skr").leadTimeBacklog(55, 87L, 500);
+
+        assertThat(backlog.enabled()).isFalse();
+        assertThat(backlog.limit()).isEqualTo(200);
+        verifyNoInteractions(client, posLookup);
+    }
+
+    @Test
+    void approveRecommendationOnlyCallsThePlatformApprove() {
+        when(client.approveRecommendation("token", "skr", "main", "rec_1"))
+                .thenReturn(CompletableFuture.completedFuture(new RetailShadowClient.Upstream(200, "{}")));
+
+        RetailShadowService.ApproveOutcome outcome =
+                service(true, "token", "55:skr").approveRecommendation(55, "rec_1");
+
+        assertThat(outcome.ok()).isTrue();
+        verify(client).approveRecommendation("token", "skr", "main", "rec_1");
+        verify(client, org.mockito.Mockito.never())
+                .replenishmentHandoff(anyString(), anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void approveRecommendationConflictCarriesUpstreamMessage() {
+        when(client.approveRecommendation("token", "skr", "main", "rec_1"))
+                .thenReturn(CompletableFuture.completedFuture(new RetailShadowClient.Upstream(
+                        409, "{\"code\":\"CONFLICT\",\"message\":\"recommendation is APPROVED and cannot be approved\",\"detail\":{}}")));
+
+        RetailShadowService.ApproveOutcome outcome =
+                service(true, "token", "55:skr").approveRecommendation(55, "rec_1");
+
+        assertThat(outcome.ok()).isFalse();
+        assertThat(outcome.status()).isEqualTo(409);
+        assertThat(outcome.message()).contains("cannot be approved");
     }
 
     private RetailShadowService service(boolean enabled, String token, String tenantMap) {

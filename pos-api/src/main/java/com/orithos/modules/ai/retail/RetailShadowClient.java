@@ -14,9 +14,10 @@ import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Read-only client for the retail platform, reached through the AI gateway
+ * Client for the retail platform, reached through the AI gateway
  * (https://ai.orithos.com.au/v1/retail/*). POS never talks to the platform
- * directly and never sends a write.
+ * directly. The only write this client sends is the explicit operator approval
+ * of a retail-platform recommendation; ordering stays in the native POS ledger.
  */
 @Component
 public class RetailShadowClient {
@@ -25,6 +26,8 @@ public class RetailShadowClient {
     private static final String RECOMMENDATIONS_PATH = "/v1/retail/recommendations";
     private static final String HANDOFF_PREFIX = "/v1/retail/recommendations/";
     private static final String HANDOFF_SUFFIX = "/replenishment-handoff";
+    private static final String APPROVE_SUFFIX = "/approve";
+    private static final String LEAD_TIME_BACKLOG_PATH = "/v1/retail/data/lead-time-backlog";
 
     private final HttpClient http;
     private final String baseUrl;
@@ -56,6 +59,19 @@ public class RetailShadowClient {
         return get(HANDOFF_PREFIX + encodePath(recommendationId) + HANDOFF_SUFFIX, token, tenant, storeId);
     }
 
+    /** Read-only operator work queue of suppliers whose product lead times are not confirmed. */
+    public CompletableFuture<Upstream> leadTimeBacklog(
+            String token, String tenant, String storeId, int limit) {
+        return get(LEAD_TIME_BACKLOG_PATH + "?store_id=" + encode(storeId) + "&limit=" + limit,
+                token, tenant, storeId);
+    }
+
+    /** Explicit operator approval of a pending recommendation. This never creates a POS order. */
+    public CompletableFuture<Upstream> approveRecommendation(
+            String token, String tenant, String storeId, String recommendationId) {
+        return post(HANDOFF_PREFIX + encodePath(recommendationId) + APPROVE_SUFFIX, token, tenant, storeId);
+    }
+
     private CompletableFuture<Upstream> get(String path, String token, String tenant, String storeId) {
         if (baseUrl.isBlank()) {
             return CompletableFuture.completedFuture(Upstream.unavailable());
@@ -82,11 +98,34 @@ public class RetailShadowClient {
         return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8);
     }
 
+    private CompletableFuture<Upstream> post(String path, String token, String tenant, String storeId) {
+        if (baseUrl.isBlank()) {
+            return CompletableFuture.completedFuture(Upstream.unavailable());
+        }
+        HttpRequest.Builder builder = HttpRequest.newBuilder()
+                .uri(URI.create(baseUrl + path))
+                .timeout(readTimeout)
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .header("X-Orithos-Tenant", tenant)
+                .header("X-Orithos-Store", storeId)
+                .POST(HttpRequest.BodyPublishers.ofString("{}", StandardCharsets.UTF_8));
+        String correlationId = MDC.get("correlationId");
+        if (correlationId != null && !correlationId.isBlank()) {
+            builder.header("X-Request-ID", correlationId);
+        }
+        HttpRequest request = builder.build();
+        return http.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+                .thenApply(response -> new Upstream(response.statusCode(), response.body()))
+                .exceptionally(error -> Upstream.unavailable());
+    }
+
     private static String encodePath(String value) {
         return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
-    /** Outcome of one platform GET. status 0 means the call never completed. */
+    /** Outcome of one platform call. status 0 means the call never completed. */
     public record Upstream(int status, String body) {
         public boolean ok() {
             return status >= 200 && status < 300;

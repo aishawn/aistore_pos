@@ -41,7 +41,23 @@ public final class RetailReplenishmentHandoffDtos {
             Boolean transmitted,
             Integer lineCount,
             List<Line> lines,
-            List<String> warnings) { }
+            List<String> warnings,
+            @Schema(description = "SHA-256 of the canonical READY handoff preview; the approval must echo it back.")
+            String previewSha256) {
+        public Preview(boolean enabled, String state, String message, String tenantId, String storeId,
+                       String recommendationId, String asOf, String readinessMode, String executionOwner,
+                       Boolean requiresPosApproval, Boolean transmitted, Integer lineCount, List<Line> lines,
+                       List<String> warnings) {
+            this(enabled, state, message, tenantId, storeId, recommendationId, asOf, readinessMode,
+                    executionOwner, requiresPosApproval, transmitted, lineCount, lines, warnings, null);
+        }
+
+        public Preview withPreviewSha256(String hash) {
+            return new Preview(enabled, state, message, tenantId, storeId, recommendationId, asOf,
+                    readinessMode, executionOwner, requiresPosApproval, transmitted, lineCount, lines,
+                    warnings, hash);
+        }
+    }
 
     public record Line(
             String skuId,

@@ -1,6 +1,7 @@
 package com.orithos.modules.ai.retail;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.orithos.modules.ai.retail.RetailLeadTimeBacklogDtos.Backlog;
 import com.orithos.modules.ai.retail.RetailShadowDtos.Snapshot;
 import com.orithos.modules.ai.retail.RetailReplenishmentHandoffDtos.Preview;
 import org.slf4j.Logger;
@@ -159,12 +160,173 @@ public class RetailShadowService {
         }
         try {
             Preview preview = mapper.mapHandoff(tenant, storeId, upstream.body());
-            return enrichHandoff(preview, tenant, outletId);
+            return ReplenishmentHandoffHash.stamp(enrichHandoff(preview, tenant, outletId));
         } catch (RetailShadowMapper.RetailShadowMappingException error) {
             log.warn("retail replenishment handoff payload rejected reason={}", error.getMessage());
             return handoffState(RetailReplenishmentHandoffDtos.STATE_UNAVAILABLE,
                     "AI replenishment handoff could not be read.", tenant, recommendationId, null);
         }
+    }
+
+    /**
+     * Read-only operator work queue of suppliers whose product lead times are
+     * not confirmed. Platform supplier ids are mapped to native POS supplier ids
+     * so the operator can open the existing supplier edit form.
+     */
+    public Backlog leadTimeBacklog(long vendorId, Long outletId, int requestedLimit) {
+        int limit = requestedLimit <= 0 ? 50 : Math.min(200, requestedLimit);
+        String tenant = enabled ? tenantByVendor.get(vendorId) : null;
+        if (!enabled || tenant == null) {
+            return backlogDisabled(limit);
+        }
+        if (serviceToken.isBlank()) {
+            return backlogUnavailable("AI retail service is not configured.", tenant, limit);
+        }
+        RetailShadowClient.Upstream upstream;
+        try {
+            upstream = client.leadTimeBacklog(serviceToken, tenant, storeId, limit)
+                    .get(fetchTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return backlogUnavailable("Supplier lead-time backlog is temporarily unavailable.", tenant, limit);
+        } catch (Exception error) {
+            log.warn("retail lead-time backlog fetch failed causeType={}", error.getClass().getSimpleName());
+            return backlogUnavailable("Supplier lead-time backlog is temporarily unavailable.", tenant, limit);
+        }
+        if (!upstream.ok()) {
+            return backlogUnavailable("Supplier lead-time backlog is temporarily unavailable.", tenant, limit);
+        }
+        try {
+            Backlog backlog = mapper.mapLeadTimeBacklog(tenant, storeId, upstream.body());
+            return enrichBacklog(backlog, tenant, outletId);
+        } catch (RetailShadowMapper.RetailShadowMappingException error) {
+            log.warn("retail lead-time backlog payload rejected reason={}", error.getMessage());
+            return backlogUnavailable("Supplier lead-time backlog could not be read.", tenant, limit);
+        }
+    }
+
+    /**
+     * Explicit operator approval of a pending retail-platform recommendation.
+     * It only changes the recommendation status; it never creates a POS order.
+     */
+    public ApproveOutcome approveRecommendation(long vendorId, String recommendationId) {
+        if (!enabled) {
+            return new ApproveOutcome(false, 0, null, "AI retail service is not configured for this store.");
+        }
+        String tenant = tenantByVendor.get(vendorId);
+        if (tenant == null) {
+            return new ApproveOutcome(false, 0, null, "AI retail service is not configured for this store.");
+        }
+        if (serviceToken.isBlank()) {
+            return new ApproveOutcome(false, 0, null, "AI retail service is not configured.");
+        }
+        if (recommendationId == null || recommendationId.isBlank()) {
+            return new ApproveOutcome(false, 404, "NOT_FOUND", "Recommendation identifier is required.");
+        }
+        RetailShadowClient.Upstream upstream;
+        try {
+            upstream = client.approveRecommendation(serviceToken, tenant, storeId, recommendationId)
+                    .get(fetchTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            return new ApproveOutcome(false, 0, null, "AI replenishment approval is temporarily unavailable.");
+        } catch (Exception error) {
+            log.warn("retail recommendation approve failed causeType={}", error.getClass().getSimpleName());
+            return new ApproveOutcome(false, 0, null, "AI replenishment approval is temporarily unavailable.");
+        }
+        if (upstream.ok()) {
+            return new ApproveOutcome(true, upstream.status(), null, null);
+        }
+        String code = null;
+        String message = null;
+        try {
+            if (upstream.body() != null && !upstream.body().isBlank()) {
+                JsonNode error = mapper.parse(upstream.body());
+                code = error.path("code").asText(null);
+                message = error.path("message").asText(null);
+            }
+        } catch (RuntimeException ignored) {
+            // An unparseable upstream error is reported as a generic failure.
+        }
+        if (message == null || message.isBlank()) {
+            message = upstream.status() == 409
+                    ? "The recommendation cannot be approved in its current state."
+                    : "AI replenishment approval is temporarily unavailable.";
+        }
+        if (message.length() > 300) {
+            message = message.substring(0, 300);
+        }
+        return new ApproveOutcome(false, upstream.status(), code, message);
+    }
+
+    private Backlog enrichBacklog(Backlog backlog, String tenant, Long outletId) {
+        if (backlog.suppliers().isEmpty()) {
+            return backlog;
+        }
+        if (outletId == null) {
+            return withBacklog(
+                    backlog,
+                    backlog.suppliers(),
+                    List.of(RetailReplenishmentHandoffDtos.WARNING_POS_MAPPING_UNAVAILABLE));
+        }
+        try {
+            List<String> sourceIds = backlog.suppliers().stream()
+                    .map(RetailLeadTimeBacklogDtos.Supplier::supplierId)
+                    .distinct()
+                    .toList();
+            Map<String, Long> ids = posLookup.supplierIds(outletId, tenant, sourceIds);
+            Map<String, String> names = posLookup.supplierNames(outletId, tenant, sourceIds);
+            List<RetailLeadTimeBacklogDtos.Supplier> mapped = new ArrayList<>(backlog.suppliers().size());
+            for (RetailLeadTimeBacklogDtos.Supplier supplier : backlog.suppliers()) {
+                Long posSupplierId = ids.get(supplier.supplierId());
+                String name = names.get(supplier.supplierId());
+                mapped.add(new RetailLeadTimeBacklogDtos.Supplier(
+                        supplier.supplierId(),
+                        name == null || name.isBlank() ? supplier.supplierName() : name,
+                        posSupplierId,
+                        posSupplierId != null,
+                        supplier.status(),
+                        supplier.productTerms(),
+                        supplier.confirmedProductTerms(),
+                        supplier.unconfirmedProductTerms(),
+                        supplier.missingLeadTimeProductTerms(),
+                        supplier.unresolvedProductTerms(),
+                        supplier.recentlySoldProductTerms(),
+                        supplier.recentlySoldUnresolvedProductTerms(),
+                        supplier.leadTimeSources(),
+                        supplier.rawLeadTimeDays(),
+                        supplier.sampleUnresolvedSkus()));
+            }
+            return withBacklog(backlog, List.copyOf(mapped), backlog.warnings());
+        } catch (RuntimeException error) {
+            log.warn("retail lead-time backlog supplier mapping skipped causeType={}", error.getClass().getSimpleName());
+            return withBacklog(
+                    backlog,
+                    backlog.suppliers(),
+                    List.of(RetailReplenishmentHandoffDtos.WARNING_POS_MAPPING_UNAVAILABLE));
+        }
+    }
+
+    private Backlog withBacklog(Backlog backlog, List<RetailLeadTimeBacklogDtos.Supplier> suppliers,
+                                List<String> warnings) {
+        return new Backlog(backlog.enabled(), backlog.state(), backlog.message(), backlog.tenantId(),
+                backlog.storeId(), backlog.generatedAt(), backlog.summary(), suppliers, backlog.limit(),
+                backlog.suppliersTruncated(), warnings);
+    }
+
+    private Backlog backlogDisabled(int limit) {
+        return new Backlog(false, RetailLeadTimeBacklogDtos.STATE_DISABLED,
+                "AI retail service is not configured for this store.", null, storeId, null,
+                emptyBacklogSummary(), List.of(), limit, false, List.of());
+    }
+
+    private Backlog backlogUnavailable(String message, String tenant, int limit) {
+        return new Backlog(true, RetailLeadTimeBacklogDtos.STATE_UNAVAILABLE, message, tenant, storeId, null,
+                emptyBacklogSummary(), List.of(), limit, false, List.of());
+    }
+
+    private static RetailLeadTimeBacklogDtos.ReportSummary emptyBacklogSummary() {
+        return new RetailLeadTimeBacklogDtos.ReportSummary(0, 0, Map.of(), 0, 0, 0, 0, 0, 0);
     }
 
     private Preview handoffFailure(String tenant, String recommendationId, int status, String body) {
@@ -215,7 +377,7 @@ public class RetailShadowService {
             return new Preview(preview.enabled(), preview.state(), preview.message(), preview.tenantId(),
                     preview.storeId(), preview.recommendationId(), preview.asOf(), preview.readinessMode(),
                     preview.executionOwner(), preview.requiresPosApproval(), preview.transmitted(),
-                    preview.lineCount(), preview.lines(), List.copyOf(warnings));
+                    preview.lineCount(), preview.lines(), List.copyOf(warnings), null);
         }
         try {
             List<String> skuIds = preview.lines().stream()
@@ -261,7 +423,7 @@ public class RetailShadowService {
             return new Preview(preview.enabled(), preview.state(), preview.message(), preview.tenantId(),
                     preview.storeId(), preview.recommendationId(), preview.asOf(), preview.readinessMode(),
                     preview.executionOwner(), preview.requiresPosApproval(), preview.transmitted(),
-                    preview.lineCount(), List.copyOf(mapped), List.copyOf(warnings));
+                    preview.lineCount(), List.copyOf(mapped), List.copyOf(warnings), null);
         } catch (RuntimeException error) {
             log.warn("retail replenishment handoff POS mapping skipped causeType={}", error.getClass().getSimpleName());
             List<String> warnings = new ArrayList<>(preview.warnings());
@@ -269,20 +431,20 @@ public class RetailShadowService {
             return new Preview(preview.enabled(), preview.state(), preview.message(), preview.tenantId(),
                     preview.storeId(), preview.recommendationId(), preview.asOf(), preview.readinessMode(),
                     preview.executionOwner(), preview.requiresPosApproval(), preview.transmitted(),
-                    preview.lineCount(), preview.lines(), List.copyOf(warnings));
+                    preview.lineCount(), preview.lines(), List.copyOf(warnings), null);
         }
     }
 
     private Preview handoffDisabled(String tenant, String recommendationId) {
         return new Preview(false, RetailReplenishmentHandoffDtos.STATE_DISABLED,
                 "AI retail service is not configured for this store.", tenant, storeId,
-                recommendationId, null, null, null, null, null, 0, List.of(), List.of());
+                recommendationId, null, null, null, null, null, 0, List.of(), List.of(), null);
     }
 
     private Preview handoffState(String state, String message, String tenant,
                                  String recommendationId, String readinessMode) {
         return new Preview(true, state, message, tenant, storeId, recommendationId,
-                null, readinessMode, null, null, null, 0, List.of(), List.of());
+                null, readinessMode, null, null, null, 0, List.of(), List.of(), null);
     }
 
     private UpstreamSet fetch(String tenant) {
@@ -403,4 +565,7 @@ public class RetailShadowService {
                                RetailShadowClient.Upstream recommendations) { }
 
     private record Cached(Snapshot snapshot, long expiresAtMillis) { }
+
+    /** Outcome of the explicit retail-platform recommendation approval. */
+    public record ApproveOutcome(boolean ok, int status, String code, String message) { }
 }

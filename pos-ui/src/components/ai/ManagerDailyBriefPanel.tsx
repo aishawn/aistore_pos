@@ -14,6 +14,7 @@ import {
   type AiManagerDailyBriefCard,
 } from "@/lib/api";
 import { loadAssistantPreferences, type AssistantResponseLanguage } from "@/lib/assistant-preferences";
+import { DailyBriefActionItems } from "@/components/ai/DailyBriefActionItems";
 
 type FeedbackStatus = "CONFIRMED" | "INVALID" | "RESOLVED";
 
@@ -143,6 +144,8 @@ export function ManagerDailyBriefPanel({ responseLanguage, fullWidth = false, em
       {groups.length > 0 && <ul aria-label={chinese ? "问题类别" : "Issue categories"} className="mt-4 grid gap-3 sm:grid-cols-2">
         {groups.map((group) => <li key={group.type}><BriefGroupCard group={group} chinese={chinese} onOpen={() => setSelectedGroupType(group.type)} /></li>)}
       </ul>}
+
+      <DailyBriefActionItems chinese={chinese} scope={scope} />
 
       {selectedGroup && brief && <BriefDetailsDialog
         group={selectedGroup}

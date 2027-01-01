@@ -42,6 +42,8 @@ import { ForecastDetailDrawer } from "@/components/replenishment/ForecastDetailD
 import { CoverageScenarioPanel } from "@/components/replenishment/CoverageScenarioPanel";
 import { forecastWarningLabel, type ForecastDetail } from "@/lib/replenishment-forecast";
 import { compareReplenishmentScenarios, needsLeadTimeReview, summarizeMissingLeadTime } from "@/lib/replenishment-scenario";
+import { AiReplenishmentHandoffPanel } from "@/components/replenishment/AiReplenishmentHandoffPanel";
+import { LeadTimeBacklogPanel } from "@/components/replenishment/LeadTimeBacklogPanel";
 
 type ReplenishmentProduct = {
   id: number;
@@ -994,6 +996,9 @@ export function OdooReplenishmentPage({ embedded = false }: { embedded?: boolean
       {data && data.products.length > 0 && !hasRecentSales && <div role="status" className="flex flex-wrap items-start justify-between gap-3 rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950"><div className="flex items-start gap-2"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p><strong>No recent sales found.</strong> There are no completed POS sales in the last {data.historyDays} days, so this plan cannot forecast demand. Zero suggested orders does not mean stock is sufficient.</p></div><Link href="/history" className="shrink-0 font-semibold text-amber-950 underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800">Review Orithos sales history</Link></div>}
 
       {data && (data.excludedProductCount ?? 0) > 0 && <div role="status" className="flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-950"><AlertCircle size={17} className="mt-0.5 shrink-0" /><p><strong>{data.excludedProductCount} products excluded.</strong> Only stockable and purchasable Orithos products are eligible for replenishment suggestions.</p></div>}
+
+      <LeadTimeBacklogPanel />
+      <AiReplenishmentHandoffPanel />
 
       {createdRfq && (
         <div

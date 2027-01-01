@@ -3,6 +3,7 @@ package com.orithos.modules.ai.replenishment;
 import com.orithos.common.ApiResult;
 import com.orithos.modules.ai.report.TenantContext;
 import com.orithos.modules.ai.report.TenantContextFactory;
+import com.orithos.security.AdminAccess;
 import com.orithos.security.AuthUser;
 import com.orithos.security.CurrentUser;
 import com.orithos.security.PermissionAccess;
@@ -22,13 +23,16 @@ import java.util.List;
 @RequestMapping("/api/replenishment/approvals")
 public class ReplenishmentApprovalController {
     private final ReplenishmentApprovalService service;
+    private final ReplenishmentHandoffApprovalService handoffApprovalService;
     private final TenantContextFactory tenantContextFactory;
     private final PermissionAccess permissions;
 
     public ReplenishmentApprovalController(ReplenishmentApprovalService service,
+                                           ReplenishmentHandoffApprovalService handoffApprovalService,
                                            TenantContextFactory tenantContextFactory,
                                            PermissionAccess permissions) {
         this.service = service;
+        this.handoffApprovalService = handoffApprovalService;
         this.tenantContextFactory = tenantContextFactory;
         this.permissions = permissions;
     }
@@ -49,6 +53,13 @@ public class ReplenishmentApprovalController {
         permissions.requirePermission("stock.replenishment");
         TenantContext tenant = tenantContextFactory.fromSecurity();
         AuthUser actor = CurrentUser.get();
+        String origin = request == null || request.origin() == null ? null : request.origin().trim();
+        if ("AI_V2".equals(origin)) {
+            // Creating a purchase draft from an AI recommendation is an admin decision.
+            AdminAccess.requireAdmin();
+            return ApiResult.ok(handoffApprovalService.create(
+                    tenant, actor, idempotencyKey, requestHost(httpRequest), request));
+        }
         return ApiResult.ok(service.create(tenant, actor, idempotencyKey, requestHost(httpRequest), request));
     }
 

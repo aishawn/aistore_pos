@@ -211,6 +211,76 @@ public class RetailShadowMapper {
                 root.path("transmitted").asBoolean(false),
                 lines.size(),
                 List.copyOf(lines),
+                List.of(),
+                null);
+    }
+
+    /**
+     * Map the platform's read-only supplier lead-time backlog. An unexpected
+     * contract shape is rejected so POS never presents a partial work queue.
+     */
+    public RetailLeadTimeBacklogDtos.Backlog mapLeadTimeBacklog(
+            String tenantId, String storeId, String body) throws RetailShadowMappingException {
+        JsonNode root = parse(body);
+        if (!"lead_time_backlog_v1".equals(text(root, "reportVersion"))) {
+            throw new RetailShadowMappingException("lead time backlog reportVersion is unexpected");
+        }
+        if (!root.path("readOnly").asBoolean(false)) {
+            throw new RetailShadowMappingException("lead time backlog must be read-only");
+        }
+        if (!tenantId.equals(text(root, "tenantId")) || !storeId.equals(text(root, "storeId"))) {
+            throw new RetailShadowMappingException("lead time backlog belongs to another scope");
+        }
+        JsonNode summaryNode = root.path("summary");
+        RetailLeadTimeBacklogDtos.ReportSummary summary = new RetailLeadTimeBacklogDtos.ReportSummary(
+                integer(summaryNode, "supplierCount"),
+                integer(summaryNode, "unresolvedSupplierCount"),
+                intMap(summaryNode.path("supplierStatusCounts")),
+                integer(summaryNode, "productTerms"),
+                integer(summaryNode, "confirmedProductTerms"),
+                integer(summaryNode, "unconfirmedProductTerms"),
+                integer(summaryNode, "missingLeadTimeProductTerms"),
+                integer(summaryNode, "recentlySoldProductTerms"),
+                integer(summaryNode, "recentlySoldUnresolvedProductTerms"));
+
+        JsonNode suppliersNode = root.path("suppliers");
+        if (!suppliersNode.isArray()) {
+            throw new RetailShadowMappingException("lead time backlog suppliers array is missing");
+        }
+        List<RetailLeadTimeBacklogDtos.Supplier> suppliers = new ArrayList<>(suppliersNode.size());
+        for (JsonNode supplier : suppliersNode) {
+            String supplierId = text(supplier, "supplierId");
+            if (supplierId == null) {
+                throw new RetailShadowMappingException("lead time backlog supplier lacks an id");
+            }
+            suppliers.add(new RetailLeadTimeBacklogDtos.Supplier(
+                    supplierId,
+                    text(supplier, "supplierName"),
+                    null,
+                    false,
+                    textOr(supplier, "status", "UNKNOWN"),
+                    integer(supplier, "productTerms"),
+                    integer(supplier, "confirmedProductTerms"),
+                    integer(supplier, "unconfirmedProductTerms"),
+                    integer(supplier, "missingLeadTimeProductTerms"),
+                    integer(supplier, "unresolvedProductTerms"),
+                    integer(supplier, "recentlySoldProductTerms"),
+                    integer(supplier, "recentlySoldUnresolvedProductTerms"),
+                    intMap(supplier.path("leadTimeSources")),
+                    integers(supplier.path("rawLeadTimeDays")),
+                    strings(supplier.path("sampleUnresolvedSkus"))));
+        }
+        return new RetailLeadTimeBacklogDtos.Backlog(
+                true,
+                RetailLeadTimeBacklogDtos.STATE_READY,
+                null,
+                tenantId,
+                storeId,
+                text(root, "generatedAt"),
+                summary,
+                List.copyOf(suppliers),
+                nullableInteger(root, "limit"),
+                root.path("suppliersTruncated").asBoolean(false),
                 List.of());
     }
 
@@ -518,6 +588,19 @@ public class RetailShadowMapper {
                 result.put(entry.getKey(), entry.getValue().asInt());
             }
         });
+        return result;
+    }
+
+    private static List<Integer> integers(JsonNode array) {
+        if (array == null || !array.isArray()) {
+            return List.of();
+        }
+        List<Integer> result = new ArrayList<>(array.size());
+        for (JsonNode item : array) {
+            if (item != null && item.isNumber()) {
+                result.add((int) Math.round(item.asDouble()));
+            }
+        }
         return result;
     }
 

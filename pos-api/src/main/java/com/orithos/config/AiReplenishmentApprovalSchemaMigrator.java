@@ -23,7 +23,8 @@ public class AiReplenishmentApprovalSchemaMigrator implements CommandLineRunner 
     @Override
     public void run(String... args) {
         var populator = new ResourceDatabasePopulator(
-                new ClassPathResource("db/migration_ai_replenishment_approval.sql"));
+                new ClassPathResource("db/migration_ai_replenishment_approval.sql"),
+                new ClassPathResource("db/migration_ai_replenishment_handoff.sql"));
         populator.setContinueOnError(false);
         DatabasePopulatorUtils.execute(populator, dataSource);
     }
