@@ -7,6 +7,7 @@ import type {
   AnalyticsProductPerformance,
   AnalyticsProductRankingQuality,
 } from "@/lib/analytics-product-contract";
+import { productMetricDetail } from "@/lib/analytics-product-presentation";
 
 const profitRow: AnalyticsProductPerformance = {
   id: 1,
@@ -69,4 +70,25 @@ test("product tables render server-selected complete rankings unchanged", () => 
   assert.match(html, /33\.33%/);
   assert.match(html, /40\.00%/);
   assert.equal(html.includes("withheld"), false);
+});
+
+test("available store metrics keep their definition while rankings are withheld", () => {
+  const definition = "Sales including GST minus recorded GST.";
+  const metric = {
+    key: "netSales",
+    definitionId: "net_sales",
+    definitionVersion: "1",
+    label: "NET SALES (EX GST)",
+    description: `${definition} Not available while GST coverage is incomplete.`,
+    unit: "currency" as const,
+    value: 29241.87,
+    previousValue: null,
+    changePct: null,
+    available: true,
+    unavailableReason: null,
+  };
+
+  assert.equal(productMetricDetail(metric, definition), definition);
+  assert.equal(productMetricDetail({ ...metric, value: null, available: false, unavailableReason: "GST coverage is incomplete." }, definition), "GST coverage is incomplete.");
+  assert.equal(productMetricDetail({ ...metric, value: null, available: false, unavailableReason: null }, definition).includes("Not available"), true);
 });

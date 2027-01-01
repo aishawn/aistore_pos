@@ -15,6 +15,7 @@ import {
 } from "@/lib/analytics-api";
 import type { AnalyticsMetric } from "@/lib/analytics-contract";
 import type { AnalyticsProductResult } from "@/lib/analytics-product-contract";
+import { productMetricDetail } from "@/lib/analytics-product-presentation";
 import { formatStoreDateTime } from "@/lib/retail-date";
 import {
   readReportOutletFromSearch,
@@ -26,10 +27,10 @@ import {
 } from "@/lib/report-date-selection";
 
 const KPI_METRICS = [
-  { key: "netSales", label: "Net sales", fallbackDetail: "After discounts and refunds; includes GST" },
-  { key: "cost", label: "Recorded cost", fallbackDetail: "Cost of goods recorded on eligible sale lines" },
-  { key: "grossProfit", label: "Gross profit", fallbackDetail: "Net sales ex GST minus recorded item cost" },
-  { key: "grossMargin", label: "Gross margin", fallbackDetail: "Merchandise margin, ex GST" },
+  { key: "netSales", label: "Net sales", definition: "Sales including GST minus recorded GST." },
+  { key: "cost", label: "Recorded cost", definition: "Recorded item cost for reportable sales." },
+  { key: "grossProfit", label: "Gross profit", definition: "Net sales ex GST minus recorded item cost." },
+  { key: "grossMargin", label: "Gross margin", definition: "Gross profit divided by net sales ex GST." },
 ] as const;
 
 function metricValue(metric: AnalyticsMetric | undefined): string {
@@ -206,13 +207,12 @@ export function NativeProductsReportPage() {
               <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 {KPI_METRICS.map((config) => {
                   const metric = metrics.get(config.key);
-                  const unavailableReason = metric && !metric.available ? metric.unavailableReason : null;
                   return (
                     <ReportMetricCard
                       key={config.key}
                       label={metric?.label || config.label}
                       value={metricValue(metric)}
-                      detail={loading ? undefined : unavailableReason || metric?.description || config.fallbackDetail}
+                      detail={loading ? undefined : productMetricDetail(metric, config.definition)}
                       loading={loading}
                     />
                   );
