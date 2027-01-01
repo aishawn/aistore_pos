@@ -124,3 +124,20 @@ export function syncReportRangeToUrl(period: ReportDatePreset, from: string, to:
   }
   window.history.replaceState(null, "", url);
 }
+
+/** Read the optional explicit store scope. Absence means the caller's default store. */
+export function readReportOutletFromSearch(search: string): number | null {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  const value = params.get("outlet");
+  if (!value || !/^[1-9]\d*$/.test(value)) return null;
+  const outletId = Number(value);
+  return Number.isSafeInteger(outletId) ? outletId : null;
+}
+
+export function syncReportOutletToUrl(outletId: number | null) {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (outletId == null) url.searchParams.delete("outlet");
+  else url.searchParams.set("outlet", String(outletId));
+  window.history.replaceState(null, "", url);
+}

@@ -66,6 +66,7 @@ public class AnalyticsQueryService {
             metrics.add(new AnalyticsDtos.MetricValue(
                     definition.key(),
                     definition.definitionId(),
+                    AnalyticsMetricCatalog.DEFINITION_VERSION,
                     definition.label(),
                     definition.description(),
                     definition.unit(),
@@ -125,6 +126,15 @@ public class AnalyticsQueryService {
                 new AnalyticsDtos.DataQuality(status, costAvailable, taxAvailable, List.copyOf(issues)),
                 instantString(current.get("dataAsOf")),
                 Instant.now().toString());
+    }
+
+    /**
+     * Same query and authenticated scope as {@link #overview}, projected into
+     * the versioned metric result and insight-envelope contract for renderers.
+     */
+    public AnalyticsContracts.InsightEnvelopeV1 insightOverview(
+            long vendorId, long outletId, LocalDate from, LocalDate to, boolean comparePrevious) {
+        return AnalyticsInsightPresenter.from(overview(vendorId, outletId, from, to, comparePrevious));
     }
 
     private static void validateRange(LocalDate from, LocalDate to) {

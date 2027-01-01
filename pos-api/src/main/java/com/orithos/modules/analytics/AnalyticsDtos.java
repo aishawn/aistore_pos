@@ -36,6 +36,7 @@ public final class AnalyticsDtos {
     public record MetricValue(
             String key,
             String definitionId,
+            String definitionVersion,
             String label,
             String description,
             String unit,

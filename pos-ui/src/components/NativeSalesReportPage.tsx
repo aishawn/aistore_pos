@@ -2,21 +2,28 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle } from "lucide-react";
+import { AnalyticsChartGallery } from "@/components/reports/AnalyticsChartGallery";
 import { ReportDayLedgerTable } from "@/components/reports/ReportDayLedgerTable";
 import { ReportParityNote } from "@/components/reports/ReportParityNote";
 import { ReportPeriodSummaryBar } from "@/components/reports/ReportPeriodSummaryBar";
 import { ReportPeriodToolbar } from "@/components/reports/ReportPeriodToolbar";
 import { ReportProductLeaderboard } from "@/components/reports/ReportProductLeaderboard";
-import { ReportTrendChart } from "@/components/reports/ReportTrendChart";
-import { fetchAnalyticsOverview } from "@/lib/analytics-api";
 import {
-  analyticsOverviewToReport,
-  type AnalyticsOverview,
-} from "@/lib/analytics-contract";
+  fetchAnalyticsInsightOverview,
+  fetchAnalyticsOutlets,
+  type AnalyticsOutletOption,
+} from "@/lib/analytics-api";
+import { analyticsOverviewToReport } from "@/lib/analytics-contract";
+import {
+  analyticsInsightToOverview,
+  type AnalyticsInsightEnvelope,
+} from "@/lib/analytics-insight-contract";
 import { topProductShare } from "@/lib/report-insights";
 import {
+  readReportOutletFromSearch,
   readReportRangeFromSearch,
   reportDatePreset,
+  syncReportOutletToUrl,
   syncReportRangeToUrl,
   type ReportDatePreset,
 } from "@/lib/report-date-selection";
@@ -26,25 +33,42 @@ export function NativeSalesReportPage() {
   const [period, setPeriod] = useState<ReportDatePreset>("last_7_days");
   const [from, setFrom] = useState(defaults.from);
   const [to, setTo] = useState(defaults.to);
+  const [outletId, setOutletId] = useState<number | null>(null);
+  const [outlets, setOutlets] = useState<AnalyticsOutletOption[]>([]);
   const [rangeReady, setRangeReady] = useState(false);
-  const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
+  const [insight, setInsight] = useState<AnalyticsInsightEnvelope | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     const selection = readReportRangeFromSearch(window.location.search);
+    const selectionOutlet = readReportOutletFromSearch(window.location.search);
     setPeriod(selection.period);
     setFrom(selection.from);
     setTo(selection.to);
+    setOutletId(selectionOutlet);
     syncReportRangeToUrl(selection.period, selection.from, selection.to);
+    syncReportOutletToUrl(selectionOutlet);
     setRangeReady(true);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAnalyticsOutlets(controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) setOutlets(rows);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOutlets([]);
+      });
+    return () => controller.abort();
   }, []);
 
   useEffect(() => {
     if (!rangeReady) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
-      setOverview(null);
+      setInsight(null);
       setError("Choose a valid date range.");
       setLoading(false);
       return;
@@ -52,17 +76,17 @@ export function NativeSalesReportPage() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetchAnalyticsOverview(from, to, "none", controller.signal)
+    fetchAnalyticsInsightOverview(from, to, "none", outletId, controller.signal)
       .then((data) => {
-        if (!analyticsOverviewToReport(data)) {
+        if (!analyticsOverviewToReport(analyticsInsightToOverview(data))) {
           throw new Error("Orithos analytics data is incomplete.");
         }
-        setOverview(data);
+        setInsight(data);
         setError(null);
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
-          setOverview(null);
+          setInsight(null);
           setError(cause instanceof Error ? cause.message : "Orithos sales data is unavailable.");
         }
       })
@@ -70,21 +94,13 @@ export function NativeSalesReportPage() {
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [from, to, revision, rangeReady]);
+  }, [from, outletId, to, revision, rangeReady]);
 
-  const report = useMemo(() => (overview ? analyticsOverviewToReport(overview) : null), [overview]);
-
-  const trendPoints = useMemo(
-    () =>
-      (report?.dailyTrend ?? []).map((row) => ({
-        date: row.date,
-        revenue: row.revenue,
-        transaction_count: row.transaction_count,
-        grossProfit: row.grossProfit,
-        costAvailable: row.costAvailable,
-      })),
-    [report?.dailyTrend],
+  const overview = useMemo(
+    () => (insight ? analyticsInsightToOverview(insight) : null),
+    [insight],
   );
+  const report = useMemo(() => (overview ? analyticsOverviewToReport(overview) : null), [overview]);
 
   const topProducts = useMemo(
     () => (report ? topProductShare(report.topProducts, report.revenue) : []),
@@ -105,6 +121,12 @@ export function NativeSalesReportPage() {
             from={from}
             to={to}
             loading={loading}
+            outletId={outletId}
+            outlets={outlets}
+            onOutletChange={(next) => {
+              setOutletId(next);
+              syncReportOutletToUrl(next);
+            }}
             onChange={(next) => {
               setPeriod(next.period);
               setFrom(next.from);
@@ -126,12 +148,10 @@ export function NativeSalesReportPage() {
         <ReportPeriodSummaryBar data={report} loading={loading} />
 
         <section className="grid gap-4 p-4 md:px-6 xl:grid-cols-[1.35fr_1fr] xl:items-stretch">
-          <ReportTrendChart
-            points={trendPoints}
+          <AnalyticsChartGallery
+            charts={insight?.charts ?? []}
             loading={loading}
-            emptyMessage="No Orithos sales in this range."
-            breakdownAnchorId="sales-daily-breakdown"
-            overlayProfit={Boolean(report?.costAvailable)}
+            emptyMessage="No Orithos sales in this range for this store."
           />
           <ReportProductLeaderboard
             products={topProducts}

@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   comparisonDateRange,
   matchReportDatePreset,
+  readReportOutletFromSearch,
   readReportRangeFromSearch,
   reportDatePreset,
 } from "./report-date-selection.ts";
@@ -70,4 +71,13 @@ test("last-year comparison clamps leap day and preserves selected range length",
 test("no comparison and invalid ranges return no comparison dates", () => {
   assert.equal(comparisonDateRange("2026-11-05", "2026-11-05", "none"), null);
   assert.equal(comparisonDateRange("2026-11-06", "2026-11-05", "previous_period"), null);
+});
+
+test("report URL store scope accepts only positive integer outlet IDs", () => {
+  assert.equal(readReportOutletFromSearch("?outlet=71"), 71);
+  assert.equal(readReportOutletFromSearch("?outlet=0"), null);
+  assert.equal(readReportOutletFromSearch("?outlet=-2"), null);
+  assert.equal(readReportOutletFromSearch("?outlet=1.5"), null);
+  assert.equal(readReportOutletFromSearch("?outlet=abc"), null);
+  assert.equal(readReportOutletFromSearch(""), null);
 });

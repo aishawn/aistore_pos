@@ -50,6 +50,7 @@ class AnalyticsQueryServiceTest {
         assertTrue(response.inventory().available());
 
         AnalyticsDtos.MetricValue revenue = metric(response, "revenue");
+        assertEquals("1.0", revenue.definitionVersion());
         assertEquals(new BigDecimal("1100.00"), revenue.value());
         assertEquals(new BigDecimal("1000.00"), revenue.previousValue());
         assertEquals(new BigDecimal("10.00"), revenue.changePct());

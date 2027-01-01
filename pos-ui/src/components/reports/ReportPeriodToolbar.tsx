@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { FilterDateRangePicker } from "@/components/admin/FilterDateRangePicker";
+import type { AnalyticsOutletOption } from "@/lib/analytics-api";
 import {
   matchReportDatePreset,
   reportDatePreset,
@@ -26,7 +27,10 @@ export function ReportPeriodToolbar({
   loading = false,
   onChange,
   onRefresh,
-  timezone = "Australia/Adelaide",
+  timezone = "Australia/Melbourne",
+  outletId = null,
+  outlets = [],
+  onOutletChange,
 }: {
   period: ReportDatePreset;
   from: string;
@@ -35,6 +39,9 @@ export function ReportPeriodToolbar({
   onChange: (next: { period: ReportDatePreset; from: string; to: string }) => void;
   onRefresh?: () => void;
   timezone?: string;
+  outletId?: number | null;
+  outlets?: AnalyticsOutletOption[];
+  onOutletChange?: (outletId: number | null) => void;
 }) {
   const [draft, setDraft] = useState({ start: from, end: to });
 
@@ -62,6 +69,25 @@ export function ReportPeriodToolbar({
 
   return (
     <div className="flex w-full min-w-0 flex-col items-stretch gap-2 lg:w-auto lg:max-w-none lg:flex-row lg:items-center">
+      {onOutletChange ? (
+        <label className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[var(--oh-muted)]">
+          <span>Store</span>
+          <select
+            aria-label="Store"
+            value={outletId == null ? "" : String(outletId)}
+            onChange={(event) => {
+              const value = event.target.value;
+              onOutletChange(value ? Number(value) : null);
+            }}
+            className="min-h-11 min-w-36 max-w-56 rounded-md border border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-2.5 text-sm font-medium text-[var(--oh-text)]"
+          >
+            <option value="">Current store</option>
+            {outlets.map((outlet) => (
+              <option key={outlet.id} value={outlet.id}>{outlet.name}</option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <div
         role="group"
         aria-label="Reporting period"

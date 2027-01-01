@@ -10,6 +10,7 @@ export type AnalyticsReportStatus = "available" | "incomplete" | "no_data";
 export type AnalyticsMetric = {
   key: string;
   definitionId: string;
+  definitionVersion: string;
   label: string;
   description: string;
   unit: AnalyticsUnit;
@@ -119,6 +120,7 @@ export function parseAnalyticsOverview(value: unknown): AnalyticsOverview | null
     return [{
       key: row.key,
       definitionId: text(row.definitionId),
+      definitionVersion: text(row.definitionVersion),
       label: text(row.label),
       description: text(row.description),
       unit: unit(row.unit),

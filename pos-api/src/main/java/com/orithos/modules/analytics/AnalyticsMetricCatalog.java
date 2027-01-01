@@ -11,6 +11,9 @@ import java.util.List;
  */
 public final class AnalyticsMetricCatalog {
 
+    /** Version of the governed definitions below. Bump when a formula or meaning changes. */
+    public static final String DEFINITION_VERSION = "1.0";
+
     public static final String REVENUE = "revenue";
     public static final String NET_SALES = "netSales";
     public static final String GROSS_SALES = "grossSales";

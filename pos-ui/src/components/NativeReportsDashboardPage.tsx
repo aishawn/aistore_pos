@@ -3,19 +3,27 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Boxes, ReceiptText, ShoppingBag } from "lucide-react";
+import { AnalyticsChartGallery } from "@/components/reports/AnalyticsChartGallery";
 import { ReportActionQueue, type ReportActionItem } from "@/components/reports/ReportActionQueue";
 import { ReportExecutiveSummary } from "@/components/reports/ReportExecutiveSummary";
-import { ReportMiniTrend } from "@/components/reports/ReportMiniTrend";
 import { ReportParityNote } from "@/components/reports/ReportParityNote";
 import { ReportPeriodToolbar } from "@/components/reports/ReportPeriodToolbar";
 import { ReportProductLeaderboard } from "@/components/reports/ReportProductLeaderboard";
 import { reportNumber } from "@/components/reports/report-format";
-import { fetchAnalyticsOverview } from "@/lib/analytics-api";
+import {
+  fetchAnalyticsInsightOverview,
+  fetchAnalyticsOutlets,
+  type AnalyticsOutletOption,
+} from "@/lib/analytics-api";
 import {
   analyticsOverviewToReport,
   analyticsPeriodDeltas,
   type AnalyticsOverview,
 } from "@/lib/analytics-contract";
+import {
+  analyticsInsightToOverview,
+  type AnalyticsInsightEnvelope,
+} from "@/lib/analytics-insight-contract";
 import {
   buildExecutiveHeadline,
   refundAttentionLevel,
@@ -23,8 +31,10 @@ import {
 } from "@/lib/report-insights";
 import {
   comparisonDateRange,
+  readReportOutletFromSearch,
   readReportRangeFromSearch,
   reportDatePreset,
+  syncReportOutletToUrl,
   syncReportRangeToUrl,
   type ReportDatePreset,
 } from "@/lib/report-date-selection";
@@ -40,8 +50,10 @@ export function NativeReportsDashboardPage() {
   const [period, setPeriod] = useState<ReportDatePreset>("last_7_days");
   const [from, setFrom] = useState(defaults.from);
   const [to, setTo] = useState(defaults.to);
+  const [outletId, setOutletId] = useState<number | null>(null);
+  const [outlets, setOutlets] = useState<AnalyticsOutletOption[]>([]);
   const [rangeReady, setRangeReady] = useState(false);
-  const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
+  const [insight, setInsight] = useState<AnalyticsInsightEnvelope | null>(null);
   const [comparisonOverview, setComparisonOverview] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,11 +61,26 @@ export function NativeReportsDashboardPage() {
 
   useEffect(() => {
     const selection = readReportRangeFromSearch(window.location.search);
+    const selectionOutlet = readReportOutletFromSearch(window.location.search);
     setPeriod(selection.period);
     setFrom(selection.from);
     setTo(selection.to);
+    setOutletId(selectionOutlet);
     syncReportRangeToUrl(selection.period, selection.from, selection.to);
+    syncReportOutletToUrl(selectionOutlet);
     setRangeReady(true);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchAnalyticsOutlets(controller.signal)
+      .then((rows) => {
+        if (!controller.signal.aborted) setOutlets(rows);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setOutlets([]);
+      });
+    return () => controller.abort();
   }, []);
 
   const compareRange = useMemo(
@@ -64,7 +91,7 @@ export function NativeReportsDashboardPage() {
   const load = useCallback(async (signal: AbortSignal) => {
     if (!rangeReady) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to || !compareRange) {
-      setOverview(null);
+      setInsight(null);
       setComparisonOverview(null);
       setError("Choose a valid date range.");
       setLoading(false);
@@ -73,27 +100,29 @@ export function NativeReportsDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const [current, previous] = await Promise.all([
-        fetchAnalyticsOverview(from, to, "previous_period", signal),
-        fetchAnalyticsOverview(compareRange.from, compareRange.to, "none", signal),
+      const [currentEnvelope, previousEnvelope] = await Promise.all([
+        fetchAnalyticsInsightOverview(from, to, "previous_period", outletId, signal),
+        fetchAnalyticsInsightOverview(compareRange.from, compareRange.to, "none", outletId, signal),
       ]);
+      const current = analyticsInsightToOverview(currentEnvelope);
+      const previous = analyticsInsightToOverview(previousEnvelope);
       if (!analyticsOverviewToReport(current) || !analyticsOverviewToReport(previous)) {
         throw new Error("Orithos analytics data is incomplete.");
       }
       if (!signal.aborted) {
-        setOverview(current);
+        setInsight(currentEnvelope);
         setComparisonOverview(previous);
       }
     } catch (cause) {
       if (!signal.aborted) {
-        setOverview(null);
+        setInsight(null);
         setComparisonOverview(null);
         setError(cause instanceof Error ? cause.message : "Orithos report is unavailable.");
       }
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [compareRange, from, rangeReady, to]);
+  }, [compareRange, from, outletId, rangeReady, to]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -101,6 +130,7 @@ export function NativeReportsDashboardPage() {
     return () => controller.abort();
   }, [load, refreshKey]);
 
+  const overview = insight ? analyticsInsightToOverview(insight) : null;
   const data = useMemo(() => (overview ? analyticsOverviewToReport(overview) : null), [overview]);
   const comparison = useMemo(
     () => (comparisonOverview ? analyticsOverviewToReport(comparisonOverview) : null),
@@ -123,6 +153,16 @@ export function NativeReportsDashboardPage() {
   );
 
   const periodLabel = from === to ? `Period · ${from}` : `Period · ${from} → ${to}`;
+
+  const salesReportHref = useMemo(() => {
+    const params = new URLSearchParams({ period });
+    if (period === "custom") {
+      params.set("from", from);
+      params.set("to", to);
+    }
+    if (outletId != null) params.set("outlet", String(outletId));
+    return `/reports/sales?${params.toString()}`;
+  }, [from, outletId, period, to]);
 
   const actionItems = useMemo((): ReportActionItem[] => {
     if (!data || loading) return [];
@@ -164,12 +204,12 @@ export function NativeReportsDashboardPage() {
           refundLevel === "high"
             ? "Refunds are elevated for this period — check the daily ledger"
             : "Refunds are higher than the prior period",
-        href: "/reports/sales?period=last_7_days#sales-daily-breakdown",
+        href: `${salesReportHref}#sales-daily-breakdown`,
         hrefLabel: "Daily ledger",
       });
     }
     return items;
-  }, [comparison, data, loading]);
+  }, [comparison, data, loading, salesReportHref]);
 
   const topProducts = useMemo(
     () => (data ? topProductShare(data.topProducts, data.revenue) : []),
@@ -178,12 +218,6 @@ export function NativeReportsDashboardPage() {
 
   const inventoryCaseLevel = data?.inventoryAvailable && data.inventoryCaseLevel != null ? Number(data.inventoryCaseLevel) : null;
   const inventoryItemLevel = data?.inventoryAvailable && data.inventoryItemLevel != null ? Number(data.inventoryItemLevel) : null;
-  const salesReportParams = new URLSearchParams({ period });
-  if (period === "custom") {
-    salesReportParams.set("from", from);
-    salesReportParams.set("to", to);
-  }
-  const salesReportHref = `/reports/sales?${salesReportParams.toString()}`;
 
   return (
     <main className="flex h-full min-h-0 flex-col overflow-hidden bg-[var(--oh-surface)]">
@@ -205,6 +239,12 @@ export function NativeReportsDashboardPage() {
             from={from}
             to={to}
             loading={loading}
+            outletId={outletId}
+            outlets={outlets}
+            onOutletChange={(next) => {
+              setOutletId(next);
+              syncReportOutletToUrl(next);
+            }}
             onChange={(next) => {
               setPeriod(next.period);
               setFrom(next.from);
@@ -237,14 +277,13 @@ export function NativeReportsDashboardPage() {
 
         <ReportActionQueue items={actionItems} />
 
-        <ReportMiniTrend
-          points={data?.dailyTrend ?? []}
-          comparisonPoints={comparison?.dailyTrend ?? []}
-          timeZone={overview?.period.timezone}
-          periodLabel={periodLabel.replace(/^Period · /u, "")}
-          salesHref={salesReportHref}
-          loading={loading}
-        />
+        <div className="mx-4 mt-4 md:mx-6">
+          <AnalyticsChartGallery
+            charts={insight?.charts ?? []}
+            loading={loading}
+            emptyMessage="No chart data for this store and period."
+          />
+        </div>
 
         <section className="mx-4 mt-4 md:mx-6">
           <ReportProductLeaderboard products={topProducts} loading={loading} limit={5} title="Top sellers" />

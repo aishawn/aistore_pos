@@ -1,9 +1,15 @@
 package com.orithos.modules.analytics;
 
 import com.orithos.common.BusinessException;
+import com.orithos.common.ApiResult;
+import com.orithos.modules.auth.OutletAccessService;
+import com.orithos.modules.register.Outlet;
+import com.orithos.modules.user.UserService;
+import com.orithos.modules.user.entity.User;
 import com.orithos.security.AuthUser;
 import com.orithos.security.PermissionAccess;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -15,6 +21,8 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -23,7 +31,17 @@ import static org.mockito.Mockito.when;
 class AnalyticsControllerTest {
     private final AnalyticsQueryService analytics = mock(AnalyticsQueryService.class);
     private final PermissionAccess permissions = mock(PermissionAccess.class);
-    private final AnalyticsController controller = new AnalyticsController(analytics, permissions);
+    private final OutletAccessService outletAccess = mock(OutletAccessService.class);
+    private final UserService users = mock(UserService.class);
+    private final AnalyticsController controller =
+            new AnalyticsController(analytics, permissions, outletAccess, users);
+
+    @BeforeEach
+    void allowOutlets() {
+        when(users.require(42L)).thenReturn(mock(User.class));
+        when(outletAccess.listOperableOutlets(any(User.class), eq(7L)))
+                .thenReturn(List.of(outlet(70L), outlet(71L)));
+    }
 
     @AfterEach
     void clearSecurityContext() {
@@ -37,7 +55,7 @@ class AnalyticsControllerTest {
         LocalDate to = LocalDate.of(2027, 1, 7);
         when(analytics.overview(7L, 70L, from, to, true)).thenReturn(null);
 
-        controller.overview(from, to, "previous_period");
+        controller.overview(from, to, "previous_period", null);
 
         verify(permissions).requirePermission("reports.dashboard");
         verify(analytics).overview(7L, 70L, from, to, true);
@@ -50,22 +68,35 @@ class AnalyticsControllerTest {
                 .when(permissions).requirePermission("reports.dashboard");
 
         BusinessException error = assertThrows(BusinessException.class,
-                () -> controller.overview(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 7), "none"));
+                () -> controller.overview(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 7), "none", null));
 
         assertEquals(40300, error.getCode());
         verifyNoInteractions(analytics);
     }
 
     @Test
+    void insightEnvelopeUsesTheSameAuthenticatedScopeAndPermission() {
+        authenticate(7L, 70L);
+        LocalDate from = LocalDate.of(2027, 1, 1);
+        LocalDate to = LocalDate.of(2027, 1, 7);
+        when(analytics.insightOverview(7L, 70L, from, to, true)).thenReturn(null);
+
+        controller.insightOverview(from, to, "previous_period", null);
+
+        verify(permissions).requirePermission("reports.dashboard");
+        verify(analytics).insightOverview(7L, 70L, from, to, true);
+    }
+
+    @Test
     void missingOutletScopeAndInvalidComparisonAreRejected() {
         authenticate(7L, null);
         ResponseStatusException noOutlet = assertThrows(ResponseStatusException.class,
-                () -> controller.overview(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 7), "none"));
+                () -> controller.overview(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 7), "none", null));
         assertEquals(403, noOutlet.getStatusCode().value());
 
         authenticate(7L, 70L);
         ResponseStatusException badComparison = assertThrows(ResponseStatusException.class,
-                () -> controller.overview(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 7), "last_year"));
+                () -> controller.overview(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 7), "last_year", null));
         assertEquals(400, badComparison.getStatusCode().value());
         verifyNoInteractions(analytics);
     }
@@ -74,5 +105,39 @@ class AnalyticsControllerTest {
         AuthUser principal = new AuthUser(42L, "owner", false, outletId, vendorId);
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(principal, null, List.of()));
+    }
+
+    @Test
+    void explicitOutletIsAcceptedOnlyFromTheUsersOperableOutlets() {
+        authenticate(7L, 70L);
+        LocalDate from = LocalDate.of(2027, 1, 1);
+        LocalDate to = LocalDate.of(2027, 1, 7);
+        when(analytics.overview(7L, 71L, from, to, false)).thenReturn(null);
+
+        controller.overview(from, to, "none", 71L);
+
+        verify(analytics).overview(7L, 71L, from, to, false);
+        ResponseStatusException denied = assertThrows(ResponseStatusException.class,
+                () -> controller.overview(from, to, "none", 99L));
+        assertEquals(403, denied.getStatusCode().value());
+    }
+
+    @Test
+    void outletOptionsContainOnlyTheUsersOperableStores() {
+        authenticate(7L, 70L);
+
+        ApiResult<List<AnalyticsContracts.OutletOption>> result = controller.outlets();
+
+        verify(permissions).requirePermission("reports.dashboard");
+        assertEquals(List.of(
+                new AnalyticsContracts.OutletOption(70L, "Outlet 70"),
+                new AnalyticsContracts.OutletOption(71L, "Outlet 71")), result.data());
+    }
+
+    private static Outlet outlet(Long id) {
+        Outlet outlet = new Outlet();
+        outlet.setId(id);
+        outlet.setName("Outlet " + id);
+        return outlet;
     }
 }
