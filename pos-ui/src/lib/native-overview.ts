@@ -29,6 +29,9 @@ export type NativeOverview = {
   source: "orithos_ledger";
   from: string;
   to: string;
+  /** Business timezone reported by the analytics contract. */
+  timezone?: string;
+  currency?: string;
   revenue: number;
   grossSales?: number | null;
   refunds?: number | null;

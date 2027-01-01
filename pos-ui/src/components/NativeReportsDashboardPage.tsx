@@ -10,12 +10,15 @@ import { ReportParityNote } from "@/components/reports/ReportParityNote";
 import { ReportPeriodToolbar } from "@/components/reports/ReportPeriodToolbar";
 import { ReportProductLeaderboard } from "@/components/reports/ReportProductLeaderboard";
 import { reportNumber } from "@/components/reports/report-format";
-import { fetchNativeOverview, type NativeOverview } from "@/lib/native-overview";
+import { fetchAnalyticsOverview } from "@/lib/analytics-api";
+import {
+  analyticsOverviewToReport,
+  analyticsPeriodDeltas,
+  type AnalyticsOverview,
+} from "@/lib/analytics-contract";
 import {
   buildExecutiveHeadline,
-  comparePeriod,
   refundAttentionLevel,
-  sliceForCompare,
   topProductShare,
 } from "@/lib/report-insights";
 import {
@@ -38,8 +41,8 @@ export function NativeReportsDashboardPage() {
   const [from, setFrom] = useState(defaults.from);
   const [to, setTo] = useState(defaults.to);
   const [rangeReady, setRangeReady] = useState(false);
-  const [data, setData] = useState<NativeOverview | null>(null);
-  const [comparison, setComparison] = useState<NativeOverview | null>(null);
+  const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
+  const [comparisonOverview, setComparisonOverview] = useState<AnalyticsOverview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -61,8 +64,8 @@ export function NativeReportsDashboardPage() {
   const load = useCallback(async (signal: AbortSignal) => {
     if (!rangeReady) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to || !compareRange) {
-      setData(null);
-      setComparison(null);
+      setOverview(null);
+      setComparisonOverview(null);
       setError("Choose a valid date range.");
       setLoading(false);
       return;
@@ -71,17 +74,20 @@ export function NativeReportsDashboardPage() {
     setError(null);
     try {
       const [current, previous] = await Promise.all([
-        fetchNativeOverview(from, to, signal),
-        fetchNativeOverview(compareRange.from, compareRange.to, signal),
+        fetchAnalyticsOverview(from, to, "previous_period", signal),
+        fetchAnalyticsOverview(compareRange.from, compareRange.to, "none", signal),
       ]);
+      if (!analyticsOverviewToReport(current) || !analyticsOverviewToReport(previous)) {
+        throw new Error("Orithos analytics data is incomplete.");
+      }
       if (!signal.aborted) {
-        setData(current);
-        setComparison(previous);
+        setOverview(current);
+        setComparisonOverview(previous);
       }
     } catch (cause) {
       if (!signal.aborted) {
-        setData(null);
-        setComparison(null);
+        setOverview(null);
+        setComparisonOverview(null);
         setError(cause instanceof Error ? cause.message : "Orithos report is unavailable.");
       }
     } finally {
@@ -95,14 +101,20 @@ export function NativeReportsDashboardPage() {
     return () => controller.abort();
   }, [load, refreshKey]);
 
+  const data = useMemo(() => (overview ? analyticsOverviewToReport(overview) : null), [overview]);
+  const comparison = useMemo(
+    () => (comparisonOverview ? analyticsOverviewToReport(comparisonOverview) : null),
+    [comparisonOverview],
+  );
+
   const deltas = useMemo(
-    () => (data && comparison ? comparePeriod(sliceForCompare(data), sliceForCompare(comparison)) : {
+    () => (overview ? analyticsPeriodDeltas(overview) : {
       revenuePct: null,
       transactionsPct: null,
       profitPct: null,
       refundsPct: null,
     }),
-    [comparison, data],
+    [overview],
   );
 
   const headline = useMemo(
@@ -228,6 +240,7 @@ export function NativeReportsDashboardPage() {
         <ReportMiniTrend
           points={data?.dailyTrend ?? []}
           comparisonPoints={comparison?.dailyTrend ?? []}
+          timeZone={overview?.period.timezone}
           periodLabel={periodLabel.replace(/^Period · /u, "")}
           salesHref={salesReportHref}
           loading={loading}

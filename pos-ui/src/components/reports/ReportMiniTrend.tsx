@@ -12,10 +12,10 @@ function compactMoney(value: number) {
   return `$${Math.round(value)}`;
 }
 
-function formatDayCaption(date: string) {
+function formatDayCaption(date: string, timeZone: string) {
   const d = new Date(`${date}T12:00:00Z`);
   return new Intl.DateTimeFormat("en-AU", {
-    timeZone: "Australia/Adelaide",
+    timeZone,
     weekday: "short",
     day: "numeric",
     month: "short",
@@ -28,12 +28,14 @@ export function ReportMiniTrend({
   loading = false,
   periodLabel,
   salesHref = "/reports/sales?period=last_7_days",
+  timeZone = "Australia/Melbourne",
 }: {
   points: NativeOverviewDaily[];
   comparisonPoints?: NativeOverviewDaily[];
   loading?: boolean;
   periodLabel?: string;
   salesHref?: string;
+  timeZone?: string;
 }) {
   const linePoints = useMemo(
     () => points.map((row) => ({ date: row.date, value: Number(row.revenue) || 0 })),
@@ -68,7 +70,7 @@ export function ReportMiniTrend({
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-[var(--oh-muted)]">
               {periodLabel ? <span>{periodLabel}</span> : null}
               {periodLabel ? <span aria-hidden="true">·</span> : null}
-              <span className="font-medium text-[var(--oh-text)]">{formatDayCaption(focus.date)}</span>
+              <span className="font-medium text-[var(--oh-text)]">{formatDayCaption(focus.date, timeZone)}</span>
               <span className="tabular-nums">{reportMoney(focus.value)}</span>
               {previousFocus ? <span>Previous {reportMoney(previousFocus.value)}</span> : null}
             </p>

@@ -141,12 +141,15 @@ export function periodTotals(days: NativeOverviewDaily[]): PeriodTotals {
   };
 }
 
-export function formatDataAsOfLabel(value: string | null | undefined): string | null {
+export function formatDataAsOfLabel(
+  value: string | null | undefined,
+  timeZone = "Australia/Melbourne",
+): string | null {
   if (!value) return null;
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed)) return value;
   return new Intl.DateTimeFormat("en-AU", {
-    timeZone: "Australia/Adelaide",
+    timeZone,
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(parsed));

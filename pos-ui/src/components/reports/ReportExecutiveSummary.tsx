@@ -57,7 +57,7 @@ export function ReportExecutiveSummary({
       ? reportMoney(data.revenue)
       : "—";
   const primaryDelta = primaryIsProfit ? deltas.profitPct : deltas.revenuePct;
-  const dataAsOf = formatDataAsOfLabel(data?.dataAsOf);
+  const dataAsOf = formatDataAsOfLabel(data?.dataAsOf, data?.timezone);
 
   if (loading) {
     return (

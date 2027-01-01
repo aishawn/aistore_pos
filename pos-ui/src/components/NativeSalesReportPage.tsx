@@ -8,7 +8,11 @@ import { ReportPeriodSummaryBar } from "@/components/reports/ReportPeriodSummary
 import { ReportPeriodToolbar } from "@/components/reports/ReportPeriodToolbar";
 import { ReportProductLeaderboard } from "@/components/reports/ReportProductLeaderboard";
 import { ReportTrendChart } from "@/components/reports/ReportTrendChart";
-import { fetchNativeOverview, type NativeOverview } from "@/lib/native-overview";
+import { fetchAnalyticsOverview } from "@/lib/analytics-api";
+import {
+  analyticsOverviewToReport,
+  type AnalyticsOverview,
+} from "@/lib/analytics-contract";
 import { topProductShare } from "@/lib/report-insights";
 import {
   readReportRangeFromSearch,
@@ -23,7 +27,7 @@ export function NativeSalesReportPage() {
   const [from, setFrom] = useState(defaults.from);
   const [to, setTo] = useState(defaults.to);
   const [rangeReady, setRangeReady] = useState(false);
-  const [report, setReport] = useState<NativeOverview | null>(null);
+  const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
@@ -40,7 +44,7 @@ export function NativeSalesReportPage() {
   useEffect(() => {
     if (!rangeReady) return;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) {
-      setReport(null);
+      setOverview(null);
       setError("Choose a valid date range.");
       setLoading(false);
       return;
@@ -48,14 +52,17 @@ export function NativeSalesReportPage() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    fetchNativeOverview(from, to, controller.signal)
+    fetchAnalyticsOverview(from, to, "none", controller.signal)
       .then((data) => {
-        setReport(data);
+        if (!analyticsOverviewToReport(data)) {
+          throw new Error("Orithos analytics data is incomplete.");
+        }
+        setOverview(data);
         setError(null);
       })
       .catch((cause) => {
         if (!controller.signal.aborted) {
-          setReport(null);
+          setOverview(null);
           setError(cause instanceof Error ? cause.message : "Orithos sales data is unavailable.");
         }
       })
@@ -64,6 +71,8 @@ export function NativeSalesReportPage() {
       });
     return () => controller.abort();
   }, [from, to, revision, rangeReady]);
+
+  const report = useMemo(() => (overview ? analyticsOverviewToReport(overview) : null), [overview]);
 
   const trendPoints = useMemo(
     () =>
@@ -87,7 +96,7 @@ export function NativeSalesReportPage() {
       <header className="shrink-0 space-y-4 border-b border-[var(--oh-border)] bg-[var(--oh-surface-elevated)] px-4 py-4 md:px-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-medium text-[var(--oh-muted)]">Orithos ledger · Australia/Melbourne</p>
+            <p className="text-xs font-medium text-[var(--oh-muted)]">Orithos ledger · {overview?.period.timezone ?? "Australia/Melbourne"}</p>
             <h1 className="text-2xl font-semibold tracking-tight text-[var(--oh-text)]">Sales ledger</h1>
             <p className="mt-1 text-xs text-[var(--oh-muted)]">{from === to ? from : `${from} → ${to}`}</p>
           </div>
