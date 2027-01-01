@@ -91,9 +91,108 @@ class AnalyticsQueryServiceTest {
                 () -> analytics.overview(VENDOR, OUTLET, null, TO, false));
     }
 
+    @Test
+    void productIntelligencePublishesGovernedProfitRankingsAndStoreTotalsSeparately() {
+        when(reportQuery.nativeOverview(VENDOR, OUTLET, FROM, TO)).thenReturn(payload(1100, 100, 400, 10));
+        when(reportQuery.productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, false))
+                .thenReturn(new ReportQueryService.ProductProfitResult(
+                        List.of(productRow(5, "Whisky", 10, 200, 120, 80, 40), productRow(6, "Wine", 4, 80, 68, 12, 15)),
+                        "2027-01-02T00:00:00Z", true, 0, 0, 14));
+        when(reportQuery.productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, true))
+                .thenReturn(new ReportQueryService.ProductProfitResult(
+                        List.of(productRow(6, "Wine", 4, 80, 68, 12, 15), productRow(5, "Whisky", 10, 200, 120, 80, 40)),
+                        "2027-01-02T00:00:00Z", true, 0, 0, 14));
+
+        AnalyticsContracts.ProductResultV1 result = analytics.products(VENDOR, OUTLET, FROM, TO, 10);
+
+        assertEquals("product_result_v1", result.schema());
+        assertEquals(1, result.schemaVersion());
+        assertEquals(70L, result.scope().outletId());
+        assertEquals(List.of("netSales", "cost", "grossProfit", "grossMargin"),
+                result.metrics().stream().map(AnalyticsDtos.MetricValue::key).toList());
+        assertEquals(new BigDecimal("80.00"), result.topByProfit().get(0).grossProfit());
+        assertEquals(new BigDecimal("40.00"), result.topByProfit().get(0).grossMarginPct());
+        assertEquals("Wine", result.topByMargin().get(0).name());
+        assertEquals(2, result.charts().size());
+        assertEquals("product-gross-profit", result.charts().get(0).id());
+        assertEquals("grossProfit", result.charts().get(0).series().get(0).key());
+        assertEquals("product-gross-margin", result.charts().get(1).id());
+        assertEquals("grossMargin", result.charts().get(1).series().get(0).key());
+        assertTrue(result.rankingQuality().complete());
+        assertEquals(14, result.rankingQuality().totalLines());
+        assertTrue(result.limitations().stream().anyMatch(text -> text.contains("Store totals include all reportable sales")));
+        assertTrue(result.limitations().stream().anyMatch(text -> text.contains("operating costs are excluded")));
+        assertEquals("2027-01-02T00:00:00Z", result.rankingDataAsOf());
+        verify(reportQuery).productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, false);
+        verify(reportQuery).productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, true);
+    }
+
+    @Test
+    void incompleteProductCostCoverageWithholdsEvenCostCompleteCandidatesAndExplainsWhy() {
+        when(reportQuery.nativeOverview(VENDOR, OUTLET, FROM, TO)).thenReturn(payload(1100, 100, 400, 10));
+        List<Map<String, Object>> mixedCoverage = List.of(
+                productRow(5, "Whisky", 10, 200, 120, 80, 40), Map.of(
+                "reportDataStatus", "incomplete", "missingCostLines", 2, "missingTaxLines", 1));
+        when(reportQuery.productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, false))
+                .thenReturn(new ReportQueryService.ProductProfitResult(
+                        mixedCoverage, "2027-01-02T00:00:00Z", false, 2, 1, 4));
+        when(reportQuery.productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, true))
+                .thenReturn(new ReportQueryService.ProductProfitResult(
+                        mixedCoverage, "2027-01-02T00:00:00Z", false, 2, 1, 4));
+
+        AnalyticsContracts.ProductResultV1 result = analytics.products(VENDOR, OUTLET, FROM, TO, 10);
+
+        assertTrue(result.topByProfit().isEmpty());
+        assertTrue(result.topByMargin().isEmpty());
+        assertTrue(result.charts().isEmpty());
+        assertFalse(result.rankingQuality().complete());
+        assertEquals(2, result.rankingQuality().missingCostLines());
+        assertEquals(1, result.rankingQuality().missingTaxLines());
+        assertTrue(result.limitations().stream().anyMatch(text -> text.contains("missing or non-positive")));
+        assertTrue(result.limitations().stream().anyMatch(text -> text.contains("rankings and charts are withheld")));
+    }
+
+    @Test
+    void inconsistentCoverageBetweenRankingQueriesStillWithholdsAllCandidates() {
+        when(reportQuery.nativeOverview(VENDOR, OUTLET, FROM, TO)).thenReturn(payload(1100, 100, 400, 10));
+        List<Map<String, Object>> candidates = List.of(
+                productRow(5, "Whisky", 10, 200, 120, 80, 40));
+        when(reportQuery.productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, false))
+                .thenReturn(new ReportQueryService.ProductProfitResult(
+                        candidates, "2027-01-02T00:00:00Z", true, 0, 0, 14));
+        when(reportQuery.productGrossProfit(VENDOR, OUTLET, FROM, TO, null, 10, true))
+                .thenReturn(new ReportQueryService.ProductProfitResult(
+                        candidates, "2027-01-02T00:00:01Z", false, 0, 1, 3));
+
+        AnalyticsContracts.ProductResultV1 result = analytics.products(VENDOR, OUTLET, FROM, TO, 10);
+
+        assertTrue(result.topByProfit().isEmpty());
+        assertTrue(result.topByMargin().isEmpty());
+        assertTrue(result.charts().isEmpty());
+        assertFalse(result.rankingQuality().complete());
+        assertEquals(0, result.rankingQuality().missingCostLines());
+        assertEquals(1, result.rankingQuality().missingTaxLines());
+        assertEquals(14, result.rankingQuality().totalLines());
+        assertTrue(result.limitations().stream().anyMatch(text -> text.contains("GST was missing on 1")));
+        assertTrue(result.limitations().stream().anyMatch(text -> text.contains("rankings and charts are withheld")));
+    }
+
     private static AnalyticsDtos.MetricValue metric(AnalyticsDtos.OverviewResponse response, String key) {
         return response.metrics().stream().filter(metric -> metric.key().equals(key)).findFirst()
                 .orElseThrow();
+    }
+
+    private static Map<String, Object> productRow(
+            int id, String name, int units, int netRevenue, int cogs, int grossProfit, int marginPct) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("id", id);
+        row.put("name", name);
+        row.put("units_sold", units);
+        row.put("net_revenue_ex_gst", netRevenue);
+        row.put("recorded_cogs", cogs);
+        row.put("gross_profit", grossProfit);
+        row.put("gross_margin_pct", marginPct);
+        return row;
     }
 
     private static Map<String, Object> payload(int revenue, int tax, int cost, int transactions) {

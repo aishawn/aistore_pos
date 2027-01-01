@@ -14,6 +14,7 @@ public final class AnalyticsContracts {
     public static final int SCHEMA_VERSION = 1;
     public static final String METRIC_RESULT_SCHEMA = "metric_result_v1";
     public static final String INSIGHT_ENVELOPE_SCHEMA = "insight_envelope_v1";
+    public static final String PRODUCT_RESULT_SCHEMA = "product_result_v1";
 
     public static final String CHART_LINE = "line";
     public static final String CHART_BAR = "bar";
@@ -115,6 +116,47 @@ public final class AnalyticsContracts {
 
     /** Store options the current analytics user is allowed to scope a report to. */
     public record OutletOption(long id, String name) {
+    }
+
+    /**
+     * Governed product profitability result. Store totals are the same
+     * governed metrics as the overview; rankings only include inventory-
+     * tracked products whose sale lines have both recorded cost and GST.
+     */
+    public record ProductResultV1(
+            String schema,
+            int schemaVersion,
+            String queryId,
+            AnalyticsDtos.Scope scope,
+            AnalyticsDtos.Period period,
+            List<AnalyticsDtos.MetricValue> metrics,
+            List<ProductPerformance> topByProfit,
+            List<ProductPerformance> topByMargin,
+            List<ChartSpec> charts,
+            ProductRankingQuality rankingQuality,
+            List<String> limitations,
+            String dataAsOf,
+            String rankingDataAsOf,
+            String generatedAt) {
+    }
+
+    /** One product's complete merchandise gross-profit result for the period. */
+    public record ProductPerformance(
+            long id,
+            String name,
+            BigDecimal unitsSold,
+            BigDecimal netRevenueExGst,
+            BigDecimal recordedCogs,
+            BigDecimal grossProfit,
+            BigDecimal grossMarginPct) {
+    }
+
+    /** Cost and GST line coverage of the product ranking candidate set. */
+    public record ProductRankingQuality(
+            boolean complete,
+            long missingCostLines,
+            long missingTaxLines,
+            long totalLines) {
     }
 
     private AnalyticsContracts() {

@@ -4,6 +4,10 @@ import {
   parseAnalyticsInsightEnvelope,
   type AnalyticsInsightEnvelope,
 } from "@/lib/analytics-insight-contract";
+import {
+  parseAnalyticsProductResult,
+  type AnalyticsProductResult,
+} from "@/lib/analytics-product-contract";
 import { fetchOrithosApi } from "@/lib/orithos-api-fetch";
 
 export type AnalyticsOutletOption = { id: number; name: string };
@@ -14,7 +18,13 @@ function scopedParams(
   comparison: AnalyticsComparison,
   outletId?: number | null,
 ): URLSearchParams {
-  const params = new URLSearchParams({ from, to, comparison });
+  const params = rangeParams(from, to, outletId);
+  params.set("comparison", comparison);
+  return params;
+}
+
+function rangeParams(from: string, to: string, outletId?: number | null): URLSearchParams {
+  const params = new URLSearchParams({ from, to });
   if (outletId != null && Number.isInteger(outletId) && outletId > 0) {
     params.set("outletId", String(outletId));
   }
@@ -78,4 +88,25 @@ export async function fetchAnalyticsOutlets(signal?: AbortSignal): Promise<Analy
     throw new Error(body?.message || "Store options are unavailable.");
   }
   return outlets;
+}
+
+/**
+ * Reads product profitability for the authenticated store scope. The backend
+ * checks both reporting and cost permissions; denial becomes a normal load
+ * error on the Products page rather than an empty ranking.
+ */
+export async function fetchAnalyticsProducts(
+  from: string,
+  to: string,
+  outletId?: number | null,
+  signal?: AbortSignal,
+): Promise<AnalyticsProductResult> {
+  const params = rangeParams(from, to, outletId);
+  const response = await fetchOrithosApi(`/analytics/products?${params}`, { signal });
+  const body = await response.json().catch(() => null) as { data?: unknown; message?: string } | null;
+  const data = body?.data ? parseAnalyticsProductResult(body.data) : null;
+  if (!response.ok || !data) {
+    throw new Error(body?.message || "Orithos product intelligence is unavailable.");
+  }
+  return data;
 }

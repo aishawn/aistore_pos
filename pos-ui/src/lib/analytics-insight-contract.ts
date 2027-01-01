@@ -103,7 +103,7 @@ function unit(value: unknown): AnalyticsUnit | null {
   return value === "currency" || value === "count" || value === "percent" ? value : null;
 }
 
-function parseCharts(
+export function parseAnalyticsCharts(
   value: unknown,
   metricKeys: Set<string>,
 ): AnalyticsChartSpec[] | null {
@@ -177,7 +177,7 @@ export function parseAnalyticsInsightEnvelope(value: unknown): AnalyticsInsightE
   if (!title || !summary || !generatedAt || !rawGeneration || !generationSource || !limitations) return null;
 
   const metricKeys = new Set(result.metrics.map((metric) => metric.key));
-  const charts = parseCharts(raw.charts, metricKeys);
+  const charts = parseAnalyticsCharts(raw.charts, metricKeys);
   if (!charts) return null;
 
   if (!Array.isArray(raw.evidence)) return null;

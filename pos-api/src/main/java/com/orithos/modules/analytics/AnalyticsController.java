@@ -81,6 +81,22 @@ public class AnalyticsController {
         }
     }
 
+    @GetMapping("/products")
+    public ApiResult<AnalyticsContracts.ProductResultV1> products(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long outletId) {
+        permissions.requirePermission("reports.dashboard");
+        permissions.requirePermission("ai.report.cost");
+        Long vendorId = CurrentUser.vendorId();
+        long scopedOutletId = resolveOutlet(vendorId, outletId);
+        try {
+            return ApiResult.ok(analytics.products(vendorId, scopedOutletId, from, to, 10));
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
+        }
+    }
+
     @GetMapping("/outlets")
     public ApiResult<List<AnalyticsContracts.OutletOption>> outlets() {
         permissions.requirePermission("reports.dashboard");

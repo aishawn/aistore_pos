@@ -88,6 +88,34 @@ class AnalyticsControllerTest {
     }
 
     @Test
+    void productIntelligenceUsesScopedOutletAndRequiresCostAccess() {
+        authenticate(7L, 70L);
+        LocalDate from = LocalDate.of(2027, 1, 1);
+        LocalDate to = LocalDate.of(2027, 1, 7);
+        when(analytics.products(7L, 71L, from, to, 10)).thenReturn(null);
+
+        controller.products(from, to, 71L);
+
+        verify(permissions).requirePermission("reports.dashboard");
+        verify(permissions).requirePermission("ai.report.cost");
+        verify(analytics).products(7L, 71L, from, to, 10);
+    }
+
+    @Test
+    void productIntelligenceDeniesBeforeQueryWithoutCostPermission() {
+        authenticate(7L, 70L);
+        doThrow(new BusinessException(40300, "forbidden"))
+                .when(permissions).requirePermission("ai.report.cost");
+
+        BusinessException error = assertThrows(BusinessException.class,
+                () -> controller.products(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 7), 70L));
+
+        assertEquals(40300, error.getCode());
+        verify(permissions).requirePermission("reports.dashboard");
+        verifyNoInteractions(analytics);
+    }
+
+    @Test
     void missingOutletScopeAndInvalidComparisonAreRejected() {
         authenticate(7L, null);
         ResponseStatusException noOutlet = assertThrows(ResponseStatusException.class,

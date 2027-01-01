@@ -11,9 +11,12 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -135,6 +138,149 @@ public class AnalyticsQueryService {
     public AnalyticsContracts.InsightEnvelopeV1 insightOverview(
             long vendorId, long outletId, LocalDate from, LocalDate to, boolean comparePrevious) {
         return AnalyticsInsightPresenter.from(overview(vendorId, outletId, from, to, comparePrevious));
+    }
+
+    /**
+     * Product profitability over the same authenticated scope and governed
+     * period as the overview. The ranking uses the single cost-permissioned
+     * product gross-profit query, so unknown cost or GST rows never become a
+     * ranked winner. Store totals stay separate from the ranked candidate set.
+     */
+    public AnalyticsContracts.ProductResultV1 products(
+            long vendorId, long outletId, LocalDate from, LocalDate to, int requestedLimit) {
+        validateRange(from, to);
+        int limit = Math.max(1, Math.min(requestedLimit, 20));
+        AnalyticsDtos.OverviewResponse overview = overview(vendorId, outletId, from, to, false);
+        ReportQueryService.ProductProfitResult profit = reportQuery.productGrossProfit(
+                vendorId, outletId, from, to, null, limit, false);
+        ReportQueryService.ProductProfitResult margin = reportQuery.productGrossProfit(
+                vendorId, outletId, from, to, null, limit, true);
+
+        boolean completeCoverage = profit.complete() && margin.complete();
+        long missingCostLines = Math.max(profit.missingCostLines(), margin.missingCostLines());
+        long missingTaxLines = Math.max(profit.missingTaxLines(), margin.missingTaxLines());
+        long totalLines = Math.max(profit.totalLines(), margin.totalLines());
+        // An eligible subset is still not a defensible ranking when the period
+        // has any line without recorded cost or GST. Withhold all winners and
+        // charts until coverage is complete; the governed store totals remain.
+        List<AnalyticsContracts.ProductPerformance> topByProfit = completeCoverage
+                ? productPerformance(profit.rows()) : List.of();
+        List<AnalyticsContracts.ProductPerformance> topByMargin = completeCoverage
+                ? productPerformance(margin.rows()) : List.of();
+        List<AnalyticsDtos.MetricValue> metrics = overview.metrics().stream()
+                .filter(metric -> Set.of(
+                        AnalyticsMetricCatalog.NET_SALES,
+                        AnalyticsMetricCatalog.COST,
+                        AnalyticsMetricCatalog.GROSS_PROFIT,
+                        AnalyticsMetricCatalog.GROSS_MARGIN).contains(metric.key()))
+                .toList();
+
+        return new AnalyticsContracts.ProductResultV1(
+                AnalyticsContracts.PRODUCT_RESULT_SCHEMA,
+                AnalyticsContracts.SCHEMA_VERSION,
+                UUID.randomUUID().toString(),
+                overview.scope(),
+                overview.period(),
+                metrics,
+                topByProfit,
+                topByMargin,
+                productCharts(topByProfit, topByMargin),
+                new AnalyticsContracts.ProductRankingQuality(
+                        completeCoverage, missingCostLines, missingTaxLines, totalLines),
+                productLimitations(missingCostLines, missingTaxLines, totalLines, completeCoverage, topByMargin),
+                overview.dataAsOf(),
+                profit.dataAsOf(),
+                Instant.now().toString());
+    }
+
+    private static List<AnalyticsContracts.ChartSpec> productCharts(
+            List<AnalyticsContracts.ProductPerformance> topByProfit,
+            List<AnalyticsContracts.ProductPerformance> topByMargin) {
+        List<AnalyticsContracts.ChartSpec> charts = new ArrayList<>();
+        if (!topByProfit.isEmpty()) {
+            List<AnalyticsContracts.ChartRow> rows = new ArrayList<>();
+            for (AnalyticsContracts.ProductPerformance product : topByProfit) {
+                Map<String, BigDecimal> values = new LinkedHashMap<>();
+                values.put(AnalyticsMetricCatalog.GROSS_PROFIT, product.grossProfit());
+                rows.add(new AnalyticsContracts.ChartRow(
+                        String.valueOf(product.id()), product.name(), Collections.unmodifiableMap(values)));
+            }
+            charts.add(new AnalyticsContracts.ChartSpec(
+                    "product-gross-profit", AnalyticsContracts.CHART_RANKING,
+                    "Top products by gross profit", "product", AnalyticsMetricCatalog.UNIT_CURRENCY,
+                    List.of(new AnalyticsContracts.ChartSeries(
+                            AnalyticsMetricCatalog.GROSS_PROFIT, "Gross profit (ex GST)")),
+                    List.copyOf(rows)));
+        }
+        if (!topByMargin.isEmpty()) {
+            List<AnalyticsContracts.ChartRow> rows = new ArrayList<>();
+            for (AnalyticsContracts.ProductPerformance product : topByMargin) {
+                if (product.grossMarginPct() == null) continue;
+                Map<String, BigDecimal> values = new LinkedHashMap<>();
+                values.put(AnalyticsMetricCatalog.GROSS_MARGIN, product.grossMarginPct());
+                rows.add(new AnalyticsContracts.ChartRow(
+                        String.valueOf(product.id()), product.name(), Collections.unmodifiableMap(values)));
+            }
+            if (!rows.isEmpty()) {
+                charts.add(new AnalyticsContracts.ChartSpec(
+                        "product-gross-margin", AnalyticsContracts.CHART_RANKING,
+                        "Margin leaders (min. 5 units)", "product", AnalyticsMetricCatalog.UNIT_PERCENT,
+                        List.of(new AnalyticsContracts.ChartSeries(
+                                AnalyticsMetricCatalog.GROSS_MARGIN, "Gross margin (ex GST)")),
+                        List.copyOf(rows)));
+            }
+        }
+        return List.copyOf(charts);
+    }
+
+    private static List<AnalyticsContracts.ProductPerformance> productPerformance(
+            List<Map<String, Object>> rows) {
+        List<AnalyticsContracts.ProductPerformance> products = new ArrayList<>();
+        if (rows == null) return List.of();
+        for (Map<String, Object> row : rows) {
+            if (row == null || !(row.get("id") instanceof Number id)) continue;
+            String name = string(row.get("name"));
+            if (name == null || name.isBlank()) name = "Unknown product";
+            BigDecimal margin = row.get("gross_margin_pct") == null
+                    ? null : number(row.get("gross_margin_pct")).setScale(2, RoundingMode.HALF_UP);
+            products.add(new AnalyticsContracts.ProductPerformance(
+                    id.longValue(),
+                    name,
+                    number(row.get("units_sold")),
+                    money(row.get("net_revenue_ex_gst")),
+                    money(row.get("recorded_cogs")),
+                    money(row.get("gross_profit")),
+                    margin));
+        }
+        return List.copyOf(products);
+    }
+
+    private static List<String> productLimitations(
+            long missingCostLines,
+            long missingTaxLines,
+            long totalLines,
+            boolean completeCoverage,
+            List<AnalyticsContracts.ProductPerformance> topByMargin) {
+        Set<String> limitations = new LinkedHashSet<>();
+        limitations.add("Store totals include all reportable sales; product rankings include inventory-tracked products only and may not sum to store totals.");
+        limitations.add("Gross profit is merchandise gross profit: net sales excluding GST minus recorded item cost. Rent, wages, payment fees, shrinkage and other operating costs are excluded.");
+        if (!completeCoverage) {
+            if (missingCostLines > 0) {
+                limitations.add("Recorded cost was missing or non-positive on "
+                        + missingCostLines + " reportable product sale line(s).");
+            }
+            if (missingTaxLines > 0) {
+                limitations.add("GST was missing on " + missingTaxLines
+                        + " reportable product sale line(s).");
+            }
+            limitations.add("Product rankings and charts are withheld for this period until every reportable sale line has complete recorded cost and GST data.");
+        }
+        if (totalLines == 0) {
+            limitations.add("No reportable sales for inventory-tracked products were recorded for this period.");
+        } else if (topByMargin.isEmpty()) {
+            limitations.add("Margin leaders require at least 5 units sold and positive net sales.");
+        }
+        return List.copyOf(limitations);
     }
 
     private static void validateRange(LocalDate from, LocalDate to) {

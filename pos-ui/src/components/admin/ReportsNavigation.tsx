@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { AlertTriangle, ArrowLeftRight, BarChart3, Boxes, ReceiptText, ShoppingBag, TrendingUp, WalletCards } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, BarChart3, Boxes, PackageSearch, ReceiptText, ShoppingBag, TrendingUp, WalletCards } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type ReportTab = {
@@ -25,6 +25,12 @@ const TABS: ReportTab[] = [
     href: "/reports/sales?period=last_7_days",
     icon: ReceiptText,
     match: ["/reports/sales", "/history"],
+  },
+  {
+    label: "Products",
+    href: "/reports/products?period=last_30_days",
+    icon: PackageSearch,
+    match: ["/reports/products"],
   },
   {
     label: "Sales forecast",

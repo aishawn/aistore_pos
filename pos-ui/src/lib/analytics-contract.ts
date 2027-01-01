@@ -114,23 +114,7 @@ export function parseAnalyticsOverview(value: unknown): AnalyticsOverview | null
   const comparison = rawComparison && text(rawComparison.from) && text(rawComparison.to)
     ? { from: text(rawComparison.from), to: text(rawComparison.to) }
     : null;
-  const metrics = raw.metrics.flatMap((item): AnalyticsMetric[] => {
-    const row = asRecord(item);
-    if (!row || typeof row.key !== "string" || row.key.length === 0) return [];
-    return [{
-      key: row.key,
-      definitionId: text(row.definitionId),
-      definitionVersion: text(row.definitionVersion),
-      label: text(row.label),
-      description: text(row.description),
-      unit: unit(row.unit),
-      value: nullableNumber(row.value),
-      previousValue: nullableNumber(row.previousValue),
-      changePct: nullableNumber(row.changePct),
-      available: row.available === true,
-      unavailableReason: nullableText(row.unavailableReason),
-    }];
-  });
+  const metrics = parseAnalyticsMetrics(raw.metrics);
   const series = raw.series.flatMap((item): AnalyticsSeriesPoint[] => {
     const row = asRecord(item);
     if (!row || typeof row.date !== "string") return [];
@@ -190,6 +174,31 @@ export function parseAnalyticsOverview(value: unknown): AnalyticsOverview | null
     dataAsOf: nullableText(raw.dataAsOf),
     generatedAt: text(raw.generatedAt),
   };
+}
+
+/**
+ * Normalises the governed metric values shared by overview, insight and
+ * product results. Invalid array entries are omitted, never invented.
+ */
+export function parseAnalyticsMetrics(value: unknown): AnalyticsMetric[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item): AnalyticsMetric[] => {
+    const row = asRecord(item);
+    if (!row || typeof row.key !== "string" || row.key.length === 0) return [];
+    return [{
+      key: row.key,
+      definitionId: text(row.definitionId),
+      definitionVersion: text(row.definitionVersion),
+      label: text(row.label),
+      description: text(row.description),
+      unit: unit(row.unit),
+      value: nullableNumber(row.value),
+      previousValue: nullableNumber(row.previousValue),
+      changePct: nullableNumber(row.changePct),
+      available: row.available === true,
+      unavailableReason: nullableText(row.unavailableReason),
+    }];
+  });
 }
 
 function metricValue(metrics: Map<string, AnalyticsMetric>, key: string): number | null {
