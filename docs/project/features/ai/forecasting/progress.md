@@ -1,12 +1,21 @@
 # 销量预测与补货：进展与问题
 
-更新日期：2026-12-31。负责人待分配，优先级 P0 为发布/数据安全阻断，P1 为功能质量，P2 为效果增强。
+更新日期：2027-01-01。负责人待分配，优先级 P0 为发布/数据安全阻断，P1 为功能质量，P2 为效果增强。
 
 ## 已完成
 
 只读销售/库存采集、每日快照、Python 多候选模型、逐商品选模、滚动/分群回测、风险与建议、紧急风险筛选均有实现。只读快照与模拟成本不能作为真实缺货或经营收益。
 
 验证范围：已实现（主分支基线）；E-RO / E-URGENT 有旧 runtime 线上只读验证；E-FC730 为研究回测，生产模型质量与自动采购准入未通过。
+
+2027-01-01 POS AI 补货交接审批、供应商交期缺口工作台与每日行动项（POS 源码 `ac58bcd0`，AI-services 无变更；未在真实业务数据上启用）：
+
+- POS 新增管理员 + `stock.replenishment` 的 `POST /api/ai/retail/replenishment/handoff/{recommendationId}/approve`：仅显式批准平台建议状态并重新读取预览，不创建订单；`GET .../handoff/{recommendationId}` 的 `READY` 预览带规范化 `previewSha256`；旧 `POST /replenishment/drafts` 仍为 409。
+- `POST /api/replenishment/approvals` 新增 `origin=AI_V2` 分支（`ReplenishmentHandoffApprovalService`，需 `app.ai.retail.handoff-approval-enabled=true`，默认 false → 40900）：服务端重取 handoff，`APPROVAL_REQUIRED` 时显式批准再重取，只接受 `READY`、`execution_owner=pos-api`、`requires_pos_approval=true`、`transmitted=false`；校验规范化摘要与请求 `previewSha256` 一致（变更需重新审阅）、单一已映射供应商、仅整件建议数量且不得改量/混供应商/未映射行、`REORDER` 行；同事务经 `OrderService` 创建 `OPEN` 未发送原生草稿 RFQ 并写 `ai_replenishment_approval` 审计（新增 `origin`、`recommendation_id`、`handoff_sha256`，新迁移 `db/migration_ai_replenishment_handoff.sql` 与部分唯一索引）；同 Idempotency-Key 同内容重放原单、不同内容拒绝、同一 handoff 第二 key 返回已有 AI 草稿避免重复；不发送/确认采购单、不收货、不写成本或供应商条款。V1 POS 审批保持 `POS_V1` 兼容。
+- 只读 `GET /api/replenishment/lead-time-backlog?limit=` 代理 AI `GET /v1/data/lead-time-backlog`（默认 50、最大 200），在当前租户/门店把平台供应商映射到原生 POS 供应商并附 `POS_MAPPING_UNAVAILABLE` 警告，返回受控 `DISABLED`/`UNAVAILABLE`；不修改交期。
+- POS UI `/stock/replenishment` 顶部新增只读供应商交期缺口面板（链接现有 `/suppliers/{id}/edit`）与 AI V2 补货面板：`APPROVAL_REQUIRED`→显式批准→`READY`→审阅草稿对话框（可取消行、不可改量）→创建草稿 RFQ 并显示草稿名/链接及“未发送”提示；不可执行/缺映射/门禁未达只显示原因且无写操作。`ManagerDailyBriefPanel` 内嵌 `DailyBriefActionItems`：最多 5 条确定性只读行动项（待处理 AI 补货→补货页、待处理 AI 定价→价格建议页、未确认交期供应商→补货页、低于成本/亏损利润泄漏→利润泄漏页），单源失败/为空仅隐藏该行；无新页面、无新聊天入口、无额外 LLM 调用。
+- 本地验证：POS 定向 Maven 6 个测试类 53 tests，0 failures/errors/skips（Temurin 21；新 `ReplenishmentHandoffApprovalServiceTest` 10 tests，覆盖仅从已预览批准 handoff 建草稿、摘要变更拒绝、自动批准后重取预览、未映射行、非整件、改量、同 key 重放/不同内容拒绝、第二 key 复用已有草稿、flag 关闭）；UI `tsc --noEmit` exit 0，`replenishment-handoff` 单测 7 passed，聚焦 ESLint 无新增问题（页面 5 条既有 hook warning 保留），`git diff --check` 通过。扩展回归因并发无关改动 `modules/insights/anomaly` 的 `AnomalyService.java` 编译失败未执行到测试，不计入通过；未跑完整 `mvn clean verify`、UI build/浏览器验收或任何真实写入。
+- 部署与边界：`ac58bcd0`、`11986a08` 已推送。Dokploy 对 `ac58bcd0` 的部署 `Error`：Docker 完整后端 `mvn -B clean verify` 跑完 2,424 tests（1 failure / 0 errors / 4 skipped），唯一失败为 `ApiDocumentationTest` 要求为新 `ReplenishmentLeadTimeBacklogController` 登记 curated API documentation tag；该构建中新增 handoff 审批 10 tests 与既有审批 3 tests 通过。`11986a08` 补登记该 tag 后其自身部署仍报 `Error`（截取日志未含最终失败行；该提交树仍缺并发会话的 `AnalyticsController` tag）。最终 `ff661c2b`（并发会话的 analytics tag 修复，位于 `11986a08` 之上）部署 `Done`（约 6 分钟）；线上只读 `/api/public/version` 在 app/ai/sca 返回前端+后端 `ff661c2bcd5547f3164303d430daf6c96fae237f`（skr/demo 返回同一前端 commit、`backend: null`）。部署成功只证明构建/部署与运行身份，未做认证浏览器流程、线上迁移、flag 启用、`READY` handoff、操作员验收或任何写入。生产 flag 默认关闭、三店仍 `forecast=ADVISORY` / `replenishment=SHADOW/BLOCKED`，已确认交期覆盖仍为 0；没有真实建议批准、草稿/采购单/库存/成本/供应商写入或模型晋升。下一步仍由 owner 用真实证据确认 `MANUAL_CONFIRMED` 交期，并在批准的测试环境做认证端到端验收后再考虑启用。详见[POS AI 交接审批 session](../../../../test-sessions/2027-01-01-pos-ai-replenishment-handoff-approval.md)。
 
 2026-12-31 JSONL 导出回放与本地 SCA 真实数据迁移链演练（AI-services 源码 `fdf7b40091c2ab3f6f79c4d971218f80ccc16cfa`，POS 仅文档）：
 
@@ -267,9 +276,9 @@
 | AI-F09 | P1 | V2 `retail-data.v1` 契约与 Demo/SKR/SCA 只读质量基线已完成，但真实适配器回放和业务数据缺口修复未完成 | OPEN | 数据/算法 owner 待指定 | SCA 基线（2026-12-31）显示 13 项发现、forecast/replenishment 均为 `SHADOW`；SCA 需优先补齐供应商/价格/税/交期，SKR 需优先处理 451 个推导交期和 MOQ。下一步做最新只读导出的适配器回放、对比发现并按需下单 SKU 修复缺口，不写业务数据。 |
 | AI-F10 | P1 | V2 M1 真实 Demo/SKR/SCA 8 窗口滚动基准已运行，但 P50 校准、分群门禁和模型晋升未完成 | OPEN | 算法/数据 owner 待指定 | 8 窗口（2026-11-11 至 12-30）SCA production WAPE 1.5054、P50 pinball 0.1925，零需求 P50 pinball 0.1279；Demo/SKR production WAPE 1.4006、P50 0.2102，零需求 0.1501。production 的 P80/P90 pinball 总体最好，但 P50/WAPE 仍弱。P50 减法不改变固定 P80 的目标/建议量，未采用。下一步定义按门店/分群的 P50 与分位校准、holdout 和晋升门禁，不从单一汇总胜出改生产模型或写业务数据。 |
 | AI-F11 | P1 | V2 M2 已完成认证只读线上影子对照（默认前 2,000 SKU 与显式有界全目录），每日只读 worker 已接入摘要记录，worker-run registry 与 SKR/SCA/Demo 首轮持久化报告已只读核验，但运营接受、预测认证和交期确认未完成 | OPEN | 产品/数据 owner 待指定 | 2026-12-31 认证调用公网 `/v1/retail/...` 返回 HTTP 200：显式 `max_skus=50000` 时两店均 `forecastSkuLimit=50000`、跳过预测 0、未覆盖库存 0；SKR 全目录 10,130 个 SKU、canonical REORDER 244、建议 4,927 件、目标 18,082.3004；SCA 5,084 个 SKU、REORDER 159、建议 11,563 件、目标 11,707.5123。`readinessMode=SHADOW`、`draftAllowed=true` 与已确认交期均为 0；默认生产上限仍为 2,000，全目录仅为有界只读影子请求。`0e21790` 已为每日只读 worker 增加紧凑 `shadow_worker_run` 持久化与租户/门店范围读取 API；SKR `swr_ecef78c00624`、SCA `swr_e775d4b8c1ee`、Demo `swr_9b2f68ec1a32` 三店首轮实际报告均为 `OK`。下一步继续观察后续周期报告，并由运营逐项审阅差异、提供可核验 `MANUAL_CONFIRMED` 交期并完成预测认证；在此之前不自动改 POS 补货规则、不建草稿或采购单。 |
-| AI-F12 | P1 | V2 补货建议到 POS 采购草稿的交接仅实现只读合同，POS 尚未消费，批准后的审批/草稿/采购/收据链路未实现 | OPEN | 产品/后端 owner 待指定 | V2 的 `execute_recommendation` 已固定拒绝本地采购单，`GET /v1/recommendations/{id}/replenishment-handoff` 返回门禁校验后的只读 handoff（需 `APPROVED`、门店 `EXECUTABLE`、可草稿 `REORDER` 行）。下一步由 POS 在批准的测试环境消费该 handoff，持久化审批/审计并创建采购草稿；执行、采购单和收据另经测试环境门禁与证据，不绕过 V2 交期/预测门禁。 |
+| AI-F12 | P1 | V2 补货建议到 POS 采购草稿的交接 POS 端代码已实现（显式批准、摘要校验、审计、幂等草稿 RFQ），但 flag 默认关闭，未部署验收或启用，采购/收据/效果回收仍未实现 | OPEN | 产品/后端 owner 待指定 | V2 的 `execute_recommendation` 已固定拒绝本地采购单，`GET /v1/recommendations/{id}/replenishment-handoff` 返回门禁校验后的只读 handoff（需 `APPROVED`、门店 `EXECUTABLE`、可草稿 `REORDER` 行）。POS `ac58bcd0` 已新增 `origin=AI_V2` 的原生 POS 审批分支（`app.ai.retail.handoff-approval-enabled` 默认 false → 40900，管理员+`stock.replenishment`，重取并校验摘要、只建 `OPEN` 未发送草稿 RFQ、同事务审计、幂等与防重复）；本地 fixture/service 测试 53 通过。尚未在真实数据/批准测试环境端到端验收，生产仍关闭；下一步仅在批准测试环境由 owner 启用并核对真实 READY 映射、审批、草稿写入与审计，不绕过 V2 交期/预测门禁；采购确认/收据/效果回收另立切片，不写生产业务数据。 |
 
-| AI-F13 | P0 | 三店已确认交期覆盖仍为 0，交期确认待办已可只读查看，POS 导出与 AI 适配器已透传来源但供应商主数据尚未人工确认 | OPEN | 采购/供应商/数据 owner 待指定 | 使用 `GET /v1/data/lead-time-backlog` 审阅 SKR/Demo/SCA 的未解决供应商和条款，优先处理最近 90 天已售条款；由 owner 在 POS 供应商主数据核验后人工确认，禁止把派生/未知值直接抄成确认。POS `a74880b9` 与 AI `954bf6e` 已让 `lead_time_days`/`lead_time_source` 跨只读导出与适配器保留，但实测仍 0 确认；待下一 worker 周期核验显式来源。确认后重跑 readiness/shadow 并核对门禁变化；本项关闭需真实确认证据，不写生产业务数据。 |
+| AI-F13 | P0 | 三店已确认交期覆盖仍为 0，交期确认待办已可只读查看，POS 导出与 AI 适配器已透传来源、补货页已有交期缺口面板，但供应商主数据尚未人工确认 | OPEN | 采购/供应商/数据 owner 待指定 | 使用 `GET /v1/data/lead-time-backlog` 或 POS `ac58bcd0` 的只读代理/补货页“未确认交期供应商”面板审阅 SKR/Demo/SCA 的未解决供应商和条款，优先处理最近 90 天已售条款；由 owner 在 POS 供应商主数据（`/suppliers/{id}/edit`）核验后人工确认，禁止把派生/未知值直接抄成确认。POS `a74880b9` 与 AI `954bf6e` 已让 `lead_time_days`/`lead_time_source` 跨只读导出与适配器保留，但实测仍 0 确认；POS `ac58bcd0` 仅新增只读映射与面板，不写交期。待下一 worker 周期核验显式来源；确认后重跑 readiness/shadow 并核对门禁变化；本项关闭需真实确认证据，不写生产业务数据。 |
 
 ## 验证闭环
 
