@@ -166,7 +166,7 @@ final class ApiDocumentation {
                 "CustomerController", "CustomerPaymentController", "GiftCardController", "StatementController");
         assign(map, "Purchasing & suppliers",
                 "SupplierController", "OrderController", "OrderReviewController", "SupplyChainController");
-        assign(map, "Reports & analytics", "ReportController");
+        assign(map, "Reports & analytics", "ReportController", "AnalyticsController");
         assign(map, "AI & insights",
                 "AiAssistantController", "AiAssistantReadOnlyReportController", "AiCommandController",
                 "OwnerFirstLookController",
