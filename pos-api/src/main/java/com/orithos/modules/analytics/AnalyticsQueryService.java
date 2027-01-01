@@ -193,6 +193,129 @@ public class AnalyticsQueryService {
                 Instant.now().toString());
     }
 
+    /**
+     * Read-only drill-down from the Product Intelligence coverage warning to
+     * the sale lines that withhold rankings. Summary counts always cover the
+     * selected period and store; issue/product filters only narrow the lists.
+     */
+    public AnalyticsContracts.DataQualityResultV1 dataQuality(
+            long vendorId, long outletId, LocalDate from, LocalDate to,
+            String requestedIssue, Long productId, int requestedPage, int requestedPageSize) {
+        validateRange(from, to);
+        String issue = requestedIssue == null || requestedIssue.isBlank() ? "all" : requestedIssue.trim();
+        if (!Set.of("all", "missingCost", "missingTax").contains(issue)) {
+            throw new IllegalArgumentException("issue must be all, missingCost or missingTax.");
+        }
+        ReportQueryService.ProductDataQualityResult result = reportQuery.productDataQuality(
+                vendorId, outletId, from, to, issue, productId, requestedPage, requestedPageSize);
+        Map<String, Object> rawSummary = result.summary() == null ? Map.of() : result.summary();
+        long missingCostLines = longCount(rawSummary.get("missing_cost_lines"));
+        long missingTaxLines = longCount(rawSummary.get("missing_tax_lines"));
+        long affectedLines = longCount(rawSummary.get("affected_lines"));
+        boolean complete = missingCostLines == 0 && missingTaxLines == 0;
+
+        List<AnalyticsContracts.ProductDataGap> products = new ArrayList<>();
+        if (result.products() != null) {
+            for (Map<String, Object> row : result.products()) {
+                if (row == null || !(row.get("product_id") instanceof Number product)) continue;
+                String name = string(row.get("name"));
+                if (name == null || name.isBlank()) name = "Unknown product";
+                products.add(new AnalyticsContracts.ProductDataGap(
+                        product.longValue(),
+                        name,
+                        longCount(row.get("missing_cost_lines")),
+                        longCount(row.get("missing_tax_lines")),
+                        longCount(row.get("affected_lines")),
+                        number(row.get("affected_units")),
+                        money(row.get("known_affected_net_sales_ex_gst")),
+                        money(row.get("known_affected_tax")),
+                        dateString(row.get("first_business_date")),
+                        dateString(row.get("last_business_date"))));
+            }
+        }
+
+        List<AnalyticsContracts.DataQualityLine> lines = new ArrayList<>();
+        if (result.lines() != null) {
+            for (Map<String, Object> row : result.lines()) {
+                if (row == null || !(row.get("sale_id") instanceof Number sale)
+                        || !(row.get("sale_item_id") instanceof Number saleItem)
+                        || !(row.get("product_id") instanceof Number product)) continue;
+                Object rawCost = row.get("cost");
+                Object rawTax = row.get("tax");
+                List<String> issues = new ArrayList<>();
+                if (rawCost == null || number(rawCost).compareTo(BigDecimal.ZERO) <= 0) {
+                    issues.add("missingCost");
+                }
+                if (rawTax == null) issues.add("missingTax");
+                String name = string(row.get("product_name"));
+                if (name == null || name.isBlank()) name = "Unknown product";
+                lines.add(new AnalyticsContracts.DataQualityLine(
+                        sale.longValue(),
+                        saleItem.longValue(),
+                        product.longValue(),
+                        name,
+                        dateString(row.get("business_date")),
+                        number(row.get("quantity")),
+                        money(row.get("total_price")),
+                        nullableMoney(rawTax),
+                        nullableMoney(rawCost),
+                        List.copyOf(issues),
+                        string(row.get("source_system")),
+                        string(row.get("sale_status")),
+                        string(row.get("invoice_id")),
+                        string(row.get("external_id"))));
+            }
+        }
+
+        long totalLines = longCount(rawSummary.get("total_lines"));
+        long affectedProducts = longCount(rawSummary.get("affected_products"));
+        long totalRows = result.totalRows();
+        int page = resultPage(requestedPage);
+        int pageSize = resultPageSize(requestedPageSize);
+        boolean hasMore = (long) page * pageSize + lines.size() < totalRows;
+        List<String> limitations = List.of(
+                "This audit matches the product ranking candidate set: reportable sales for inventory-tracked products with a resolved product identity.",
+                "Summary counts cover the whole period and store. Issue and product filters only narrow the product and line lists.",
+                "Amounts and quantities for an affected product include only lines matching the selected issue. Missing or non-positive cost is treated as a cost gap; missing GST is never inferred.",
+                complete
+                        ? "Recorded cost and GST coverage is complete for every candidate sale line in this period."
+                        : "Rankings stay withheld while any candidate sale line has missing or non-positive recorded cost, or missing GST.");
+        return new AnalyticsContracts.DataQualityResultV1(
+                AnalyticsContracts.DATA_QUALITY_RESULT_SCHEMA,
+                AnalyticsContracts.SCHEMA_VERSION,
+                UUID.randomUUID().toString(),
+                new AnalyticsDtos.Scope(outletId),
+                new AnalyticsDtos.Period(from.toString(), to.toString(), result.timezone(), "AUD"),
+                new AnalyticsContracts.DataQualitySummary(
+                        complete,
+                        totalLines,
+                        affectedLines,
+                        missingCostLines,
+                        missingTaxLines,
+                        affectedProducts),
+                new AnalyticsContracts.DataQualityFilter(issue, productId),
+                List.copyOf(products),
+                List.copyOf(lines),
+                new AnalyticsContracts.DataQualityPage(page, pageSize, totalRows, hasMore),
+                limitations,
+                result.dataAsOf(),
+                Instant.now().toString());
+    }
+
+    private static int resultPage(int page) {
+        if (page < 0 || page > 10000) {
+            throw new IllegalArgumentException("page must be between 0 and 10000.");
+        }
+        return page;
+    }
+
+    private static int resultPageSize(int pageSize) {
+        if (pageSize < 1 || pageSize > 50) {
+            throw new IllegalArgumentException("pageSize must be between 1 and 50.");
+        }
+        return pageSize;
+    }
+
     private static List<AnalyticsContracts.ChartSpec> productCharts(
             List<AnalyticsContracts.ProductPerformance> topByProfit,
             List<AnalyticsContracts.ProductPerformance> topByMargin) {
@@ -334,6 +457,23 @@ public class AnalyticsQueryService {
 
     private static BigDecimal money(Object value) {
         return number(value).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private static BigDecimal nullableMoney(Object value) {
+        return value == null ? null : money(value);
+    }
+
+    private static long longCount(Object value) {
+        if (value == null) return 0;
+        return number(value).longValue();
+    }
+
+    private static String dateString(Object value) {
+        if (value == null) return null;
+        if (value instanceof java.sql.Date date) return date.toLocalDate().toString();
+        if (value instanceof LocalDate date) return date.toString();
+        String raw = value.toString();
+        return raw.length() > 10 ? raw.substring(0, 10) : raw;
     }
 
     private static BigDecimal number(Object value) {

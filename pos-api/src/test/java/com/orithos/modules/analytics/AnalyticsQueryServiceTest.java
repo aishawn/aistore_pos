@@ -177,6 +177,98 @@ class AnalyticsQueryServiceTest {
         assertTrue(result.limitations().stream().anyMatch(text -> text.contains("rankings and charts are withheld")));
     }
 
+    @Test
+    void dataQualityMapsAffectedProductsAndLinesForTheSelectedIssue() {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("total_lines", 14);
+        summary.put("affected_lines", 3);
+        summary.put("missing_cost_lines", 2);
+        summary.put("missing_tax_lines", 1);
+        summary.put("affected_products", 2);
+        Map<String, Object> product = new LinkedHashMap<>();
+        product.put("product_id", 5);
+        product.put("name", "Whisky");
+        product.put("missing_cost_lines", 2);
+        product.put("missing_tax_lines", 0);
+        product.put("affected_lines", 2);
+        product.put("affected_units", 3);
+        product.put("known_affected_net_sales_ex_gst", 110);
+        product.put("known_affected_tax", 10);
+        product.put("first_business_date", LocalDate.of(2027, 1, 2));
+        product.put("last_business_date", "2027-01-05");
+        Map<String, Object> line = new LinkedHashMap<>();
+        line.put("sale_id", 900);
+        line.put("sale_item_id", 901);
+        line.put("product_id", 5);
+        line.put("product_name", "Whisky");
+        line.put("business_date", LocalDate.of(2027, 1, 2));
+        line.put("quantity", 2);
+        line.put("total_price", 121);
+        line.put("tax", 11);
+        line.put("cost", null);
+        line.put("source_system", "SHOPFRONT");
+        line.put("sale_status", "COMPLETED");
+        line.put("invoice_id", "INV-1");
+        line.put("external_id", "SRC-1");
+        when(reportQuery.productDataQuality(
+                VENDOR, OUTLET, FROM, TO, "missingCost", 5L, 0, 1))
+                .thenReturn(new ReportQueryService.ProductDataQualityResult(
+                        "Australia/Melbourne", summary, List.of(product), List.of(line), 91,
+                        "2027-01-02T00:00:00Z"));
+
+        AnalyticsContracts.DataQualityResultV1 result =
+                analytics.dataQuality(VENDOR, OUTLET, FROM, TO, "missingCost", 5L, 0, 1);
+
+        assertEquals("data_quality_result_v1", result.schema());
+        assertFalse(result.summary().complete());
+        assertEquals(14, result.summary().totalLines());
+        assertEquals(3, result.summary().affectedLines());
+        assertEquals(2, result.summary().missingCostLines());
+        assertEquals(1, result.summary().missingTaxLines());
+        assertEquals(2, result.summary().affectedProducts());
+        assertEquals(new AnalyticsContracts.DataQualityFilter("missingCost", 5L), result.filter());
+        assertEquals("2027-01-02", result.products().get(0).firstBusinessDate());
+        assertEquals(new BigDecimal("110.00"), result.products().get(0).knownAffectedNetSalesExGst());
+        assertEquals(1, result.lines().size());
+        AnalyticsContracts.DataQualityLine gap = result.lines().get(0);
+        assertEquals(900, gap.saleId());
+        assertEquals("2027-01-02", gap.businessDate());
+        assertEquals("SHOPFRONT", gap.sourceSystem());
+        assertEquals("INV-1", gap.invoiceId());
+        assertNull(gap.recordedUnitCost());
+        assertEquals(List.of("missingCost"), gap.issues());
+        assertEquals(new AnalyticsContracts.DataQualityPage(0, 1, 91, true), result.page());
+        assertEquals("2027-01-02T00:00:00Z", result.dataAsOf());
+    }
+
+    @Test
+    void dataQualityDefaultsBlankIssueAndStaysCompleteWhenEveryCandidateLineIsCovered() {
+        when(reportQuery.productDataQuality(
+                VENDOR, OUTLET, FROM, TO, "all", null, 0, 25))
+                .thenReturn(new ReportQueryService.ProductDataQualityResult(
+                        "Australia/Melbourne",
+                        Map.of("total_lines", 0, "affected_lines", 0, "missing_cost_lines", 0,
+                                "missing_tax_lines", 0, "affected_products", 0),
+                        List.of(), List.of(), 0, null));
+
+        AnalyticsContracts.DataQualityResultV1 result =
+                analytics.dataQuality(VENDOR, OUTLET, FROM, TO, " ", null, 0, 25);
+
+        assertTrue(result.summary().complete());
+        assertEquals(new AnalyticsContracts.DataQualityFilter("all", null), result.filter());
+        assertTrue(result.products().isEmpty());
+        assertTrue(result.lines().isEmpty());
+        assertFalse(result.page().hasMore());
+        assertNull(result.dataAsOf());
+        assertTrue(result.limitations().stream().anyMatch(text -> text.contains("coverage is complete")));
+    }
+
+    @Test
+    void dataQualityRejectsUnknownIssueBeforeQueryingTheLedger() {
+        assertThrows(IllegalArgumentException.class,
+                () -> analytics.dataQuality(VENDOR, OUTLET, FROM, TO, "missingBoth", null, 0, 25));
+    }
+
     private static AnalyticsDtos.MetricValue metric(AnalyticsDtos.OverviewResponse response, String key) {
         return response.metrics().stream().filter(metric -> metric.key().equals(key)).findFirst()
                 .orElseThrow();

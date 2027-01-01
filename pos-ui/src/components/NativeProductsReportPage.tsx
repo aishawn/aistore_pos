@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle, CheckCircle2, TriangleAlert } from "lucide-react";
 import { AnalyticsChartGallery } from "@/components/reports/AnalyticsChartGallery";
@@ -16,6 +17,7 @@ import {
 import type { AnalyticsMetric } from "@/lib/analytics-contract";
 import type { AnalyticsProductResult } from "@/lib/analytics-product-contract";
 import { productMetricDetail } from "@/lib/analytics-product-presentation";
+import { reportPageHref } from "@/lib/analytics-data-quality-presentation";
 import { formatStoreDateTime } from "@/lib/retail-date";
 import {
   readReportOutletFromSearch,
@@ -115,6 +117,7 @@ export function NativeProductsReportPage() {
   const asOf = result?.rankingDataAsOf
     ? formatStoreDateTime(result.rankingDataAsOf, result.period.timezone)
     : "Unavailable";
+  const dataQualityHref = reportPageHref("/reports/data-quality", { period, from, to, outletId });
   const emptyChartMessage = !result
     ? "No product chart data for this store and period."
     : !quality?.complete
@@ -199,6 +202,14 @@ export function NativeProductsReportPage() {
                           ? `${reportNumber(quality.totalLines)} costed sale line(s) assessed.`
                           : `${reportNumber(quality.missingCostLines)} line(s) missing usable cost; ${reportNumber(quality.missingTaxLines)} missing GST. Rankings and charts are withheld until coverage is complete.`}
                       </p>
+                      {!quality.complete ? (
+                        <Link
+                          href={dataQualityHref}
+                          className="mt-1 inline-flex text-xs font-semibold text-[var(--oh-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--oh-primary)]"
+                        >
+                          Review cost &amp; GST gaps →
+                        </Link>
+                      ) : null}
                     </div>
                   </div>
                 )}

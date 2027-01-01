@@ -38,6 +38,7 @@ const liveStatusPages = [
   "/history",
   "/reports/dashboard",
   "/reports/products",
+  "/reports/data-quality",
   "/reports/closures/:path*",
   "/reports/daily-sales",
   "/reports/last-month-sales",

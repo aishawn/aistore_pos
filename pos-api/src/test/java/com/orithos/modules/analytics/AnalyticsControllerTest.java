@@ -116,6 +116,41 @@ class AnalyticsControllerTest {
     }
 
     @Test
+    void productDataQualityUsesScopedOutletAndRequiresReportAndCostAccess() {
+        authenticate(7L, 70L);
+        LocalDate from = LocalDate.of(2027, 1, 1);
+        LocalDate to = LocalDate.of(2027, 1, 7);
+        when(analytics.dataQuality(7L, 71L, from, to, "missingCost", 5L, 1, 25)).thenReturn(null);
+
+        controller.productDataQuality(from, to, 71L, "missingCost", 5L, 1, 25);
+
+        verify(permissions).requirePermission("reports.dashboard");
+        verify(permissions).requirePermission("ai.report.cost");
+        verify(analytics).dataQuality(7L, 71L, from, to, "missingCost", 5L, 1, 25);
+    }
+
+    @Test
+    void productDataQualityDeniesBeforeQueryWithoutCostPermissionAndMapsBadPagingTo400() {
+        authenticate(7L, 70L);
+        LocalDate from = LocalDate.of(2027, 1, 1);
+        LocalDate to = LocalDate.of(2027, 1, 7);
+        doThrow(new BusinessException(40300, "forbidden"))
+                .when(permissions).requirePermission("ai.report.cost");
+
+        BusinessException denied = assertThrows(BusinessException.class,
+                () -> controller.productDataQuality(from, to, 70L, "all", null, 0, 25));
+        assertEquals(40300, denied.getCode());
+        verifyNoInteractions(analytics);
+
+        org.mockito.Mockito.reset(permissions);
+        when(analytics.dataQuality(7L, 70L, from, to, "all", null, 0, 51))
+                .thenThrow(new IllegalArgumentException("pageSize must be between 1 and 50."));
+        ResponseStatusException invalid = assertThrows(ResponseStatusException.class,
+                () -> controller.productDataQuality(from, to, 70L, "all", null, 0, 51));
+        assertEquals(400, invalid.getStatusCode().value());
+    }
+
+    @Test
     void missingOutletScopeAndInvalidComparisonAreRejected() {
         authenticate(7L, null);
         ResponseStatusException noOutlet = assertThrows(ResponseStatusException.class,

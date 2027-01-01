@@ -34,6 +34,7 @@ const NO_STORE_PAGES = new Set([
   "/history",
   "/reports/dashboard",
   "/reports/products",
+  "/reports/data-quality",
   "/reports/closures",
   "/reports/daily-sales",
   "/reports/last-month-sales",

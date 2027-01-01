@@ -8,6 +8,11 @@ import {
   parseAnalyticsProductResult,
   type AnalyticsProductResult,
 } from "@/lib/analytics-product-contract";
+import {
+  parseAnalyticsDataQualityResult,
+  type AnalyticsDataQualityIssueFilter,
+  type AnalyticsDataQualityResult,
+} from "@/lib/analytics-data-quality-contract";
 import { fetchOrithosApi } from "@/lib/orithos-api-fetch";
 
 export type AnalyticsOutletOption = { id: number; name: string };
@@ -107,6 +112,40 @@ export async function fetchAnalyticsProducts(
   const data = body?.data ? parseAnalyticsProductResult(body.data) : null;
   if (!response.ok || !data) {
     throw new Error(body?.message || "Orithos product intelligence is unavailable.");
+  }
+  return data;
+}
+
+export type AnalyticsDataQualityQuery = {
+  issue?: AnalyticsDataQualityIssueFilter;
+  productId?: number | null;
+  page?: number;
+  pageSize?: number;
+};
+
+/**
+ * Reads the cost/GST gap audit behind Product Intelligence. The backend
+ * enforces both report and cost permissions and checks the requested outlet.
+ */
+export async function fetchAnalyticsDataQuality(
+  from: string,
+  to: string,
+  outletId?: number | null,
+  signal?: AbortSignal,
+  query: AnalyticsDataQualityQuery = {},
+): Promise<AnalyticsDataQualityResult> {
+  const params = rangeParams(from, to, outletId);
+  params.set("issue", query.issue ?? "all");
+  if (query.productId != null && Number.isInteger(query.productId) && query.productId > 0) {
+    params.set("productId", String(query.productId));
+  }
+  if (query.page != null) params.set("page", String(query.page));
+  if (query.pageSize != null) params.set("pageSize", String(query.pageSize));
+  const response = await fetchOrithosApi(`/analytics/products/data-quality?${params}`, { signal });
+  const body = await response.json().catch(() => null) as { data?: unknown; message?: string } | null;
+  const data = body?.data ? parseAnalyticsDataQualityResult(body.data) : null;
+  if (!response.ok || !data) {
+    throw new Error(body?.message || "Orithos data quality audit is unavailable.");
   }
   return data;
 }

@@ -15,6 +15,7 @@ public final class AnalyticsContracts {
     public static final String METRIC_RESULT_SCHEMA = "metric_result_v1";
     public static final String INSIGHT_ENVELOPE_SCHEMA = "insight_envelope_v1";
     public static final String PRODUCT_RESULT_SCHEMA = "product_result_v1";
+    public static final String DATA_QUALITY_RESULT_SCHEMA = "data_quality_result_v1";
 
     public static final String CHART_LINE = "line";
     public static final String CHART_BAR = "bar";
@@ -157,6 +158,75 @@ public final class AnalyticsContracts {
             long missingCostLines,
             long missingTaxLines,
             long totalLines) {
+    }
+
+    /**
+     * Read-only audit of the exact sale lines that withhold product rankings.
+     * The scope matches the product gross-profit candidate set: reportable
+     * sales for inventory-tracked products with a resolved product identity.
+     */
+    public record DataQualityResultV1(
+            String schema,
+            int schemaVersion,
+            String queryId,
+            AnalyticsDtos.Scope scope,
+            AnalyticsDtos.Period period,
+            DataQualitySummary summary,
+            DataQualityFilter filter,
+            List<ProductDataGap> products,
+            List<DataQualityLine> lines,
+            DataQualityPage page,
+            List<String> limitations,
+            String dataAsOf,
+            String generatedAt) {
+    }
+
+    /** Summary always describes the whole period scope, independent of list filters. */
+    public record DataQualitySummary(
+            boolean complete,
+            long totalLines,
+            long affectedLines,
+            long missingCostLines,
+            long missingTaxLines,
+            long affectedProducts) {
+    }
+
+    public record DataQualityFilter(String issue, Long productId) {
+    }
+
+    /** One affected product. Amounts include only the lines matching the selected issue. */
+    public record ProductDataGap(
+            long productId,
+            String name,
+            long missingCostLines,
+            long missingTaxLines,
+            long affectedLines,
+            BigDecimal affectedUnits,
+            BigDecimal knownAffectedNetSalesExGst,
+            BigDecimal knownAffectedTax,
+            String firstBusinessDate,
+            String lastBusinessDate) {
+    }
+
+    /** A single reportable sale line. No source ledger value is inferred or corrected. */
+    public record DataQualityLine(
+            long saleId,
+            long saleItemId,
+            long productId,
+            String productName,
+            String businessDate,
+            BigDecimal quantity,
+            BigDecimal lineTotal,
+            BigDecimal recordedTax,
+            BigDecimal recordedUnitCost,
+            List<String> issues,
+            String sourceSystem,
+            String saleStatus,
+            String invoiceId,
+            String sourceReference) {
+    }
+
+    public record DataQualityPage(int page, int pageSize, long totalRows, boolean hasMore) {
     }
 
     private AnalyticsContracts() {

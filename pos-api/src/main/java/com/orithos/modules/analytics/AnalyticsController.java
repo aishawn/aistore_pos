@@ -97,6 +97,32 @@ public class AnalyticsController {
         }
     }
 
+    /**
+     * Cost/GST gap drill-down behind the product ranking quality warning.
+     * Read-only and guarded by the same report and cost permissions as the
+     * ranking it explains; the outlet is resolved against accessible stores.
+     */
+    @GetMapping("/products/data-quality")
+    public ApiResult<AnalyticsContracts.DataQualityResultV1> productDataQuality(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @RequestParam(required = false) Long outletId,
+            @RequestParam(required = false, defaultValue = "all") String issue,
+            @RequestParam(required = false) Long productId,
+            @RequestParam(required = false, defaultValue = "0") int page,
+            @RequestParam(required = false, defaultValue = "25") int pageSize) {
+        permissions.requirePermission("reports.dashboard");
+        permissions.requirePermission("ai.report.cost");
+        Long vendorId = CurrentUser.vendorId();
+        long scopedOutletId = resolveOutlet(vendorId, outletId);
+        try {
+            return ApiResult.ok(analytics.dataQuality(vendorId, scopedOutletId, from, to,
+                    issue, productId, page, pageSize));
+        } catch (IllegalArgumentException invalid) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, invalid.getMessage());
+        }
+    }
+
     @GetMapping("/outlets")
     public ApiResult<List<AnalyticsContracts.OutletOption>> outlets() {
         permissions.requirePermission("reports.dashboard");

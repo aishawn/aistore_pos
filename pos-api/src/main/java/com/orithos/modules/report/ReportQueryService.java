@@ -59,6 +59,30 @@ public class ReportQueryService {
     public static final String REPORTABLE_SALE_STATUS_SQL =
             "(s.status = 'COMPLETED' OR s.status = 'INCOMPLETE' OR s.status = 'REFUNDED')";
 
+    /**
+     * Shared row scope for product profit and its line-level data-quality
+     * audit. Bind timezone first, then outlet; callers bind the civil date
+     * bounds after this CTE. Keeping the joins and status predicates here
+     * stops the workbench from reporting a different candidate set.
+     */
+    private static final String PRODUCT_SALES_AUDIT_CTE = """
+            WITH scoped AS (
+                SELECT s.id AS sale_id, si.id AS sale_item_id,
+                       p.id AS product_id, p.name AS product_name,
+                       s.status AS sale_status, s.source_system, s.invoice_id, s.external_id,
+                       s.updated_at,
+                       COALESCE(s.business_date, DATE(s.local_sold_at),
+                                DATE(s.created_at AT TIME ZONE 'UTC' AT TIME ZONE ?)) AS business_date,
+                       si.quantity, si.total_price, si.tax, si.cost
+                FROM sale s
+                JOIN sale_item si ON si.sale_id = s.id AND si.outlet_id = s.outlet_id
+                JOIN product p ON p.id = si.product_id AND p.outlet_id = si.outlet_id
+                WHERE s.outlet_id = ?
+                  AND """ + REPORTABLE_SALE_STATUS_SQL + """
+                  AND COALESCE(p.track_inventory, 0) = 1
+            )
+            """;
+
     private final JdbcTemplate jdbc;
     private final Clock clock;
     private final Duration nativeOverviewTtl;
@@ -705,6 +729,113 @@ public class ReportQueryService {
             return new ProductProfitResult(limited, dataAsOf, false, missingCost, missingTax, totalLines);
         }
         return new ProductProfitResult(limited, dataAsOf, true, 0, 0, totalLines);
+    }
+
+    /**
+     * Line-level audit of the product ranking candidate set. This method never
+     * repairs or infers ledger values: it reports the recorded cost and GST
+     * gaps, the affected products and the underlying sale lines so an operator
+     * can investigate with the same scope that withheld the ranking.
+     */
+    public ProductDataQualityResult productDataQuality(
+            long vendorId, long outletId, LocalDate from, LocalDate to,
+            String requestedIssue, Long productId, int requestedPage, int requestedPageSize) {
+        requireReportOutlet(vendorId, outletId);
+        String issue = requestedIssue == null || requestedIssue.isBlank() ? "all" : requestedIssue;
+        String issuePredicate;
+        switch (issue) {
+            case "all" -> issuePredicate = " (cost IS NULL OR cost <= 0 OR tax IS NULL)";
+            case "missingCost" -> issuePredicate = " (cost IS NULL OR cost <= 0)";
+            case "missingTax" -> issuePredicate = " (tax IS NULL)";
+            default -> throw new IllegalArgumentException("issue must be all, missingCost or missingTax.");
+        }
+        if (productId != null && productId <= 0) {
+            throw new IllegalArgumentException("productId must be a positive integer.");
+        }
+        if (requestedPage < 0 || requestedPage > 10000) {
+            throw new IllegalArgumentException("page must be between 0 and 10000.");
+        }
+        if (requestedPageSize < 1 || requestedPageSize > 50) {
+            throw new IllegalArgumentException("pageSize must be between 1 and 50.");
+        }
+
+        String timezone = timezoneFor(vendorId);
+        List<Object> scopeParams = new ArrayList<>();
+        scopeParams.add(timezone);
+        scopeParams.add(outletId);
+        scopeParams.add(sqlDate(from));
+        scopeParams.add(sqlDate(to));
+
+        Map<String, Object> summary = jdbc.queryForMap(PRODUCT_SALES_AUDIT_CTE + """
+                SELECT COUNT(*) AS total_lines,
+                       COUNT(*) FILTER (WHERE cost IS NULL OR cost <= 0) AS missing_cost_lines,
+                       COUNT(*) FILTER (WHERE tax IS NULL) AS missing_tax_lines,
+                       COUNT(*) FILTER (WHERE cost IS NULL OR cost <= 0 OR tax IS NULL) AS affected_lines,
+                       COUNT(DISTINCT product_id) FILTER (
+                           WHERE cost IS NULL OR cost <= 0 OR tax IS NULL
+                       ) AS affected_products,
+                       MAX(updated_at) AS data_as_of
+                FROM scoped
+                WHERE business_date >= CAST(? AS DATE)
+                  AND business_date <= CAST(? AS DATE)
+                """, scopeParams.toArray());
+
+        List<Map<String, Object>> products = jdbc.queryForList(PRODUCT_SALES_AUDIT_CTE + """
+                SELECT product_id, product_name AS name,
+                       COUNT(*) FILTER (WHERE cost IS NULL OR cost <= 0) AS missing_cost_lines,
+                       COUNT(*) FILTER (WHERE tax IS NULL) AS missing_tax_lines,
+                       COUNT(*) AS affected_lines,
+                       COALESCE(SUM(quantity), 0) AS affected_units,
+                       COALESCE(SUM(CASE WHEN tax IS NOT NULL THEN total_price - tax ELSE 0 END), 0) AS known_affected_net_sales_ex_gst,
+                       COALESCE(SUM(CASE WHEN tax IS NOT NULL THEN tax ELSE 0 END), 0) AS known_affected_tax,
+                       MIN(business_date) AS first_business_date,
+                       MAX(business_date) AS last_business_date
+                FROM scoped
+                WHERE business_date >= CAST(? AS DATE)
+                  AND business_date <= CAST(? AS DATE)
+                  AND """ + issuePredicate + """
+                GROUP BY product_id, product_name
+                ORDER BY affected_lines DESC, product_name ASC, product_id ASC
+                """, scopeParams.toArray());
+
+        List<Object> lineParams = new ArrayList<>(scopeParams);
+        String productFilter = "";
+        if (productId != null) {
+            productFilter = " AND product_id = ? ";
+            lineParams.add(productId);
+        }
+        String lineFilter = """
+                FROM scoped
+                WHERE business_date >= CAST(? AS DATE)
+                  AND business_date <= CAST(? AS DATE)
+                  AND """ + issuePredicate + productFilter;
+        long totalRows = toDecimal(jdbc.queryForObject(
+                PRODUCT_SALES_AUDIT_CTE + "SELECT COUNT(*) " + lineFilter, Long.class, lineParams.toArray()))
+                .longValue();
+        long offset = (long) requestedPage * requestedPageSize;
+        List<Object> pageParams = new ArrayList<>(lineParams);
+        pageParams.add(requestedPageSize);
+        pageParams.add(offset);
+        List<Map<String, Object>> lines = jdbc.queryForList(PRODUCT_SALES_AUDIT_CTE + """
+                SELECT sale_id, sale_item_id, product_id, product_name, business_date,
+                       sale_status, source_system, invoice_id, external_id,
+                       quantity, total_price, tax, cost
+                """ + lineFilter + """
+                ORDER BY business_date DESC, sale_id DESC, sale_item_id DESC
+                LIMIT ? OFFSET ?
+                """, pageParams.toArray());
+        Instant latest = instantValue(summary.get("data_as_of"));
+        return new ProductDataQualityResult(
+                timezone, summary, products, lines, totalRows, latest == null ? null : latest.toString());
+    }
+
+    public record ProductDataQualityResult(
+            String timezone,
+            Map<String, Object> summary,
+            List<Map<String, Object>> products,
+            List<Map<String, Object>> lines,
+            long totalRows,
+            String dataAsOf) {
     }
 
     private static Instant instantValue(Object value) {
